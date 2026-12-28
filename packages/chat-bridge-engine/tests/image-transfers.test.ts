@@ -1014,4 +1014,358 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
     expect(conflict.status).toBe("conflict");
     expect(fetchCount).toBe(fetchesBeforeReplay);
   });
+
+  it("cancels local direct transfer on deadline timeout so late validation cannot mark ready or toast", async () => {
+    const store = new InMemoryTransferSessionStore();
+    const png = makePng(200, 150);
+    const clock = 100_000;
+    const onTransferReady = vi.fn();
+    let resolveVerify = (_: { ok: true }) => {};
+    let verifyStarted = () => {};
+    const started = new Promise<void>((r) => {
+      verifyStarted = r;
+    });
+
+    const manager = new ImageTransfers({
+      store,
+      source: makeNoteSource("vault-1"),
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s-timeout",
+      now: () => clock,
+    });
+
+    const transferId = `tr_${"1".repeat(32)}`;
+    const reply = JSON.parse(
+      await manager.ingestFromRelay(
+        JSON.stringify({
+          requestId: "req-timeout-1",
+          entityId: "crooked-copper",
+          intent: "add",
+          transferId,
+          relayTransferToken: "a".repeat(64),
+          byteLength: png.byteLength,
+          mimeType: "image/png",
+        }),
+        () => true,
+        {
+          relayUrl: "https://relay.example",
+          timeoutMs: 25,
+          fetch: async () => new Response(png, { status: 200 }),
+          verifyPreparedImage: () => {
+            verifyStarted();
+            return new Promise((resolve) => {
+              resolveVerify = resolve;
+            });
+          },
+          onTransferReady,
+        },
+      ),
+    );
+
+    await started;
+    expect(reply).toMatchObject({
+      status: "unavailable",
+      transferState: "failed",
+      errorCode: "fetch_timeout",
+      transferId,
+    });
+    expect(store.get(transferId, clock)?.state).toBe("cancelled");
+    expect(onTransferReady).not.toHaveBeenCalled();
+
+    // Late completion must never flip the cancelled session to ready or trigger a success toast
+    resolveVerify({ ok: true });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(store.get(transferId, clock)?.state).toBe("cancelled");
+    expect(onTransferReady).not.toHaveBeenCalled();
+  });
+
+  it("re-checks consent before pulling relay bytes and before marking ready", async () => {
+    const store = new InMemoryTransferSessionStore();
+    const png = makePng(200, 150);
+    const clock = 100_000;
+    const onTransferReady = vi.fn();
+    let consented = true;
+    const fetchSpy = vi.fn(async () => new Response(png, { status: 200 }));
+
+    const manager = new ImageTransfers({
+      store,
+      source: {
+        activeVaultId: () => "vault-1",
+        readNote: async (id) => {
+          consented = false;
+          return {
+            id,
+            title: "The Crooked Copper",
+            type: "location",
+            aliases: [],
+            labels: [],
+            content: "Body",
+            lore: "",
+            hidden: false,
+          };
+        },
+      },
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s-consent",
+      now: () => clock,
+    });
+
+    const deniedBeforePull = JSON.parse(
+      await manager.ingestFromRelay(
+        JSON.stringify({
+          requestId: "req-consent-pull",
+          entityId: "crooked-copper",
+          intent: "add",
+          transferId: `tr_${"2".repeat(32)}`,
+          relayTransferToken: "a".repeat(64),
+          byteLength: png.byteLength,
+          mimeType: "image/png",
+        }),
+        () => true,
+        {
+          relayUrl: "https://relay.example",
+          fetch: fetchSpy,
+          isConsentAllowed: () => consented,
+          onTransferReady,
+        },
+      ),
+    );
+    expect(deniedBeforePull.errorCode).toBe("consent_required");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(onTransferReady).not.toHaveBeenCalled();
+
+    // Flip consent off during verifyPreparedImage after bytes were fetched
+    consented = true;
+    const manager2 = new ImageTransfers({
+      store,
+      source: makeNoteSource("vault-1"),
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s-consent",
+      now: () => clock,
+    });
+    const transferId2 = `tr_${"3".repeat(32)}`;
+    const deniedBeforeReady = JSON.parse(
+      await manager2.ingestFromRelay(
+        JSON.stringify({
+          requestId: "req-consent-ready",
+          entityId: "crooked-copper",
+          intent: "add",
+          transferId: transferId2,
+          relayTransferToken: "b".repeat(64),
+          byteLength: png.byteLength,
+          mimeType: "image/png",
+        }),
+        () => true,
+        {
+          relayUrl: "https://relay.example",
+          fetch: fetchSpy,
+          isConsentAllowed: () => consented,
+          verifyPreparedImage: async () => {
+            consented = false;
+            return { ok: true };
+          },
+          onTransferReady,
+        },
+      ),
+    );
+    expect(deniedBeforeReady.errorCode).toBe("consent_required");
+    expect(store.get(transferId2, clock)?.state).toBe("cancelled");
+    expect(onTransferReady).not.toHaveBeenCalled();
+  });
+
+  it("deduplicates concurrent request() and ingestFromRelay() sharing the same requestId and guards store index overwrites", async () => {
+    const store = new InMemoryTransferSessionStore();
+    const png = makePng(200, 150);
+    const clock = 100_000;
+    const onTransferRequested = vi.fn();
+    const onTransferReady = vi.fn();
+    let releaseReadNote = () => {};
+    let readNoteStarted = () => {};
+    const noteGate = new Promise<void>((r) => {
+      releaseReadNote = r;
+    });
+    const noteStarted = new Promise<void>((r) => {
+      readNoteStarted = r;
+    });
+
+    const manager = new ImageTransfers({
+      store,
+      source: {
+        activeVaultId: () => "vault-1",
+        readNote: async (id) => {
+          readNoteStarted();
+          await noteGate;
+          return {
+            id,
+            title: "The Crooked Copper",
+            type: "location",
+            aliases: [],
+            labels: [],
+            content: "Body",
+            lore: "",
+            hidden: false,
+          };
+        },
+      },
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s-dedup",
+      now: () => clock,
+      onTransferRequested,
+    });
+
+    const directId = `tr_${"4".repeat(32)}`;
+    const directPromise = manager.ingestFromRelay(
+      JSON.stringify({
+        requestId: "req-shared-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: directId,
+        relayTransferToken: "a".repeat(64),
+        byteLength: png.byteLength,
+        mimeType: "image/png",
+      }),
+      () => true,
+      {
+        relayUrl: "https://relay.example",
+        fetch: async () => new Response(png, { status: 200 }),
+        onTransferReady,
+      },
+    );
+    await noteStarted;
+
+    const handoffPromise = manager.request(
+      JSON.stringify({
+        requestId: "req-shared-1",
+        entityId: "crooked-copper",
+        intent: "add",
+      }),
+      () => true,
+    );
+    const conflictPromise = manager.request(
+      JSON.stringify({
+        requestId: "req-shared-1",
+        entityId: "crooked-copper",
+        intent: "replace",
+        targetImageId: "img_1",
+      }),
+      () => true,
+    );
+    releaseReadNote();
+
+    const [directReply, handoffReply, conflictReply] = await Promise.all([
+      directPromise,
+      handoffPromise,
+      conflictPromise,
+    ]);
+    expect(JSON.parse(directReply)).toMatchObject({
+      status: "ready",
+      transferId: directId,
+    });
+    expect(JSON.parse(handoffReply)).toEqual(JSON.parse(directReply));
+    expect(JSON.parse(conflictReply).status).toBe("conflict");
+    expect(onTransferRequested).not.toHaveBeenCalled();
+    expect(onTransferReady).toHaveBeenCalledTimes(1);
+    expect(store.listActive(clock, { sessionKey: "s-dedup" })).toHaveLength(1);
+
+    // Store-level guard prevents create() or adopt() from overwriting an active requestIndex entry
+    expect(
+      store.create(
+        {
+          sessionKey: "s-dedup",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+          intent: "add",
+          requestId: "req-shared-1",
+          requestPayload: "other",
+        },
+        clock,
+      ),
+    ).toBeNull();
+    expect(
+      store.adopt(
+        {
+          transferId: `tr_${"5".repeat(32)}`,
+          requestId: "req-shared-1",
+          requestPayload: "other",
+          sessionKey: "s-dedup",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+          intent: "add",
+          state: "awaiting_upload",
+          createdAt: clock,
+          expiresAt: clock + IMAGE_TRANSFER_TTL_MS,
+        },
+        clock,
+      ),
+    ).toBeNull();
+    expect(
+      store.findByRequestId("s-dedup", "vault-1", "req-shared-1", clock)?.record
+        .transferId,
+    ).toBe(directId);
+
+    // Reverse ordering: request() starts first, concurrent ingestFromRelay() reuses the handoff reply without fetching bytes
+    let releaseNote2 = () => {};
+    let note2Started = () => {};
+    const note2Gate = new Promise<void>((r) => {
+      releaseNote2 = r;
+    });
+    const note2Ready = new Promise<void>((r) => {
+      note2Started = r;
+    });
+    const fetchSpy2 = vi.fn(async () => new Response(png, { status: 200 }));
+    const manager2 = new ImageTransfers({
+      store,
+      source: {
+        activeVaultId: () => "vault-1",
+        readNote: async (id) => {
+          note2Started();
+          await note2Gate;
+          return {
+            id,
+            title: "The Crooked Copper",
+            type: "location",
+            aliases: [],
+            labels: [],
+            content: "Body",
+            lore: "",
+            hidden: false,
+          };
+        },
+      },
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s-dedup-2",
+      now: () => clock,
+      onTransferRequested,
+    });
+    const handoffFirst = manager2.request(
+      JSON.stringify({
+        requestId: "req-shared-2",
+        entityId: "crooked-copper",
+        intent: "add",
+      }),
+      () => true,
+    );
+    await note2Ready;
+    const directSecond = manager2.ingestFromRelay(
+      JSON.stringify({
+        requestId: "req-shared-2",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: `tr_${"6".repeat(32)}`,
+        relayTransferToken: "c".repeat(64),
+        byteLength: png.byteLength,
+        mimeType: "image/png",
+      }),
+      () => true,
+      { relayUrl: "https://relay.example", fetch: fetchSpy2 },
+    );
+    releaseNote2();
+    const [hReply, dReply] = await Promise.all([handoffFirst, directSecond]);
+    expect(JSON.parse(hReply).status).toBe("saved");
+    expect(JSON.parse(dReply)).toEqual(JSON.parse(hReply));
+    expect(fetchSpy2).not.toHaveBeenCalled();
+    expect(store.listActive(clock, { sessionKey: "s-dedup-2" })).toHaveLength(
+      1,
+    );
+  });
 });

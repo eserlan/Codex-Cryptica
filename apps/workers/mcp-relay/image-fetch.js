@@ -157,10 +157,40 @@ function isKnownUnsupportedFormat(bytes) {
   );
 }
 
-async function readStreamChunks(reader) {
+function createTimeoutSignal(timeoutMs, externalSignal) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      typeof DOMException === "function"
+        ? new DOMException("Timed out", "TimeoutError")
+        : Object.assign(new Error("Timed out"), { name: "TimeoutError" }),
+    );
+  }, timeoutMs);
+  const onAbort = () => controller.abort(externalSignal.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener("abort", onAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+async function readStreamChunks(reader, signal) {
   const chunks = [];
   let totalBytes = 0;
   while (true) {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => {});
+      return mapStreamError(signal.reason);
+    }
     const { done, value } = await reader.read();
     if (done) break;
     if (!value || value.byteLength === 0) continue;
@@ -199,7 +229,7 @@ function mapStreamError(error) {
   };
 }
 
-async function readBoundedBytes(response) {
+async function readBoundedBytes(response, signal) {
   const declaredLength = response.headers.get("Content-Length");
   if (declaredLength !== null && declaredLength !== "") {
     const parsedLength = Number(declaredLength);
@@ -216,6 +246,7 @@ async function readBoundedBytes(response) {
     }
   }
   if (!response.body) {
+    if (signal?.aborted) return mapStreamError(signal.reason);
     const bytes = new Uint8Array(await response.arrayBuffer());
     return bytes.byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES
       ? {
@@ -227,7 +258,7 @@ async function readBoundedBytes(response) {
   }
   const reader = response.body.getReader();
   try {
-    return await readStreamChunks(reader);
+    return await readStreamChunks(reader, signal);
   } catch (error) {
     await reader.cancel().catch(() => {});
     return mapStreamError(error);
@@ -259,53 +290,73 @@ function classifyFetchedImage(bytes) {
 }
 
 /** Fetches a bounded PNG/JPEG/WebP image from a validated OpenAI file URL. */
-export async function fetchBoundedImage(rawUrl, env = {}, fetchImpl = fetch) {
+export async function fetchBoundedImage(
+  rawUrl,
+  env = {},
+  fetchImpl = fetch,
+  options = {},
+) {
   const validation = validateFileDownloadUrl(rawUrl, env);
   if (!validation.ok) return validation;
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      errorCode: "fetch_failed",
+      message: "Image fetch was cancelled.",
+    };
+  }
 
-  let response;
+  const { signal, cleanup } = createTimeoutSignal(
+    FETCH_TIMEOUT_MS,
+    options.signal,
+  );
   try {
-    response = await fetchImpl(validation.url.href, {
-      method: "GET",
-      redirect: "manual",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: { Accept: "image/png,image/jpeg,image/webp" },
-    });
-  } catch (error) {
-    if (/redirect/i.test(String(error?.message))) {
+    let response;
+    try {
+      response = await fetchImpl(validation.url.href, {
+        method: "GET",
+        redirect: "manual",
+        signal,
+        headers: { Accept: "image/png,image/jpeg,image/webp" },
+      });
+    } catch (error) {
+      if (/redirect/i.test(String(error?.message))) {
+        return {
+          ok: false,
+          errorCode: "redirect_blocked",
+          message: "Redirects are not permitted when downloading chat images.",
+        };
+      }
+      return mapStreamError(error);
+    }
+
+    if (
+      response.type === "opaqueredirect" ||
+      response.redirected === true ||
+      (response.status >= 300 && response.status < 400)
+    ) {
+      await response.body?.cancel?.().catch(() => {});
       return {
         ok: false,
         errorCode: "redirect_blocked",
         message: "Redirects are not permitted when downloading chat images.",
       };
     }
-    return mapStreamError(error);
-  }
 
-  if (
-    response.type === "opaqueredirect" ||
-    response.redirected === true ||
-    (response.status >= 300 && response.status < 400)
-  ) {
-    await response.body?.cancel?.().catch(() => {});
-    return {
-      ok: false,
-      errorCode: "redirect_blocked",
-      message: "Redirects are not permitted when downloading chat images.",
-    };
-  }
+    if (!response.ok) {
+      await response.body?.cancel?.().catch(() => {});
+      return {
+        ok: false,
+        errorCode: "fetch_failed",
+        message: "Could not download the image from ChatGPT.",
+      };
+    }
 
-  if (!response.ok) {
-    await response.body?.cancel?.().catch(() => {});
-    return {
-      ok: false,
-      errorCode: "fetch_failed",
-      message: "Could not download the image from ChatGPT.",
-    };
+    const read = await readBoundedBytes(response, signal);
+    return read.ok ? classifyFetchedImage(read.bytes) : read;
+  } finally {
+    cleanup();
   }
-
-  const read = await readBoundedBytes(response);
-  return read.ok ? classifyFetchedImage(read.bytes) : read;
 }
 
 /** Display-only file name sanitizer: strips control chars, slashes, trims, clamps to 120 chars. */

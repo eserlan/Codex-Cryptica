@@ -922,4 +922,174 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
       fetchSpy.mockRestore();
     }
   });
+
+  it("aborts in-flight upstream fetches, purges staged bytes on consent revocation, and notifies tab on pull timeout", async () => {
+    const stored = new Map();
+    const socketsList = [];
+    const relay = new Relay(
+      {
+        storage: {
+          get: async (key) => stored.get(key),
+          put: async (key, value) => void stored.set(key, value),
+          deleteAll: async () => stored.clear(),
+          setAlarm: vi.fn(),
+          deleteAlarm: vi.fn(),
+        },
+        getWebSockets: () => socketsList,
+        acceptWebSocket: (ws) => socketsList.push(ws),
+      },
+      {
+        ORIGIN: "http://127.0.0.1:8787",
+        IMAGE_FETCH_TEST_ORIGIN: mockOrigin,
+      },
+    );
+
+    await relay.open({ browser: "b-secret", code: "c-secret" });
+    await relay.claim({
+      secret: "c-secret",
+      client: { id: "client-1", name: "ChatGPT", canWrite: true },
+    });
+
+    const sentToTab = [];
+    let onIngest = null;
+    const tab = {
+      readyState: 1,
+      close: vi.fn(),
+      send(raw) {
+        const msg = JSON.parse(raw);
+        sentToTab.push(msg);
+        if (msg.type === "read" && msg.name === "awake") {
+          relay.webSocketMessage(
+            tab,
+            JSON.stringify({
+              id: msg.id,
+              text: JSON.stringify({
+                visible: true,
+                directTransferConsented: true,
+              }),
+            }),
+          );
+        } else if (
+          msg.type === "read" &&
+          msg.name === "ingest_image_transfer"
+        ) {
+          onIngest?.(msg, JSON.parse(msg.value));
+        }
+      },
+    };
+    socketsList.push(tab);
+
+    // 1. Mid-flight consent revocation during upstream fetch aborts fetch and stages zero bytes
+    let upstreamSignal = null;
+    let notifyFetchStarted = null;
+    const fetchStarted = new Promise((resolve) => {
+      notifyFetchStarted = resolve;
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((url, init) => {
+        if (String(url).startsWith(mockOrigin)) {
+          upstreamSignal = init?.signal ?? null;
+          notifyFetchStarted?.();
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () =>
+                reject(
+                  Object.assign(new Error("aborted"), { name: "AbortError" }),
+                ),
+              { once: true },
+            );
+          });
+        }
+        return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+      });
+
+    try {
+      const transferPromise = relay.directTransfer({
+        client: "client-1",
+        command: {
+          requestId: "r-revoke-fetch",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        downloadUrl: `${mockOrigin}/valid.png`,
+      });
+      await fetchStarted;
+      relay.webSocketMessage(
+        tab,
+        JSON.stringify({ type: "revoke_direct_image_transfer" }),
+      );
+      const revokedRes = await transferPromise;
+      expect(upstreamSignal?.aborted).toBe(true);
+      expect(revokedRes.status).toBe(403);
+      expect((await revokedRes.json()).errorCode).toBe("consent_required");
+      expect(relay.stagedTransfers.size).toBe(0);
+      expect(relay.stagedTransferBytes).toBe(0);
+      expect(
+        sentToTab.some(
+          (msg) => msg.type === "read" && msg.name === "ingest_image_transfer",
+        ),
+      ).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    // 2. Consent revocation after staging purges the buffer immediately and returns 403
+    onIngest = () => {
+      expect(relay.stagedTransfers.size).toBe(1);
+      relay.webSocketMessage(
+        tab,
+        JSON.stringify({ type: "revoke_direct_image_transfer" }),
+      );
+    };
+    const revokedStagedRes = await relay.directTransfer({
+      client: "client-1",
+      command: {
+        requestId: "r-revoke-staged",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+      downloadUrl: `${mockOrigin}/valid.png`,
+    });
+    expect(revokedStagedRes.status).toBe(403);
+    expect((await revokedStagedRes.json()).errorCode).toBe("consent_required");
+    expect(relay.stagedTransfers.size).toBe(0);
+    expect(relay.stagedTransferBytes).toBe(0);
+
+    // 3. Pull hold timeout sends cancel_direct_transfer to the tab and purges staged bytes
+    sentToTab.length = 0;
+    let timedOutTransferId = null;
+    vi.useFakeTimers();
+    try {
+      onIngest = (_msg, payload) => {
+        timedOutTransferId = payload.transferId;
+      };
+      const timeoutPromise = relay.directTransfer({
+        client: "client-1",
+        command: {
+          requestId: "r-timeout",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        downloadUrl: `${mockOrigin}/valid.png`,
+      });
+      await vi.waitFor(() => {
+        expect(timedOutTransferId).not.toBeNull();
+      });
+      await vi.advanceTimersByTimeAsync(15_000);
+      const timeoutRes = await timeoutPromise;
+      expect(timeoutRes.status).toBe(503);
+      expect(relay.stagedTransfers.size).toBe(0);
+      expect(
+        sentToTab.some(
+          (msg) =>
+            msg.type === "cancel_direct_transfer" &&
+            msg.transferId === timedOutTransferId,
+        ),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

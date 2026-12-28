@@ -193,10 +193,33 @@ function refusal(session, { client, command }) {
   return session.client.canWrite || READS.has(command.name) ? null : 403;
 }
 
+function abortedDirectResponse(signal, failJson, hasSocket) {
+  if (!signal?.aborted) return null;
+  if (signal.reason === "gone") {
+    return { ok: false, status: 410, hadPage: hasSocket };
+  }
+  if (signal.reason === "consent_revoked") {
+    return {
+      ok: false,
+      response: failJson(
+        403,
+        "consent_required",
+        CONSENT_REQUIRED_MESSAGE,
+        hasSocket,
+      ),
+    };
+  }
+  return {
+    ok: false,
+    response: failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false),
+  };
+}
+
 /** One object per pairing. It stores hashes and expiry, never note text. */
 export class Relay {
   pending = new Map();
   stagedTransfers = new Map();
+  activeDirectTransfers = new Map();
   stagedTransferBytes = 0;
   inFlightDirectFetches = 0;
   constructor(ctx, env = {}) {
@@ -293,6 +316,9 @@ export class Relay {
   /** Makes this the session's only socket and offers it what is waiting. */
   adopt(server, session) {
     // The same tab coming back after a drop we have not noticed yet.
+    for (const [controller, ownerWs] of [...this.activeDirectTransfers]) {
+      if (ownerWs !== server) controller.abort("tab_offline");
+    }
     for (const old of this.ctx.getWebSockets()) this.dismiss(old, "Replaced");
     this.ctx.acceptWebSocket(server);
     this.announce(server, session);
@@ -323,6 +349,9 @@ export class Relay {
   async end(reason) {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    for (const controller of [...this.activeDirectTransfers.keys()]) {
+      controller.abort("gone");
+    }
     this.purgeAllTransfers();
     for (const item of [...this.pending.values()]) this.fail(item, 410);
     this.waker.release?.();
@@ -508,6 +537,42 @@ export class Relay {
     }
   }
 
+  revokeDirectTransfers() {
+    for (const controller of [...this.activeDirectTransfers.keys()]) {
+      controller.abort("consent_revoked");
+    }
+    for (const item of [...this.pending.values()]) {
+      if (item.isDirectProbe) {
+        item.onProbeAck?.({
+          text: JSON.stringify({
+            visible: true,
+            directTransferConsented: false,
+          }),
+        });
+      } else if (item.isDirectTransfer) {
+        item.done(
+          403,
+          JSON.stringify({
+            status: "unavailable",
+            transferState: "failed",
+            errorCode: "consent_required",
+            message: CONSENT_REQUIRED_MESSAGE,
+          }),
+        );
+      }
+    }
+    this.purgeAllTransfers();
+  }
+
+  notifyCancelDirectTransfer(ws, transferId) {
+    if (ws?.readyState !== 1) return;
+    try {
+      ws.send(JSON.stringify({ type: "cancel_direct_transfer", transferId }));
+    } catch {
+      // Best effort: browser enforces a matching deadline locally too.
+    }
+  }
+
   async verifyTransferCredentials(transferId, entry, secret, token) {
     const session = await this.live();
     if (!session) {
@@ -622,7 +687,10 @@ export class Relay {
           resolve({ status, text });
         },
       };
-      const timer = setTimeout(() => this.fail(item, 503), PULL_HOLD_MS);
+      const timer = setTimeout(() => {
+        this.notifyCancelDirectTransfer(ws, transferId);
+        this.fail(item, 503);
+      }, PULL_HOLD_MS);
       this.pending.set(id, item);
       try {
         ws.send(JSON.stringify({ type: "read", id, ...item.command }));
@@ -643,9 +711,11 @@ export class Relay {
   }
 
   async stageAndDispatchDirectTransfer(
-    { ws, command, fetched, fileName },
+    { ws, command, fetched, fileName, signal },
     failJson,
   ) {
+    const abortedBefore = abortedDirectResponse(signal, failJson, !!ws);
+    if (abortedBefore) return abortedBefore;
     if (
       this.stagedTransfers.size >= MAX_STAGED_TRANSFERS_PER_SESSION ||
       this.stagedTransferBytes + fetched.bytes.byteLength >
@@ -665,6 +735,8 @@ export class Relay {
     const transferId = newTransferId();
     const relayTransferToken = newSecret();
     const tokenHash = await sha256Bytes(relayTransferToken);
+    const abortedAfterHash = abortedDirectResponse(signal, failJson, !!ws);
+    if (abortedAfterHash) return abortedAfterHash;
     const byteLength = fetched.bytes.byteLength;
     const timer = setTimeout(
       () => this.purgeTransfer(transferId),
@@ -690,8 +762,20 @@ export class Relay {
     return { ok: true, transferId, byteLength, payloadValue };
   }
 
-  async probeAndFetchDirectImage(initialWs, client, downloadUrl, failJson) {
+  async probeAndFetchDirectImage(
+    initialWs,
+    client,
+    downloadUrl,
+    failJson,
+    signal,
+  ) {
     const probe = await this.probeSocket(initialWs, client);
+    const abortedAfterProbe = abortedDirectResponse(
+      signal,
+      failJson,
+      !!this.socket(),
+    );
+    if (abortedAfterProbe) return abortedAfterProbe;
     if (!probe.ok) {
       if (probe.status === 410) {
         return { ok: false, status: 410, hadPage: true };
@@ -705,13 +789,27 @@ export class Relay {
       };
     }
     if (!(await this.live())) return { ok: false, status: 410, hadPage: true };
+    const abortedAfterLive = abortedDirectResponse(
+      signal,
+      failJson,
+      !!this.socket(),
+    );
+    if (abortedAfterLive) return abortedAfterLive;
     if (!this.socket()) {
       return {
         ok: false,
         response: failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false),
       };
     }
-    const fetched = await fetchBoundedImage(downloadUrl, this.env);
+    const fetched = await fetchBoundedImage(downloadUrl, this.env, fetch, {
+      signal,
+    });
+    const abortedAfterFetch = abortedDirectResponse(
+      signal,
+      failJson,
+      !!this.socket(),
+    );
+    if (abortedAfterFetch) return abortedAfterFetch;
     if (!fetched.ok) {
       return {
         ok: false,
@@ -719,6 +817,94 @@ export class Relay {
       };
     }
     return { ok: true, fetched };
+  }
+
+  unwrapDirectFailure(step, logTelemetry) {
+    if (step.response) return step.response;
+    logTelemetry(step.status, step.hadPage);
+    return empty(step.status);
+  }
+
+  formatDirectOutcome(outcome) {
+    if (outcome.status === 410) return empty(410);
+    if (outcome.status === 503 && outcome.text === null) {
+      return Response.json(
+        {
+          status: "unavailable",
+          transferState: "failed",
+          errorCode: "tab_offline",
+          message: TAB_OFFLINE_MESSAGE,
+        },
+        { status: 503 },
+      );
+    }
+    return new Response(outcome.text, { status: outcome.status });
+  }
+
+  async runAuthorizedDirectTransfer(
+    { initialWs, client, command, downloadUrl, fileName },
+    { failJson, logTelemetry },
+  ) {
+    let inFlightHeld = true;
+    const abortController = new AbortController();
+    this.activeDirectTransfers.set(abortController, initialWs);
+    this.inFlightDirectFetches++;
+    try {
+      const fetchStep = await this.probeAndFetchDirectImage(
+        initialWs,
+        client,
+        downloadUrl,
+        failJson,
+        abortController.signal,
+      );
+      if (!fetchStep.ok)
+        return this.unwrapDirectFailure(fetchStep, logTelemetry);
+
+      const liveSession = await this.live();
+      const liveWs = this.socket();
+      if (!liveSession) {
+        logTelemetry(410, !!liveWs);
+        return empty(410);
+      }
+      const aborted = abortedDirectResponse(
+        abortController.signal,
+        failJson,
+        !!liveWs,
+      );
+      if (aborted) return this.unwrapDirectFailure(aborted, logTelemetry);
+      if (!liveWs) {
+        return failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false);
+      }
+
+      const staged = await this.stageAndDispatchDirectTransfer(
+        {
+          ws: liveWs,
+          command,
+          fetched: fetchStep.fetched,
+          fileName,
+          signal: abortController.signal,
+        },
+        failJson,
+      );
+      fetchStep.fetched = null;
+      if (!staged.ok) return this.unwrapDirectFailure(staged, logTelemetry);
+
+      this.inFlightDirectFetches--;
+      inFlightHeld = false;
+      this.activeDirectTransfers.delete(abortController);
+
+      const outcome = await this.sendDirectTransfer(
+        liveWs,
+        client,
+        staged.transferId,
+        staged.payloadValue,
+      );
+      logTelemetry(outcome.status, true, staged.byteLength);
+      return this.formatDirectOutcome(outcome);
+    } finally {
+      this.activeDirectTransfers.delete(abortController);
+      if (inFlightHeld) this.inFlightDirectFetches--;
+    }
   }
 
   async directTransfer({ client, command, downloadUrl, fileName }) {
@@ -765,65 +951,10 @@ export class Relay {
       return failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false);
     }
 
-    let inFlightHeld = true;
-    this.inFlightDirectFetches++;
-    try {
-      const fetchStep = await this.probeAndFetchDirectImage(
-        initialWs,
-        client,
-        downloadUrl,
-        failJson,
-      );
-      downloadUrl = "";
-      if (!fetchStep.ok) {
-        if (fetchStep.response) return fetchStep.response;
-        logTelemetry(fetchStep.status, fetchStep.hadPage);
-        return empty(fetchStep.status);
-      }
-
-      const liveSession = await this.live();
-      const liveWs = this.socket();
-      if (!liveSession) {
-        logTelemetry(410, !!liveWs);
-        return empty(410);
-      }
-      if (!liveWs) {
-        return failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false);
-      }
-
-      const staged = await this.stageAndDispatchDirectTransfer(
-        { ws: liveWs, command, fetched: fetchStep.fetched, fileName },
-        failJson,
-      );
-      fetchStep.fetched = null;
-      if (!staged.ok) return staged.response;
-
-      this.inFlightDirectFetches--;
-      inFlightHeld = false;
-
-      const outcome = await this.sendDirectTransfer(
-        liveWs,
-        client,
-        staged.transferId,
-        staged.payloadValue,
-      );
-      logTelemetry(outcome.status, true, staged.byteLength);
-      if (outcome.status === 410) return empty(410);
-      if (outcome.status === 503 && outcome.text === null) {
-        return Response.json(
-          {
-            status: "unavailable",
-            transferState: "failed",
-            errorCode: "tab_offline",
-            message: TAB_OFFLINE_MESSAGE,
-          },
-          { status: 503 },
-        );
-      }
-      return new Response(outcome.text, { status: outcome.status });
-    } finally {
-      if (inFlightHeld) this.inFlightDirectFetches--;
-    }
+    return this.runAuthorizedDirectTransfer(
+      { initialWs, client, command, downloadUrl, fileName },
+      { failJson, logTelemetry },
+    );
   }
 
   /** Sends a read, or asks whether the tab is awake before a write. */
@@ -871,6 +1002,10 @@ export class Relay {
     } catch {
       return;
     }
+    if (message?.type === "revoke_direct_image_transfer") {
+      if (this.socket() === ws) this.revokeDirectTransfers();
+      return;
+    }
     const item = this.pending.get(message?.id);
     if (item?.ws === ws) this.handlePendingReply(item, message);
   }
@@ -882,6 +1017,9 @@ export class Relay {
   }
   /** Reads and unsent writes wait for the next socket. */
   release(ws) {
+    for (const [controller, ownerWs] of [...this.activeDirectTransfers]) {
+      if (ownerWs === ws) controller.abort("tab_offline");
+    }
     for (const item of [...this.pending.values()]) {
       if (item.ws !== ws) continue;
       if (item.sent || item.isDirectProbe || item.isDirectTransfer)

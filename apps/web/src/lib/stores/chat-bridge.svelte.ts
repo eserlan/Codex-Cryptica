@@ -62,7 +62,13 @@ import {
 
 type Bridge = Pick<
   ChatBridgeConnection,
-  "state" | "start" | "resume" | "reconnect" | "disconnect" | "checkVault"
+  | "state"
+  | "start"
+  | "resume"
+  | "reconnect"
+  | "disconnect"
+  | "checkVault"
+  | "revokeDirectImageTransfer"
 >;
 
 export interface ChatBridgeStoreDependencies {
@@ -454,6 +460,8 @@ export class ChatBridgeStore {
       );
     } else {
       this.deps.deviceStorage.removeItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY);
+      this.bridge.revokeDirectImageTransfer();
+      this.syncPendingTransfers();
     }
   }
 
@@ -726,6 +734,7 @@ export class ChatBridgeStore {
   }
 
   private handleTransferReady(transfer: TransferSessionRecord): void {
+    if (!this.directImageTransfer) return;
     this.syncPendingTransfers();
     const target = transfer.entityTitle || transfer.entityId;
     this.deps.notify(`Image received from ChatGPT for ${target}.`, "success");

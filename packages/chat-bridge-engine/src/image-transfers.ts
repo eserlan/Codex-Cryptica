@@ -16,7 +16,6 @@ import {
   type RelayImageTransferPayload,
 } from "schema";
 import { isGrantCurrent } from "./answer";
-import { Receipts } from "./edits";
 import {
   computeSha256Hex,
   validateImageIntakeBytes,
@@ -225,12 +224,45 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     return `${sessionKey}\0${vaultId}\0${requestId}`;
   }
 
+  private hasActiveRequestConflict(
+    sessionKey: string,
+    vaultId: string,
+    requestId: string | undefined,
+    transferId: string,
+    now: number,
+  ): boolean {
+    if (!requestId) return false;
+    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const indexed = this.requestIndex.get(key);
+    if (!indexed || now >= indexed.expiresAt) return false;
+    if (indexed.transferId === transferId) return false;
+    const entry = this.entries.get(indexed.transferId);
+    if (!entry) return isActiveState(indexed.snapshot.state);
+    if (this.expireIfNeeded(entry, now)) {
+      this.onChange?.();
+      return false;
+    }
+    return isActiveState(entry.state);
+  }
+
   private indexRequest(
     requestId: string | undefined,
     requestPayload: string | undefined,
     record: TransferSessionRecord,
+    now: number,
   ): void {
     if (!requestId) return;
+    if (
+      this.hasActiveRequestConflict(
+        record.sessionKey,
+        record.vaultId,
+        requestId,
+        record.transferId,
+        now,
+      )
+    ) {
+      return;
+    }
     const key = this.requestKey(record.sessionKey, record.vaultId, requestId);
     this.requestIndex.set(key, {
       transferId: record.transferId,
@@ -288,6 +320,13 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         binding.vaultId,
         binding.requestId,
         now,
+      ) ||
+      this.hasActiveRequestConflict(
+        binding.sessionKey,
+        binding.vaultId,
+        binding.requestId,
+        "",
+        now,
       )
     ) {
       return null;
@@ -301,7 +340,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       createdAt: now,
       expiresAt: now + this.ttlMs,
     });
-    this.indexRequest(binding.requestId, binding.requestPayload, record);
+    this.indexRequest(binding.requestId, binding.requestPayload, record, now);
     return record;
   }
 
@@ -319,6 +358,13 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         record.vaultId,
         record.requestId,
         now,
+      ) ||
+      this.hasActiveRequestConflict(
+        record.sessionKey,
+        record.vaultId,
+        record.requestId,
+        record.transferId,
+        now,
       )
     ) {
       return null;
@@ -326,7 +372,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     const existing = this.entries.get(record.transferId);
     if (existing) {
       const current = toRecord(existing);
-      this.indexRequest(record.requestId, record.requestPayload, current);
+      this.indexRequest(record.requestId, record.requestPayload, current, now);
       return current;
     }
     if (now >= record.expiresAt || !this.hasSessionSlot(record.sessionKey)) {
@@ -339,7 +385,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       createdAt: record.createdAt,
       expiresAt: record.expiresAt,
     });
-    this.indexRequest(record.requestId, record.requestPayload, inserted);
+    this.indexRequest(record.requestId, record.requestPayload, inserted, now);
     return inserted;
   }
 
@@ -736,6 +782,8 @@ export async function submitTransferBytes(
   bytes: Uint8Array,
   options?: {
     now?: number | (() => number);
+    signal?: AbortSignal;
+    canCommit?: () => boolean;
     verifyPrepared?: (
       bytes: Uint8Array,
       meta: ValidatedImageMeta,
@@ -743,10 +791,20 @@ export async function submitTransferBytes(
   },
 ): Promise<SubmitTransferBytesResult> {
   const readNow = toClockReader(options?.now);
+  const isCancelled = () =>
+    Boolean(options?.signal?.aborted) ||
+    (options?.canCommit ? !options.canCommit() : false);
+  const cancelledResult = (): SubmitTransferBytesResult => ({
+    ok: false,
+    errorCode: "unavailable",
+    message: "This image transfer was cancelled or timed out.",
+  });
+  if (isCancelled()) return cancelledResult();
   const blocked = beginTransferValidation(store, transferId, readNow());
   if (blocked) return blocked;
 
   const validated = await validateImageIntakeBytes(bytes);
+  if (isCancelled()) return cancelledResult();
   if (!validated.ok) {
     return failOrExpire(
       store,
@@ -760,6 +818,7 @@ export async function submitTransferBytes(
   const prepared = options?.verifyPrepared
     ? await options.verifyPrepared(bytes, validated)
     : undefined;
+  if (isCancelled()) return cancelledResult();
   if (prepared && !prepared.ok) {
     return failOrExpire(
       store,
@@ -771,6 +830,7 @@ export async function submitTransferBytes(
   }
 
   const staged = await resolveStagedPayload(bytes, validated, prepared);
+  if (isCancelled()) return cancelledResult();
   if (!staged.ok) {
     return failOrExpire(
       store,
@@ -781,6 +841,7 @@ export async function submitTransferBytes(
     );
   }
 
+  if (isCancelled()) return cancelledResult();
   const ready = store.markReady(
     transferId,
     staged.asset,
@@ -887,11 +948,23 @@ export interface ImageTransfersDependencies {
   onTransferRequested?: (transfer: TransferSessionRecord) => void;
 }
 
-const MAX_READY_RECEIPTS = 32;
+const MAX_TRANSFER_RECEIPTS = 32;
+// Slightly below the relay's PULL_HOLD_MS (15s) so local timeout wins cleanly.
+const DIRECT_TRANSFER_INGEST_TIMEOUT_MS = 14_500;
+
+interface TransferReceipt {
+  payload: string;
+  result: Promise<string>;
+  expiresAt: number;
+  settled: boolean;
+}
 
 export interface RelayIngestDependencies {
   relayUrl: string;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  isConsentAllowed?: () => boolean;
   verifyPreparedImage?: (
     bytes: Uint8Array,
     meta: ValidatedImageMeta,
@@ -907,12 +980,48 @@ type RelayByteFetchResult =
       message: string;
     };
 
+function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+): Promise<{ aborted: false; value: T } | { aborted: true }> {
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.resolve({ aborted: true });
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      promise.catch(() => undefined);
+      resolve({ aborted: true });
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve({ aborted: false, value });
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function readBoundedRelayStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal?: AbortSignal,
 ): Promise<RelayByteFetchResult> {
   const chunks: Uint8Array[] = [];
   let totalBytes = 0;
   while (true) {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => undefined);
+      return {
+        ok: false,
+        errorCode: "unavailable",
+        message: "Direct image download was cancelled or timed out.",
+      };
+    }
     const { done, value } = await reader.read();
     if (done) break;
     if (!value || value.byteLength === 0) continue;
@@ -942,8 +1051,16 @@ async function fetchRelayTransferBytes(options: {
   transferId: string;
   sessionKey: string;
   relayTransferToken: string;
+  signal?: AbortSignal;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }): Promise<RelayByteFetchResult> {
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      errorCode: "unavailable",
+      message: "Direct image download was cancelled or timed out.",
+    };
+  }
   const send = options.fetch ?? ((url, init) => fetch(url, init));
   const url = `${options.relayUrl.replace(/\/+$/, "")}/transfer/${options.transferId}`;
   let response: Response;
@@ -957,6 +1074,7 @@ async function fetchRelayTransferBytes(options: {
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
+      signal: options.signal,
     });
   } catch {
     return {
@@ -985,6 +1103,13 @@ async function fetchRelayTransferBytes(options: {
     }
   }
   if (!response.body) {
+    if (options.signal?.aborted) {
+      return {
+        ok: false,
+        errorCode: "unavailable",
+        message: "Direct image download was cancelled or timed out.",
+      };
+    }
     const bytes = new Uint8Array(await response.arrayBuffer());
     return bytes.byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES
       ? {
@@ -996,7 +1121,7 @@ async function fetchRelayTransferBytes(options: {
   }
   const reader = response.body.getReader();
   try {
-    return await readBoundedRelayStream(reader);
+    return await readBoundedRelayStream(reader, options.signal);
   } catch {
     await reader.cancel().catch(() => undefined);
     return {
@@ -1009,11 +1134,7 @@ async function fetchRelayTransferBytes(options: {
 
 /** Coordinates `request_image_transfer`, `ingest_image_transfer`, and `get_image_transfer_status` for one paired share. */
 export class ImageTransfers {
-  private readonly receipts = new Receipts();
-  private readonly readyReceipts = new Map<
-    string,
-    { payload: string; result: Promise<string>; expiresAt: number }
-  >();
+  private readonly transferReceipts = new Map<string, TransferReceipt>();
   private readonly now: () => number;
 
   constructor(private readonly deps: ImageTransfersDependencies) {
@@ -1038,39 +1159,19 @@ export class ImageTransfers {
       );
     }
     const canonical = sortedJson(parsed);
-    const known = this.receipts.find(parsed.requestId, canonical);
-    if (known) return known;
-
-    const persisted = this.deps.store.findByRequestId?.(
-      this.deps.sessionKey,
-      this.deps.grant.vaultId,
-      parsed.requestId,
-      this.now(),
-    );
-    if (persisted) {
-      if (
-        persisted.requestPayload !== undefined &&
-        persisted.requestPayload !== canonical
-      ) {
-        return statusReply(
-          "conflict",
-          "That requestId was used before with different arguments.",
-        );
-      }
-      const reply = formatOpenedTransferReply(
-        persisted.record,
-        this.deps.appOrigin,
-      );
-      return this.receipts.add(
-        parsed.requestId,
-        canonical,
-        Promise.resolve(reply),
-      );
-    }
-
-    return this.receipts.add(
+    const now = this.now();
+    const known = this.lookupSharedReceipt(
       parsed.requestId,
       canonical,
+      "handoff",
+      now,
+    );
+    if (known) return known;
+
+    return this.recordTransferReceipt(
+      parsed.requestId,
+      canonical,
+      now + IMAGE_TRANSFER_TTL_MS,
       this.openSession(parsed, canonical, current).catch(() =>
         statusReply(
           "unavailable",
@@ -1101,6 +1202,13 @@ export class ImageTransfers {
     current: () => boolean,
     deps: RelayIngestDependencies,
   ): Promise<string> {
+    if (deps.isConsentAllowed && !deps.isConsentAllowed()) {
+      return failedIngestReply(
+        "unavailable",
+        "consent_required",
+        CONSENT_REQUIRED_MESSAGE,
+      );
+    }
     if (
       !current() ||
       !isGrantCurrent(this.deps.grant, this.deps.source, this.now())
@@ -1123,7 +1231,12 @@ export class ImageTransfers {
     const canonical = sortedJson(baseRequest);
     const now = this.now();
 
-    const replay = this.lookupIngestReplay(parsed.requestId, canonical, now);
+    const replay = this.lookupSharedReceipt(
+      parsed.requestId,
+      canonical,
+      "direct",
+      now,
+    );
     if (replay) return replay;
 
     const result = this.performRelayIngest(
@@ -1139,7 +1252,7 @@ export class ImageTransfers {
         "Nothing was changed. Could not ingest image from relay.",
       ),
     );
-    return this.recordReadyReceipt(
+    return this.recordTransferReceipt(
       parsed.requestId,
       canonical,
       now + IMAGE_TRANSFER_TTL_MS,
@@ -1147,16 +1260,17 @@ export class ImageTransfers {
     );
   }
 
-  private lookupIngestReplay(
+  private lookupSharedReceipt(
     requestId: string,
     canonical: string,
+    callerKind: "handoff" | "direct",
     now: number,
   ): Promise<string> | null {
-    this.pruneReadyReceipts(now);
-    const knownReady = this.readyReceipts.get(requestId);
-    if (knownReady) {
-      return knownReady.payload === canonical
-        ? knownReady.result
+    this.pruneTransferReceipts(now);
+    const known = this.transferReceipts.get(requestId);
+    if (known) {
+      return known.payload === canonical
+        ? known.result
         : Promise.resolve(
             statusReply(
               "conflict",
@@ -1164,8 +1278,6 @@ export class ImageTransfers {
             ),
           );
     }
-    const knownPathB = this.receipts.find(requestId, canonical);
-    if (knownPathB) return Promise.resolve(knownPathB);
 
     const persisted = this.deps.store.findByRequestId?.(
       this.deps.sessionKey,
@@ -1191,7 +1303,19 @@ export class ImageTransfers {
       persisted.record.asset
     ) {
       const reply = formatReadyTransferReply(persisted.record);
-      return this.recordReadyReceipt(
+      return this.recordTransferReceipt(
+        requestId,
+        canonical,
+        persisted.record.expiresAt,
+        Promise.resolve(reply),
+      );
+    }
+    if (callerKind === "handoff" || isActiveState(persisted.record.state)) {
+      const reply = formatOpenedTransferReply(
+        persisted.record,
+        this.deps.appOrigin,
+      );
+      return this.recordTransferReceipt(
         requestId,
         canonical,
         persisted.record.expiresAt,
@@ -1201,82 +1325,220 @@ export class ImageTransfers {
     return null;
   }
 
-  private pruneReadyReceipts(now: number): void {
-    for (const [key, item] of this.readyReceipts) {
-      if (now >= item.expiresAt) this.readyReceipts.delete(key);
+  private pruneTransferReceipts(now: number): void {
+    for (const [key, item] of this.transferReceipts) {
+      if (item.settled && now >= item.expiresAt) {
+        this.transferReceipts.delete(key);
+      }
     }
   }
 
-  private recordReadyReceipt(
+  private evictOldestSettledReceipt(): void {
+    for (const [key, item] of this.transferReceipts) {
+      if (item.settled) {
+        this.transferReceipts.delete(key);
+        return;
+      }
+    }
+  }
+
+  private recordTransferReceipt(
     requestId: string,
     payload: string,
     expiresAt: number,
     result: Promise<string>,
   ): Promise<string> {
-    this.pruneReadyReceipts(this.now());
-    while (this.readyReceipts.size >= MAX_READY_RECEIPTS) {
-      const oldest = this.readyReceipts.keys().next().value;
-      if (!oldest) break;
-      this.readyReceipts.delete(oldest);
+    this.pruneTransferReceipts(this.now());
+    while (this.transferReceipts.size >= MAX_TRANSFER_RECEIPTS) {
+      const before = this.transferReceipts.size;
+      this.evictOldestSettledReceipt();
+      if (this.transferReceipts.size === before) break;
     }
-    this.readyReceipts.set(requestId, { payload, result, expiresAt });
-    void result.then((answer) => {
-      let ok: boolean;
-      try {
-        ok = JSON.parse(answer)?.status === "ready";
-      } catch {
-        ok = false;
-      }
-      if (!ok && this.readyReceipts.get(requestId)?.result === result) {
-        this.readyReceipts.delete(requestId);
-      }
-    });
+    const entry: TransferReceipt = {
+      payload,
+      result,
+      expiresAt,
+      settled: false,
+    };
+    this.transferReceipts.set(requestId, entry);
+    void result.then(
+      (answer) => {
+        entry.settled = true;
+        let accepted: boolean;
+        try {
+          const status = JSON.parse(answer)?.status;
+          accepted = status === "saved" || status === "ready";
+        } catch {
+          accepted = false;
+        }
+        if (!accepted && this.transferReceipts.get(requestId) === entry) {
+          this.transferReceipts.delete(requestId);
+        }
+      },
+      () => {
+        entry.settled = true;
+        if (this.transferReceipts.get(requestId) === entry) {
+          this.transferReceipts.delete(requestId);
+        }
+      },
+    );
     return result;
   }
 
-  private async performRelayIngest(
+  private formatAbortIngestReply(
+    reason: "consent_required" | "timeout" | "cancelled" | null,
+    transferId?: string,
+  ): string {
+    if (reason === "consent_required") {
+      return failedIngestReply(
+        "unavailable",
+        "consent_required",
+        CONSENT_REQUIRED_MESSAGE,
+        transferId,
+      );
+    }
+    if (reason === "timeout") {
+      return failedIngestReply(
+        "unavailable",
+        "fetch_timeout",
+        "Timed out while downloading or validating the image from the relay.",
+        transferId,
+      );
+    }
+    return failedIngestReply(
+      "unavailable",
+      "unavailable",
+      "Nothing was changed. The direct image transfer was cancelled.",
+      transferId,
+    );
+  }
+
+  private createIngestGuard(
+    current: () => boolean,
+    deps: RelayIngestDependencies,
+  ) {
+    const controller = new AbortController();
+    let adoptedTransferId: string | undefined;
+    let abortReason: "consent_required" | "timeout" | "cancelled" | null = null;
+
+    const cancelAdopted = () => {
+      if (adoptedTransferId) {
+        this.deps.store.cancel(adoptedTransferId, this.now());
+      }
+    };
+    const abortWith = (
+      reason: "consent_required" | "timeout" | "cancelled",
+    ) => {
+      if (abortReason !== null) return;
+      abortReason = reason;
+      controller.abort(reason);
+      cancelAdopted();
+    };
+    const checkAllowed = (): boolean => {
+      if (controller.signal.aborted) return false;
+      if (deps.isConsentAllowed && !deps.isConsentAllowed()) {
+        abortWith("consent_required");
+        return false;
+      }
+      if (
+        !current() ||
+        !isGrantCurrent(this.deps.grant, this.deps.source, this.now())
+      ) {
+        abortWith("cancelled");
+        return false;
+      }
+      return true;
+    };
+    const onExternalAbort = () => {
+      const reason = deps.signal?.reason;
+      abortWith(
+        reason === "consent_revoked"
+          ? "consent_required"
+          : reason === "timeout"
+            ? "timeout"
+            : "cancelled",
+      );
+    };
+    if (deps.signal?.aborted) onExternalAbort();
+    else
+      deps.signal?.addEventListener("abort", onExternalAbort, { once: true });
+
+    const deadline = setTimeout(
+      () => abortWith("timeout"),
+      deps.timeoutMs ?? DIRECT_TRANSFER_INGEST_TIMEOUT_MS,
+    );
+    return {
+      signal: controller.signal,
+      checkAllowed,
+      cancelAdopted,
+      setAdopted: (id: string) => {
+        adoptedTransferId = id;
+      },
+      abortReply: () =>
+        this.formatAbortIngestReply(abortReason, adoptedTransferId),
+      dispose: () => {
+        clearTimeout(deadline);
+        deps.signal?.removeEventListener("abort", onExternalAbort);
+      },
+    };
+  }
+
+  private async pullAndAdoptDirectTransfer(
     parsed: RelayImageTransferPayload,
     baseRequest: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
     canonical: string,
-    current: () => boolean,
     deps: RelayIngestDependencies,
-  ): Promise<string> {
-    const note = await this.deps.source.readNote(parsed.entityId);
-    let now = this.now();
-    if (!current() || !isGrantCurrent(this.deps.grant, this.deps.source, now)) {
-      return failedIngestReply(
-        "unavailable",
-        "unavailable",
-        "Nothing was changed. The vault share is not active.",
-      );
+    guard: ReturnType<ImageTransfers["createIngestGuard"]>,
+  ): Promise<
+    | { ok: true; transferId: string; bytes: Uint8Array }
+    | { ok: false; reply: string }
+  > {
+    const noteStep = await raceWithAbort(
+      this.deps.source.readNote(parsed.entityId),
+      guard.signal,
+    );
+    if (noteStep.aborted || !guard.checkAllowed()) {
+      return { ok: false, reply: guard.abortReply() };
     }
+    const note = noteStep.value;
     if (!note || note.id !== parsed.entityId) {
-      return failedIngestReply(
-        "invalid",
-        "invalid",
-        "Nothing was changed. No entity with that ID exists in the active vault.",
-      );
+      return {
+        ok: false,
+        reply: failedIngestReply(
+          "invalid",
+          "invalid",
+          "Nothing was changed. No entity with that ID exists in the active vault.",
+        ),
+      };
     }
 
-    const pulled = await fetchRelayTransferBytes({
-      relayUrl: deps.relayUrl,
-      transferId: parsed.transferId,
-      sessionKey: this.deps.sessionKey,
-      relayTransferToken: parsed.relayTransferToken,
-      fetch: deps.fetch,
-    });
-    now = this.now();
-    if (!current() || !isGrantCurrent(this.deps.grant, this.deps.source, now)) {
-      return failedIngestReply(
-        "unavailable",
-        "unavailable",
-        "Nothing was changed. The vault share is not active.",
-      );
+    const pulledStep = await raceWithAbort(
+      fetchRelayTransferBytes({
+        relayUrl: deps.relayUrl,
+        transferId: parsed.transferId,
+        sessionKey: this.deps.sessionKey,
+        relayTransferToken: parsed.relayTransferToken,
+        signal: guard.signal,
+        fetch: deps.fetch,
+      }),
+      guard.signal,
+    );
+    if (pulledStep.aborted || !guard.checkAllowed()) {
+      return { ok: false, reply: guard.abortReply() };
     }
+    const pulled = pulledStep.value;
     if (!pulled.ok) {
-      return failedIngestReply("unavailable", pulled.errorCode, pulled.message);
+      return {
+        ok: false,
+        reply: failedIngestReply(
+          "unavailable",
+          pulled.errorCode,
+          pulled.message,
+        ),
+      };
     }
 
+    const now = this.now();
     const adopted = this.deps.store.adopt(
       {
         transferId: parsed.transferId,
@@ -1290,33 +1552,68 @@ export class ImageTransfers {
       now,
     );
     if (!adopted) {
-      return failedIngestReply(
-        "unavailable",
-        "unavailable",
-        "Nothing was changed. Too many pending image transfers are already open.",
-      );
+      return {
+        ok: false,
+        reply: failedIngestReply(
+          "unavailable",
+          "unavailable",
+          "Nothing was changed. Too many pending image transfers are already open.",
+        ),
+      };
     }
+    guard.setAdopted(adopted.transferId);
+    return { ok: true, transferId: adopted.transferId, bytes: pulled.bytes };
+  }
 
-    const submitted = await submitTransferBytes(
-      this.deps.store,
-      adopted.transferId,
-      pulled.bytes,
-      {
-        now: this.now,
-        verifyPrepared: deps.verifyPreparedImage,
-      },
-    );
-    if (!submitted.ok) {
-      return failedIngestReply(
-        "failed",
-        submitted.errorCode,
-        submitted.message,
-        adopted.transferId,
+  private async performRelayIngest(
+    parsed: RelayImageTransferPayload,
+    baseRequest: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
+    canonical: string,
+    current: () => boolean,
+    deps: RelayIngestDependencies,
+  ): Promise<string> {
+    const guard = this.createIngestGuard(current, deps);
+    try {
+      if (!guard.checkAllowed()) return guard.abortReply();
+      const pulled = await this.pullAndAdoptDirectTransfer(
+        parsed,
+        baseRequest,
+        canonical,
+        deps,
+        guard,
       );
+      if (!pulled.ok) return pulled.reply;
+      if (!guard.checkAllowed()) {
+        guard.cancelAdopted();
+        return guard.abortReply();
+      }
+      const submittedStep = await raceWithAbort(
+        submitTransferBytes(this.deps.store, pulled.transferId, pulled.bytes, {
+          now: this.now,
+          signal: guard.signal,
+          canCommit: guard.checkAllowed,
+          verifyPrepared: deps.verifyPreparedImage,
+        }),
+        guard.signal,
+      );
+      if (submittedStep.aborted || !guard.checkAllowed()) {
+        guard.cancelAdopted();
+        return guard.abortReply();
+      }
+      const submitted = submittedStep.value;
+      if (!submitted.ok) {
+        return failedIngestReply(
+          "failed",
+          submitted.errorCode,
+          submitted.message,
+          pulled.transferId,
+        );
+      }
+      deps.onTransferReady?.(submitted.record);
+      return formatReadyTransferReply(submitted.record);
+    } finally {
+      guard.dispose();
     }
-
-    deps.onTransferReady?.(submitted.record);
-    return formatReadyTransferReply(submitted.record);
   }
 
   private async openSession(
@@ -1393,6 +1690,9 @@ function toBaseRequest(
     ...(parsed.labelHint !== undefined ? { labelHint: parsed.labelHint } : {}),
   };
 }
+
+const CONSENT_REQUIRED_MESSAGE =
+  "Direct ChatGPT image transfer is turned off in Codex Cryptica. Enable it in Settings -> AI, or use browser-local handoff without file.";
 
 function failedIngestReply(
   status: string,

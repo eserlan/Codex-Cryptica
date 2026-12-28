@@ -89,6 +89,7 @@ function setup({
     checkVault: vi.fn(),
     resume: vi.fn(),
     reconnect: vi.fn(),
+    revokeDirectImageTransfer: vi.fn(),
   };
   const store = new ChatBridgeStore({
     source: {
@@ -773,6 +774,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
           reconnect: vi.fn(),
           disconnect: vi.fn(),
           checkVault: vi.fn(),
+          revokeDirectImageTransfer: vi.fn(),
         };
       },
       onVaultOpening: (listener) => {
@@ -871,6 +873,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         reconnect: vi.fn(),
         disconnect: vi.fn(),
         checkVault: vi.fn(),
+        revokeDirectImageTransfer: vi.fn(),
       }),
       onVaultOpening: () => () => {},
       onWake: () => () => {},
@@ -955,6 +958,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
           reconnect: vi.fn(),
           disconnect: vi.fn(),
           checkVault: vi.fn(),
+          revokeDirectImageTransfer: vi.fn(),
         };
       },
       onVaultOpening: () => () => {},
@@ -1055,7 +1059,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
 
   it("persists direct ChatGPT image consent (off by default) and forwards visibility & consent to the bridge", () => {
     const deviceStorage = memory();
-    const { store, commits } = setup({ deviceStorage });
+    const { store, bridge, commits, notify } = setup({ deviceStorage });
     expect(store.directImageTransfer).toBe(false);
     expect(commits.allowDirectImageTransfer).toBeTypeOf("function");
     expect((commits.allowDirectImageTransfer as () => boolean)()).toBe(false);
@@ -1064,9 +1068,25 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     expect(store.directImageTransfer).toBe(true);
     expect(deviceStorage.getItem(DIRECT_IMAGE_CHOICE)).toBe("on");
     expect((commits.allowDirectImageTransfer as () => boolean)()).toBe(true);
+    expect(bridge.revokeDirectImageTransfer).not.toHaveBeenCalled();
 
     store.setDirectImageTransfer(false);
     expect(deviceStorage.getItem(DIRECT_IMAGE_CHOICE)).toBeNull();
+    expect(bridge.revokeDirectImageTransfer).toHaveBeenCalledTimes(1);
+
+    commits.onTransferReady?.({
+      transferId: "tr_late",
+      sessionKey: "k",
+      vaultId: "a",
+      entityId: "crooked-copper",
+      entityTitle: "The Crooked Copper",
+      intent: "add",
+      state: "ready",
+      createdAt: 0,
+      expiresAt: 1000,
+      hasStagedBytes: true,
+    });
+    expect(notify).not.toHaveBeenCalled();
 
     const restored = setup({
       deviceStorage: memory({ [DIRECT_IMAGE_CHOICE]: "on" }),
