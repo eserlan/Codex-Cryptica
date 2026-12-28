@@ -1,4 +1,20 @@
 import { fetchBoundedImage } from "./image-fetch.js";
+import {
+  byteLengthBucket,
+  bytesToBase64,
+  EXPORT_UPLOAD_HOLD_MS,
+  hashesMatch,
+  MAX_RESOURCE_EXPORT_RAW_BYTES,
+  newExportId,
+  newSecret,
+  OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+  OUTBOUND_IMAGE_PROBE,
+  OUTBOUND_TAB_OFFLINE_MESSAGE,
+  OutboundExportStore,
+  parseOutboundProbeAck,
+  sanitiseExportFilename,
+  sha256Bytes,
+} from "./outbound-export.js";
 import { Waker } from "./wake.js";
 
 // Until a client pairs. Nothing is shared yet.
@@ -40,6 +56,12 @@ const FOREGROUND_WRITES = new Set([
   "update_entity_image",
   "detach_entity_image",
 ]);
+// Outbound image probes/exports are read-scoped (`vault:read` allowed) and
+// strictly foreground-only (never queued to background service-worker `/take` or `/answer`).
+const FOREGROUND_READS = new Set([
+  "get_entity_image_preview",
+  "export_entity_image",
+]);
 
 function partitionTakeItems(items, wantsChanges) {
   const reads = [];
@@ -47,7 +69,11 @@ function partitionTakeItems(items, wantsChanges) {
   const pageWrites = [];
   for (const item of items) {
     if (READS.has(item.command.name)) reads.push(item);
-    else if (wantsChanges && !FOREGROUND_WRITES.has(item.command.name))
+    else if (
+      wantsChanges &&
+      !FOREGROUND_WRITES.has(item.command.name) &&
+      !FOREGROUND_READS.has(item.command.name)
+    )
       workerWrites.push(item);
     else pageWrites.push(item);
   }
@@ -85,39 +111,13 @@ function parseDirectProbeAck(message) {
 const CREDENTIAL =
   /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.([0-9a-f]{64})$/;
 
-const newSecret = () =>
-  [...crypto.getRandomValues(new Uint8Array(32))]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
 const newTransferId = () =>
   "tr_" +
   [...crypto.getRandomValues(new Uint8Array(16))]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-async function sha256Bytes(value) {
-  const bytes = new TextEncoder().encode(value);
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-}
 async function hash(value) {
   return [...(await sha256Bytes(value))].join();
-}
-function hashesMatch(expected, offered) {
-  if (expected.byteLength !== offered.byteLength) return false;
-  if (typeof crypto.subtle?.timingSafeEqual === "function") {
-    return crypto.subtle.timingSafeEqual(expected, offered);
-  }
-  let diff = 0;
-  for (let i = 0; i < expected.byteLength; i++) {
-    diff |= expected[i] ^ offered[i];
-  }
-  return diff === 0;
-}
-function byteLengthBucket(byteLength) {
-  if (!byteLength) return "0";
-  if (byteLength <= 256 * 1024) return "<=256KiB";
-  if (byteLength <= 1024 * 1024) return "<=1MiB";
-  if (byteLength <= 5 * 1024 * 1024) return "<=5MiB";
-  return "<=10MiB";
 }
 
 const object = (env, session) =>
@@ -139,7 +139,7 @@ export async function openSession(env) {
   const session = crypto.randomUUID();
   const browser = newSecret();
   const code = newSecret();
-  const response = await ask(env, session, "/open", { browser, code });
+  const response = await ask(env, session, "/open", { browser, code, session });
   return {
     browserKey: session + "." + browser,
     pairingCode: session + "." + code,
@@ -202,6 +202,46 @@ export const directTransferThrough = (env, props, payload) =>
     client: props.client,
     ...payload,
   }).catch(() => empty(503));
+export const outboundPreviewThrough = (env, props, command) =>
+  ask(env, props.session, "/outbound-preview", {
+    client: props.client,
+    command,
+  }).catch(() => empty(503));
+export const outboundExportThrough = (env, props, command) =>
+  ask(env, props.session, "/outbound-export", {
+    client: props.client,
+    session: props.session,
+    command,
+  }).catch(() => empty(503));
+export function pushOutboundExport(
+  env,
+  { session, secret },
+  exportId,
+  request,
+) {
+  const headers = new Headers();
+  headers.set("X-Browser-Secret", secret);
+  for (const key of [
+    "X-Relay-Export-Upload-Token",
+    "X-Export-Sha256",
+    "Content-Type",
+    "Content-Length",
+  ]) {
+    const value = request.headers.get(key);
+    if (value !== null) headers.set(key, value);
+  }
+  return object(env, session).fetch(`https://relay/outbound/${exportId}`, {
+    method: "POST",
+    headers,
+    body: request.body,
+  });
+}
+export function pullOutboundExport(env, session, exportId, token) {
+  return object(env, session).fetch(`https://relay/export/${exportId}`, {
+    method: "GET",
+    headers: { "X-Relay-Export-Download-Token": token },
+  });
+}
 const sendRead = (env, props, command) =>
   ask(env, props.session, "/read", { client: props.client, command });
 
@@ -211,7 +251,11 @@ const empty = (status) => new Response(null, { status });
 function refusal(session, { client, command }) {
   if (!session) return 410;
   if (!session.client || session.client.id !== client) return 403;
-  return session.client.canWrite || READS.has(command.name) ? null : 403;
+  return session.client.canWrite ||
+    READS.has(command.name) ||
+    FOREGROUND_READS.has(command.name)
+    ? null
+    : 403;
 }
 
 function abortedDirectResponse(signal, failJson, hasSocket) {
@@ -243,6 +287,13 @@ export class Relay {
   activeDirectTransfers = new Map();
   stagedTransferBytes = 0;
   inFlightDirectFetches = 0;
+  outbound = new OutboundExportStore();
+  get stagedExports() {
+    return this.outbound.stagedExports;
+  }
+  get stagedExportBytes() {
+    return this.outbound.stagedExportBytes;
+  }
   constructor(ctx, env = {}) {
     this.ctx = ctx;
     this.env = env;
@@ -253,10 +304,7 @@ export class Relay {
     this.waker = new Waker(ctx.storage, env);
   }
 
-  // Called by the Workers runtime.
-  // fallow-ignore-next-line unused-class-member
-  async fetch(request) {
-    const path = new URL(request.url).pathname;
+  fetchHttpBinaryRoute(request, path) {
     if (path === "/connect")
       return this.connect(request.headers.get("X-Browser-Secret"));
     if (request.method === "GET" && path.startsWith("/transfer/")) {
@@ -266,6 +314,32 @@ export class Relay {
         request.headers.get("X-Relay-Transfer-Token"),
       );
     }
+    if (request.method === "POST" && path.startsWith("/outbound/")) {
+      return this.outbound.handleUpload(
+        request,
+        path.slice("/outbound/".length),
+        {
+          liveSession: () => this.live(),
+          hasSocket: () => !!this.socket(),
+        },
+      );
+    }
+    if (request.method === "GET" && path.startsWith("/export/")) {
+      return this.outbound.handleDownload(
+        path.slice("/export/".length),
+        request.headers.get("X-Relay-Export-Download-Token") ?? "",
+        () => this.live(),
+      );
+    }
+    return null;
+  }
+
+  // Called by the Workers runtime.
+  // fallow-ignore-next-line unused-class-member
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    const binary = this.fetchHttpBinaryRoute(request, path);
+    if (binary) return binary;
     const body = await request.json();
     if (path === "/open") return this.open(body);
     if (path === "/claim") return this.claim(body);
@@ -273,12 +347,15 @@ export class Relay {
     if (path === "/subscribe" || path === "/take" || path === "/answer")
       return this.serve(path, body);
     if (path === "/direct-transfer") return this.directTransfer(body);
+    if (path === "/outbound-preview") return this.outboundPreview(body);
+    if (path === "/outbound-export") return this.outboundExport(body);
     return this.read(body);
   }
 
-  async open({ browser, code }) {
+  async open({ browser, code, session: sessionId }) {
     const now = Date.now();
     const session = {
+      ...(typeof sessionId === "string" ? { id: sessionId } : {}),
       browser: await hash(browser),
       code: await hash(code),
       codeUntil: now + CODE_MS,
@@ -348,7 +425,14 @@ export class Relay {
       // The service worker is storing this one, and will answer for it.
       if (item.taken && !status) continue;
       // A write that went out may have run, so it is never sent again.
-      if (status || item.sent || item.isDirectProbe || item.isDirectTransfer)
+      if (
+        status ||
+        item.sent ||
+        item.isDirectProbe ||
+        item.isDirectTransfer ||
+        item.isOutboundProbe ||
+        item.isOutboundOp
+      )
         this.fail(item, status ?? 503);
       else this.offer(item, server);
     }
@@ -374,6 +458,7 @@ export class Relay {
       controller.abort("gone");
     }
     this.purgeAllTransfers();
+    this.outbound.purgeAll();
     for (const item of [...this.pending.values()]) this.fail(item, 410);
     this.waker.release?.();
     for (const ws of this.ctx.getWebSockets()) this.dismiss(ws, reason);
@@ -540,7 +625,9 @@ export class Relay {
 
   /** 504 means a write may have run. Any other status means it did not. */
   fail(item, status) {
-    item.done(item.sent && !item.isDirectTransfer ? 504 : status);
+    item.done(
+      item.sent && !item.isDirectTransfer && !item.isOutboundOp ? 504 : status,
+    );
   }
 
   purgeTransfer(transferId) {
@@ -657,7 +744,13 @@ export class Relay {
     });
   }
 
-  probeSocket(ws, client) {
+  probeSocket(
+    ws,
+    client,
+    probeCommand = DIRECT_IMAGE_PROBE,
+    parseAck = parseDirectProbeAck,
+    flagName = "isDirectProbe",
+  ) {
     return new Promise((resolve) => {
       const id = crypto.randomUUID();
       let settled = false;
@@ -672,23 +765,458 @@ export class Relay {
       const item = {
         id,
         client,
-        command: DIRECT_IMAGE_PROBE,
+        command: probeCommand,
         ws,
         sent: false,
-        isDirectProbe: true,
+        [flagName]: true,
         done: (status) => finish(false, status),
         onProbeAck: (message) => {
-          const ack = parseDirectProbeAck(message);
+          const ack = parseAck(message);
           finish(ack.ok, ack.status, ack.errorCode);
         },
       };
       this.pending.set(id, item);
       try {
-        ws.send(JSON.stringify({ type: "read", id, ...DIRECT_IMAGE_PROBE }));
+        ws.send(JSON.stringify({ type: "read", id, ...probeCommand }));
       } catch {
         finish(false, 503);
       }
     });
+  }
+
+  revokeOutboundExports() {
+    this.outbound.purgeAll();
+    for (const item of [...this.pending.values()]) {
+      if (item.isOutboundProbe) {
+        item.onProbeAck?.({
+          text: JSON.stringify({
+            visible: true,
+            outboundImageConsented: false,
+          }),
+        });
+      } else if (item.isOutboundOp) {
+        item.done(
+          403,
+          JSON.stringify({
+            status: "unavailable",
+            errorCode: "consent_required",
+            message: OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+          }),
+        );
+      }
+    }
+  }
+
+  notifyCancelOutboundExport(ws, exportId) {
+    if (ws?.readyState !== 1) return;
+    try {
+      ws.send(JSON.stringify({ type: "cancel_outbound_export", exportId }));
+    } catch {
+      // Best effort: browser enforces matching deadline locally.
+    }
+  }
+
+  sendOutboundOp(ws, client, command, { exportId = null } = {}) {
+    return new Promise((resolve) => {
+      const id = crypto.randomUUID();
+      let settled = false;
+      const item = {
+        id,
+        client,
+        command,
+        ws,
+        sent: true,
+        isOutboundOp: true,
+        done: (status, text = null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          this.pending.delete(id);
+          if (exportId) this.outbound.purgePendingUpload(exportId);
+          resolve({ status, text });
+        },
+      };
+      const timer = setTimeout(() => {
+        if (exportId) this.notifyCancelOutboundExport(ws, exportId);
+        this.fail(item, 503);
+      }, EXPORT_UPLOAD_HOLD_MS);
+      this.pending.set(id, item);
+      try {
+        ws.send(JSON.stringify({ type: "read", id, ...command }));
+      } catch {
+        this.fail(item, 503);
+      }
+    });
+  }
+
+  async prepareOutboundCall({ client, command }, kind) {
+    const askedAt = Date.now();
+    const requestId = crypto.randomUUID();
+    const logTelemetry = (status, hadPage, byteLength = 0, mode) => {
+      console.log({
+        request: requestId,
+        kind,
+        status,
+        ms: Date.now() - askedAt,
+        hadPage,
+        byteLengthBucket: byteLengthBucket(byteLength),
+        ...(mode ? { mode } : {}),
+      });
+    };
+    const failJson = (status, errorCode, message, hadPage, mode) => {
+      logTelemetry(status, hadPage, 0, mode);
+      return Response.json(
+        { status: "unavailable", errorCode, message },
+        { status },
+      );
+    };
+
+    const session = await this.live();
+    const authErr = refusal(session, { client, command });
+    if (authErr) {
+      logTelemetry(authErr, false);
+      return { ok: false, response: empty(authErr) };
+    }
+    if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
+      await this.renew(session);
+    }
+    const ws = this.socket();
+    if (!ws) {
+      return {
+        ok: false,
+        response: failJson(
+          503,
+          "tab_offline",
+          OUTBOUND_TAB_OFFLINE_MESSAGE,
+          false,
+        ),
+      };
+    }
+    return { ok: true, session, ws, logTelemetry, failJson };
+  }
+
+  async probeOutboundSocket(ws, client, failJson, mode) {
+    const probe = await this.probeSocket(
+      ws,
+      client,
+      OUTBOUND_IMAGE_PROBE,
+      parseOutboundProbeAck,
+      "isOutboundProbe",
+    );
+    if (probe.ok) return { ok: true };
+    if (probe.status === 410) return { ok: false, response: empty(410) };
+    return {
+      ok: false,
+      response:
+        probe.errorCode === "consent_required"
+          ? failJson(
+              403,
+              "consent_required",
+              OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+              true,
+              mode,
+            )
+          : failJson(
+              503,
+              "tab_offline",
+              OUTBOUND_TAB_OFFLINE_MESSAGE,
+              !!this.socket(),
+              mode,
+            ),
+    };
+  }
+
+  async outboundPreview({ client, command }) {
+    const prep = await this.prepareOutboundCall(
+      { client, command },
+      "outbound_preview",
+    );
+    if (!prep.ok) return prep.response;
+    const { ws, logTelemetry, failJson } = prep;
+    const probed = await this.probeOutboundSocket(ws, client, failJson);
+    if (!probed.ok) return probed.response;
+    if (!(await this.live())) return empty(410);
+    const liveWs = this.socket();
+    if (!liveWs) {
+      return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE, false);
+    }
+    const outcome = await this.sendOutboundOp(liveWs, client, command);
+    return this.finishOutboundOutcome(outcome, logTelemetry);
+  }
+
+  async reserveAndDispatchExport({
+    liveWs,
+    client,
+    sessionUuid,
+    parsedCmd,
+    mode,
+  }) {
+    const exportId = newExportId(sessionUuid);
+    const uploadToken = newSecret();
+    const downloadToken = newSecret();
+    const [uploadTokenHash, downloadTokenHash] = await Promise.all([
+      sha256Bytes(uploadToken),
+      sha256Bytes(downloadToken),
+    ]);
+    const startEpoch = this.outbound.revocationEpoch;
+    this.outbound.reservePendingUpload({
+      exportId,
+      uploadTokenHash,
+      downloadTokenHash,
+      mode,
+      ws: liveWs,
+    });
+    const outcome = await this.sendOutboundOp(
+      liveWs,
+      client,
+      {
+        name: "stage_entity_image_export",
+        value: JSON.stringify({
+          entityId: parsedCmd.entityId,
+          imageId: parsedCmd.imageId,
+          exportId,
+          uploadToken,
+          mode,
+        }),
+      },
+      { exportId },
+    );
+    return { exportId, downloadToken, startEpoch, outcome };
+  }
+
+  finalizeResourceExport(
+    exportId,
+    parsedCmd,
+    reply,
+    { failJson, logTelemetry },
+  ) {
+    const taken = this.outbound.takeStagedExport(exportId);
+    if (!taken) {
+      return failJson(
+        503,
+        "tab_offline",
+        OUTBOUND_TAB_OFFLINE_MESSAGE,
+        !!this.socket(),
+        "resource",
+      );
+    }
+    if (taken.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES) {
+      taken.bytes.fill(0);
+      return failJson(
+        422,
+        "too_large_for_resource",
+        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+        true,
+        "resource",
+      );
+    }
+    logTelemetry(200, true, taken.byteLength, "resource");
+    const blob = bytesToBase64(taken.bytes);
+    taken.bytes.fill(0);
+    return Response.json({
+      status: "ok",
+      mode: "resource",
+      exportId,
+      entityId: parsedCmd.entityId,
+      imageId: parsedCmd.imageId,
+      sha256: taken.sha256,
+      mimeType: taken.mimeType,
+      width: reply.width,
+      height: reply.height,
+      byteLength: taken.byteLength,
+      ...(reply.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+      blob,
+    });
+  }
+
+  finalizeUrlExport(
+    exportId,
+    downloadToken,
+    parsedCmd,
+    reply,
+    { failJson, logTelemetry },
+  ) {
+    const staged = this.outbound.stagedExports.get(exportId);
+    if (!staged) {
+      return failJson(
+        503,
+        "tab_offline",
+        OUTBOUND_TAB_OFFLINE_MESSAGE,
+        !!this.socket(),
+        "url",
+      );
+    }
+    staged.fileName = sanitiseExportFilename(reply.fileName, staged.mimeType);
+    logTelemetry(200, true, staged.byteLength, "url");
+    return Response.json({
+      status: "ok",
+      exportId,
+      entityId: parsedCmd.entityId,
+      imageId: parsedCmd.imageId,
+      sha256: staged.sha256,
+      mimeType: staged.mimeType,
+      width: reply.width,
+      height: reply.height,
+      byteLength: staged.byteLength,
+      fileName: staged.fileName,
+      expiresAt: staged.expiresAt,
+      downloadUrl: `${this.env.ORIGIN}/export/${exportId}?token=${downloadToken}`,
+      ...(reply.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    });
+  }
+
+  parseStagedReply(text) {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
+  }
+
+  async verifyReadyForExport(client, command, mode) {
+    const prep = await this.prepareOutboundCall(
+      { client, command },
+      "outbound_export",
+    );
+    if (!prep.ok) return prep;
+    const { ws, failJson } = prep;
+    if (!this.outbound.hasCapacity()) {
+      return {
+        ok: false,
+        response: failJson(
+          429,
+          "transfer_busy",
+          "Too many outbound image exports are currently in progress. Wait a moment and try again.",
+          true,
+          mode,
+        ),
+      };
+    }
+    const probed = await this.probeOutboundSocket(ws, client, failJson, mode);
+    if (!probed.ok) return probed;
+    if (!(await this.live())) return { ok: false, response: empty(410) };
+    const liveWs = this.socket();
+    if (!liveWs) {
+      return {
+        ok: false,
+        response: failJson(
+          503,
+          "tab_offline",
+          OUTBOUND_TAB_OFFLINE_MESSAGE,
+          false,
+          mode,
+        ),
+      };
+    }
+    if (!this.outbound.hasCapacity()) {
+      return {
+        ok: false,
+        response: failJson(
+          429,
+          "transfer_busy",
+          "Too many outbound image exports are currently in progress. Wait a moment and try again.",
+          true,
+          mode,
+        ),
+      };
+    }
+    return { ...prep, liveWs };
+  }
+
+  async outboundExport({ client, session: reqSession, command }) {
+    const parsedCmd = this.parseStagedReply(command.value);
+    if (!parsedCmd) return empty(400);
+    const mode = parsedCmd.mode === "resource" ? "resource" : "url";
+    const ready = await this.verifyReadyForExport(client, command, mode);
+    if (!ready.ok) return ready.response;
+
+    const { session, liveWs, logTelemetry, failJson } = ready;
+    const sessionUuid =
+      typeof reqSession === "string" && reqSession
+        ? reqSession
+        : (session.id ?? crypto.randomUUID());
+    const { exportId, downloadToken, startEpoch, outcome } =
+      await this.reserveAndDispatchExport({
+        liveWs,
+        client,
+        sessionUuid,
+        parsedCmd,
+        mode,
+      });
+    if (outcome.status !== 200 || !outcome.text) {
+      this.outbound.purgeStagedExport(exportId);
+      return this.finishOutboundOutcome(outcome, logTelemetry, mode);
+    }
+    const reply = this.parseStagedReply(outcome.text);
+    if (!reply || reply.status !== "staged") {
+      this.outbound.purgeStagedExport(exportId);
+      return reply
+        ? this.finishOutboundOutcome(outcome, logTelemetry, mode)
+        : (logTelemetry(503, true, 0, mode), empty(503));
+    }
+    if (this.outbound.revocationEpoch !== startEpoch) {
+      this.outbound.purgeStagedExport(exportId);
+      return failJson(
+        403,
+        "consent_required",
+        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+        true,
+        mode,
+      );
+    }
+    return mode === "resource"
+      ? this.finalizeResourceExport(exportId, parsedCmd, reply, {
+          failJson,
+          logTelemetry,
+        })
+      : this.finalizeUrlExport(exportId, downloadToken, parsedCmd, reply, {
+          failJson,
+          logTelemetry,
+        });
+  }
+
+  finishOutboundOutcome(outcome, logTelemetry, mode) {
+    if (outcome.status === 410) {
+      logTelemetry(410, true, 0, mode);
+      return empty(410);
+    }
+    if (outcome.status === 503 && outcome.text === null) {
+      logTelemetry(503, !!this.socket(), 0, mode);
+      return Response.json(
+        {
+          status: "unavailable",
+          errorCode: "tab_offline",
+          message: OUTBOUND_TAB_OFFLINE_MESSAGE,
+        },
+        { status: 503 },
+      );
+    }
+    let status = outcome.status;
+    let byteLength = 0;
+    try {
+      const parsed = JSON.parse(outcome.text ?? "");
+      if (parsed?.status === "ok") {
+        byteLength = Number(parsed.byteLength) || 0;
+      } else if (parsed?.errorCode) {
+        const map = {
+          consent_required: 403,
+          tab_offline: 503,
+          not_found: 404,
+          transfer_busy: 429,
+          invalid_image_source: 422,
+          unsupported_mime: 422,
+          invalid_magic_bytes: 422,
+          too_large: 422,
+          too_large_for_resource: 422,
+          preview_too_large: 422,
+        };
+        status = map[parsed.errorCode] ?? 503;
+      }
+    } catch {
+      status = 503;
+    }
+    logTelemetry(status, true, byteLength, mode);
+    return new Response(outcome.text, { status });
   }
 
   sendDirectTransfer(ws, client, transferId, payloadValue) {
@@ -1010,7 +1538,8 @@ export class Relay {
   }
 
   handlePendingReply(item, message) {
-    if (item.isDirectProbe) return item.onProbeAck(message);
+    if (item.isDirectProbe || item.isOutboundProbe)
+      return item.onProbeAck(message);
     if (!item.sent && !READS.has(item.command.name))
       return this.sendWrite(item);
     if (typeof message.text === "string") item.done(200, message.text);
@@ -1031,6 +1560,10 @@ export class Relay {
       if (this.socket() === ws) this.revokeDirectTransfers();
       return;
     }
+    if (message?.type === "revoke_outbound_image_export") {
+      if (this.socket() === ws) this.revokeOutboundExports();
+      return;
+    }
     const item = this.pending.get(message?.id);
     if (item?.ws === ws) this.handlePendingReply(item, message);
   }
@@ -1045,9 +1578,16 @@ export class Relay {
     for (const [controller, ownerWs] of [...this.activeDirectTransfers]) {
       if (ownerWs === ws) controller.abort("tab_offline");
     }
+    this.outbound.purgeAll();
     for (const item of [...this.pending.values()]) {
       if (item.ws !== ws) continue;
-      if (item.sent || item.isDirectProbe || item.isDirectTransfer)
+      if (
+        item.sent ||
+        item.isDirectProbe ||
+        item.isDirectTransfer ||
+        item.isOutboundProbe ||
+        item.isOutboundOp
+      )
         this.fail(item, 503);
       else item.ws = null;
     }
