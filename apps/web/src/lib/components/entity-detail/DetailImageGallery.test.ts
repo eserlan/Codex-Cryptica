@@ -8,10 +8,13 @@ import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
 vi.mock("#lib/stores/vault.svelte.js", () => ({
   vault: {
+    activeVaultId: "vault-1",
     isGuest: false,
     defaultVisibility: "visible",
     resolveImageUrl: vi.fn(async (path: string) => `blob:${path}`),
+    releaseImageUrl: vi.fn(),
     resolveThumbnailUrl: vi.fn(async (path: string) => `blob:${path}`),
+    releaseThumbnailUrl: vi.fn(),
     saveImageToVault: vi.fn(async (_blob: Blob, _entityId: string) => ({
       image: "images/uploaded_gallery.webp",
       thumbnail: "images/uploaded_gallery_thumb.webp",
@@ -253,6 +256,7 @@ describe("DetailImageGallery", () => {
       );
       expect(onPrimaryImageChange).toHaveBeenCalledWith(
         "images/floor_ground.webp",
+        "crooked-copper",
       );
     });
 
@@ -354,5 +358,106 @@ describe("DetailImageGallery", () => {
       entity: makeTavernEntity({ image: "images/legacy.webp" }),
     });
     expect(legacyView.queryByTestId("entity-image-gallery")).toBeNull();
+  });
+
+  it("releases resolved preview URLs on unmount and late-resolved URLs after unmount", async () => {
+    let resolveLate!: (value: string) => void;
+    vi.mocked(vault.resolveThumbnailUrl)
+      .mockResolvedValueOnce("blob:images/tavern_ext_thumb.webp")
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveLate = resolve;
+          }),
+      );
+
+    const entity = makeTavernEntity({
+      images: [
+        {
+          id: "img_1",
+          image: "images/tavern_ext.webp",
+          thumbnail: "images/tavern_ext_thumb.webp",
+          role: "exterior",
+          visibility: "visible",
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+        {
+          id: "img_2",
+          image: "images/floor_ground.webp",
+          thumbnail: "images/floor_ground_thumb.webp",
+          role: "floorplan",
+          visibility: "visible",
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+    });
+
+    const view = render(DetailImageGallery, { entity });
+
+    await waitFor(() => {
+      expect(vault.resolveThumbnailUrl).toHaveBeenCalledTimes(2);
+    });
+
+    view.unmount();
+
+    expect(vault.releaseThumbnailUrl).toHaveBeenCalledWith(
+      "images/tavern_ext_thumb.webp",
+    );
+
+    resolveLate("blob:images/floor_ground_thumb.webp");
+    await waitFor(() => {
+      expect(vault.releaseThumbnailUrl).toHaveBeenCalledWith(
+        "images/floor_ground_thumb.webp",
+      );
+    });
+  });
+
+  it("keeps hidden upload input out of tab order and uses theme-text heading contrast", async () => {
+    const view = render(DetailImageGallery, { entity: multiImageTavern() });
+    const heading = view.getByRole("heading", { name: "Images (3)" });
+    expect(heading.className).toContain("text-theme-text");
+    expect(heading.getAttribute("style") ?? "").not.toContain(
+      "--theme-section-title",
+    );
+
+    await fireEvent.click(view.getByTestId("gallery-add-toggle-button"));
+    const fileInput = view.getByTestId("gallery-add-file-input");
+    expect(fileInput.getAttribute("aria-hidden")).toBe("true");
+    expect(fileInput.getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("passes the originating entity ID to onPrimaryImageChange when entity changes mid-request", async () => {
+    let resolveUpdate!: (value: boolean) => void;
+    vi.mocked(vault.updateEntity).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveUpdate = resolve;
+        }),
+    );
+
+    const entityA = multiImageTavern();
+    const entityB = makeTavernEntity({
+      id: "other-entity",
+      title: "Other Entity",
+    });
+    const onPrimaryImageChange = vi.fn();
+
+    const view = render(DetailImageGallery, {
+      entity: entityA,
+      onPrimaryImageChange,
+    });
+
+    await fireEvent.click(view.getByTestId("gallery-set-primary-img_ground"));
+    await view.rerender({ entity: entityB, onPrimaryImageChange });
+
+    resolveUpdate(true);
+    await waitFor(() => {
+      expect(onPrimaryImageChange).toHaveBeenCalledWith(
+        "images/floor_ground.webp",
+        "crooked-copper",
+      );
+    });
   });
 });

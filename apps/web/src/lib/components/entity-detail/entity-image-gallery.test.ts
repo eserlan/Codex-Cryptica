@@ -59,6 +59,7 @@ function makeDeps(
     notify: vi.fn(),
     now: () => 5000,
     createId: () => "img_new123",
+    getActiveVaultId: () => "vault-1",
     ...overrides,
   };
 }
@@ -285,6 +286,26 @@ describe("entity-image-gallery helpers", () => {
       expect(res.ok).toBe(false);
       expect(deps.saveImageToVault).not.toHaveBeenCalled();
     });
+
+    it("rejects before updateEntity if the active vault changes mid-upload", async () => {
+      let activeVaultId: string | null = "vault-a";
+      const deps = makeDeps({
+        getActiveVaultId: () => activeVaultId,
+        saveImageToVault: vi.fn(async () => {
+          activeVaultId = "vault-b";
+          return {
+            image: "images/new_img_abc.webp",
+            thumbnail: "images/new_img_abc_thumb.webp",
+          };
+        }),
+      });
+      const file = new File(["bytes"], "ext.png", { type: "image/png" });
+      const res = await addEntityGalleryImage(makeEntity(), file, {}, deps);
+
+      expect(res.ok).toBe(false);
+      expect(deps.updateEntity).not.toHaveBeenCalled();
+      expect(deps.notify).toHaveBeenCalled();
+    });
   });
 
   describe("toggleEntityImageVisibility, setPrimaryEntityImage, detachEntityImage", () => {
@@ -376,6 +397,52 @@ describe("entity-image-gallery helpers", () => {
       });
       expect(deps.updateEntity).toHaveBeenLastCalledWith("crooked-copper", {
         images: [expect.objectContaining({ id: "img_floor" })],
+        image: undefined,
+        thumbnail: undefined,
+        imageFocus: undefined,
+        imageArtDirection: undefined,
+      });
+    });
+
+    it("preserves primary cover mirror when detaching a non-primary duplicate image path", async () => {
+      const deps = makeDeps();
+      const entity = makeEntity({
+        image: "images/shared.webp",
+        thumbnail: "images/shared_thumb.webp",
+        imageFocus: "center",
+        imageArtDirection: { prompt: "keep me" },
+        images: [
+          makeAttachment({
+            id: "img_primary",
+            image: "images/shared.webp",
+            thumbnail: "images/shared_thumb.webp",
+          }),
+          makeAttachment({
+            id: "img_duplicate",
+            image: "images/shared.webp",
+            thumbnail: "images/shared_thumb.webp",
+          }),
+        ],
+      });
+
+      const dupRes = await detachEntityImage(entity, "img_duplicate", deps);
+      expect(dupRes).toEqual({
+        ok: true,
+        clearedPrimary: false,
+        remainingCount: 1,
+      });
+      expect(deps.updateEntity).toHaveBeenLastCalledWith("crooked-copper", {
+        images: [expect.objectContaining({ id: "img_primary" })],
+      });
+
+      const primaryRes = await detachEntityImage(entity, "img_primary", deps);
+      expect(primaryRes).toEqual({
+        ok: true,
+        clearedPrimary: true,
+        remainingCount: 1,
+      });
+      expect(deps.updateEntity).toHaveBeenLastCalledWith("crooked-copper", {
+        images: [expect.objectContaining({ id: "img_duplicate" })],
         image: undefined,
         thumbnail: undefined,
         imageFocus: undefined,

@@ -69,6 +69,7 @@ export interface EntityGalleryDeps {
   now: () => number;
   createId: () => string;
   canUpdate?: () => boolean;
+  getActiveVaultId: () => string | null;
 }
 
 function defaultCreateAttachmentId(): string {
@@ -95,6 +96,7 @@ const defaultDeps: EntityGalleryDeps = {
   notify: (message, type) => notificationStore.notify(message, type),
   now: () => systemClock.now(),
   createId: defaultCreateAttachmentId,
+  getActiveVaultId: () => vault.activeVaultId ?? null,
 };
 
 /**
@@ -254,12 +256,16 @@ export async function addEntityGalleryImage(
   }
 
   const attachmentId = deps.createId();
+  const startingVaultId = deps.getActiveVaultId();
   try {
     const saved = await deps.saveImageToVault(file, entity.id, file.name, {
       uniqueSuffix: attachmentId,
       includeMetadata: true,
     });
-    if (deps.canUpdate && !deps.canUpdate()) {
+    if (
+      deps.getActiveVaultId() !== startingVaultId ||
+      (deps.canUpdate && !deps.canUpdate())
+    ) {
       throw new Error("The active Vault changed while saving the image.");
     }
 
@@ -410,11 +416,12 @@ export function detachEntityImage(
     "Failed to detach image",
     "Could not detach image.",
     overrides,
-    ({ images, target }) => {
+    ({ images }) => {
+      const primaryId = resolveEntityImages(entity).find(
+        (img) => img.isPrimary,
+      )?.id;
       const nextImages = images.filter((item) => item.id !== imageId);
-      const clearedPrimary = Boolean(
-        entity.image && entity.image === target.image,
-      );
+      const clearedPrimary = primaryId === imageId;
       const patch: EntityImagePatch = {
         images: nextImages.length > 0 ? nextImages : undefined,
       };

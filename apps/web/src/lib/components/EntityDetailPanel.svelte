@@ -571,8 +571,10 @@
                     bind:editLore
                     bind:editStartDate
                     bind:editEndDate
-                    onPrimaryImageChange={(nextImage) => {
-                      if (isEditing) editImage = nextImage;
+                    onPrimaryImageChange={(nextImage, entityId) => {
+                      if (isEditing && activeEntity.id === entityId) {
+                        editImage = nextImage;
+                      }
                     }}
                   />
                 {/if}

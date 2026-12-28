@@ -172,6 +172,8 @@
     type="file"
     accept="image/png,image/jpeg,image/webp,image/*"
     class="sr-only"
+    aria-hidden="true"
+    tabindex="-1"
     onchange={handleFileChange}
     data-testid="gallery-add-file-input"
   />

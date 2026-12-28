@@ -42,7 +42,7 @@
     editLore: string;
     editStartDate: Entity["start_date"];
     editEndDate: Entity["end_date"];
-    onPrimaryImageChange?: (nextImage: string) => void;
+    onPrimaryImageChange?: (nextImage: string, entityId: string) => void;
   } = $props();
 
   let editingConnectionTarget = $state<string | null>(null);

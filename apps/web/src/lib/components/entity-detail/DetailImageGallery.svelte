@@ -25,7 +25,7 @@
     entity: Entity;
     isEditing?: boolean;
     initialExpanded?: boolean;
-    onPrimaryImageChange?: (nextImage: string) => void;
+    onPrimaryImageChange?: (nextImage: string, entityId: string) => void;
   } = $props();
 
   let manualExpandedForEntityId = $state<string | null>(null);
@@ -66,18 +66,45 @@
   const showAddForm = $derived(isAddFormOpen && !vault.isGuest);
   const isFantasyTheme = $derived(themeStore.activeTheme.id === "fantasy");
 
+  type ResolvedPreviewRef = {
+    path: string;
+    kind: "thumbnail" | "image";
+  };
+
+  function releasePreviewRef(ref: ResolvedPreviewRef) {
+    if (ref.kind === "thumbnail") {
+      vault.releaseThumbnailUrl?.(ref.path);
+    } else {
+      vault.releaseImageUrl?.(ref.path);
+    }
+  }
+
   async function resolvePreviewItem(item: {
     image: string;
     thumbnail?: string;
-  }): Promise<string> {
+  }): Promise<{ url: string; ref: ResolvedPreviewRef | null }> {
     if (item.thumbnail) {
-      const thumbUrl =
-        typeof vault.resolveThumbnailUrl === "function"
-          ? await vault.resolveThumbnailUrl(item.thumbnail)
-          : await vault.resolveImageUrl(item.thumbnail);
-      if (thumbUrl) return thumbUrl;
+      const useThumbnailResolver =
+        typeof vault.resolveThumbnailUrl === "function";
+      const thumbUrl = useThumbnailResolver
+        ? await vault.resolveThumbnailUrl(item.thumbnail)
+        : await vault.resolveImageUrl(item.thumbnail);
+      if (thumbUrl) {
+        return {
+          url: thumbUrl,
+          ref: {
+            path: item.thumbnail,
+            kind: useThumbnailResolver ? "thumbnail" : "image",
+          },
+        };
+      }
     }
-    return item.image ? vault.resolveImageUrl(item.image) : "";
+    if (!item.image) return { url: "", ref: null };
+    const imageUrl = await vault.resolveImageUrl(item.image);
+    return {
+      url: imageUrl,
+      ref: imageUrl ? { path: item.image, kind: "image" } : null,
+    };
   }
 
   $effect(() => {
@@ -86,20 +113,20 @@
       image: img.image,
       thumbnail: img.thumbnail,
     }));
-    const validKeys = new Set(
-      items.map((item) => `${item.id}:${item.thumbnail ?? item.image}`),
-    );
-    for (const key of [...previewUrls.keys()]) {
-      if (!validKeys.has(key)) previewUrls.delete(key);
-    }
 
     let stale = false;
+    const resolvedInRun: Array<{ key: string; ref: ResolvedPreviewRef }> = [];
     void (async () => {
       for (const item of items) {
+        if (stale) break;
         const cacheKey = `${item.id}:${item.thumbnail ?? item.image}`;
-        if (previewUrls.has(cacheKey)) continue;
-        const url = await resolvePreviewItem(item);
-        if (!stale && url) {
+        const { url, ref } = await resolvePreviewItem(item);
+        if (stale) {
+          if (ref) releasePreviewRef(ref);
+          break;
+        }
+        if (url && ref) {
+          resolvedInRun.push({ key: cacheKey, ref });
           previewUrls.set(cacheKey, url);
         }
       }
@@ -107,6 +134,11 @@
 
     return () => {
       stale = true;
+      for (const { key, ref } of resolvedInRun) {
+        previewUrls.delete(key);
+        releasePreviewRef(ref);
+      }
+      resolvedInRun.length = 0;
     };
   });
 
@@ -151,47 +183,51 @@
   }
 
   function handleAddFile(file: File, options: AddGalleryImageOptions) {
+    const targetEntity = entity;
     return runBusyMutation(async () => {
-      const result = await addEntityGalleryImage(entity, file, options);
+      const result = await addEntityGalleryImage(targetEntity, file, options);
       if (!result.ok) {
         errorMessage = result.error;
         return;
       }
       showAddFormForEntityId = null;
-      manualExpandedForEntityId = entity.id;
+      manualExpandedForEntityId = targetEntity.id;
       if (result.isPrimary) {
-        onPrimaryImageChange?.(result.attachment.image);
+        onPrimaryImageChange?.(result.attachment.image, targetEntity.id);
       }
     });
   }
 
   function handleToggleVisibility(imageId: string) {
+    const targetEntity = entity;
     return runBusyMutation(async () => {
-      const result = await toggleEntityImageVisibility(entity, imageId);
+      const result = await toggleEntityImageVisibility(targetEntity, imageId);
       if (!result.ok) errorMessage = result.error;
     });
   }
 
   function handleSetPrimary(imageId: string) {
+    const targetEntity = entity;
     return runBusyMutation(async () => {
-      const result = await setPrimaryEntityImage(entity, imageId);
+      const result = await setPrimaryEntityImage(targetEntity, imageId);
       if (!result.ok) {
         errorMessage = result.error;
         return;
       }
-      onPrimaryImageChange?.(result.image);
+      onPrimaryImageChange?.(result.image, targetEntity.id);
     });
   }
 
   function handleDetach(imageId: string) {
+    const targetEntity = entity;
     return runBusyMutation(async () => {
-      const result = await detachEntityImage(entity, imageId);
+      const result = await detachEntityImage(targetEntity, imageId);
       if (!result.ok) {
         errorMessage = result.error;
         return;
       }
       if (result.clearedPrimary) {
-        onPrimaryImageChange?.("");
+        onPrimaryImageChange?.("", targetEntity.id);
       }
     });
   }
@@ -205,10 +241,9 @@
       : undefined}
   >
     <h3
-      class="font-header text-lg {isFantasyTheme
+      class="font-header text-lg text-theme-text {isFantasyTheme
         ? 'text-sm font-bold'
         : 'italic'}"
-      style:color="var(--theme-section-title)"
     >
       Images ({visibleImages.length})
     </h3>
