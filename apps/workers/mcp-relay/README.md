@@ -88,6 +88,103 @@ this manual check once against the user's authorised publishing vault:
    remaining), ambiguous cases deferred to the user, and any pending background
    `stored` changes awaiting app-open reconciliation.
 
+## MCP image attachments and management (#6590)
+
+Read-write grants (`vault:read` + `vault:write`, 13 tools) expose five image tools alongside `get_entity` summaries (`hasImage`, `imageCount`, optional `hiddenImageCount`); read-only grants (`vault:read`) expose only `list_entity_images` and `get_image_transfer_status` and return `-32602 "Unknown tool"` on write calls.
+
+### Operation examples
+
+- **Inspect existing images** (`list_entity_images`, paginated `limit` 1–50, `cursor`):
+
+```json
+{ "id": "the-crooked-copper", "limit": 20 }
+```
+
+Returns `{ entityId, imageRevision, total, truncated, primaryImageId, images }` with safe metadata only (no OPFS paths, base64, or `internalNotes`).
+
+- **Transfer an image** (`request_image_transfer` with `_meta["openai/fileParams"] = ["file"]`):
+  - **Direct ChatGPT transfer** (when `file` is hydrated, direct consent is enabled, and the CC tab is in front):
+
+```json
+{
+  "requestId": "req-xfer-1",
+  "entityId": "the-crooked-copper",
+  "intent": "add",
+  "roleHint": "exterior",
+  "labelHint": "Harbour Front",
+  "file": {
+    "download_url": "https://files.oaiusercontent.com/...",
+    "file_id": "file_123"
+  }
+}
+```
+
+Streams through the DO once and returns `{ status: "ready", transferId, transferState: "ready", sourceSha256, mimeType, width, height, byteLength, expiresAt }`.
+
+- **Browser-local handoff fallback** (omit `file`, or if `file` is not hydrated): returns `{ status: "saved", transferState: "awaiting_upload", transferId, handoffUrl, fallbackReason? }`. Poll `get_image_transfer_status` (`{ "transferId": "tr_..." }`) until `transferState: "ready"`.
+- **Attach** (`add_entity_image`, `setAsPrimary` defaults to `false`; hidden entities force `visibility: "hidden"`):
+
+```json
+{
+  "entityId": "the-crooked-copper",
+  "transferId": "tr_...",
+  "expectedImageRevision": "<64-hex>",
+  "requestId": "req-add-1",
+  "role": "floorplan",
+  "label": "Ground Floor",
+  "provenance": {
+    "kind": "commissioned",
+    "creator": "M. Vale",
+    "license": "CC-BY-NC-4.0"
+  }
+}
+```
+
+- **Update metadata or replace bytes** (`update_entity_image`; supports `"legacy-primary"`):
+  - Metadata-only: omit `transferId`; pass `null` for `label`, `caption`, or `alt` to clear them.
+  - Byte replacement: first call `request_image_transfer` with `intent: "replace"` and `targetImageId`, then pass `transferId`. If `provenance` is omitted on replacement, prior attribution is cleared (`provenanceReset: true`, `kind: "unknown"`).
+- **Soft-detach** (`detach_entity_image`):
+
+```json
+{
+  "entityId": "the-crooked-copper",
+  "imageId": "img_...",
+  "expectedImageRevision": "<64-hex>",
+  "requestId": "req-detach-1"
+}
+```
+
+Unlinks the attachment without deleting vault files and clears primary cover fields (`clearedPrimary: true`) without silently promoting another image. Use `detach_entity_image` rather than `setAsPrimary: false` to remove a cover.
+
+### Formats, limits, privacy, provenance & recovery
+
+| Constraint              | Limit / Rule                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Accepted intake formats | `PNG`, `JPEG`, `WebP` (magic-byte verified); `SVG`, `GIF`, `BMP`, `TIFF`, `PDF` rejected in v1                      |
+| Intake / stored size    | `10 MiB` raw intake max; `5 MiB` stored converted asset max (WebP, or PNG fallback)                                 |
+| Pixel bounds            | `25 MP` total and `8,192 px` max per edge; max `32` images per entity                                               |
+| Direct relay transfer   | `2 s` foreground/consent probe; `15 s` pull hold; `120 s` DO RAM ceiling; max `2` concurrent & `15 MiB` per session |
+| Browser-local handoff   | `10 min` TTL; max `8` concurrent active handoffs per session                                                        |
+| Idempotency receipts    | Last `32` mutation outcomes retained in tab memory across WebSocket reconnects                                      |
+
+- **Privacy & consent**: **Allow direct image transfers from ChatGPT** in **Settings → AI** is off by default. Direct fetches allow only `files.oaiusercontent.com` (plus configured `*.oaiusercontent.com` hosts), block redirects, hold bytes in DO RAM until single-use `/transfer/:id` pull (or `120 s` / disconnect / revoke), and never write image bytes, names, or URLs to logs or KV. Replies never include base64, raw OPFS paths, or `internalNotes`.
+- **Provenance**: Supports `kind` (`generated`, `external`, `commissioned`, `unknown`), `sourceUrl`, `sourceLabel`, `creator`, `license`, `attribution`, `generator`, `generatorVersion`, `seed`, `modifications`, and intake `sourceSha256`. `internalNotes` stays local-only and is stripped from MCP and player exports.
+- **Recovery**:
+  - `tab_offline` (`503`): foreground tab was asleep/backgrounded; bring Codex Cryptica to the front and retry (staged `ready` transfers stay reusable until expiry), or call `request_image_transfer` without `file` for Path B handoff.
+  - `consent_required` (`403`): direct transfer is off; enable it in **Settings → AI** or use Path B handoff.
+  - `unknown` (`504`): write reached the tab before timeout; re-read with `list_entity_images` before retrying with a fresh `requestId` (never blindly re-run).
+  - `conflict`: stale `expectedImageRevision` or reused `requestId` with different arguments; re-read `list_entity_images` first.
+  - `vault-changed` (`410`): active vault switched; pairing ended—re-pair from the intended vault.
+  - **Undo toast**: each add, update, replace, or detach shows a 12-second **Undo** toast in Codex Cryptica (non-destructive; retained OPFS files restore cleanly).
+
+### Staging Live-Client Verification Checklist (5 minutes, before closing Epic #6590)
+
+1. Deploy the staging Worker and `apps/web` build together; open a disposable staging vault with `chatBridge` enabled, pair ChatGPT with `vault:read` + `vault:write`, and confirm the consent screen says **Allow reading and editing**.
+2. Enable **Allow direct image transfers from ChatGPT** in **Settings → AI**; verify `tools/list` exposes `list_entity_images`, `request_image_transfer`, `get_image_transfer_status`, `add_entity_image`, `update_entity_image`, and `detach_entity_image`.
+3. On a throwaway tavern entity, upload/generate an exterior image via direct `fileParams` transfer, attach 2 floorplans via Path B handoff (testing one across tab sleep/wake), edit a caption, replace 1 floorplan (confirm `provenanceReset: true` and unchanged prose/other floors), and detach 1 attachment (confirm the 12-second **Undo** toast and reload persistence).
+4. Turn direct transfer off (verify `consent_required` and Path B fallback), switch vaults (verify pairing ends immediately), and confirm a read-only connector sees zero image write tools.
+5. Check the native gallery UI, confirm `wrangler tail --env staging` logs only `byteLengthBucket`, timing, and status (never entity names, URLs, or bytes), record redacted observations on `#6597` / `#6590`, and disconnect the throwaway pairing.
+
 ## Pairing
 
 1. The browser gets a session from POST /pair (the CC app, form field `secret`)
