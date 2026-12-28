@@ -1,6 +1,11 @@
 import { Waker } from "./wake.js";
 
-const SESSION_MS = 4 * 60 * 60 * 1000;
+// Until a client pairs. Nothing is shared yet.
+const UNPAIRED_MS = 4 * 60 * 60 * 1000;
+/** A pairing ends after this long without a request from its client. */
+export const IDLE_MS = 30 * 24 * 60 * 60 * 1000;
+// Moves the end at most this often, so that a busy hour costs one write.
+const RENEW_STEP_MS = 60 * 60 * 1000;
 // Keep above MAX_REPLY_CHARS in packages/chat-bridge-engine.
 const MAX_MESSAGE_CHARS = 65_536;
 const CODE_MS = 10 * 60 * 1000;
@@ -134,7 +139,7 @@ export class Relay {
       browser: await hash(browser),
       code: await hash(code),
       codeUntil: now + CODE_MS,
-      until: now + SESSION_MS,
+      until: now + UNPAIRED_MS,
       client: null,
     };
     await this.ctx.storage.put("session", session);
@@ -155,10 +160,17 @@ export class Relay {
     const session = await this.live();
     if (!session || session.code !== offered || session.codeUntil < Date.now())
       return empty(403);
-    const paired = { ...session, code: null, client };
-    await this.ctx.storage.put("session", paired);
-    for (const ws of this.ctx.getWebSockets()) this.announce(ws, paired);
+    await this.renew({ ...session, code: null, client });
     return empty(204);
+  }
+
+  /** Moves the end of a session, and tells the browser. */
+  async renew(session) {
+    const renewed = { ...session, until: Date.now() + IDLE_MS };
+    await this.ctx.storage.put("session", renewed);
+    await this.ctx.storage.setAlarm(renewed.until);
+    for (const ws of this.ctx.getWebSockets())
+      if (ws.readyState === 1) this.announce(ws, renewed);
   }
 
   async connect(secret) {
@@ -251,6 +263,7 @@ export class Relay {
         writes: 0,
         changes: [],
         again: true,
+        expiresAt: session.until,
       });
     for (const item of writes) {
       if (!wantsChanges) item.told = true;
@@ -265,6 +278,7 @@ export class Relay {
       // Counted once and no more, for a worker that leaves them to the page.
       writes: wantsChanges ? 0 : writes.length,
       ...(wantsChanges ? { changes: writes.map(describe) } : {}),
+      expiresAt: session.until,
     });
   }
 
@@ -312,8 +326,12 @@ export class Relay {
   }
 
   async read({ client, command }) {
-    const status = refusal(await this.live(), { client, command });
+    const session = await this.live();
+    const status = refusal(session, { client, command });
     if (status) return empty(status);
+    // Only the paired client's own requests keep a session alive.
+    if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS)
+      await this.renew(session);
     if (this.pending.size >= MAX_WAITING) return empty(429);
     return new Promise((resolve) => {
       const id = crypto.randomUUID();

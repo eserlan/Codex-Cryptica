@@ -75,6 +75,18 @@ async function forgetShare(key: string): Promise<void> {
   });
 }
 
+async function renewShare(key: string, expiresAt: number): Promise<void> {
+  await withEntryDb(async (db) => {
+    const { store, done } = db.transaction("appSettings", "readwrite");
+    const saved = await store.get(CHAT_BRIDGE_BACKGROUND_KEY);
+    if (saved?.value?.key === key) {
+      const grant = { ...saved.value.grant, expiresAt };
+      await store.put({ ...saved, value: { ...saved.value, grant } });
+    }
+    await done;
+  });
+}
+
 const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
   row?.value ?? [];
 
@@ -186,6 +198,7 @@ export async function handleChatPush({
   await answerInBackground({
     loadShare,
     forgetShare,
+    renewShare,
     openVault,
     addChange,
     fetch,

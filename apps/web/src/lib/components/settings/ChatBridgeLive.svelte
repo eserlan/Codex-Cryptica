@@ -26,6 +26,9 @@
   const timeOf = (at: number) =>
     new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+  const dateOf = (at: number) =>
+    new Date(at).toLocaleDateString([], { day: "numeric", month: "long" });
+
   async function copy(text: string, what: string) {
     try {
       await clipboard.writeText(text);
@@ -64,7 +67,8 @@
   {#if connection.status === "paired"}
     <strong>{connection.client}</strong> can read
     {connection.canWrite ? "and edit " : ""}<strong>{vaultName}</strong> until
-    {timeOf(connection.grant?.expiresAt ?? 0)}.
+    {dateOf(connection.grant?.expiresAt ?? 0)}. Each use moves that date
+    forward.
     {#if connection.canWrite}
       <span class="block">
         New entries, relationships and edits to entries and GM-only lore are
@@ -103,7 +107,7 @@
 
 <ChatBridgeBackground
   {background}
-  until={timeOf(connection.grant?.expiresAt ?? 0)}
+  until={dateOf(connection.grant?.expiresAt ?? 0)}
   onChange={onBackgroundChange}
 />
 

@@ -134,6 +134,7 @@ export interface BridgeDependencies {
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
   onChange?: (state: BridgeState) => void;
-  /** Called with the share when it starts, and with null when it ends. */
+  /** Called with the share when it starts or is renewed, and with null when it
+   *  ends. A renewed share keeps its key. */
   remember?: (share: SavedShare | null) => void;
 }

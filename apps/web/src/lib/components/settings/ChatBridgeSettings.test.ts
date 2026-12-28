@@ -117,6 +117,12 @@ describe("ChatBridgeSettings", () => {
       canWrite: true,
     });
     expect(screen.getByText(/saved immediately/)).toBeTruthy();
+    // A date, because a share lasts for weeks.
+    const status = screen
+      .getAllByRole("status")[0]
+      .textContent?.replace(/\s+/g, " ");
+    expect(status).toMatch(/until\s+[^:.]*(January|December)[^:.]*\./);
+    expect(status).toContain("Each use moves that date forward");
   });
 
   const paired = { status: "paired", grant, client: "ChatGPT" } as const;
