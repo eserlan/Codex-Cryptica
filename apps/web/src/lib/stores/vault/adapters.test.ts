@@ -43,6 +43,7 @@ vi.mock("../../services/cache.svelte", () => ({
 vi.mock("../../utils/image-processing", () => ({
   convertToWebP: vi.fn(),
   generateThumbnail: vi.fn(),
+  getImageDimensions: vi.fn(),
 }));
 
 vi.mock("../../utils/idb", () => ({
@@ -412,6 +413,11 @@ describe("Adapters", () => {
     it("should generate thumbnail", async () => {
       await adapters.imageProcessor.generateThumbnail({} as any, 100);
       expect(imageProcessing.generateThumbnail).toHaveBeenCalled();
+    });
+
+    it("getImageDimensions delegates", async () => {
+      await adapters.imageProcessor.getImageDimensions?.({} as any);
+      expect(imageProcessing.getImageDimensions).toHaveBeenCalled();
     });
   });
 
