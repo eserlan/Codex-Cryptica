@@ -402,6 +402,32 @@ describe("buildEntityImageContext", () => {
     expect(guest.gmBackgroundText).toBeUndefined();
   });
 
+  it("guards a secret name that only appears in a GM heading", async () => {
+    const vault = makeVault({
+      entities: {
+        "ent-fair": {
+          id: "ent-fair",
+          type: "event",
+          title: "Harvest Fair",
+          labels: [],
+          aliases: [],
+          connections: [],
+          content: "An optional, system-neutral social encounter.",
+          lore: "## Vexatra\nShe pays the buyers.\n\n## The Two Buyers\nBoth are honest.\n\n## Participants\nNobody else.",
+          status: "active",
+        },
+      },
+    });
+
+    const ctx = await buildEntityImageContext("ent-fair", vault);
+
+    expect(ctx.omittedSecretTokens).toContain("Vexatra");
+    expect(ctx.omittedSecretTokens).not.toContain("Buyers");
+    expect(ctx.omittedSecretTokens).not.toContain("Participants");
+    // Nothing but notes about play: name the kind of thing instead.
+    expect(ctx.groundedFallbackSubject).toBe("a event");
+  });
+
   it("marks empty or GM-only-content entities as hasUsableContext=false", async () => {
     const vault = makeVault({
       entities: {

@@ -54,6 +54,12 @@ const SECRET_STOPWORDS = new Set(
   ),
 );
 
+const HEADING_WORDS = new Set(
+  "appearance approaches background complication consequences description discoveries encounter environment event events failure first glance goals happened happening happens history information killer location motives notes objectives optional outcome outcomes overview participants personality plot possible real rewards running scene setup situation stakes success summary true truth twist".split(
+    " ",
+  ),
+);
+
 const VISUAL_CUE_RE =
   /\b(?:wear(?:s|ing)?|dressed|coat|hat|boots?|cloak|armou?r|hair|curls?|eyes?|skin|scar|scars|tattoo|build|tall|short|wiry|broad|age|aged|twenties|thirties|forties|fifties|sixties|pale|dark|weathered|patched|leather|wool|linen|brass|iron|steel|silver|gold|glass|wooden|stone|glance|gaze|hands?|hold(?:s|ing)?|carry(?:ing)?|carrying|harness|horse|lantern|blade|sword|wand|staff|crest|emblem|banner|painted|carved)\b/i;
 
@@ -126,15 +132,14 @@ function pickOrderedVisualSentences(ordered: readonly string[]): string {
   return chosen.join(" ");
 }
 
-/** What can be seen first, then the rest; notes about running the game last. */
+/** What can be seen first, then the rest, without notes about running the game. */
 function orderByVisualDetail(markdown: string): string[] {
-  const all = splitSentences(cleanMarkdownToPlain(markdown));
-  const scene = all.filter((sentence) => !isEditorialSentence(sentence));
+  const scene = splitSentences(cleanMarkdownToPlain(markdown));
   return [
     ...extractVisualSectionSentences(markdown),
     ...scene.filter((sentence) => VISUAL_CUE_RE.test(sentence)),
-    ...(scene.length > 0 ? scene : all),
-  ];
+    ...scene,
+  ].filter((sentence) => !isEditorialSentence(sentence));
 }
 
 /** Extracts a concise, name-free descriptive subject for deterministic fallback. */
@@ -219,6 +224,31 @@ function collectSecretNames(
 }
 
 /**
+ * Headings are title case, so a capital proves nothing. A word is only taken
+ * as a name when it isn't a usual heading and no notes use it in lowercase.
+ */
+function collectHeadingNames(
+  heading: string,
+  block: string,
+  publicLower: string,
+  tokens: Set<string>,
+): void {
+  const words = new Set(block.split(/[^\p{L}\p{N}'-]+/u));
+  for (const word of heading.split(/[^\p{L}\p{N}'-]+/u)) {
+    const lower = word.toLowerCase();
+    if (
+      /^\p{Lu}/u.test(word) &&
+      word.length >= 4 &&
+      !SECRET_STOPWORDS.has(lower) &&
+      !HEADING_WORDS.has(lower) &&
+      !words.has(lower)
+    ) {
+      addCandidateToken(word, publicLower, tokens);
+    }
+  }
+}
+
+/**
  * Names that must stay out of the prompt. Ordinary words are left out: `woman`
  * or `window` in a secret says nothing, and banning them rejects harmless
  * prompts.
@@ -235,8 +265,9 @@ function extractSecretTokens(
       const plain = cleanMarkdownToPlain(line);
       if (!plain) continue;
       collectSecretPhrases(plain, publicLower, tokens);
-      // Headings are title case, so their lone words are not evidence of names.
-      if (!/^\s*#{1,6}\s/.test(line)) {
+      if (/^\s*#{1,6}\s/.test(line)) {
+        collectHeadingNames(plain, block, publicLower, tokens);
+      } else {
         collectSecretNames(plain, publicLower, tokens);
       }
     }
