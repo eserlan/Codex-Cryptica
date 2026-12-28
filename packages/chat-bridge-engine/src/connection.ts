@@ -36,6 +36,8 @@ const END_REASONS: Record<string, BridgeEndReason> = {
   Expired: "expired",
   Gone: "connection-lost",
   Replaced: "opened-elsewhere",
+  // Our own revoke is never heard, because the attempt is dropped first.
+  Revoked: "ended-elsewhere",
 };
 
 interface RelayMessage {
@@ -348,8 +350,10 @@ export class ChatBridgeConnection {
       if (attempt.retry) clearTimeout(attempt.retry);
       attempt.heartbeat?.stop();
       this.deps.remember?.(null);
-      // Another tab holds the session now, so leave it running.
-      if (reason !== "opened-elsewhere") this.revoke(attempt.share.key);
+      // Another tab holds the session now, so leave it running. One ended
+      // elsewhere is gone already.
+      if (reason !== "opened-elsewhere" && reason !== "ended-elsewhere")
+        this.revoke(attempt.share.key);
       attempt.socket?.close();
     }
     if (attempt || this.current.status === "connecting") this.fail(reason);

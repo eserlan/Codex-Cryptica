@@ -371,6 +371,39 @@ describe("waking a phone", () => {
     log.mockRestore();
   });
 
+  it("counts a worker that was already waiting, once it answers", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const outcome = async (answer) => {
+      const phone = await setup();
+      const waiting = phone.take();
+      await phone.listening();
+      await tick(10);
+      const held = phone.request("get_entity");
+      await tick();
+      const [{ id }] = (await waiting).reads;
+      if (answer) await phone.send("/answer", { id, ...answer });
+      else {
+        // The waiting worker may have died, so a push follows. Signing it takes
+        // real time, and it must not reach the next test.
+        await tick(3000);
+        await pushed(phone.pushes, 1);
+      }
+      await tick(25_000);
+      await held;
+      return log.mock.lastCall[0];
+    };
+    expect(await outcome({ text: "y" })).toMatchObject({
+      status: 200,
+      workerCame: true,
+    });
+    expect(await outcome({ refused: "true" })).toMatchObject({
+      status: 404,
+      workerCame: true,
+    });
+    expect(await outcome()).toMatchObject({ status: 503, workerCame: false });
+    log.mockRestore();
+  });
+
   it("works as before without a push key", async () => {
     const { env, pushes, request } = await setup({ PUSH_KEY: "" });
     expect(await publicPushKey(env)).toBeNull();

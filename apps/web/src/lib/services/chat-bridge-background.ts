@@ -5,7 +5,7 @@ import {
   CHAT_BRIDGE_RELAY_URL,
 } from "#lib/config/chat-bridge.js";
 import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js";
-import { entityDb } from "#lib/utils/entity-db.js";
+import { entityDb, type AppSettingRecord } from "#lib/utils/entity-db.js";
 
 // An awake tab answers at once. A frozen one does not, and may be replaced.
 const REPLY_MS = 400;
@@ -16,7 +16,7 @@ type Visibility = StoredBackgroundShare["defaultVisibility"];
 type Key = Pick<SavedShare, "key" | "grant">;
 
 export interface ChatBridgeBackgroundDependencies {
-  table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete">;
+  table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete" | "update">;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   /** The browser's own permission, or null where it cannot be woken. */
   notifications: Pick<
@@ -47,6 +47,9 @@ const defaults = (): ChatBridgeBackgroundDependencies => ({
   now: () => Date.now(),
 });
 
+const keyOf = (row: AppSettingRecord | undefined): string | undefined =>
+  (row?.value as StoredBackgroundShare | undefined)?.key;
+
 /**
  * Lets the service worker answer ChatGPT while the page sleeps or is closed.
  * The worker acts on the stored share, so removing that is what stops it.
@@ -67,7 +70,11 @@ export class ChatBridgeBackground {
     return this.deps.notifications?.permission === "granted";
   }
 
-  /** Call straight from a click, because it may ask for permission. */
+  /**
+   * Call straight from a click, because it may ask for permission.
+   *
+   * A browser answers for one share, so the one that held the slot is ended.
+   */
   async turnOn(
     share: Key,
     visibility: Visibility,
@@ -77,17 +84,25 @@ export class ChatBridgeBackground {
     if (!notifications) return "unavailable";
     if ((await notifications.requestPermission()) !== "granted")
       return "blocked";
+    let previous: AppSettingRecord | undefined;
     try {
       const address = await this.subscribe();
       // Stored first, so that a wake-up never finds the worker without it.
       if (!isCurrent()) return "unavailable";
+      const held = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
       await this.save(share, visibility);
+      previous = held;
       const response = await this.post(share.key, address);
-      if (response.ok && isCurrent()) return null;
+      if (response.ok && isCurrent()) {
+        // Only now, so that a failed attempt costs the old one nothing.
+        const old = keyOf(previous);
+        if (old && old !== share.key) this.revoke(old);
+        return null;
+      }
     } catch {
       // Whatever went wrong, nothing may stay half switched on.
     }
-    await this.forget(share.key);
+    await this.undo(share.key, previous);
     return "unavailable";
   }
 
@@ -108,17 +123,17 @@ export class ChatBridgeBackground {
     await this.post(key, "").catch(() => undefined);
   }
 
-  async save({ key, grant }: Key, defaultVisibility: Visibility) {
-    const value: StoredBackgroundShare = {
-      key,
-      grant: { ...grant },
-      relayUrl: CHAT_BRIDGE_RELAY_URL,
-      defaultVisibility,
-    };
-    await this.deps.table.put({
-      key: CHAT_BRIDGE_BACKGROUND_KEY,
-      value,
-      updatedAt: this.deps.now(),
+  /** Takes the slot, whoever holds it. */
+  async save(share: Key, defaultVisibility: Visibility) {
+    await this.deps.table.put(this.row(share, defaultVisibility));
+  }
+
+  /** Brings the stored copy up to date, unless another share has the slot. */
+  async renew(share: Key, defaultVisibility: Visibility) {
+    // One operation, so that nothing can take the slot in between.
+    await this.deps.table.update(CHAT_BRIDGE_BACKGROUND_KEY, (row) => {
+      if (keyOf(row) !== share.key) return false;
+      Object.assign(row, this.row(share, defaultVisibility));
     });
   }
 
@@ -131,6 +146,14 @@ export class ChatBridgeBackground {
   async forget(key: string): Promise<void> {
     if ((await this.load())?.key === key)
       await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+  }
+
+  /** Takes back a share that could not be set up. */
+  private async undo(key: string, previous: AppSettingRecord | undefined) {
+    if (!previous || keyOf(previous) === key) return this.forget(key);
+    // The slot is empty when the new share was disconnected meanwhile.
+    const held = (await this.load())?.key;
+    if (!held || held === key) await this.deps.table.put(previous);
   }
 
   /** The share left by a closed page, unless an awake tab still holds it. */
@@ -204,6 +227,36 @@ export class ChatBridgeBackground {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private row(
+    { key, grant }: Key,
+    defaultVisibility: Visibility,
+  ): AppSettingRecord {
+    const value: StoredBackgroundShare = {
+      key,
+      grant: { ...grant },
+      relayUrl: CHAT_BRIDGE_RELAY_URL,
+      defaultVisibility,
+    };
+    return {
+      key: CHAT_BRIDGE_BACKGROUND_KEY,
+      value,
+      updatedAt: this.deps.now(),
+    };
+  }
+
+  /** Best effort, and not waited for. Unused, a share expires by itself. */
+  private revoke(key: string): void {
+    void this.deps
+      .fetch(CHAT_BRIDGE_RELAY_URL + "/revoke", {
+        method: "POST",
+        body: new URLSearchParams({ key }),
+        credentials: "omit",
+        // Lets it finish while the page is closing.
+        keepalive: true,
+      })
+      .catch(() => undefined);
   }
 
   private post(key: string, address: string) {

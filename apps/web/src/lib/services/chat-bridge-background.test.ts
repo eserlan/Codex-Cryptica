@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
 import { ChatBridgeBackground } from "./chat-bridge-background";
 
 const share = { key: "k1", grant: { vaultId: "a", expiresAt: 1000 } };
@@ -10,6 +11,12 @@ function setup({
 } = {}) {
   const rows = new Map<string, any>();
   const posts: Record<string, string>[] = [];
+  const revoked: { fields: Record<string, string>; init: RequestInit }[] = [];
+  /** How the relay answers. Tests replace these to fail or to interfere. */
+  const relay = {
+    subscribe: async () => new Response(null, { status }),
+    revoke: async () => new Response(null, { status: 204 }),
+  };
   const listeners = new Set<any>();
   const old = { unsubscribe: vi.fn(async () => true) };
   const pushManager = {
@@ -23,14 +30,24 @@ function setup({
       get: async (key: string) => rows.get(key),
       put: async (row: any) => void rows.set(row.key, row),
       delete: async (key: string) => void rows.delete(key),
+      update: async (key: string, change: (row: any) => boolean | void) => {
+        const row = structuredClone(rows.get(key));
+        if (row && change(row) !== false) rows.set(key, row);
+        return row ? 1 : 0;
+      },
     } as never,
     fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith("/push-key"))
         return new Response(hasKey ? "public-key" : null, {
           status: hasKey ? 200 : 404,
         });
-      posts.push(Object.fromEntries(init!.body as URLSearchParams) as never);
-      return new Response(null, { status });
+      const fields = Object.fromEntries(init!.body as URLSearchParams);
+      if (url.endsWith("/revoke")) {
+        revoked.push({ fields, init: init! });
+        return relay.revoke();
+      }
+      posts.push(fields);
+      return relay.subscribe();
     },
     notifications: { permission, requestPermission: async () => permission },
     worker: async () => ({ pushManager }) as never,
@@ -53,6 +70,8 @@ function setup({
     deps,
     rows,
     posts,
+    revoked,
+    relay,
     pushManager,
     old,
     listeners,
@@ -157,5 +176,148 @@ describe("ChatBridgeBackground", () => {
     );
     expect(await background.findAbandoned()).toBeNull();
     expect(rows.size).toBe(0);
+  });
+
+  const next = { key: "k2", grant: { vaultId: "b", expiresAt: 2000 } };
+  const ROW = CHAT_BRIDGE_BACKGROUND_KEY;
+  /** A browser whose slot holds the first share. */
+  async function held() {
+    const context = setup();
+    await context.background.turnOn(share, "hidden", () => true);
+    const [[key, row]] = context.rows;
+    // Saved by an older build of the app, so that restoring is seen to keep it.
+    context.rows.set(key, {
+      ...row,
+      value: { ...row.value, relayUrl: "https://old-relay" },
+    });
+    return { ...context, key, before: context.rows.get(key) };
+  }
+
+  it("ends the share that held the slot, once the new one is set up", async () => {
+    const { background, revoked, relay } = await held();
+    relay.subscribe = async () => {
+      expect(revoked).toEqual([]);
+      return new Response(null, { status: 204 });
+    };
+    expect(await background.turnOn(next, "visible", () => true)).toBeNull();
+    expect((await background.load())?.key).toBe("k2");
+    expect(revoked).toEqual([
+      {
+        fields: { key: "k1" },
+        init: expect.objectContaining({
+          method: "POST",
+          credentials: "omit",
+          keepalive: true,
+        }),
+      },
+    ]);
+  });
+
+  it.each([
+    ["is refused", async () => new Response(null, { status: 410 })],
+    [
+      "cannot be reached",
+      async (): Promise<Response> => {
+        throw new TypeError("offline");
+      },
+    ],
+  ])("keeps the old share when the relay %s", async (_name, subscribe) => {
+    const { background, rows, key, before, revoked, relay } = await held();
+    relay.subscribe = subscribe;
+    expect(await background.turnOn(next, "visible", () => true)).toBe(
+      "unavailable",
+    );
+    expect(rows.get(key)).toEqual(before);
+    expect(revoked).toEqual([]);
+  });
+
+  it("leaves the slot alone when it fails before storing", async () => {
+    const { background, rows, key, before, revoked, pushManager } =
+      await held();
+    pushManager.subscribe.mockRejectedValue(new Error("no push"));
+    pushManager.getSubscription.mockResolvedValue(null);
+    expect(await background.turnOn(next, "visible", () => true)).toBe(
+      "unavailable",
+    );
+    expect(await background.turnOn(next, "visible", () => false)).toBe(
+      "unavailable",
+    );
+    expect(rows.get(key)).toEqual(before);
+    expect(revoked).toEqual([]);
+  });
+
+  it("keeps the old share when the new one is disconnected meanwhile", async () => {
+    // The page forgets the new share itself, or has not got round to it yet.
+    for (const forgets of [true, false]) {
+      const { background, rows, key, before, revoked, relay } = await held();
+      let current = true;
+      relay.subscribe = async () => {
+        current = false;
+        if (forgets) await background.forget("k2");
+        return new Response(null, { status: 204 });
+      };
+      expect(await background.turnOn(next, "visible", () => current)).toBe(
+        "unavailable",
+      );
+      expect(rows.get(key)).toEqual(before);
+      expect(revoked).toEqual([]);
+    }
+  });
+
+  it("leaves a third share that took the slot during set-up", async () => {
+    const { background, revoked, relay } = await held();
+    relay.subscribe = async () => {
+      await background.save({ ...next, key: "k3" }, "visible");
+      return new Response(null, { status: 410 });
+    };
+    await background.turnOn(next, "visible", () => true);
+    expect((await background.load())?.key).toBe("k3");
+    expect(revoked).toEqual([]);
+  });
+
+  it("revokes nothing for the share already in the slot", async () => {
+    const { background, revoked, relay } = await held();
+    expect(await background.turnOn(share, "visible", () => true)).toBeNull();
+    expect(revoked).toEqual([]);
+    relay.subscribe = async () => new Response(null, { status: 410 });
+    await background.turnOn(share, "visible", () => true);
+    expect(await background.load()).toBeNull();
+    expect(revoked).toEqual([]);
+  });
+
+  it.each([
+    ["is refused", async () => new Response(null, { status: 403 })],
+    [
+      "fails",
+      async (): Promise<Response> => {
+        throw new TypeError("offline");
+      },
+    ],
+    ["never ends", () => new Promise<Response>(() => {})],
+  ])("is still on when ending the old share %s", async (_name, revoke) => {
+    const { background, relay, revoked } = await held();
+    relay.revoke = revoke;
+    expect(await background.turnOn(next, "visible", () => true)).toBeNull();
+    expect((await background.load())?.key).toBe("k2");
+    expect(revoked).toHaveLength(1);
+  });
+
+  it("renews its own share only, and never creates one", async () => {
+    const { background, rows } = setup();
+    await background.renew(share, "visible");
+    expect(rows.size).toBe(0);
+
+    await background.save(next, "visible");
+    const before = rows.get(ROW);
+    await background.renew(share, "hidden");
+    expect(rows.get(ROW)).toEqual(before);
+
+    const grant = { ...next.grant, expiresAt: 3000 };
+    await background.renew({ ...next, grant }, "hidden");
+    expect(await background.load()).toMatchObject({
+      key: "k2",
+      grant,
+      defaultVisibility: "hidden",
+    });
   });
 });

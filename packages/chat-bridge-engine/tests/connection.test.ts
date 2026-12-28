@@ -540,6 +540,24 @@ describe("ChatBridgeConnection", () => {
     expect(revoked()).toBe(0);
   });
 
+  it("says when the share was ended from elsewhere", async () => {
+    const { bridge, pair, receive, saved, revoked } = setup();
+    await pair();
+    await receive({ type: "ended", reason: "Revoked" });
+    expect(bridge.state.endReason).toBe("ended-elsewhere");
+    expect(saved.at(-1)).toBeNull();
+    // It is gone at the relay already.
+    expect(revoked()).toBe(0);
+  });
+
+  it("calls its own disconnect that, even when the relay answers it", async () => {
+    const { bridge, pair, receive } = setup();
+    await pair();
+    bridge.disconnect();
+    await receive({ type: "ended", reason: "Revoked" });
+    expect(bridge.state.endReason).toBe("disconnected");
+  });
+
   it("revokes a session that arrives after the user cancelled", async () => {
     let finish = (_: Response) => {};
     const { bridge, sockets, revoked } = setup(

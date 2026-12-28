@@ -62,7 +62,7 @@ export interface ChatBridgeStoreDependencies {
     | "isAllowed"
     | "turnOn"
     | "turnOff"
-    | "save"
+    | "renew"
     | "load"
     | "refreshAddress"
     | "forget"
@@ -91,6 +91,8 @@ export const END_MESSAGES: Record<BridgeEndReason, string> = {
   expired: "ChatGPT was disconnected because the connection was not used.",
   "connection-lost": "The ChatGPT connection has ended. Get a new code.",
   "opened-elsewhere": "Another tab took over the ChatGPT connection.",
+  "ended-elsewhere":
+    "ChatGPT was disconnected from another tab or a notification.",
   refused: "The relay refused that password.",
   "rate-limited": "Too many attempts. Wait a minute, then try again.",
   unreachable: "The relay could not be reached. Check your connection.",
@@ -365,14 +367,20 @@ export class ChatBridgeStore {
   }
 
   /** Shows a running share's real state, or repeats the user's last choice. */
-  private async restoreBackground(share: SavedShare): Promise<void> {
+  private async restoreBackground(
+    share: SavedShare,
+    isNew: boolean,
+  ): Promise<void> {
     const { background, deviceStorage } = this.deps;
-    const saved = await background.load().catch(() => null);
+    // Undefined when it cannot be read, so who holds the slot is unknown.
+    const saved = await background.load().catch(() => undefined);
     if (this.share?.key !== share.key || this.backgroundState.isBusy) return;
     if (saved?.key === share.key) {
       this.backgroundState = { isOn: true, isBusy: false, failure: null };
       return this.refreshAddress();
     }
+    // An older tab coming back may not take the slot from a newer share.
+    if (!isNew && saved !== null) return;
     const wanted = deviceStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
     // Without a click the browser would refuse to ask, so do not try.
     if (wanted && background.isAllowed) await this.setBackground(true);
@@ -391,7 +399,7 @@ export class ChatBridgeStore {
   private refreshBackground(): void {
     if (!this.share || !this.backgroundState.isOn) return;
     void this.deps.background
-      .save(this.share, this.deps.defaultVisibility())
+      .renew(this.share, this.deps.defaultVisibility())
       .catch(() => undefined);
   }
 
@@ -432,7 +440,8 @@ export class ChatBridgeStore {
     this.share = share;
     if (isRenewed) return this.refreshBackground();
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
-    void this.restoreBackground(share);
+    // Only a share that was just started still has its password on trial.
+    void this.restoreBackground(share, this.tried !== null);
     // A share can only start once the relay accepted the password.
     if (!this.tried) return;
     deviceStorage.setItem(CHAT_BRIDGE_PASSWORD_KEY, this.tried);

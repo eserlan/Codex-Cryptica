@@ -9,6 +9,7 @@ import {
   CHAT_BRIDGE_PASSWORD_KEY as PASSWORD,
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
+import { ChatBridgeBackground } from "#lib/services/chat-bridge-background.js";
 import { ChatBridgeStore, createVaultNoteSource } from "./chat-bridge.svelte";
 
 const OFF: BridgeState = {
@@ -47,12 +48,12 @@ function setup({
   background: answers = {} as object,
 } = {}) {
   let hide = () => {};
-  const background = {
+  const fake = {
     isSupported: true,
     isAllowed: true,
     turnOn: vi.fn(async (): Promise<"blocked" | "unavailable" | null> => null),
     turnOff: vi.fn(async () => {}),
-    save: vi.fn(async () => {}),
+    renew: vi.fn(async () => {}),
     load: vi.fn(async () => null),
     forget: vi.fn(async () => {}),
     refreshAddress: vi.fn(async () => {}),
@@ -60,6 +61,11 @@ function setup({
     hold: vi.fn(() => unsubscribe),
     ...answers,
   };
+  // A real service is used as it is.
+  const background =
+    answers instanceof ChatBridgeBackground
+      ? (answers as unknown as typeof fake)
+      : fake;
   const changes = { start: vi.fn() };
   let remember = (_: SavedShare | null) => {};
   let wake = () => {};
@@ -358,10 +364,10 @@ describe("background answers", () => {
   it("stores the share again when the page is hidden, only while on", async () => {
     const { store, background, hide } = await running();
     hide();
-    expect(background.save).not.toHaveBeenCalled();
+    expect(background.renew).not.toHaveBeenCalled();
     await store.setBackground(true);
     hide();
-    expect(background.save).toHaveBeenCalledWith(share, "hidden");
+    expect(background.renew).toHaveBeenCalledWith(share, "hidden");
   });
 
   it("keeps a renewed share, here and for the worker, without starting over", async () => {
@@ -369,11 +375,11 @@ describe("background answers", () => {
     const { store, background, remember, tabStorage } = await running();
     remember(renewed);
     expect(JSON.parse(tabStorage.getItem(SHARE)!)).toEqual(renewed);
-    expect(background.save).not.toHaveBeenCalled();
+    expect(background.renew).not.toHaveBeenCalled();
     await store.setBackground(true);
     remember(renewed);
     expect(store.background.isOn).toBe(true);
-    expect(background.save).toHaveBeenCalledWith(renewed, "hidden");
+    expect(background.renew).toHaveBeenCalledWith(renewed, "hidden");
   });
 
   it("forgets the share when it ends, but not when another tab has it", async () => {
@@ -386,6 +392,103 @@ describe("background answers", () => {
     const moved = await running();
     moved.become({ status: "ended", endReason: "opened-elsewhere" });
     expect(moved.background.forget).not.toHaveBeenCalled();
+  });
+
+  describe("one background connection per browser", () => {
+    const other = { ...share, key: "other" };
+    const chosen = () => memory({ [CHOICE]: "on" });
+    /** A tab that comes back with the share it held before. */
+    const resumed = async (load: () => Promise<typeof share | null>) => {
+      const all = setup({
+        deviceStorage: chosen(),
+        background: { load: vi.fn(load) },
+      });
+      all.store.resume();
+      all.vaultReady();
+      all.remember(share);
+      await settled();
+      return all;
+    };
+
+    it("leaves the slot to a newer share when an older tab is resumed", async () => {
+      const { store, background } = await resumed(async () => other);
+      expect(background.turnOn).not.toHaveBeenCalled();
+      expect(store.background.isOn).toBe(false);
+      await store.setBackground(true);
+      expect(background.turnOn).toHaveBeenCalledOnce();
+      expect(store.background.isOn).toBe(true);
+    });
+
+    it("stays off for a resumed share when the slot cannot be read", async () => {
+      const { store, background } = await resumed(async () => {
+        throw new Error("no database");
+      });
+      expect(background.turnOn).not.toHaveBeenCalled();
+      expect(store.background.isOn).toBe(false);
+    });
+
+    it("turns on again for a resumed share when the slot is empty", async () => {
+      const { store } = await resumed(async () => null);
+      expect(store.background.isOn).toBe(true);
+    });
+
+    it("lets a newly started share take the slot", async () => {
+      const { store, background } = await running({
+        deviceStorage: chosen(),
+        background: { load: async () => other },
+      });
+      expect(background.turnOn).toHaveBeenCalledOnce();
+      expect(store.background.isOn).toBe(true);
+    });
+
+    it("never takes the slot back by hiding or renewing an older tab", async () => {
+      const rows = new Map<string, any>();
+      const real = new ChatBridgeBackground({
+        table: {
+          get: async (key: string) => rows.get(key),
+          put: async (row: any) => void rows.set(row.key, row),
+          delete: async (key: string) => void rows.delete(key),
+          update: async (key: string, change: (row: any) => unknown) => {
+            const row = structuredClone(rows.get(key));
+            if (row && change(row) !== false) rows.set(key, row);
+            return row ? 1 : 0;
+          },
+        } as never,
+        fetch: async () => new Response("key"),
+        notifications: {
+          permission: "granted",
+          requestPermission: async () => "granted",
+        },
+        worker: async () =>
+          ({
+            pushManager: { subscribe: async () => ({ endpoint: "x" }) },
+          }) as never,
+        openChannel: () => ({
+          onmessage: null,
+          postMessage: () => {},
+          close: () => {},
+        }),
+      });
+      const { store, hide, remember } = await running({ background: real });
+      await store.setBackground(true);
+      await real.turnOn(other, "visible", () => true);
+
+      hide();
+      remember({ ...share, grant: { ...grant, expiresAt: 2 } });
+      await settled();
+      expect((await real.load())?.key).toBe("other");
+    });
+
+    it("says that the connection was ended from elsewhere", async () => {
+      const { background, become, notify } = await running();
+      become({ status: "ended", endReason: "ended-elsewhere" });
+      expect(notify).toHaveBeenLastCalledWith(
+        "ChatGPT was disconnected from another tab or a notification.",
+        "error",
+      );
+      // Removes its own share only, so a newer one stays.
+      expect(background.forget).toHaveBeenCalledExactlyOnceWith("k");
+    });
   });
 
   it("picks up a share that outlived its page", async () => {

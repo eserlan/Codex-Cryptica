@@ -294,10 +294,12 @@ export class Relay {
     const isTheirs = item?.taken || READS.has(item?.command.name);
     if (!item?.asleep || !isTheirs) return empty(404);
     const status = refusal(session, item);
+    const usable = typeof text === "string" && text.length <= MAX_MESSAGE_CHARS;
+    if (!status && !refused && !usable) return empty(400);
+    // For the log. A worker that was already waiting did not arrive since.
+    item.answered = true;
     if (status) item.done(status);
     else if (refused) item.done(404);
-    else if (typeof text !== "string" || text.length > MAX_MESSAGE_CHARS)
-      return empty(400);
     else item.done(200, text);
     return empty(204);
   }
@@ -356,7 +358,8 @@ export class Relay {
           ...(item.asleep
             ? {
                 push: this.waker.lastPush,
-                workerCame: this.waker.arrivedAt >= askedAt,
+                workerCame:
+                  item.answered === true || this.waker.arrivedAt >= askedAt,
               }
             : {}),
         });
