@@ -188,28 +188,43 @@ export async function createPublishingImageHarness() {
     res.writeHead(404);
     res.end();
   });
-  await new Promise((resolve) =>
-    mockServer.listen(mockPort, "127.0.0.1", resolve),
-  );
-
-  const worker = await unstable_dev(file("index.js"), {
-    config: file("wrangler.toml"),
-    env: "staging",
-    ip: "127.0.0.1",
-    port: workerPort,
-    local: true,
-    persist: false,
-    logLevel: "error",
-    vars: {
-      ORIGIN: base,
-      CALLBACK,
-      PILOT_SECRET: PASSWORD,
-      APP_ORIGIN,
-      PUSH_KEY,
-      IMAGE_FETCH_TEST_ORIGIN: mockOrigin,
-    },
-    experimental: { disableExperimentalWarning: true, testMode: true },
+  await new Promise((resolve, reject) => {
+    mockServer.once("error", reject);
+    mockServer.listen(mockPort, "127.0.0.1", () => {
+      mockServer.off("error", reject);
+      resolve();
+    });
   });
+
+  const closeMockServer = () =>
+    new Promise((resolve) => {
+      mockServer.close(() => resolve());
+    });
+
+  let worker;
+  try {
+    worker = await unstable_dev(file("index.js"), {
+      config: file("wrangler.toml"),
+      env: "staging",
+      ip: "127.0.0.1",
+      port: workerPort,
+      local: true,
+      persist: false,
+      logLevel: "error",
+      vars: {
+        ORIGIN: base,
+        CALLBACK,
+        PILOT_SECRET: PASSWORD,
+        APP_ORIGIN,
+        PUSH_KEY,
+        IMAGE_FETCH_TEST_ORIGIN: mockOrigin,
+      },
+      experimental: { disableExperimentalWarning: true, testMode: true },
+    });
+  } catch (error) {
+    await closeMockServer();
+    throw error;
+  }
 
   const post = (path, body, headers = {}) =>
     fetch(base + path, { method: "POST", body, headers, redirect: "manual" });
@@ -347,8 +362,11 @@ export async function createPublishingImageHarness() {
           // Ignore already closed sockets.
         }
       }
-      await worker?.stop();
-      await new Promise((resolve) => mockServer?.close(resolve));
+      try {
+        await worker?.stop();
+      } finally {
+        await closeMockServer();
+      }
     },
   };
 }
@@ -507,16 +525,32 @@ function buildSavedImageReply(
   return out;
 }
 
-function withFreshEntry(entries, fn) {
-  return async (snapshot, command, ...rest) => {
-    const current = rest[rest.length - 1];
-    const check = await requireFreshEntry(
-      entries,
-      snapshot.id,
-      command.expectedImageRevision,
-      current,
+function withFreshEntry(entries, entityLocks, fn) {
+  return (snapshot, command, ...rest) => {
+    const prev = entityLocks.get(snapshot.id) ?? Promise.resolve();
+    const run = prev.then(async () => {
+      const current = rest[rest.length - 1];
+      const check = await requireFreshEntry(
+        entries,
+        snapshot.id,
+        command.expectedImageRevision,
+        current,
+      );
+      return check.ok
+        ? fn(check.entry, snapshot, command, ...rest)
+        : check.error;
+    });
+    const gate = run.then(
+      () => undefined,
+      () => undefined,
     );
-    return check.ok ? fn(check.entry, snapshot, command, ...rest) : check.error;
+    entityLocks.set(snapshot.id, gate);
+    void gate.then(() => {
+      if (entityLocks.get(snapshot.id) === gate) {
+        entityLocks.delete(snapshot.id);
+      }
+    });
+    return run;
   };
 }
 
@@ -527,6 +561,7 @@ function buildVaultCommitHandlers({
   replaceSeqRef,
   isSecret,
 }) {
+  const entityLocks = new Map();
   return {
     prepareEntity: async (entityId, current) => {
       if (!current()) {
@@ -547,6 +582,7 @@ function buildVaultCommitHandlers({
 
     commitAdd: withFreshEntry(
       entries,
+      entityLocks,
       async (entry, snapshot, command, staged) => {
         const imageId = `img_e2e_${nextIdRef.value++}`;
         const paths = writeStagedOpfs(
@@ -600,6 +636,7 @@ function buildVaultCommitHandlers({
 
     commitUpdate: withFreshEntry(
       entries,
+      entityLocks,
       async (entry, snapshot, command, staged) => {
         const now = Date.now();
         const baseImages = normalizeEntityImagesForWrite(entry, now);
@@ -663,36 +700,40 @@ function buildVaultCommitHandlers({
       },
     ),
 
-    commitDetach: withFreshEntry(entries, async (entry, snapshot, command) => {
-      const baseImages = normalizeEntityImagesForWrite(entry, Date.now());
-      const idx = baseImages.findIndex((i) => i.id === command.imageId);
-      if (idx === -1) {
+    commitDetach: withFreshEntry(
+      entries,
+      entityLocks,
+      async (entry, snapshot, command) => {
+        const baseImages = normalizeEntityImagesForWrite(entry, Date.now());
+        const idx = baseImages.findIndex((i) => i.id === command.imageId);
+        if (idx === -1) {
+          return {
+            outcome: "invalid",
+            code: "image_not_found",
+            message: "Attachment not found.",
+          };
+        }
+        const wasPrimary = Boolean(
+          entry.image && entry.image === baseImages[idx].image,
+        );
+        const remaining = baseImages.filter((_, i) => i !== idx);
+        entry.images = remaining.length > 0 ? remaining : undefined;
+        if (wasPrimary) {
+          entry.image = undefined;
+          entry.thumbnail = undefined;
+          entry.imageFocus = undefined;
+          entry.imageArtDirection = undefined;
+        }
         return {
-          outcome: "invalid",
-          code: "image_not_found",
-          message: "Attachment not found.",
+          outcome: "saved",
+          entityId: snapshot.id,
+          detachedImageId: command.imageId,
+          clearedPrimary: wasPrimary,
+          imageRevision: await computeImageRevision(entry),
+          remainingCount: remaining.length,
         };
-      }
-      const wasPrimary = Boolean(
-        entry.image && entry.image === baseImages[idx].image,
-      );
-      const remaining = baseImages.filter((_, i) => i !== idx);
-      entry.images = remaining.length > 0 ? remaining : undefined;
-      if (wasPrimary) {
-        entry.image = undefined;
-        entry.thumbnail = undefined;
-        entry.imageFocus = undefined;
-        entry.imageArtDirection = undefined;
-      }
-      return {
-        outcome: "saved",
-        entityId: snapshot.id,
-        detachedImageId: command.imageId,
-        clearedPrimary: wasPrimary,
-        imageRevision: await computeImageRevision(entry),
-        remainingCount: remaining.length,
-      };
-    }),
+      },
+    ),
   };
 }
 
