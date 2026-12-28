@@ -9,6 +9,14 @@ name = "cc-mcp-staging"
 workers_dev = true
 preview_urls = false
 
+# Not secret. The Worker answers "Access denied" to everything without ORIGIN and
+# CALLBACK, and a deploy drops variables that are set only in the dashboard, so
+# set any plain variable here. PILOT_SECRET and PUSH_KEY stay managed secrets.
+[env.staging.vars]
+ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
+CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+APP_ORIGIN = "https://staging.codexcryptica.com"
+
 [env.staging.observability]
 enabled = false
 
