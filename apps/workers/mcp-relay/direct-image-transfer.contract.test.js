@@ -278,9 +278,9 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
     await expect.poll(() => bridge.state.status).toBe("paired");
 
     try {
-      // 1. tools/list advertises _meta["openai/fileParams"] with 13 RW tools (including list_entity_images from #6605, add_entity_image from #6594, and update/detach from #6596)
+      // 1. tools/list advertises _meta["openai/fileParams"] with 15 RW tools (including outbound image preview/export from #6626)
       const list = await callMcp(bearer, "tools/list", {});
-      expect(list.result.tools).toHaveLength(13);
+      expect(list.result.tools).toHaveLength(15);
       const transferTool = list.result.tools.find(
         (t) => t.name === "request_image_transfer",
       );

@@ -286,6 +286,8 @@ describe("/mcp", () => {
       "list_labels",
       "list_entity_images",
       "get_image_transfer_status",
+      "get_entity_image_preview",
+      "export_entity_image",
     ]);
     const deniedImg = await legacy("tools/call", {
       name: "add_entity_image",
@@ -369,6 +371,8 @@ describe("/mcp", () => {
       "list_labels",
       "list_entity_images",
       "get_image_transfer_status",
+      "get_entity_image_preview",
+      "export_entity_image",
       "update_entity",
       "update_entity_labels",
       "create_entity",
@@ -1844,7 +1848,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(13);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(15);
   });
 
   it("limits the password and pairing pages as well", async () => {

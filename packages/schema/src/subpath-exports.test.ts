@@ -21,6 +21,9 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
       "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
       "./chat-bridge-images": "./src/chat-bridge-images.ts",
+      "./src/chat-bridge-outbound-images":
+        "./src/chat-bridge-outbound-images.ts",
+      "./chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
       "./src/labels": "./src/labels.ts",
     });
     expect(SCHEMA_PKG_JSON.exports?.["."]).toBe(SCHEMA_PKG_JSON.main);
@@ -44,6 +47,10 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     const bridgeMod = await import("schema/src/chat-bridge-creation");
     const bridgeImagesSrcMod = await import("schema/src/chat-bridge-images");
     const bridgeImagesMod = await import("schema/chat-bridge-images");
+    const bridgeOutboundSrcMod =
+      await import("schema/src/chat-bridge-outbound-images");
+    const bridgeOutboundMod =
+      await import("schema/chat-bridge-outbound-images");
     const labelsMod = await import("schema/src/labels");
 
     expect(themeMod.DEFAULT_JARGON.entity).toBe("Note");
@@ -62,6 +69,13 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       bridgeImagesSrcMod.parseImageTransferCommand,
     );
     expect(Array.isArray(bridgeImagesSrcMod.imageTransferTools)).toBe(true);
+    expect(typeof bridgeOutboundSrcMod.parseExportEntityImage).toBe("function");
+    expect(bridgeOutboundMod.parseExportEntityImage).toBe(
+      bridgeOutboundSrcMod.parseExportEntityImage,
+    );
+    expect(Array.isArray(bridgeOutboundSrcMod.outboundImageReadTools)).toBe(
+      true,
+    );
     expect(typeof labelsMod.normalizeEntityLabel).toBe("function");
     expect(typeof labelsMod.normalizeEntityLabels).toBe("function");
     expect(labelsMod.MAX_ENTITY_LABEL_CHARS).toBe(64);

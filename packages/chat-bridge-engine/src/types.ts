@@ -1,3 +1,8 @@
+import type {
+  AcceptedImageTransferMimeType,
+  EntityImageRole,
+  PreviewImageMimeType,
+} from "schema";
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
 import type { EntityImageDiscoverySource } from "./image-discovery";
@@ -139,6 +144,60 @@ export interface BridgeSocket {
   close(): void;
 }
 
+export interface OutboundEntityImageAsset {
+  entityId: string;
+  imageId: string;
+  role: EntityImageRole;
+  bytes: Uint8Array;
+  mimeType: AcceptedImageTransferMimeType;
+  width?: number;
+  height?: number;
+  sourceSha256?: string;
+  fileName?: string;
+  hiddenFromPlayers?: boolean;
+}
+
+export type OutboundImageReaderResult =
+  | { ok: true; asset: OutboundEntityImageAsset }
+  | {
+      ok: false;
+      errorCode:
+        | "not_found"
+        | "invalid_image_source"
+        | "unsupported_mime"
+        | "invalid_magic_bytes"
+        | "too_large"
+        | "unavailable";
+      message: string;
+    };
+
+export type OutboundImageReader = (
+  entityId: string,
+  imageId: string,
+  signal?: AbortSignal,
+) => Promise<OutboundImageReaderResult>;
+
+export interface EncodedPreviewImage {
+  bytes: Uint8Array;
+  mimeType: PreviewImageMimeType;
+  width: number;
+  height: number;
+}
+
+export type PreviewImageEncoderResult =
+  | { ok: true; preview: EncodedPreviewImage }
+  | {
+      ok: false;
+      errorCode: "preview_too_large" | "unsupported_mime" | "unavailable";
+      message: string;
+    };
+
+export type PreviewImageEncoder = (
+  bytes: Uint8Array,
+  meta: ValidatedImageMeta,
+  signal?: AbortSignal,
+) => Promise<PreviewImageEncoderResult>;
+
 export interface BridgeDependencies {
   commitNote?: CommitNote;
   commitLabels?: CommitLabels;
@@ -161,6 +220,12 @@ export interface BridgeDependencies {
   isForeground?: () => boolean;
   /** Explicit user consent for temporary Cloudflare relay direct image fetches (default false). */
   allowDirectImageTransfer?: boolean | (() => boolean);
+  /** Explicit user consent for outbound entity image previews and exports (default false). */
+  allowOutboundImageExport?: boolean | (() => boolean);
+  /** Reads a vault-local entity image attachment for outbound preview/export. */
+  readEntityImageForExport?: OutboundImageReader;
+  /** Resizes and compresses an image to <= 512 px / <= 32 KiB JPEG or WebP for preview. */
+  encodePreviewImage?: PreviewImageEncoder;
   onChange?: (state: BridgeState) => void;
   /** Called with the share when it starts or is renewed, and with null when it
    *  ends. A renewed share keeps its key. */

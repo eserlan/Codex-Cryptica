@@ -11,6 +11,15 @@ import {
   parseUpdateEntityImage,
 } from "schema/src/chat-bridge-images";
 import {
+  MAX_IMAGE_PREVIEW_BASE64_CHARS,
+  MAX_IMAGE_PREVIEW_RAW_BYTES,
+  MAX_RESOURCE_EXPORT_RAW_BYTES,
+  outboundImageReadTools,
+  parseExportEntityImage,
+  parseGetEntityImagePreview,
+  PREVIEW_IMAGE_MIME_TYPES,
+} from "schema/src/chat-bridge-outbound-images";
+import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
@@ -21,7 +30,12 @@ import {
   encodeLabelEdit,
 } from "./update.js";
 import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
-import { directTransferThrough, readThrough } from "./relay.js";
+import {
+  directTransferThrough,
+  outboundExportThrough,
+  outboundPreviewThrough,
+  readThrough,
+} from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
@@ -180,6 +194,7 @@ const tools = [
   listLabelsTool,
   listEntityImagesTool,
   ...imageTransferReadTools,
+  ...outboundImageReadTools,
 ];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
@@ -328,6 +343,14 @@ function readArgument(tool, args) {
   }
   if (tool.name === "get_image_transfer_status") {
     const parsed = parseImageTransferStatusQuery(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
+  if (tool.name === "get_entity_image_preview") {
+    const parsed = parseGetEntityImagePreview(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
+  if (tool.name === "export_entity_image") {
+    const parsed = parseExportEntityImage(args);
     return parsed ? JSON.stringify(parsed) : null;
   }
   return LEGACY_READ_TOOLS.has(tool.name)
@@ -524,6 +547,155 @@ async function callDirectImageTransfer(env, props, parsed) {
     },
   };
 }
+function parseOutboundJsonResult(response, rawBody) {
+  if (response.status === 410) return { ok: false, result: ended() };
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return {
+      ok: false,
+      result: response.ok ? unreadable() : unavailable(response.status),
+    };
+  }
+  if (!response.ok || !isPlainObject(payload) || payload.status !== "ok") {
+    if (isPlainObject(payload) && payload.status === "unavailable") {
+      return { ok: false, result: { isError: true, ...text(rawBody) } };
+    }
+    return {
+      ok: false,
+      result: response.ok ? unreadable() : unavailable(response.status),
+    };
+  }
+  return { ok: true, payload };
+}
+
+async function callOutboundImagePreview(env, props, value) {
+  const response = await outboundPreviewThrough(env, props, {
+    name: "get_entity_image_preview",
+    value,
+  });
+  const parsed = parseOutboundJsonResult(response, await response.text());
+  if (!parsed.ok) return { result: parsed.result };
+  const { payload } = parsed;
+  if (
+    typeof payload.previewBase64 !== "string" ||
+    payload.previewBase64.length === 0 ||
+    payload.previewBase64.length > MAX_IMAGE_PREVIEW_BASE64_CHARS ||
+    !PREVIEW_IMAGE_MIME_TYPES.includes(payload.mimeType) ||
+    typeof payload.byteLength !== "number" ||
+    payload.byteLength <= 0 ||
+    payload.byteLength > MAX_IMAGE_PREVIEW_RAW_BYTES
+  ) {
+    return { result: unreadable() };
+  }
+  const metadata = {
+    entityId: payload.entityId,
+    imageId: payload.imageId,
+    role: payload.role,
+    width: payload.width,
+    height: payload.height,
+    sourceWidth: payload.sourceWidth,
+    sourceHeight: payload.sourceHeight,
+    mimeType: payload.mimeType,
+    byteLength: payload.byteLength,
+    sourceSha256: payload.sourceSha256,
+    ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+  };
+  return {
+    result: {
+      isError: false,
+      content: [
+        { type: "text", text: JSON.stringify(metadata) },
+        {
+          type: "image",
+          data: payload.previewBase64,
+          mimeType: payload.mimeType,
+        },
+      ],
+    },
+  };
+}
+
+async function callOutboundImageExport(env, props, value) {
+  const response = await outboundExportThrough(env, props, {
+    name: "export_entity_image",
+    value,
+  });
+  const parsed = parseOutboundJsonResult(response, await response.text());
+  if (!parsed.ok) return { result: parsed.result };
+  const { payload } = parsed;
+  if (payload.mode === "resource") {
+    if (
+      typeof payload.blob !== "string" ||
+      payload.blob.length === 0 ||
+      typeof payload.byteLength !== "number" ||
+      payload.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
+    ) {
+      return { result: unreadable() };
+    }
+    const metadata = {
+      exportId: payload.exportId,
+      entityId: payload.entityId,
+      imageId: payload.imageId,
+      sha256: payload.sha256,
+      mimeType: payload.mimeType,
+      width: payload.width,
+      height: payload.height,
+      byteLength: payload.byteLength,
+      mode: "resource",
+      ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    };
+    const uri = `codex-cryptica://entity/${encodeURIComponent(payload.entityId)}/image/${encodeURIComponent(payload.imageId)}`;
+    return {
+      result: {
+        isError: false,
+        content: [
+          { type: "text", text: JSON.stringify(metadata) },
+          {
+            type: "resource",
+            resource: {
+              uri,
+              mimeType: payload.mimeType,
+              blob: payload.blob,
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  const metadata = {
+    exportId: payload.exportId,
+    entityId: payload.entityId,
+    imageId: payload.imageId,
+    sha256: payload.sha256,
+    mimeType: payload.mimeType,
+    width: payload.width,
+    height: payload.height,
+    byteLength: payload.byteLength,
+    expiresAt: payload.expiresAt,
+    downloadUrl: payload.downloadUrl,
+    ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+  };
+  return {
+    result: {
+      isError: false,
+      content: [
+        { type: "text", text: JSON.stringify(metadata) },
+        {
+          type: "resource_link",
+          uri: payload.downloadUrl,
+          name: payload.fileName || "entity-image",
+          mimeType: payload.mimeType,
+          size: payload.byteLength,
+          description: "Single-use temporary export (expires in 120 s).",
+        },
+      ],
+    },
+  };
+}
+
 async function callTool(env, props, params) {
   const name = params?.name;
   if (props.canWrite && WRITE_TOOLS.has(name)) {
@@ -548,6 +720,12 @@ async function callTool(env, props, params) {
   if (!tool) return failure(-32602, "Unknown tool");
   const value = readArgument(tool, params.arguments);
   if (value === null) return failure(-32602, "Invalid arguments");
+  if (tool.name === "get_entity_image_preview") {
+    return callOutboundImagePreview(env, props, value);
+  }
+  if (tool.name === "export_entity_image") {
+    return callOutboundImageExport(env, props, value);
+  }
   return { result: await read(env, props, tool.name, value) };
 }
 

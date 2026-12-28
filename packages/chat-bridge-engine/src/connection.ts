@@ -3,6 +3,10 @@ import { addRevision, NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
 import { ImageMutations } from "./image-mutations";
 import {
+  handleGetEntityImagePreview,
+  handleStageEntityImageExport,
+} from "./image-outbound";
+import {
   ImageTransfers,
   InMemoryTransferSessionStore,
   type TransferSessionStore,
@@ -59,6 +63,7 @@ interface RelayMessage {
   pings?: boolean;
   reason?: string;
   transferId?: string;
+  exportId?: string;
 }
 
 /** One live share. A new object per attempt, so late replies find it closed. */
@@ -67,6 +72,8 @@ interface Attempt {
   socket: BridgeSocket | null;
   transfersStore: TransferSessionStore;
   activeDirectIngests: Map<AbortController, string | null>;
+  activeOutboundExports: Map<AbortController, string | null>;
+  hasClient?: boolean;
   canWrite?: boolean;
   /** Set once the client may write. */
   edits?: NoteEdits;
@@ -107,6 +114,7 @@ export class ChatBridgeConnection {
   private readonly now: () => number;
   private readonly isForeground: () => boolean;
   private readonly allowDirectImageTransfer?: boolean | (() => boolean);
+  private readonly allowOutboundImageExport?: boolean | (() => boolean);
 
   constructor(private readonly deps: BridgeDependencies) {
     this.send = deps.fetch ?? ((url, init) => fetch(url, init));
@@ -121,12 +129,19 @@ export class ChatBridgeConnection {
         typeof document === "undefined" ||
         document.visibilityState === "visible");
     this.allowDirectImageTransfer = deps.allowDirectImageTransfer;
+    this.allowOutboundImageExport = deps.allowOutboundImageExport;
   }
 
   private isDirectImageTransferAllowed(): boolean {
     return typeof this.allowDirectImageTransfer === "function"
       ? this.allowDirectImageTransfer()
       : Boolean(this.allowDirectImageTransfer);
+  }
+
+  private isOutboundImageExportAllowed(): boolean {
+    return typeof this.allowOutboundImageExport === "function"
+      ? this.allowOutboundImageExport()
+      : Boolean(this.allowOutboundImageExport);
   }
 
   get state(): BridgeState {
@@ -187,6 +202,39 @@ export class ChatBridgeConnection {
     }
   }
 
+  /** Aborts any in-flight outbound image previews/exports locally and on the relay. */
+  revokeOutboundImageExport(): void {
+    const attempt = this.attempt;
+    if (!attempt) return;
+    this.abortOutboundExports(attempt, "consent_revoked");
+    try {
+      attempt.socket?.send(
+        JSON.stringify({ type: "revoke_outbound_image_export" }),
+      );
+    } catch {
+      // Socket is closing or unreachable; relay purges on close too.
+    }
+  }
+
+  private abortOutboundExports(
+    attempt: Attempt,
+    reason: "consent_revoked" | "cancelled",
+  ): void {
+    for (const controller of [...attempt.activeOutboundExports.keys()]) {
+      controller.abort(reason);
+    }
+  }
+
+  private cancelOutboundExport(
+    attempt: Attempt,
+    exportId: string | undefined,
+  ): void {
+    if (typeof exportId !== "string" || !exportId) return;
+    for (const [controller, id] of [...attempt.activeOutboundExports]) {
+      if (id === exportId) controller.abort("timeout");
+    }
+  }
+
   private cancelIfActive(attempt: Attempt, transferId: string | null): void {
     if (!transferId) return;
     const record = attempt.transfersStore.get(transferId, this.now());
@@ -243,6 +291,7 @@ export class ChatBridgeConnection {
       socket: null,
       transfersStore: this.deps.transfers ?? new InMemoryTransferSessionStore(),
       activeDirectIngests: new Map(),
+      activeOutboundExports: new Map(),
       drops: 0,
       retry: null,
     };
@@ -326,6 +375,8 @@ export class ChatBridgeConnection {
       this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
     else if (message?.type === "cancel_direct_transfer")
       this.cancelDirectTransfer(attempt, message.transferId);
+    else if (message?.type === "cancel_outbound_export")
+      this.cancelOutboundExport(attempt, message.exportId);
     else if (message?.type === "read")
       await this.answer(attempt, socket, message);
   }
@@ -354,6 +405,7 @@ export class ChatBridgeConnection {
     } = this.deps;
     const clientWrite = message.canWrite === true && !!message.client;
     const canWrite = clientWrite && !!commitNote;
+    attempt.hasClient = !!message.client;
     attempt.canWrite = clientWrite;
     const keep = <T>(active: boolean, current: T | undefined, make: () => T) =>
       active ? (current ?? make()) : undefined;
@@ -409,6 +461,9 @@ export class ChatBridgeConnection {
     command: BridgeCommand,
     current: () => boolean,
   ) {
+    const outboundReply = this.dispatchOutboundImage(attempt, command, current);
+    if (outboundReply !== undefined) return outboundReply;
+
     const transferReply = this.dispatchImageTransfer(attempt, command, current);
     if (transferReply !== undefined) return transferReply;
 
@@ -428,6 +483,55 @@ export class ChatBridgeConnection {
       this.deps.source,
       this.now,
     ).catch(() => null);
+  }
+
+  private dispatchOutboundImage(
+    attempt: Attempt,
+    { name, value }: BridgeCommand,
+    current: () => boolean,
+  ): Promise<string | null> | undefined {
+    if (!attempt.hasClient) return undefined;
+    if (
+      name !== "get_entity_image_preview" &&
+      name !== "stage_entity_image_export"
+    ) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let exportId: string | null = null;
+    if (name === "stage_entity_image_export") {
+      try {
+        const parsed = JSON.parse(value) as { exportId?: unknown };
+        if (typeof parsed?.exportId === "string") exportId = parsed.exportId;
+      } catch {
+        exportId = null;
+      }
+    }
+    attempt.activeOutboundExports.set(controller, exportId);
+    const sharedDeps = {
+      source: this.deps.source,
+      getGrant: () => attempt.share.grant,
+      now: this.now,
+      current,
+      isConsentAllowed: () => this.isOutboundImageExportAllowed(),
+      isForeground: this.isForeground,
+      readEntityImageForExport: this.deps.readEntityImageForExport,
+      encodePreviewImage: this.deps.encodePreviewImage,
+      signal: controller.signal,
+    };
+    const work =
+      name === "get_entity_image_preview"
+        ? handleGetEntityImagePreview(value, sharedDeps)
+        : handleStageEntityImageExport(value, {
+            ...sharedDeps,
+            relayUrl: this.deps.relayUrl,
+            sessionKey: attempt.share.key,
+            fetch: this.send,
+          });
+    return work.finally(() => {
+      attempt.activeOutboundExports.delete(controller);
+    });
   }
 
   private dispatchImageTransfer(
@@ -507,7 +611,10 @@ export class ChatBridgeConnection {
     socket: BridgeSocket,
     { id, name = "", value = "" }: RelayMessage,
   ): Promise<void> {
-    if (name === "awake" && value === "direct_image") {
+    if (
+      name === "awake" &&
+      (value === "direct_image" || value === "outbound_image")
+    ) {
       if (
         this.attempt !== attempt ||
         !this.stillShared(attempt) ||
@@ -515,13 +622,20 @@ export class ChatBridgeConnection {
       ) {
         return;
       }
+      const ack =
+        value === "direct_image"
+          ? {
+              visible: this.isForeground(),
+              directTransferConsented: this.isDirectImageTransferAllowed(),
+            }
+          : {
+              visible: this.isForeground(),
+              outboundImageConsented: this.isOutboundImageExportAllowed(),
+            };
       socket.send(
         JSON.stringify({
           id,
-          text: JSON.stringify({
-            visible: this.isForeground(),
-            directTransferConsented: this.isDirectImageTransferAllowed(),
-          }),
+          text: JSON.stringify(ack),
         }),
       );
       return;
@@ -555,6 +669,7 @@ export class ChatBridgeConnection {
     this.attempt = null;
     if (attempt) {
       this.abortDirectIngests(attempt, "cancelled");
+      this.abortOutboundExports(attempt, "cancelled");
       attempt.transfersStore.purgeScope(
         { sessionKey: attempt.share.key },
         reason === "expired" ? "expired" : "cancelled",

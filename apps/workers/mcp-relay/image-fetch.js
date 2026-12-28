@@ -132,7 +132,7 @@ function readAscii(bytes, start, length) {
 }
 
 /** Sniffs PNG, JPEG, or WebP from binary magic bytes only. */
-function sniffImageMagicBytes(bytes) {
+export function sniffImageMagicBytes(bytes) {
   if (!(bytes instanceof Uint8Array)) return null;
   if (hasPrefix(bytes, PNG_MAGIC)) return "image/png";
   if (
@@ -153,7 +153,7 @@ function sniffImageMagicBytes(bytes) {
   return null;
 }
 
-function isKnownUnsupportedFormat(bytes) {
+export function isKnownUnsupportedFormat(bytes) {
   if (UNSUPPORTED_MAGIC_PREFIXES.some((prefix) => hasPrefix(bytes, prefix))) {
     return true;
   }

@@ -29,6 +29,12 @@ export {
   type ListEntityImagesRequest,
   type ListEntityImagesResponse,
 } from "./image-discovery";
+export {
+  handleGetEntityImagePreview,
+  handleStageEntityImageExport,
+  type OutboundImageDependencies,
+  type StageOutboundExportDependencies,
+} from "./image-outbound";
 export { aggregateLabels } from "./labels";
 export type {
   BridgeDependencies,
@@ -36,7 +42,13 @@ export type {
   BridgeSocket,
   BridgeState,
   BridgeStatus,
+  EncodedPreviewImage,
   NoteSource,
+  OutboundEntityImageAsset,
+  OutboundImageReader,
+  OutboundImageReaderResult,
+  PreviewImageEncoder,
+  PreviewImageEncoderResult,
   SavedShare,
   SharedConnection,
   SharedNote,

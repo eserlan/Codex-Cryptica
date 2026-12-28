@@ -7,9 +7,12 @@ import {
   IDLE_MS,
   openSession,
   parseCredential,
+  pullOutboundExport,
   pullRelayTransfer,
+  pushOutboundExport,
   revokeSession,
 } from "./relay.js";
+import { parseExportSession } from "./outbound-export.js";
 import { publicPushKey } from "./wake.js";
 import script from "./fixture.txt";
 export { Relay } from "./relay.js";
@@ -188,6 +191,7 @@ async function authorize(r, env) {
         escapeHtml(name) +
         "</strong> wants to read this vault, create entries and relationships, and rename entries and change their text and GM lore immediately without individual review." +
         " If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds." +
+        " If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client." +
         " This lasts until you disconnect it in Codex Cryptica or open another vault there, or until it goes unused for 30 days." +
         " Continue only if you started this from your own ChatGPT.",
       "Pairing code",
@@ -234,6 +238,71 @@ async function openFixture(r, env) {
   );
 }
 const TRANSFER_PATH_RE = /^\/transfer\/(tr_[0-9a-f]{32})$/;
+const OUTBOUND_UPLOAD_PATH_RE = /^\/outbound\/(ex_[0-9a-f]{32}_[0-9a-f]{32})$/;
+const EXPORT_DOWNLOAD_PATH_RE = /^\/export\/(ex_[0-9a-f]{32}_[0-9a-f]{32})$/;
+
+function withExportSecurityHeaders(response) {
+  const reply = new Response(response.body, response);
+  reply.headers.set("Cache-Control", "no-store");
+  reply.headers.set("X-Content-Type-Options", "nosniff");
+  reply.headers.set("Referrer-Policy", "no-referrer");
+  return reply;
+}
+
+async function handleOutboundUpload(r, env, exportId) {
+  if (r.method === "OPTIONS") {
+    if (!fromApp(r, env)) return deny();
+    const reply = new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "Content-Type, X-Browser-Secret, X-Relay-Export-Upload-Token, X-Export-Sha256",
+        "Access-Control-Max-Age": "600",
+        "Cache-Control": "no-store",
+      },
+    });
+    return shareWithApp(r, env, reply);
+  }
+  if (r.method !== "POST") {
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "POST, OPTIONS" },
+    });
+  }
+  if (!fromApp(r, env)) return deny();
+  const credential = parseCredential(r.headers.get("X-Browser-Secret"));
+  const exportSession = parseExportSession(exportId);
+  if (!credential || !exportSession || credential.session !== exportSession) {
+    return shareWithApp(r, env, deny());
+  }
+  const response = await pushOutboundExport(env, credential, exportId, r);
+  return shareWithApp(r, env, withExportSecurityHeaders(response));
+}
+
+async function handleExportDownload(r, env, pathname) {
+  if (r.method !== "GET") {
+    return withExportSecurityHeaders(
+      new Response(null, {
+        status: 405,
+        headers: { Allow: "GET" },
+      }),
+    );
+  }
+  const match = EXPORT_DOWNLOAD_PATH_RE.exec(pathname);
+  if (!match) {
+    return withExportSecurityHeaders(new Response(null, { status: 404 }));
+  }
+  const exportId = match[1];
+  const session = parseExportSession(exportId);
+  if (!session) {
+    return withExportSecurityHeaders(new Response(null, { status: 404 }));
+  }
+  const token = new URL(r.url).searchParams.get("token") ?? "";
+  const response = await pullOutboundExport(env, session, exportId, token);
+  return withExportSecurityHeaders(response);
+}
+
 async function pullTransfer(r, env, transferId) {
   if (r.method === "OPTIONS") {
     if (!fromApp(r, env)) return deny();
@@ -283,6 +352,11 @@ const defaultHandler = {
     const pathname = new URL(r.url).pathname;
     const transferMatch = TRANSFER_PATH_RE.exec(pathname);
     if (transferMatch) return pullTransfer(r, env, transferMatch[1]);
+    const outboundMatch = OUTBOUND_UPLOAD_PATH_RE.exec(pathname);
+    if (outboundMatch) return handleOutboundUpload(r, env, outboundMatch[1]);
+    if (pathname.startsWith("/export/")) {
+      return handleExportDownload(r, env, pathname);
+    }
     const route = routes.get(pathname);
     return route ? route(r, env) : new Response(null, { status: 404 });
   },

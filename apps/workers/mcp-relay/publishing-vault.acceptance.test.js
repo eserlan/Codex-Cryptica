@@ -41,6 +41,8 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "list_labels",
         "list_entity_images",
         "get_image_transfer_status",
+        "get_entity_image_preview",
+        "export_entity_image",
         "update_entity",
         "update_entity_labels",
         "create_entity",
@@ -58,6 +60,8 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "list_labels",
         "list_entity_images",
         "get_image_transfer_status",
+        "get_entity_image_preview",
+        "export_entity_image",
       ]);
 
       expect((await h.callTool("list_labels", {}, roCtx)).body.labels).toEqual(
