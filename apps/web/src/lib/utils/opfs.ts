@@ -249,12 +249,29 @@ export async function writeOpfsFile(
   const dirPath = path.slice(0, -1);
 
   const dirHandle = await getOrCreateDir(root, dirPath);
-  const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+  let created = false;
+  let fileHandle: FileSystemFileHandle;
+  try {
+    fileHandle = await dirHandle.getFileHandle(fileName);
+  } catch (error) {
+    if (!isNotFoundError(error)) throw error;
+    fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
+    created = true;
+  }
 
-  // Create a writable stream to the file
-  const writable = await fileHandle.createWritable({ keepExistingData: false });
-  await writable.write(content);
-  await writable.close();
+  let writable: FileSystemWritableFileStream | undefined;
+  try {
+    // Create a writable stream to the file
+    writable = await fileHandle.createWritable({ keepExistingData: false });
+    await writable.write(content);
+    await writable.close();
+  } catch (error) {
+    await writable?.abort().catch(() => undefined);
+    if (created) {
+      await dirHandle.removeEntry(fileName).catch(() => undefined);
+    }
+    throw error;
+  }
 
   const normalizedVaultId = normalizeVaultId(vaultId);
   const relativePath = toVaultRelativePath(normalizedVaultId, path);

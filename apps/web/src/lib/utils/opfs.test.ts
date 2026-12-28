@@ -216,6 +216,56 @@ describe("opfs - utility functions", () => {
       expect(mockWritable.close).toHaveBeenCalled();
     });
 
+    it("removes a newly created entry when the writable operation fails", async () => {
+      const failure = new Error("quota exceeded");
+      const mockWritable = {
+        write: vi.fn().mockRejectedValue(failure),
+        close: vi.fn().mockResolvedValue(undefined),
+        abort: vi.fn().mockResolvedValue(undefined),
+      };
+      const mockFileHandle = {
+        createWritable: vi.fn().mockResolvedValue(mockWritable),
+      };
+      const notFound = Object.assign(new Error("not found"), {
+        name: "NotFoundError",
+      });
+      const subDir = {
+        getFileHandle: vi
+          .fn()
+          .mockRejectedValueOnce(notFound)
+          .mockResolvedValueOnce(mockFileHandle),
+        removeEntry: vi.fn().mockResolvedValue(undefined),
+      };
+      const mockRoot = {
+        getDirectoryHandle: vi.fn().mockResolvedValue(subDir),
+      };
+
+      await expect(
+        writeOpfsFile(["images", "new.webp"], "data", mockRoot as any),
+      ).rejects.toBe(failure);
+      expect(subDir.removeEntry).toHaveBeenCalledWith("new.webp");
+      expect(mockWritable.abort).toHaveBeenCalled();
+    });
+
+    it("preserves an existing entry when its write fails", async () => {
+      const failure = new Error("quota exceeded");
+      const mockFileHandle = {
+        createWritable: vi.fn().mockRejectedValue(failure),
+      };
+      const subDir = {
+        getFileHandle: vi.fn().mockResolvedValue(mockFileHandle),
+        removeEntry: vi.fn(),
+      };
+      const mockRoot = {
+        getDirectoryHandle: vi.fn().mockResolvedValue(subDir),
+      };
+
+      await expect(
+        writeOpfsFile(["images", "existing.webp"], "data", mockRoot as any),
+      ).rejects.toBe(failure);
+      expect(subDir.removeEntry).not.toHaveBeenCalled();
+    });
+
     it("emits normalized put mutations and does not fail if a listener throws", async () => {
       const events: OpfsMutationEvent[] = [];
       const unsub = onOpfsMutation((e) => events.push(e));
