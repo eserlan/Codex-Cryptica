@@ -654,6 +654,113 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
     }
   });
 
+  it("says why a file URL was refused without leaking the URL", async () => {
+    const secret = "SECRET-sig";
+    const cases = [
+      [
+        `https://files.example.com/${secret}?sig=${secret}`,
+        "unapproved_host",
+        "files.example.com",
+      ],
+      [
+        `https://FILES.oaiusercontent.com.evil.example/${secret}`,
+        "unapproved_host",
+        "files.oaiusercontent.com.evil.example",
+      ],
+      [`https://${secret}/a.png`, "unapproved_host", undefined],
+      [
+        `http://files.oaiusercontent.com/${secret}`,
+        "scheme",
+        "files.oaiusercontent.com",
+      ],
+      [
+        `https://files.oaiusercontent.com:8443/${secret}`,
+        "port",
+        "files.oaiusercontent.com",
+      ],
+      [
+        `https://files.oaiusercontent.com./${secret}`,
+        "trailing_dot",
+        "files.oaiusercontent.com",
+      ],
+      [
+        `https://${secret}:${secret}@files.oaiusercontent.com/a`,
+        "userinfo",
+        "files.oaiusercontent.com",
+      ],
+      [
+        "https://@files.oaiusercontent.com/a",
+        "userinfo",
+        "files.oaiusercontent.com",
+      ],
+      [`https://169.254.169.254/${secret}`, "ip_literal", undefined],
+      [`https://[::1]/${secret}`, "ip_literal", undefined],
+      [`sandbox://${secret}.example.com/a.png`, "scheme", undefined],
+      [`data:image/png;base64,${secret}`, "scheme", undefined],
+      [`/mnt/data/${secret}.png`, "malformed", undefined],
+    ];
+    // The tool sends these to the local handoff before the URL is checked.
+    for (const url of ["", ` https://files.oaiusercontent.com/${secret}`]) {
+      expect(validateFileDownloadUrl(url)).toMatchObject({
+        ok: false,
+        reason: "malformed",
+      });
+    }
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      for (const [url, reason, host] of cases) {
+        log.mockClear();
+        const response = await apiHandler.fetch(
+          new Request("https://relay.codexcryptica.com/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: {
+                name: "request_image_transfer",
+                arguments: {
+                  requestId: "why-1",
+                  entityId: "crooked-copper",
+                  intent: "add",
+                  file: {
+                    download_url: url,
+                    file_id: `f_${secret}`,
+                    file_name: `${secret}.png`,
+                  },
+                },
+              },
+            }),
+          }),
+          { ORIGIN: "https://relay.codexcryptica.com" },
+          {
+            auth: { scope: ["vault:read", "vault:write"] },
+            props: { session: "s1", client: "c1", canWrite: true },
+          },
+        );
+        const { result } = await response.json();
+        const body = JSON.parse(result.content[0].text);
+        expect(result.isError).toBe(true);
+        expect(body.errorCode).toBe("disallowed_host");
+        expect([url, body.reason, body.host]).toEqual([url, reason, host]);
+        expect(body.message).toContain("without file");
+        expect(log).toHaveBeenCalledExactlyOnceWith({
+          kind: "direct_image",
+          refused: reason,
+          host,
+        });
+        expect(
+          (
+            result.content[0].text + JSON.stringify(log.mock.calls)
+          ).toLowerCase(),
+        ).not.toContain(secret.toLowerCase());
+      }
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("ignores IMAGE_FETCH_TEST_ORIGIN on HTTPS ORIGIN, honours OPENAI_EXTRA_FILE_HOSTS safely, and enforces fetch timeouts", async () => {
     // IMAGE_FETCH_TEST_ORIGIN is ignored whenever env.ORIGIN is https://...
     const prodEnv = {

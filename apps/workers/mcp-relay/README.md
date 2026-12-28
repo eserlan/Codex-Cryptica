@@ -167,11 +167,12 @@ Unlinks the attachment without deleting vault files and clears primary cover fie
 | Browser-local handoff   | `10 min` TTL; max `8` concurrent active handoffs per session                                                        |
 | Idempotency receipts    | Last `32` mutation outcomes retained in tab memory across WebSocket reconnects                                      |
 
-- **Privacy & consent**: **Allow direct image transfers from ChatGPT** in **Settings → AI** is off by default. Direct fetches allow only `files.oaiusercontent.com` (plus configured `*.oaiusercontent.com` hosts), block redirects, hold bytes in DO RAM until single-use `/transfer/:id` pull (or `120 s` / disconnect / revoke), and never write image bytes, names, or URLs to logs or KV. Replies never include base64, raw OPFS paths, or `internalNotes`.
+- **Privacy & consent**: **Allow direct image transfers from ChatGPT** in **Settings → AI** is off by default. Direct fetches allow only `files.oaiusercontent.com` (plus configured `*.oaiusercontent.com` hosts), block redirects, hold bytes in DO RAM until single-use `/transfer/:id` pull (or `120 s` / disconnect / revoke), and never write image bytes, names, or URLs to logs or KV. A refused file link reports only a fixed `reason` and, for an ordinary DNS name, its bare hostname. Replies never include base64, raw OPFS paths, or `internalNotes`.
 - **Provenance**: Supports `kind` (`generated`, `external`, `commissioned`, `unknown`), `sourceUrl`, `sourceLabel`, `creator`, `license`, `attribution`, `generator`, `generatorVersion`, `seed`, `modifications`, and intake `sourceSha256`. `internalNotes` stays local-only and is stripped from MCP and player exports.
 - **Recovery**:
   - `tab_offline` (`503`): foreground tab was asleep/backgrounded; bring Codex Cryptica to the front and retry (staged `ready` transfers stay reusable until expiry), or call `request_image_transfer` without `file` for Path B handoff.
   - `consent_required` (`403`): direct transfer is off; enable it in **Settings → AI** or use Path B handoff.
+  - `disallowed_host`: the relay refused ChatGPT's file link and fetched nothing. `reason` is `malformed`, `scheme`, `userinfo`, `port`, `trailing_dot`, `ip_literal` or `unapproved_host`; `host` is the bare hostname when there is one. Call `request_image_transfer` without `file` for Path B handoff. For `unapproved_host`, confirm that OpenAI owns the host before allowing it: a subdomain of `oaiusercontent.com` goes in `OPENAI_EXTRA_FILE_HOSTS`; any other host needs a reviewed code change.
   - `unknown` (`504`): write reached the tab before timeout; re-read with `list_entity_images` before retrying with a fresh `requestId` (never blindly re-run).
   - `conflict`: stale `expectedImageRevision` or reused `requestId` with different arguments; re-read `list_entity_images` first.
   - `vault-changed` (`410`): active vault switched; pairing ended—re-pair from the intended vault.
@@ -183,7 +184,7 @@ Unlinks the attachment without deleting vault files and clears primary cover fie
 2. Enable **Allow direct image transfers from ChatGPT** in **Settings → AI**; verify `tools/list` exposes `list_entity_images`, `request_image_transfer`, `get_image_transfer_status`, `add_entity_image`, `update_entity_image`, and `detach_entity_image`.
 3. On a throwaway tavern entity, upload/generate an exterior image via direct `fileParams` transfer, attach 2 floorplans via Path B handoff (testing one across tab sleep/wake), edit a caption, replace 1 floorplan (confirm `provenanceReset: true` and unchanged prose/other floors), and detach 1 attachment (confirm the 12-second **Undo** toast and reload persistence).
 4. Turn direct transfer off (verify `consent_required` and Path B fallback), switch vaults (verify pairing ends immediately), and confirm a read-only connector sees zero image write tools.
-5. Check the native gallery UI, confirm `wrangler tail --env staging` logs only `byteLengthBucket`, timing, and status (never entity names, URLs, or bytes), record redacted observations on `#6597` / `#6590`, and disconnect the throwaway pairing.
+5. Check the native gallery UI, confirm `wrangler tail --env staging` logs only `byteLengthBucket`, timing, status and, for a refused file link, `refused` and `host` (never entity names, full URLs, or bytes), record redacted observations on `#6597` / `#6590`, and disconnect the throwaway pairing.
 
 ## Pairing
 

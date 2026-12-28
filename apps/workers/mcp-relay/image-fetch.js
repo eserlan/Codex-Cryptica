@@ -1,5 +1,6 @@
 const MAX_IMAGE_TRANSFER_INPUT_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
+const DNS_NAME_RE = /^(?:[a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/;
 const EXTRA_OAI_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.oaiusercontent\.com$/;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -39,11 +40,8 @@ function allowedFileHosts(env) {
 
 function hasAuthorityUserinfo(rawUrl, url) {
   if (url.username !== "" || url.password !== "") return true;
-  const schemePrefix = `${url.protocol}//`;
-  if (!rawUrl.toLowerCase().startsWith(schemePrefix)) return true;
-  const afterScheme = rawUrl.slice(schemePrefix.length);
-  const authority = afterScheme.split(/[/?#]/, 1)[0];
-  return authority.includes("@");
+  const afterScheme = rawUrl.slice(`${url.protocol}//`.length);
+  return afterScheme.split(/[/?#]/, 1)[0].includes("@");
 }
 
 function isIpLiteralHostname(hostname) {
@@ -55,54 +53,65 @@ function isIpLiteralHostname(hostname) {
   );
 }
 
-/** Strictly validates an OpenAI signed download URL against SSRF and host rules. */
-export function validateFileDownloadUrl(rawUrl, env = {}) {
-  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
-    return {
-      ok: false,
-      errorCode: "disallowed_host",
-      message: "The provided file URL is not from an allowed OpenAI file host.",
-    };
-  }
-  let url;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    return {
-      ok: false,
-      errorCode: "disallowed_host",
-      message: "The provided file URL is not from an allowed OpenAI file host.",
-    };
-  }
-  if (hasAuthorityUserinfo(rawUrl, url)) {
-    return {
-      ok: false,
-      errorCode: "disallowed_host",
-      message: "The provided file URL is not from an allowed OpenAI file host.",
-    };
-  }
+/** The host, only when it is an ordinary DNS name: anything else could be
+ * a token or path that merely parsed as a host. */
+function reportableHost(url) {
+  if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+  const host = url.hostname.replace(/\.$/, "");
+  return host.length <= 253 &&
+    DNS_NAME_RE.test(host) &&
+    !isIpLiteralHostname(host)
+    ? host
+    : undefined;
+}
+
+/** Why the URL is refused, or null when it may be fetched. */
+function urlFault(rawUrl, url, env) {
+  if (url.protocol !== "https:" && url.protocol !== "http:") return "scheme";
+  if (!rawUrl.toLowerCase().startsWith(`${url.protocol}//`)) return "malformed";
+  if (hasAuthorityUserinfo(rawUrl, url)) return "userinfo";
   // Local loopback test override is honoured ONLY when env.ORIGIN is also local http://127.0.0.1.
   if (
     isLocalHttpOrigin(env?.ORIGIN) &&
     isLocalHttpOrigin(env?.IMAGE_FETCH_TEST_ORIGIN) &&
     url.origin === env.IMAGE_FETCH_TEST_ORIGIN
   ) {
-    return { ok: true, url };
+    return null;
   }
-  if (
-    url.protocol !== "https:" ||
-    url.port !== "" ||
-    url.hostname.endsWith(".") ||
-    isIpLiteralHostname(url.hostname) ||
-    !allowedFileHosts(env).has(url.hostname)
-  ) {
-    return {
-      ok: false,
-      errorCode: "disallowed_host",
-      message: "The provided file URL is not from an allowed OpenAI file host.",
-    };
+  if (url.protocol !== "https:") return "scheme";
+  if (url.port !== "") return "port";
+  if (url.hostname.endsWith(".")) return "trailing_dot";
+  if (isIpLiteralHostname(url.hostname)) return "ip_literal";
+  return allowedFileHosts(env).has(url.hostname) ? null : "unapproved_host";
+}
+
+function refusedUrl(reason, host) {
+  return {
+    ok: false,
+    errorCode: "disallowed_host",
+    reason,
+    ...(host ? { host } : {}),
+    message:
+      "The provided file URL is not from an allowed OpenAI file host. Call request_image_transfer again without file to choose the image in Codex Cryptica instead.",
+  };
+}
+
+/**
+ * Strictly validates an OpenAI signed download URL against SSRF and host rules.
+ * A refusal carries a fixed `reason` and at most the bare hostname, so it is
+ * safe to log and return: never add the URL, its path or its query.
+ */
+export function validateFileDownloadUrl(rawUrl, env = {}) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim())
+    return refusedUrl("malformed");
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return refusedUrl("malformed");
   }
-  return { ok: true, url };
+  const reason = urlFault(rawUrl, url, env);
+  return reason ? refusedUrl(reason, reportableHost(url)) : { ok: true, url };
 }
 
 function hasPrefix(bytes, prefix) {
