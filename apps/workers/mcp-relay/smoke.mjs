@@ -104,6 +104,7 @@ try {
       "get_entity",
       "list_labels",
       "update_entity",
+      "update_entity_labels",
       "create_entity",
       "create_relationship",
     ],
@@ -126,6 +127,18 @@ try {
   assert((await call("get_entity", { id: "private" })).result.isError);
   assert((await call("get_entity", { id: "voice", vault: "other" })).error);
   assert((await call("update_entity", { id: "voice" })).error);
+  assert((await call("update_entity_labels", { id: "voice" })).error);
+  assert(
+    (
+      await call("update_entity_labels", {
+        id: "voice",
+        revision: "r",
+        requestId: "q",
+        add: ["Publishing"],
+        remove: [" publishing "],
+      })
+    ).error,
+  );
   await page.close();
   await new Promise((resolve) => setTimeout(resolve, 500));
   assert((await read()).result.isError);

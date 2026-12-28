@@ -3,7 +3,12 @@ import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
-import { updateTool, encodeEdit } from "./update.js";
+import {
+  updateTool,
+  encodeEdit,
+  updateLabelsTool,
+  encodeLabelEdit,
+} from "./update.js";
 import { readThrough } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
@@ -324,16 +329,19 @@ function accepted(result) {
     return false;
   }
 }
+const WRITE_TOOLS = new Set([
+  updateTool.name,
+  updateLabelsTool.name,
+  ...creationTools.map((t) => t.name),
+]);
 function encodeWrite(name, args) {
   if (name === updateTool.name) return encodeEdit(args);
+  if (name === updateLabelsTool.name) return encodeLabelEdit(args);
   return parseCreation(name, args) && JSON.stringify(args);
 }
 async function callTool(env, props, params) {
   const name = params?.name;
-  if (
-    props.canWrite &&
-    (name === updateTool.name || creationTools.some((t) => t.name === name))
-  ) {
+  if (props.canWrite && WRITE_TOOLS.has(name)) {
     const value = encodeWrite(name, params.arguments);
     if (!value) return failure(-32602, "Invalid edit");
     const response = await readThrough(env, props, {
@@ -363,7 +371,7 @@ function dispatch(env, props, method, params) {
       return {
         result: {
           tools: props.canWrite
-            ? [...tools, updateTool, ...creationTools]
+            ? [...tools, updateTool, updateLabelsTool, ...creationTools]
             : tools,
         },
       };

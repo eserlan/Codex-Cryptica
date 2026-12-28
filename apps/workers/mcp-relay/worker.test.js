@@ -231,6 +231,16 @@ describe("/mcp", () => {
     expect(
       (await legacy("tools/list")).result.tools.map((t) => t.name),
     ).toEqual(["search_entities", "get_entity", "list_labels"]);
+    const denied = await legacy("tools/call", {
+      name: "update_entity_labels",
+      arguments: {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "ro-lbl",
+        add: ["publishing"],
+      },
+    });
+    expect(denied.error).toEqual({ code: -32602, message: "Unknown tool" });
   });
   it("requests both scopes in the challenge and resource metadata", async () => {
     const challenge = (await post("/mcp", "{}")).headers.get(
@@ -254,13 +264,14 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers all six tools after consent", async () => {
+  it("offers all seven tools after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
       "get_entity",
       "list_labels",
       "update_entity",
+      "update_entity_labels",
       "create_entity",
       "create_relationship",
     ]);
@@ -290,6 +301,29 @@ describe("/mcp", () => {
       "limit",
       "cursor",
     ]);
+    const labelsTool = result.tools.find(
+      (tool) => tool.name === "update_entity_labels",
+    );
+    expect(labelsTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
+    expect(labelsTool.inputSchema.additionalProperties).toBe(false);
+    expect(labelsTool.inputSchema.required).toEqual([
+      "id",
+      "revision",
+      "requestId",
+    ]);
+    expect(Object.keys(labelsTool.inputSchema.properties)).toEqual([
+      "id",
+      "revision",
+      "requestId",
+      "add",
+      "remove",
+    ]);
+    expect(labelsTool.description).toMatch(/hidden.*revealed/i);
+    expect(labelsTool.description).toMatch(/visibility.*hidden/i);
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
     );
@@ -354,6 +388,90 @@ describe("/mcp", () => {
       { query: "x".repeat(301), labels: ["a"] },
     ])
       expect((await call("search_entities", args)).error.code).toBe(-32602);
+
+    for (const args of [
+      undefined,
+      null,
+      [],
+      "invalid",
+      {},
+      { id: "voice", revision: "rev-1", requestId: "req-1" },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: [],
+        remove: [],
+      },
+      { id: " ", revision: "rev-1", requestId: "req-1", add: ["a"] },
+      { id: " voice", revision: "rev-1", requestId: "req-1", add: ["a"] },
+      { id: "voice\n", revision: "rev-1", requestId: "req-1", add: ["a"] },
+      {
+        id: "x".repeat(301),
+        revision: "rev-1",
+        requestId: "req-1",
+        add: ["a"],
+      },
+      { id: "voice", revision: " ", requestId: "req-1", add: ["a"] },
+      { id: "voice", revision: "rev-1", requestId: " ", add: ["a"] },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: ["a"],
+        vault: "other",
+      },
+      { id: "voice", revision: "rev-1", requestId: "req-1", add: "publishing" },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        remove: "publishing",
+      },
+      { id: "voice", revision: "rev-1", requestId: "req-1", add: [123] },
+      { id: "voice", revision: "rev-1", requestId: "req-1", add: [""] },
+      { id: "voice", revision: "rev-1", requestId: "req-1", add: ["  "] },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: ["bad\nlabel"],
+      },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        remove: ["bad\0label"],
+      },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: ["x".repeat(65)],
+      },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: Array.from({ length: 65 }, (_, i) => `l-${i}`),
+      },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        remove: Array.from({ length: 65 }, (_, i) => `l-${i}`),
+      },
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: ["Publishing"],
+        remove: [" publishing "],
+      },
+    ])
+      expect((await call("update_entity_labels", args)).error.code).toBe(
+        -32602,
+      );
   });
 });
 
@@ -888,6 +1006,182 @@ describe("the browser tab", () => {
         content: [{ text }],
       });
     }
+
+    const labelSaving = call(
+      "update_entity_labels",
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "r-lbl-sw",
+        add: ["  Publishing ", "publishing"],
+        remove: ["Draft"],
+      },
+      bearer,
+    );
+    const labelTaken = await submit("/take", { key, changes: "true" }, app);
+    const { changes: labelChanges } = await labelTaken.json();
+    expect(labelChanges).toEqual([
+      {
+        id: expect.any(String),
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: "voice",
+          revision: "rev-1",
+          requestId: "r-lbl-sw",
+          add: ["publishing"],
+          remove: ["draft"],
+        }),
+      },
+    ]);
+    const labelText = JSON.stringify({
+      status: "stored",
+      id: "voice",
+      labels: ["publishing"],
+      message: "Stored",
+    });
+    await submit(
+      "/answer",
+      { key, id: labelChanges[0].id, text: labelText },
+      app,
+    );
+    expect((await labelSaving).result).toMatchObject({
+      isError: false,
+      content: [{ text: labelText }],
+    });
+  });
+
+  it("probes and forwards canonicalized update_entity_labels to an awake tab", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    const seen = [];
+    await openTab(key, (message) => {
+      seen.push({ name: message.name, value: message.value });
+      if (message.name === "awake") return { refused: true };
+      const payload = JSON.parse(message.value);
+      if (payload.revision === "stale") {
+        return { text: JSON.stringify({ status: "conflict" }) };
+      }
+      return {
+        text: JSON.stringify({
+          status: "saved",
+          id: payload.id,
+          labels: payload.add ?? [],
+        }),
+      };
+    });
+
+    const saved = await call(
+      "update_entity_labels",
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "lbl-1",
+        add: ["  Publishing ", "publishing", "World-Building"],
+        remove: ["Old"],
+      },
+      bearer,
+    );
+    expect(saved.result.isError).toBe(false);
+    expect(JSON.parse(textOf(saved))).toEqual({
+      status: "saved",
+      id: "voice",
+      labels: ["publishing", "world-building"],
+    });
+
+    const removeOnly = await call(
+      "update_entity_labels",
+      {
+        id: "voice",
+        revision: "rev-2",
+        requestId: "lbl-2",
+        add: [],
+        remove: ["  Old "],
+      },
+      bearer,
+    );
+    expect(removeOnly.result.isError).toBe(false);
+    expect(JSON.parse(textOf(removeOnly))).toEqual({
+      status: "saved",
+      id: "voice",
+      labels: [],
+    });
+
+    const conflictReply = await call(
+      "update_entity_labels",
+      {
+        id: "voice",
+        revision: "stale",
+        requestId: "lbl-3",
+        add: ["publishing"],
+      },
+      bearer,
+    );
+    expect(conflictReply.result.isError).toBe(true);
+    expect(JSON.parse(textOf(conflictReply))).toEqual({ status: "conflict" });
+
+    const maxAdd = Array.from({ length: 64 }, (_, i) => `a-${i}`);
+    const maxRemove = Array.from({ length: 64 }, (_, i) => `r-${i}`);
+    const maxReply = await call(
+      "update_entity_labels",
+      {
+        id: "voice",
+        revision: "rev-3",
+        requestId: "lbl-4",
+        add: maxAdd,
+        remove: maxRemove,
+      },
+      bearer,
+    );
+    expect(maxReply.result.isError).toBe(false);
+    expect(JSON.parse(textOf(maxReply))).toEqual({
+      status: "saved",
+      id: "voice",
+      labels: maxAdd,
+    });
+
+    expect(seen).toEqual([
+      { name: "awake", value: "" },
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: "voice",
+          revision: "rev-1",
+          requestId: "lbl-1",
+          add: ["publishing", "world-building"],
+          remove: ["old"],
+        }),
+      },
+      { name: "awake", value: "" },
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: "voice",
+          revision: "rev-2",
+          requestId: "lbl-2",
+          remove: ["old"],
+        }),
+      },
+      { name: "awake", value: "" },
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: "voice",
+          revision: "stale",
+          requestId: "lbl-3",
+          add: ["publishing"],
+        }),
+      },
+      { name: "awake", value: "" },
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: "voice",
+          revision: "rev-3",
+          requestId: "lbl-4",
+          add: maxAdd,
+          remove: maxRemove,
+        }),
+      },
+    ]);
   });
 
   it("runs the app's own background answers and changes end to end", async () => {
@@ -1081,7 +1375,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(6);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(7);
   });
 
   it("limits the password and pairing pages as well", async () => {
