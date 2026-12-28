@@ -124,6 +124,26 @@ export const imageTransferTools = [
   getImageTransferStatusTool,
 ];
 
+const PROVENANCE_INPUT_PROPERTIES = {
+  kind: { type: "string", enum: [...ENTITY_IMAGE_PROVENANCE_KINDS] },
+  sourceUrl: { type: "string", maxLength: 2048 },
+  sourceLabel: { type: "string", maxLength: 200 },
+  creator: { type: "string", maxLength: 200 },
+  license: { type: "string", maxLength: 200 },
+  attribution: { type: "string", maxLength: 500 },
+  generator: { type: "string", maxLength: 120 },
+  generatorVersion: { type: "string", maxLength: 64 },
+  seed: { type: "string", maxLength: 128 },
+  modifications: { type: "string", maxLength: 500 },
+} as const;
+
+const PROVENANCE_INPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["kind"],
+  properties: PROVENANCE_INPUT_PROPERTIES,
+} as const;
+
 export const addEntityImageTool = {
   name: "add_entity_image",
   description:
@@ -157,28 +177,75 @@ export const addEntityImageTool = {
       alt: { type: "string", maxLength: 300 },
       visibility: { type: "string", enum: [...ENTITY_IMAGE_VISIBILITIES] },
       setAsPrimary: { type: "boolean" },
-      provenance: {
-        type: "object",
-        additionalProperties: false,
-        required: ["kind"],
-        properties: {
-          kind: { type: "string", enum: [...ENTITY_IMAGE_PROVENANCE_KINDS] },
-          sourceUrl: { type: "string", maxLength: 2048 },
-          sourceLabel: { type: "string", maxLength: 200 },
-          creator: { type: "string", maxLength: 200 },
-          license: { type: "string", maxLength: 200 },
-          attribution: { type: "string", maxLength: 500 },
-          generator: { type: "string", maxLength: 120 },
-          generatorVersion: { type: "string", maxLength: 64 },
-          seed: { type: "string", maxLength: 128 },
-          modifications: { type: "string", maxLength: 500 },
-        },
+      provenance: PROVENANCE_INPUT_SCHEMA,
+    },
+  },
+} as const;
+
+export const updateEntityImageTool = {
+  name: "update_entity_image",
+  description:
+    "Update metadata on an existing entity image attachment (by stable imageId, including 'legacy-primary'), or atomically replace its bytes using a 'ready' transferId requested with intent: 'replace' and matching targetImageId. Requires expectedImageRevision from list_entity_images and a unique requestId. Pass null for label, caption, or alt to clear them. Never send base64, raw paths, content, internalNotes, or sourceSha256. On byte replacement, old provenance is never copied onto new bytes (resets to 'unknown' when provenance is omitted). To remove a cover/attachment, call detach_entity_image rather than setAsPrimary: false.",
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["entityId", "imageId", "expectedImageRevision", "requestId"],
+    properties: {
+      entityId: { type: "string", minLength: 1, maxLength: 300 },
+      imageId: { type: "string", minLength: 1, maxLength: 64 },
+      expectedImageRevision: {
+        type: "string",
+        pattern: "^[a-fA-F0-9]{64}$",
       },
+      requestId: { type: "string", minLength: 1, maxLength: 300 },
+      transferId: { type: "string", minLength: 1, maxLength: 128 },
+      role: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
+      label: { type: ["string", "null"], minLength: 1, maxLength: 120 },
+      caption: { type: ["string", "null"], maxLength: 500 },
+      alt: { type: ["string", "null"], maxLength: 300 },
+      visibility: { type: "string", enum: [...ENTITY_IMAGE_VISIBILITIES] },
+      setAsPrimary: { type: "boolean" },
+      clearProvenance: { type: "boolean" },
+      provenance: PROVENANCE_INPUT_SCHEMA,
+    },
+  },
+} as const;
+
+export const detachEntityImageTool = {
+  name: "detach_entity_image",
+  description:
+    "Non-destructively unlink an image attachment (by stable imageId, including 'legacy-primary') from an entity in the active Codex Cryptica vault. Requires expectedImageRevision from list_entity_images and a unique requestId. Retains all vault image files on disk, leaves prose and other attachments intact, and clears primary cover fields if the detached image was primary without silently promoting another attachment.",
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["entityId", "imageId", "expectedImageRevision", "requestId"],
+    properties: {
+      entityId: { type: "string", minLength: 1, maxLength: 300 },
+      imageId: { type: "string", minLength: 1, maxLength: 64 },
+      expectedImageRevision: {
+        type: "string",
+        pattern: "^[a-fA-F0-9]{64}$",
+      },
+      requestId: { type: "string", minLength: 1, maxLength: 300 },
     },
   },
 } as const;
 
 export const addImageWriteTools = [addEntityImageTool];
+export const imageManageWriteTools = [
+  updateEntityImageTool,
+  detachEntityImageTool,
+];
 
 export interface ImageTransferRequestInput {
   requestId: string;
@@ -262,6 +329,10 @@ export type AddEntityImageErrorCode =
   | "converted_exceeds_backup_limit"
   | "persistence_failed";
 
+export type EntityImageMutationErrorCode =
+  | AddEntityImageErrorCode
+  | "image_not_found";
+
 export type AddEntityImageOutput =
   | {
       outcome: "saved" | "stored" | "no_change";
@@ -280,6 +351,68 @@ export type AddEntityImageOutput =
   | {
       outcome: "invalid" | "conflict" | "editing" | "unavailable" | "unknown";
       code?: AddEntityImageErrorCode;
+      message: string;
+    };
+
+export interface UpdateEntityImageInput {
+  entityId: string;
+  imageId: string;
+  expectedImageRevision: string;
+  requestId: string;
+  transferId?: string;
+  role?: ImageTransferRole;
+  label?: string | null;
+  caption?: string | null;
+  alt?: string | null;
+  visibility?: EntityImageVisibility;
+  setAsPrimary?: true;
+  clearProvenance?: boolean;
+  provenance?: AddEntityImageProvenanceInput;
+}
+
+export type UpdateEntityImageOutput =
+  | {
+      outcome: "saved" | "stored" | "no_change";
+      entityId: string;
+      imageId: string;
+      imageRevision: string;
+      replacedBytes: boolean;
+      provenanceReset?: boolean;
+      isPrimary: boolean;
+      role: ImageTransferRole;
+      visibility: EntityImageVisibility;
+      mimeType?: EntityImageMimeType;
+      width?: number;
+      height?: number;
+      sourceSha256?: string;
+      sha256?: string;
+      message?: string;
+    }
+  | {
+      outcome: "invalid" | "conflict" | "editing" | "unavailable" | "unknown";
+      code?: EntityImageMutationErrorCode;
+      message: string;
+    };
+
+export interface DetachEntityImageInput {
+  entityId: string;
+  imageId: string;
+  expectedImageRevision: string;
+  requestId: string;
+}
+
+export type DetachEntityImageOutput =
+  | {
+      outcome: "saved" | "stored" | "no_change";
+      entityId: string;
+      detachedImageId: string;
+      clearedPrimary: boolean;
+      imageRevision: string;
+      remainingCount: number;
+    }
+  | {
+      outcome: "invalid" | "conflict" | "editing" | "unavailable" | "unknown";
+      code?: EntityImageMutationErrorCode;
       message: string;
     };
 
@@ -591,7 +724,8 @@ function parseProvenanceTextGroup(
   return true;
 }
 
-function parseAddEntityImageProvenance(
+/** Shared strict provenance parser used by `add_entity_image` and `update_entity_image` (forbids `internalNotes` and `sourceSha256`). */
+export function parseProvenanceInput(
   raw: unknown,
 ): AddEntityImageProvenanceInput | null {
   if (!isPlainObject(raw)) return null;
@@ -654,18 +788,51 @@ function parseRequiredAddImageFields(
   };
 }
 
+function isValidDisplayValue(
+  value: unknown,
+  allowNull: boolean,
+  validate: (text: string) => boolean,
+): boolean {
+  if (value === undefined) return true;
+  if (allowNull && value === null) return true;
+  return typeof value === "string" && validate(value);
+}
+
 function parseOptionalDisplayFields(
   args: Record<string, unknown>,
-): Pick<AddEntityImageInput, "label" | "caption" | "alt"> | null {
+  allowNull: boolean,
+): {
+  label?: string | null;
+  caption?: string | null;
+  alt?: string | null;
+} | null {
   const { label, caption, alt } = args;
-  if (label !== undefined && !isCleanString(label, 1, 120)) return null;
-  if (caption !== undefined && !isBoundedText(caption, 500, false)) return null;
-  if (alt !== undefined && !isBoundedText(alt, 300, true)) return null;
+  const valid =
+    isValidDisplayValue(label, allowNull, (v) => isCleanString(v, 1, 120)) &&
+    isValidDisplayValue(caption, allowNull, (v) =>
+      isBoundedText(v, 500, false),
+    ) &&
+    isValidDisplayValue(alt, allowNull, (v) => isBoundedText(v, 300, true));
+  if (!valid) return null;
   return {
-    ...(typeof label === "string" ? { label } : {}),
-    ...(typeof caption === "string" ? { caption } : {}),
-    ...(typeof alt === "string" ? { alt } : {}),
+    ...(label !== undefined ? { label: label as string | null } : {}),
+    ...(caption !== undefined ? { caption: caption as string | null } : {}),
+    ...(alt !== undefined ? { alt: alt as string | null } : {}),
   };
+}
+
+function parseOptionalEnum<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): { ok: true; value?: T } | { ok: false } {
+  if (value === undefined) return { ok: true };
+  if (
+    typeof value === "string" &&
+    (allowed as readonly string[]).includes(value)
+  ) {
+    return { ok: true, value: value as T };
+  }
+  return { ok: false };
 }
 
 function parseOptionalOptionFields(
@@ -674,26 +841,25 @@ function parseOptionalOptionFields(
   AddEntityImageInput,
   "visibility" | "setAsPrimary" | "provenance"
 > | null {
-  const { visibility, setAsPrimary, provenance } = args;
-  const validVis =
-    visibility === undefined ||
-    (typeof visibility === "string" &&
-      (ENTITY_IMAGE_VISIBILITIES as readonly string[]).includes(visibility));
-  if (!validVis) return null;
-  if (setAsPrimary !== undefined && typeof setAsPrimary !== "boolean") {
+  const vis = parseOptionalEnum(args.visibility, ENTITY_IMAGE_VISIBILITIES);
+  if (!vis.ok) return null;
+  if (
+    args.setAsPrimary !== undefined &&
+    typeof args.setAsPrimary !== "boolean"
+  ) {
     return null;
   }
   const parsedProvenance =
-    provenance !== undefined
-      ? parseAddEntityImageProvenance(provenance)
+    args.provenance !== undefined
+      ? parseProvenanceInput(args.provenance)
       : undefined;
-  if (provenance !== undefined && !parsedProvenance) return null;
+  if (args.provenance !== undefined && !parsedProvenance) return null;
 
   return {
-    ...(typeof visibility === "string"
-      ? { visibility: visibility as EntityImageVisibility }
+    ...(vis.value ? { visibility: vis.value } : {}),
+    ...(typeof args.setAsPrimary === "boolean"
+      ? { setAsPrimary: args.setAsPrimary }
       : {}),
-    ...(typeof setAsPrimary === "boolean" ? { setAsPrimary } : {}),
     ...(parsedProvenance ? { provenance: parsedProvenance } : {}),
   };
 }
@@ -707,9 +873,155 @@ export function parseAddEntityImage(args: unknown): AddEntityImageInput | null {
     return null;
   }
   const required = parseRequiredAddImageFields(args);
-  const display = required ? parseOptionalDisplayFields(args) : null;
+  const display = required
+    ? (parseOptionalDisplayFields(args, false) as Pick<
+        AddEntityImageInput,
+        "label" | "caption" | "alt"
+      > | null)
+    : null;
   const opts = display ? parseOptionalOptionFields(args) : null;
   if (!required || !display || !opts) return null;
   if (JSON.stringify(JSON.stringify(args)).length > 63_000) return null;
   return { ...required, ...display, ...opts };
+}
+
+const ALLOWED_DETACH_ENTITY_IMAGE_KEYS = new Set([
+  "entityId",
+  "imageId",
+  "expectedImageRevision",
+  "requestId",
+]);
+
+const ALLOWED_UPDATE_ENTITY_IMAGE_KEYS = new Set([
+  ...ALLOWED_DETACH_ENTITY_IMAGE_KEYS,
+  "transferId",
+  "role",
+  "label",
+  "caption",
+  "alt",
+  "visibility",
+  "setAsPrimary",
+  "clearProvenance",
+  "provenance",
+]);
+
+function parseImageTargetFields(
+  args: Record<string, unknown>,
+): DetachEntityImageInput | null {
+  const { entityId, imageId, expectedImageRevision, requestId } = args;
+  if (
+    !isCleanString(entityId, 1, 300) ||
+    !isCleanString(imageId, 1, 64) ||
+    !TARGET_IMAGE_ID_RE.test(imageId) ||
+    typeof expectedImageRevision !== "string" ||
+    !IMAGE_REVISION_RE.test(expectedImageRevision) ||
+    !isCleanString(requestId, 1, 300)
+  ) {
+    return null;
+  }
+  return { entityId, imageId, expectedImageRevision, requestId };
+}
+
+function parseUpdateProvenanceOpts(args: Record<string, unknown>):
+  | {
+      ok: true;
+      clearProvenance?: boolean;
+      provenance?: AddEntityImageProvenanceInput;
+    }
+  | { ok: false } {
+  const { clearProvenance, provenance } = args;
+  if (clearProvenance !== undefined && typeof clearProvenance !== "boolean") {
+    return { ok: false };
+  }
+  const parsedProvenance =
+    provenance !== undefined ? parseProvenanceInput(provenance) : undefined;
+  if (provenance !== undefined && !parsedProvenance) return { ok: false };
+  if (clearProvenance === true && parsedProvenance) return { ok: false };
+  return {
+    ok: true,
+    ...(typeof clearProvenance === "boolean" ? { clearProvenance } : {}),
+    ...(parsedProvenance ? { provenance: parsedProvenance } : {}),
+  };
+}
+
+function parseUpdateOptionFields(
+  args: Record<string, unknown>,
+): Omit<
+  UpdateEntityImageInput,
+  keyof DetachEntityImageInput | "label" | "caption" | "alt"
+> | null {
+  const { transferId, setAsPrimary } = args;
+  const role = parseOptionalEnum(args.role, IMAGE_TRANSFER_ROLES);
+  const visibility = parseOptionalEnum(
+    args.visibility,
+    ENTITY_IMAGE_VISIBILITIES,
+  );
+  const prov = parseUpdateProvenanceOpts(args);
+  const transferOk =
+    transferId === undefined || isCleanString(transferId, 1, 128);
+  const primaryOk = setAsPrimary === undefined || setAsPrimary === true;
+  if (!transferOk || !primaryOk || !role.ok || !visibility.ok || !prov.ok) {
+    return null;
+  }
+
+  const out: Omit<
+    UpdateEntityImageInput,
+    keyof DetachEntityImageInput | "label" | "caption" | "alt"
+  > = {};
+  if (typeof transferId === "string") out.transferId = transferId;
+  if (role.value) out.role = role.value;
+  if (visibility.value) out.visibility = visibility.value;
+  if (setAsPrimary === true) out.setAsPrimary = true;
+  if (prov.clearProvenance !== undefined) {
+    out.clearProvenance = prov.clearProvenance;
+  }
+  if (prov.provenance) out.provenance = prov.provenance;
+  return out;
+}
+
+/** Strictly validates arguments for `update_entity_image` (zero `content`, `internalNotes`, `sourceSha256`, `setAsPrimary: false`, or no-op payloads). */
+export function parseUpdateEntityImage(
+  args: unknown,
+): UpdateEntityImageInput | null {
+  if (!isPlainObject(args)) return null;
+  if (
+    Object.keys(args).some((key) => !ALLOWED_UPDATE_ENTITY_IMAGE_KEYS.has(key))
+  ) {
+    return null;
+  }
+  const target = parseImageTargetFields(args);
+  const display = target ? parseOptionalDisplayFields(args, true) : null;
+  const opts = display ? parseUpdateOptionFields(args) : null;
+  if (!target || !display || !opts) return null;
+
+  const hasMutation =
+    opts.transferId !== undefined ||
+    opts.role !== undefined ||
+    display.label !== undefined ||
+    display.caption !== undefined ||
+    display.alt !== undefined ||
+    opts.visibility !== undefined ||
+    opts.setAsPrimary === true ||
+    opts.provenance !== undefined ||
+    opts.clearProvenance === true;
+  if (!hasMutation) return null;
+  if (JSON.stringify(JSON.stringify(args)).length > 63_000) return null;
+
+  return { ...target, ...display, ...opts };
+}
+
+/** Strictly validates arguments for `detach_entity_image`. */
+export function parseDetachEntityImage(
+  args: unknown,
+): DetachEntityImageInput | null {
+  if (!isPlainObject(args)) return null;
+  if (
+    Object.keys(args).some((key) => !ALLOWED_DETACH_ENTITY_IMAGE_KEYS.has(key))
+  ) {
+    return null;
+  }
+  const target = parseImageTargetFields(args);
+  if (!target) return null;
+  if (JSON.stringify(JSON.stringify(args)).length > 63_000) return null;
+  return target;
 }

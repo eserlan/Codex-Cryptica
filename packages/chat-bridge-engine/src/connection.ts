@@ -482,8 +482,13 @@ export class ChatBridgeConnection {
     if (name === "get_image_transfer_status") {
       return Promise.resolve(attempt.imageTransfers.status(value));
     }
-    if (name === "add_entity_image" && attempt.imageMutations) {
-      return attempt.imageMutations.apply(value, current);
+    if (attempt.imageMutations) {
+      const mutationReply = attempt.imageMutations.dispatch(
+        name,
+        value,
+        current,
+      );
+      if (mutationReply !== undefined) return mutationReply;
     }
     return undefined;
   }
