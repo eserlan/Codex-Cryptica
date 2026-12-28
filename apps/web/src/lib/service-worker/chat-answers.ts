@@ -145,7 +145,12 @@ async function addChange(
   return result ?? "ended";
 }
 
-const DONE = { edit: "changed", entry: "created", link: "linked" };
+const DONE = {
+  edit: "changed",
+  entry: "created",
+  link: "linked",
+  labels: "updated labels on",
+};
 const describe = (change: StoredChange) =>
   change.kind === "edit" && change.edit.field === "title"
     ? `ChatGPT renamed ${change.title} to ${change.edit.body}`

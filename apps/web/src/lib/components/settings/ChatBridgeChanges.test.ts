@@ -35,6 +35,22 @@ const entry: StoredChange = {
     gmOnlyLore: "Secret",
   },
 };
+const labelsChange: StoredChange = {
+  kind: "labels",
+  requestId: "l",
+  payload: "",
+  title: "King",
+  problem: "conflict",
+  before: { id: "king", title: "King", content: "Old", labels: ["draft"] },
+  edit: {
+    id: "king",
+    revision: "r",
+    requestId: "l",
+    add: ["publishing"],
+    remove: ["draft"],
+  },
+  afterLabels: ["publishing"],
+};
 
 function setup(problems: StoredChange[]) {
   const changes = {
@@ -81,5 +97,27 @@ describe("ChatBridgeChanges", () => {
     expect(changes.tryAgain).toHaveBeenCalledWith(entry);
     await click("Copy text");
     expect(writeText).toHaveBeenCalledWith("Rules\n\nGM-only lore:\nSecret");
+  });
+
+  it("shows a clashing label change with Apply label change and Copy text", async () => {
+    const first = setup([labelsChange]);
+    expect(screen.getByText("King (labels)")).toBeTruthy();
+    expect(screen.getByText(/your labels were kept/)).toBeTruthy();
+    expect(screen.getByText(/\+publishing/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await first.click("Apply label change");
+    expect(first.changes.useTheirs).toHaveBeenCalledWith(labelsChange);
+    await first.click("Copy text");
+    expect(first.writeText).toHaveBeenCalledWith("+publishing\n-draft");
+    await first.click("Discard");
+    expect(first.changes.discard).toHaveBeenCalledWith(labelsChange);
+  });
+
+  it("never offers to apply a label change for an entry that is gone", () => {
+    setup([{ ...labelsChange, problem: "missing" }]);
+    expect(screen.getByText(/no longer exists/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Apply label change" }),
+    ).toBeNull();
   });
 });

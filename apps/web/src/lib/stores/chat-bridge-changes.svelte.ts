@@ -1,5 +1,9 @@
 import { normalizeEntityLabels } from "schema";
-import { normalTitle, type StoredChange } from "chat-bridge-engine";
+import {
+  applyLabelMutation,
+  normalTitle,
+  type StoredChange,
+} from "chat-bridge-engine";
 import {
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
@@ -9,7 +13,7 @@ import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { vaultCreator } from "./chat-bridge-create";
-import { sameLabels, vaultWriter } from "./chat-bridge-write";
+import { sameLabels, vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
 
 const LOCK = "codex-chat-bridge-changes";
@@ -31,6 +35,7 @@ export interface ChatBridgeChangesDependencies {
     | "status"
   >;
   write: ReturnType<typeof vaultWriter>;
+  writeLabels: ReturnType<typeof vaultLabelWriter>;
   create: ReturnType<typeof vaultCreator>;
   settings: typeof entityDb.appSettings;
   /** Runs this in one tab at a time, and not at all when another is busy. */
@@ -48,6 +53,7 @@ const isEditing = (id: string) => entityEditingRegistry.isEditing(id);
 const defaults = (): ChatBridgeChangesDependencies => ({
   notes: vault,
   write: vaultWriter(vault, isEditing),
+  writeLabels: vaultLabelWriter(vault, isEditing),
   create: vaultCreator(vault, isEditing),
   settings: entityDb.appSettings,
   alone: async (run) => {
@@ -137,32 +143,42 @@ export class ChatBridgeChanges {
     }
   }
 
-  /** Replaces the user's text with the version from ChatGPT. */
-  async useTheirs({ requestId, ...change }: StoredChange): Promise<void> {
+  /** Applies ChatGPT's text or additive label delta on top of the user's version. */
+  async useTheirs(change: StoredChange): Promise<void> {
     const vaultId = this.openVault();
-    if (!vaultId || change.kind !== "edit") return;
-    const { notes, write, notify } = this.deps;
+    if (!vaultId || (change.kind !== "edit" && change.kind !== "labels"))
+      return;
+    const { notes, notify } = this.deps;
     const { id } = change.edit;
     await notes.loadEntityContent(id);
     const live = notes.entities[id];
-    const result =
-      live &&
-      (await write(
-        {
-          id,
-          title: live.title,
-          content: live.content ?? "",
-          gmOnlyLore: live.lore ?? "",
-          labels: normalizeEntityLabels(live.labels),
-        },
-        change.edit,
-        () => this.openVault() === vaultId,
-      ));
-    if (result === "saved") return this.remove(vaultId, requestId);
+    const result = live
+      ? await this.applyTheirs(change, live, () => this.openVault() === vaultId)
+      : undefined;
+    if (result === "saved") return this.remove(vaultId, change.requestId);
     notify(
       `Could not change ${change.title}. Close it if you are editing it, then try again.`,
       "error",
     );
+  }
+
+  private async applyTheirs(
+    change: Kind<"edit"> | Kind<"labels">,
+    live: NonNullable<
+      ChatBridgeChangesDependencies["notes"]["entities"][string]
+    >,
+    current: () => boolean,
+  ) {
+    const before = {
+      id: change.edit.id,
+      title: live.title,
+      content: live.content ?? "",
+      gmOnlyLore: live.lore ?? "",
+      labels: normalizeEntityLabels(live.labels),
+    };
+    return change.kind === "edit"
+      ? this.deps.write(before, change.edit, current)
+      : (await this.deps.writeLabels(before, change.edit, current)).status;
   }
 
   /** For after the user has cleared the way, such as by renaming an entry. */
@@ -242,6 +258,7 @@ export class ChatBridgeChanges {
   private saveChange(change: StoredChange, vaultId: string): Promise<Outcome> {
     const current = () => this.openVault() === vaultId;
     if (change.kind === "edit") return this.saveEdit(change, current);
+    if (change.kind === "labels") return this.saveLabels(change, current);
     if (change.kind === "entry") return this.saveEntry(change, current);
     return this.saveLink(change, current);
   }
@@ -259,6 +276,21 @@ export class ChatBridgeChanges {
     const { title, content, lore } = notes.entities[edit.id];
     const live = { title, content, gmOnlyLore: lore };
     return live[edit.field] === edit.body ? "done" : "conflict";
+  }
+
+  private async saveLabels(
+    { before, edit }: Kind<"labels">,
+    current: () => boolean,
+  ): Promise<Outcome> {
+    const { notes, writeLabels } = this.deps;
+    if (!Object.hasOwn(notes.entities, edit.id)) return "missing";
+    const result = await writeLabels(before, edit, current);
+    if (result.status === "saved") return "done";
+    if (result.status !== "conflict") return "later";
+    // It may have been saved just before the page was closed.
+    const live = notes.entities[edit.id];
+    const expected = applyLabelMutation(before.labels, edit);
+    return live && sameLabels(live.labels, expected) ? "done" : "conflict";
   }
 
   private async saveEntry(

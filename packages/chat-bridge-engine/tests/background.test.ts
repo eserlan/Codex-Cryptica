@@ -634,6 +634,204 @@ describe("changes in the background", () => {
     }));
     expect(drifted.answers()[0].status).toBe("conflict");
   });
+
+  it("applies update_entity_labels in background with immediate readback, replay/conflict, and visibility precedence", async () => {
+    const labelAwareSecret = (entry: {
+      visibility?: string;
+      labels?: string[];
+    }) => {
+      if (entry.visibility === "hidden") return true;
+      const normalized = (entry.labels ?? []).map((l) =>
+        l.trim().toLowerCase(),
+      );
+      if (normalized.includes("hidden")) return true;
+      return false;
+    };
+    const localEntries = [
+      ...entries,
+      {
+        id: "vault-secret",
+        title: "Vault Secret",
+        type: "note",
+        visibility: "hidden",
+        labels: ["hidden", "lore"],
+      },
+    ];
+    const localTexts = new Map([
+      ...texts,
+      ["vault-secret", { content: "Eyes only.", lore: "" }],
+    ]);
+    const setupLocal = (batches: (object | number)[]) => {
+      const all = setup(batches);
+      const localChanges = all.changes;
+      return {
+        ...all,
+        runLocal: () =>
+          all.run(async () => ({
+            entries: localEntries,
+            texts: localTexts,
+            changes: [...localChanges],
+            isSecret: labelAwareSecret,
+          })),
+      };
+    };
+
+    // Read initial revisions for duke and vault-secret.
+    const initial = setupLocal([
+      batch(
+        [],
+        [
+          read("d", "get_entity", "duke"),
+          read("v", "get_entity", "vault-secret"),
+        ],
+      ),
+    ]);
+    await initial.runLocal();
+    const dukeRev = initial.answers()[0].revision as string;
+    const secretRev = initial.answers()[1].revision as string;
+
+    const addHiddenToDuke = send("u1", "update_entity_labels", {
+      id: "duke",
+      revision: dukeRev,
+      requestId: "lbl-duke-1",
+      add: ["  Hidden ", "Publishing"],
+    });
+    const replaySame = send("u2", "update_entity_labels", {
+      id: "duke",
+      revision: dukeRev,
+      requestId: "lbl-duke-1",
+      add: ["publishing", "hidden"],
+    });
+    const replayDifferent = send("u3", "update_entity_labels", {
+      id: "duke",
+      revision: dukeRev,
+      requestId: "lbl-duke-1",
+      add: ["other"],
+    });
+    const overlapInvalid = send("u4", "update_entity_labels", {
+      id: "duke",
+      revision: dukeRev,
+      requestId: "lbl-bad",
+      add: ["Publishing"],
+      remove: [" publishing "],
+    });
+    const staleAfterLabelEdit = send("u5", "update_entity", {
+      id: "duke",
+      revision: dukeRev,
+      requestId: "stale-edit",
+      field: "content",
+      body: "Stale edit",
+    });
+    const editSecretLabels = send("u6", "update_entity_labels", {
+      id: "vault-secret",
+      revision: secretRev,
+      requestId: "lbl-secret-1",
+      add: ["Revealed"],
+      remove: ["hidden"],
+    });
+
+    const first = setupLocal([
+      batch([
+        addHiddenToDuke,
+        replaySame,
+        replayDifferent,
+        overlapInvalid,
+        staleAfterLabelEdit,
+        editSecretLabels,
+      ]),
+      batch(
+        [],
+        [
+          read("r1", "get_entity", "duke"),
+          read("r2", "get_entity", "vault-secret"),
+          read("r3", "list_labels", "{}"),
+          send("r4", "search_entities", { labels: ["publishing"] }),
+        ],
+      ),
+    ]);
+    await first.runLocal();
+
+    const byId = Object.fromEntries(
+      first.calls.map((call) => [call.fields.id, JSON.parse(call.fields.text)]),
+    );
+    expect(byId.u1).toMatchObject({
+      status: "stored",
+      id: "duke",
+      labels: ["nobility", "hidden", "publishing"],
+    });
+    expect(byId.u2).toEqual(byId.u1);
+    expect(byId.u3.status).toBe("conflict");
+    expect(byId.u4.status).toBe("invalid");
+    expect(byId.u5.status).toBe("conflict");
+    expect(byId.u6).toMatchObject({
+      status: "stored",
+      id: "vault-secret",
+      labels: ["lore", "revealed"],
+    });
+    expect(first.changes).toHaveLength(2);
+    expect(first.changes[0]).toMatchObject({
+      kind: "labels",
+      before: { id: "duke", labels: ["nobility"] },
+      afterLabels: ["nobility", "hidden", "publishing"],
+    });
+
+    // Immediate readback reflects updated labels & visibility precedence.
+    expect(byId.r1).toMatchObject({
+      id: "duke",
+      labels: ["nobility", "hidden", "publishing"],
+      hiddenFromPlayers: true,
+    });
+    // Removing "hidden" and adding "revealed" keeps visibility:"hidden" hidden.
+    expect(byId.r2).toMatchObject({
+      id: "vault-secret",
+      labels: ["lore", "revealed"],
+      hiddenFromPlayers: true,
+    });
+    expect(byId.r3.labels).toContainEqual({
+      label: "publishing",
+      count: 1,
+      hiddenCount: 1,
+    });
+    expect(byId.r3.labels).toContainEqual({
+      label: "hidden",
+      count: 2,
+      hiddenCount: 2,
+    });
+    expect(byId.r4.results).toEqual([
+      expect.objectContaining({
+        id: "duke",
+        hiddenFromPlayers: true,
+        labels: ["nobility", "hidden", "publishing"],
+      }),
+    ]);
+
+    // Chained edit using the post-label revision succeeds, and removing "hidden" restores duke's visibility.
+    const nextDukeRev = byId.r1.revision as string;
+    const unhideDuke = send("u7", "update_entity_labels", {
+      id: "duke",
+      revision: nextDukeRev,
+      requestId: "lbl-duke-2",
+      remove: ["hidden"],
+    });
+    const chained = setupLocal([
+      batch([addHiddenToDuke, unhideDuke]),
+      batch([], [read("r5", "get_entity", "duke")]),
+    ]);
+    await chained.runLocal();
+    const chainedById = Object.fromEntries(
+      chained.calls.map((call) => [
+        call.fields.id,
+        JSON.parse(call.fields.text),
+      ]),
+    );
+    expect(chainedById.u7).toMatchObject({
+      status: "stored",
+      id: "duke",
+      labels: ["nobility", "publishing"],
+    });
+    expect(chainedById.r5.hiddenFromPlayers).toBeUndefined();
+    expect(chainedById.r5.labels).toEqual(["nobility", "publishing"]);
+  });
 });
 
 describe("storedVault", () => {

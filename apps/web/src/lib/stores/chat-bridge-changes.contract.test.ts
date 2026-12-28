@@ -9,7 +9,7 @@ import { cacheService } from "../services/cache.svelte";
 import { entityDb } from "../utils/entity-db";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
-import { vaultWriter } from "./chat-bridge-write";
+import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
 import { createEntity } from "./vault/entities";
 
 // The real worker stores the changes, and the page's own code saves them. Only
@@ -104,9 +104,11 @@ function openPage() {
   const stopped = vi.fn();
   const isEditing = (id: string) => editing.has(id);
   const write = vi.fn(vaultWriter(notes, isEditing));
+  const writeLabels = vi.fn(vaultLabelWriter(notes, isEditing));
   const page = new ChatBridgeChanges({
     notes,
     write,
+    writeLabels,
     create: vaultCreator(notes, isEditing),
     alone: (run) => run(),
     listen: (listener) => {
@@ -122,6 +124,7 @@ function openPage() {
     editing,
     notify,
     write,
+    writeLabels,
     stopped,
     tell: () => tell(),
   };
@@ -409,5 +412,176 @@ describe("changes from ChatGPT that waited for the page", () => {
     expect(page.problems).toMatchObject([
       { kind: "entry", id: "smuggler-cove", problem: "conflict" },
     ]);
+  });
+
+  it("reconciles background update_entity_labels, chains with edits, merges conflicts additively, and stays idempotent on close-after-save", async () => {
+    const initial = await readKing();
+    const labelCmd = send("update_entity_labels", {
+      id: "king",
+      revision: initial.revision,
+      requestId: "lbl-bg-1",
+      add: ["  Royalty ", "hidden"],
+    });
+    const [storedLabels] = await fromChatGPT([labelCmd]);
+    expect(storedLabels).toMatchObject({
+      status: "stored",
+      id: "king",
+      labels: ["royalty", "hidden"],
+    });
+
+    const readAnswers = await fromChatGPT(
+      [],
+      [
+        get("king"),
+        { name: "list_labels", value: "{}" },
+        send("search_entities", { labels: ["royalty"] }),
+      ],
+    );
+    const kingAfterLabels = readAnswers.find((item) => item.id === "king");
+    const listed = readAnswers.find((item) => Array.isArray(item.labels));
+    const searched = readAnswers.find((item) => Array.isArray(item.results));
+    expect(kingAfterLabels).toMatchObject({
+      id: "king",
+      labels: ["royalty", "hidden"],
+      hiddenFromPlayers: true,
+    });
+    expect(listed.labels).toEqual([
+      { label: "hidden", count: 1, hiddenCount: 1 },
+      { label: "royalty", count: 1, hiddenCount: 1 },
+    ]);
+    expect(searched.results).toEqual([
+      expect.objectContaining({
+        id: "king",
+        hiddenFromPlayers: true,
+        labels: ["royalty", "hidden"],
+      }),
+    ]);
+
+    // Chain an update_entity after the label change using the updated revision.
+    const [storedEdit] = await fromChatGPT([
+      send("update_entity", {
+        id: "king",
+        revision: kingAfterLabels.revision,
+        requestId: "edit-after-lbl",
+        field: "content",
+        body: "Updated content.",
+      }),
+    ]);
+    expect(storedEdit).toMatchObject({ status: "stored", id: "king" });
+
+    const waitingRow = await waiting();
+    const firstPage = openPage();
+    const initialVisibility = firstPage.entities.king.visibility;
+    await firstPage.page.save();
+    expect(firstPage.entities.king).toMatchObject({
+      content: "Updated content.",
+      lore: "S",
+      labels: ["royalty", "hidden"],
+    });
+    expect(firstPage.entities.king.visibility).toBe(initialVisibility);
+    expect(await waiting()).toEqual([]);
+
+    // Close-after-save idempotency: re-putting the saved row completes without rewriting.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: waitingRow,
+      updatedAt: 2,
+    });
+    const updateCount = firstPage.notes.updateEntity.mock.calls.length;
+    await firstPage.page.save();
+    expect(await waiting()).toEqual([]);
+    expect(firstPage.page.problems).toEqual([]);
+    expect(firstPage.notes.updateEntity).toHaveBeenCalledTimes(updateCount);
+
+    // Conflict + additive useTheirs: user added "canon" and edited content offline.
+    const nextRead = await readKing();
+    const [storedSecond] = await fromChatGPT([
+      send("update_entity_labels", {
+        id: "king",
+        revision: nextRead.revision,
+        requestId: "lbl-bg-2",
+        add: ["publishing"],
+      }),
+    ]);
+    expect(storedSecond.status).toBe("stored");
+
+    const secondPage = openPage();
+    secondPage.entities.king.labels = ["canon"];
+    secondPage.entities.king.content = "User offline edit.";
+    await secondPage.page.save();
+    expect(secondPage.page.problems).toMatchObject([
+      { kind: "labels", problem: "conflict" },
+    ]);
+
+    await secondPage.page.useTheirs(secondPage.page.problems[0]);
+    expect(secondPage.entities.king.labels).toEqual(["canon", "publishing"]);
+    expect(secondPage.entities.king.content).toBe("User offline edit.");
+    expect([secondPage.page.problems, await waiting()]).toEqual([[], []]);
+
+    // Discard leaves labels unchanged.
+    await fromChatGPT([
+      send("update_entity_labels", {
+        id: "king",
+        revision: (await readKing()).revision,
+        requestId: "lbl-bg-3",
+        add: ["discarded"],
+      }),
+    ]);
+    const thirdPage = openPage();
+    thirdPage.entities.king.labels = ["mine"];
+    await thirdPage.page.save();
+    expect(thirdPage.page.problems).toMatchObject([
+      { kind: "labels", problem: "conflict" },
+    ]);
+    await thirdPage.page.discard(thirdPage.page.problems[0]);
+    expect(thirdPage.entities.king.labels).toEqual(["mine"]);
+    expect([thirdPage.page.problems, await waiting()]).toEqual([[], []]);
+
+    // Missing entity surfaces problem: "missing" without calling writeLabels.
+    await fromChatGPT([
+      send("update_entity_labels", {
+        id: "king",
+        revision: (await readKing()).revision,
+        requestId: "lbl-bg-4",
+        add: ["ghost"],
+      }),
+    ]);
+    const fourthPage = openPage();
+    delete fourthPage.entities.king;
+    await fourthPage.page.save();
+    expect(fourthPage.page.problems).toMatchObject([
+      { kind: "labels", problem: "missing" },
+    ]);
+    expect(fourthPage.writeLabels).not.toHaveBeenCalled();
+
+    // visibility: "hidden" precedence over removing "hidden" / adding "revealed".
+    const secret = createEntity(
+      "Secret",
+      "note",
+      { content: "Vault secret.", visibility: "hidden", labels: ["hidden"] },
+      {},
+    );
+    await cacheService.set("a:secret.md", 1, secret);
+    const [secretRead] = await fromChatGPT([], [get("secret")]);
+    const [secretStored] = await fromChatGPT([
+      send("update_entity_labels", {
+        id: "secret",
+        revision: secretRead.revision,
+        requestId: "lbl-secret-1",
+        add: ["revealed"],
+        remove: ["hidden"],
+      }),
+    ]);
+    expect(secretStored).toMatchObject({
+      status: "stored",
+      id: "secret",
+      labels: ["revealed"],
+    });
+    const [secretAfter] = await fromChatGPT([], [get("secret")]);
+    expect(secretAfter).toMatchObject({
+      id: "secret",
+      labels: ["revealed"],
+      hiddenFromPlayers: true,
+    });
   });
 });

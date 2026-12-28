@@ -6,6 +6,12 @@ import {
 } from "schema";
 import { parseEdit, revisionOf, type Edit, type Snapshot } from "./edits";
 import { toSharedNote, type VaultEntry } from "./entries";
+import {
+  applyLabelMutation,
+  canonicalLabelEditPayload,
+  parseLabelEdit,
+  type LabelEdit,
+} from "./label-edits";
 import type { BridgeCommand } from "./types";
 
 type NewEntry = Extract<Creation, { name: "create_entity" }>;
@@ -23,6 +29,7 @@ export type StoredChange = {
   problem?: string;
 } & (
   | { kind: "edit"; before: Snapshot; edit: Edit }
+  | { kind: "labels"; before: Snapshot; edit: LabelEdit; afterLabels: string[] }
   | { kind: "entry"; id: string; command: NewEntry }
   | { kind: "link"; command: NewLink }
 );
@@ -91,6 +98,15 @@ function applyEdit(
   texts.set(edit.id, { ...text, [field]: edit.body });
 }
 
+function applyLabels({ edit }: Kind<"labels">, byId: Entries) {
+  const entry = byId.get(edit.id);
+  if (!entry) return;
+  byId.set(edit.id, {
+    ...entry,
+    labels: applyLabelMutation(entry.labels, edit),
+  });
+}
+
 function applyEntry(
   { id, command }: Kind<"entry">,
   byId: Entries,
@@ -129,6 +145,7 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
   for (const change of changes) {
     if (change.problem) continue;
     if (change.kind === "edit") applyEdit(change, byId, newTexts);
+    else if (change.kind === "labels") applyLabels(change, byId);
     else if (change.kind === "entry") applyEntry(change, byId, newTexts);
     else applyLink(change, byId);
   }
@@ -154,33 +171,55 @@ const common = (request: Creation | Edit) => ({
   payload: sortedJson(request),
 });
 
-async function planEdit(
-  value: string,
+async function readBefore(
+  targetId: string,
+  revision: string,
   { byId, texts }: View,
-): Promise<StoredChange | Refusal> {
-  const edit = parseEdit(value);
-  if (!edit) return invalid("The edit is not valid.");
-  const entry = byId.get(edit.id);
-  const text = texts.get(edit.id);
+): Promise<Snapshot | Refusal> {
+  const entry = byId.get(targetId);
+  const text = texts.get(targetId);
   const stale = conflict(
     "The entry is not as it was in that revision. Read it again and use the new revision.",
   );
   if (!entry || !text) return stale;
-  const { id, title } = entry;
   const note = toSharedNote(entry, text, false);
-  if ((await revisionOf(note)) !== edit.revision) return stale;
+  if ((await revisionOf(note)) !== revision) return stale;
   return {
-    kind: "edit",
-    ...common(edit),
-    title,
-    before: {
-      id,
-      title,
-      content: note.content,
-      gmOnlyLore: note.lore,
-      labels: note.labels,
-    },
+    id: entry.id,
+    title: entry.title,
+    content: note.content,
+    gmOnlyLore: note.lore,
+    labels: note.labels,
+  };
+}
+
+async function planEdit(
+  value: string,
+  view: View,
+): Promise<StoredChange | Refusal> {
+  const edit = parseEdit(value);
+  if (!edit) return invalid("The edit is not valid.");
+  const before = await readBefore(edit.id, edit.revision, view);
+  if ("status" in before) return before;
+  return { kind: "edit", ...common(edit), title: before.title, before, edit };
+}
+
+async function planLabels(
+  value: string,
+  view: View,
+): Promise<StoredChange | Refusal> {
+  const edit = parseLabelEdit(value);
+  if (!edit) return invalid("The label change is not valid.");
+  const before = await readBefore(edit.id, edit.revision, view);
+  if ("status" in before) return before;
+  return {
+    kind: "labels",
+    requestId: edit.requestId,
+    payload: canonicalLabelEditPayload(edit),
+    title: before.title,
+    before,
     edit,
+    afterLabels: applyLabelMutation(before.labels, edit),
   };
 }
 
@@ -232,15 +271,31 @@ function parseJson(value: string): unknown {
 /** The entry that a relationship or edit belongs to, or the new one. */
 const idOf = (change: StoredChange) => {
   if (change.kind === "entry") return change.id;
-  return change.kind === "edit" ? change.edit.id : change.command.sourceId;
+  if (change.kind === "edit" || change.kind === "labels") return change.edit.id;
+  return change.command.sourceId;
 };
 const stored = (change: StoredChange) =>
-  JSON.stringify({ status: "stored", id: idOf(change), message: STORED });
+  JSON.stringify({
+    status: "stored",
+    id: idOf(change),
+    ...(change.kind === "labels" ? { labels: change.afterLabels } : {}),
+    message: STORED,
+  });
 
 export interface StoredAnswer {
   text: string;
   /** Set when this call stored something new. */
   added?: { change: StoredChange; waiting: number };
+}
+
+function planCommand(
+  command: BridgeCommand,
+  view: View,
+): Promise<StoredChange | Refusal> | StoredChange | Refusal {
+  if (command.name === "update_entity") return planEdit(command.value, view);
+  if (command.name === "update_entity_labels")
+    return planLabels(command.value, view);
+  return planCreation(command, view);
 }
 
 /** Checks one change and stores it for the page, or says why not. */
@@ -256,10 +311,7 @@ export async function storeChange(
       ({ requestId }) => requestId === sent?.requestId,
     );
     if (known) return repeat(known, command);
-    const plan =
-      command.name === "update_entity"
-        ? await planEdit(command.value, view)
-        : planCreation(command, view);
+    const plan = await planCommand(command, view);
     if ("status" in plan) return { text: JSON.stringify(plan) };
     const result = await store.add(plan, vault.changes);
     if (result === "added")
@@ -283,10 +335,18 @@ export async function storeChange(
 
 /** The answer to a request ID that is already waiting. */
 function repeat(known: StoredChange, { name, value }: BridgeCommand) {
-  const sent = parseJson(value) as object;
-  const normalized =
-    name === "update_entity" ? sent : parseCreation(name, sent);
-  const payload = normalized ? sortedJson(normalized) : null;
+  let payload: string | null;
+  if (name === "update_entity_labels") {
+    const edit = parseLabelEdit(value);
+    payload = edit ? canonicalLabelEditPayload(edit) : null;
+  } else if (name === "update_entity") {
+    const sent = parseJson(value) as object | null;
+    payload = sent ? sortedJson(sent) : null;
+  } else {
+    const sent = parseJson(value);
+    const normalized = parseCreation(name, sent);
+    payload = normalized ? sortedJson(normalized) : null;
+  }
   if (payload !== null && payload === known.payload && !known.problem)
     return { text: stored(known) };
   return {

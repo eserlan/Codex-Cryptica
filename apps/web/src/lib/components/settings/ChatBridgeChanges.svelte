@@ -27,6 +27,10 @@
       return isMissing
         ? "This entry no longer exists."
         : "You changed this entry too, so your version was kept.";
+    if (change.kind === "labels")
+      return isMissing
+        ? "This entry no longer exists."
+        : "You changed this entry too, so your labels were kept.";
     if (change.kind === "entry")
       return isMissing
         ? "The entry it belongs inside no longer exists."
@@ -36,6 +40,11 @@
 
   function textOf(change: StoredChange): string {
     if (change.kind === "edit") return change.edit.body;
+    if (change.kind === "labels") {
+      const added = (change.edit.add ?? []).map((label) => `+${label}`);
+      const removed = (change.edit.remove ?? []).map((label) => `-${label}`);
+      return [...added, ...removed].join("\n");
+    }
     if (change.kind === "link") return "";
     const { content, gmOnlyLore } = change.command;
     return [content, gmOnlyLore && "GM-only lore:\n" + gmOnlyLore]
@@ -46,7 +55,15 @@
   function headingOf(change: StoredChange): string {
     if (change.kind === "entry") return "New entry: " + change.title;
     if (change.kind === "link") return "New relationship: " + change.title;
+    if (change.kind === "labels") return `${change.title} (labels)`;
     return `${change.title} (${FIELDS[change.edit.field]})`;
+  }
+
+  function applyLabelFor(change: StoredChange): string | null {
+    if (change.problem === "missing") return null;
+    if (change.kind === "labels") return "Apply label change";
+    if (change.kind === "edit") return "Replace mine with this";
+    return null;
   }
 
   async function copy(text: string) {
@@ -73,6 +90,7 @@
     <ul class="space-y-4">
       {#each changes.problems as change (change.requestId)}
         {@const text = textOf(change)}
+        {@const applyLabel = applyLabelFor(change)}
         <li class="space-y-2 text-sm text-chrome-text">
           <strong class="block break-words">{headingOf(change)}</strong>
           <span class="block text-xs text-chrome-muted">{explain(change)}</span>
@@ -89,18 +107,18 @@
             </details>
           {/if}
           <div class="flex flex-wrap gap-2">
-            {#if change.kind !== "edit"}
-              <button
-                type="button"
-                class={button}
-                onclick={() => void changes.tryAgain(change)}>Try again</button
-              >
-            {:else if change.problem !== "missing"}
+            {#if applyLabel}
               <button
                 type="button"
                 class={button}
                 onclick={() => void changes.useTheirs(change)}
-                >Replace mine with this</button
+                >{applyLabel}</button
+              >
+            {:else if change.kind !== "edit" && change.kind !== "labels"}
+              <button
+                type="button"
+                class={button}
+                onclick={() => void changes.tryAgain(change)}>Try again</button
               >
             {/if}
             {#if text}

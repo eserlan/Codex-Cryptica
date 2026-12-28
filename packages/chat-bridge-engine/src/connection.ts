@@ -1,6 +1,7 @@
 import { Creations } from "./creations";
 import { addRevision, NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
+import { NoteLabelEdits } from "./label-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
   BridgeCommand,
@@ -55,6 +56,7 @@ interface Attempt {
   socket: BridgeSocket | null;
   /** Set once the client may write. */
   edits?: NoteEdits;
+  labelEdits?: NoteLabelEdits;
   creations?: Creations;
   heartbeat?: Heartbeat;
   drops: number;
@@ -242,17 +244,27 @@ export class ChatBridgeConnection {
   }
 
   private setPermissions(attempt: Attempt, message: RelayMessage) {
+    const { commitNote, commitLabels, createRecord, source } = this.deps;
     const canWrite =
-      message.canWrite === true && !!message.client && !!this.deps.commitNote;
-    const { commitNote, createRecord, source } = this.deps;
+      message.canWrite === true && !!message.client && !!commitNote;
+    const keep = <T>(active: boolean, current: T | undefined, make: () => T) =>
+      active ? (current ?? make()) : undefined;
     // Kept across reconnects, so that a repeated request is not run twice.
-    attempt.edits = canWrite
-      ? (attempt.edits ?? new NoteEdits(commitNote!, source))
-      : undefined;
-    attempt.creations =
-      canWrite && createRecord
-        ? (attempt.creations ?? new Creations(createRecord))
-        : undefined;
+    attempt.edits = keep(
+      canWrite,
+      attempt.edits,
+      () => new NoteEdits(commitNote!, source),
+    );
+    attempt.labelEdits = keep(
+      canWrite && !!commitLabels,
+      attempt.labelEdits,
+      () => new NoteLabelEdits(commitLabels!, source),
+    );
+    attempt.creations = keep(
+      canWrite && !!createRecord,
+      attempt.creations,
+      () => new Creations(createRecord!),
+    );
     this.showClient(message.client ?? null, canWrite);
   }
   private dispatch(
@@ -268,6 +280,8 @@ export class ChatBridgeConnection {
       return attempt.creations.apply(name, value, current);
     if (name === "update_entity" && attempt.edits)
       return attempt.edits.apply(value, current);
+    if (name === "update_entity_labels" && attempt.labelEdits)
+      return attempt.labelEdits.apply(value, current);
     return answerCommand(
       command,
       attempt.share.grant,
@@ -292,14 +306,17 @@ export class ChatBridgeConnection {
   ): Promise<void> {
     const command: BridgeCommand = { name, value };
     const edits = attempt.edits;
+    const labelEdits = attempt.labelEdits;
     const current = () =>
       this.attempt === attempt &&
       attempt.socket === socket &&
       attempt.edits === edits &&
+      attempt.labelEdits === labelEdits &&
       this.current.status === "paired" &&
       this.stillShared(attempt);
     let text = await this.dispatch(attempt, command, current);
-    if (name === "get_entity" && text && edits) text = await addRevision(text);
+    if (name === "get_entity" && text && (edits || labelEdits))
+      text = await addRevision(text);
     // The share may have ended, or the socket changed, while the note loaded.
     if (this.attempt !== attempt || !this.stillShared(attempt)) return;
     if (attempt.socket !== socket) return;

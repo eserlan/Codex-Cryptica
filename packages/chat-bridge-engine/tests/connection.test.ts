@@ -259,6 +259,103 @@ describe("ChatBridgeConnection", () => {
     expect(commitNote).toHaveBeenCalledOnce();
   });
 
+  it("handles update_entity_labels across reconnects and refuses when write permission is absent", async () => {
+    let labels = ["guide"];
+    const commitNote = vi.fn<CommitNote>(async () => "saved");
+    const commitLabels = vi.fn<import("../src/label-edits").CommitLabels>(
+      async (_before, edit) => {
+        const next = labels.filter((l) => !(edit.remove ?? []).includes(l));
+        for (const item of edit.add ?? []) {
+          if (!next.includes(item)) next.push(item);
+        }
+        labels = next;
+        return { status: "saved", id: "a", labels };
+      },
+    );
+    const { bridge, receive, sockets, readNote } = setup(undefined, {
+      commitNote,
+      commitLabels,
+    });
+    readNote.mockImplementation(async (id) => ({
+      id,
+      title: "Title",
+      type: "note",
+      aliases: [],
+      labels,
+      content: "Body",
+      lore: "",
+      hidden: false,
+    }));
+    const ask = async (name: string, value: string, at: number) => {
+      await receive({ type: "read", id: "1", name, value }, at);
+      for (let i = 0; i < 100 && !sockets[at].sent.length; i++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      return JSON.parse(sockets[at].sent.pop()!);
+    };
+    const reconnect = async (at: number, canWrite = true) => {
+      sockets[at].onclose?.();
+      bridge.reconnect();
+      await receive({ type: "state", client: "ChatGPT", canWrite }, at + 1);
+    };
+
+    // Read-only grant refuses update_entity_labels.
+    await bridge.start("password");
+    await receive({ type: "state", client: "ChatGPT", canWrite: false });
+    expect(
+      await ask(
+        "update_entity_labels",
+        JSON.stringify({
+          id: "a",
+          revision: "r",
+          requestId: "ro-1",
+          add: ["canon"],
+        }),
+        0,
+      ),
+    ).toEqual({ id: "1", refused: true });
+
+    // Upgrade to RW on reconnect.
+    await reconnect(0, true);
+    const readRes = JSON.parse((await ask("get_entity", "a", 1)).text);
+    const sendLabels = async (requestId: string, add: string[], at: number) =>
+      JSON.parse(
+        (
+          await ask(
+            "update_entity_labels",
+            JSON.stringify({
+              id: "a",
+              revision: readRes.revision,
+              requestId,
+              add,
+            }),
+            at,
+          )
+        ).text,
+      );
+
+    expect(await sendLabels("l1", ["Publishing"], 1)).toEqual({
+      status: "saved",
+      id: "a",
+      labels: ["guide", "publishing"],
+    });
+    await reconnect(1, true);
+    // Replay with different casing/order replays saved result without calling commitLabels again.
+    expect(await sendLabels("l1", ["publishing"], 2)).toEqual({
+      status: "saved",
+      id: "a",
+      labels: ["guide", "publishing"],
+    });
+    // Same requestId with different payload conflicts.
+    expect(await sendLabels("l1", ["other"], 2)).toEqual({
+      status: "conflict",
+    });
+    // Fresh requestId with stale revision conflicts.
+    expect(await sendLabels("l2", ["other"], 2)).toEqual({
+      status: "conflict",
+    });
+    expect(commitLabels).toHaveBeenCalledOnce();
+  });
+
   describe("on a line that went dead without closing", () => {
     const greeting = { type: "state", client: "ChatGPT", pings: true };
     /** Time for the bridge's own clock and its timers alike. */
