@@ -55,10 +55,12 @@ export {
   canonicalAddImagePayload,
   ImageMutations,
   type CommitEntityImage,
+  type DetachEntityImage,
   type EntityImageMutationResult,
   type EntityImageSnapshot,
   type ImageMutationsDependencies,
   type PrepareEntityImageResult,
+  type UpdateEntityImage,
 } from "./image-mutations";
 export {
   buildImageTransferHandoffUrl,

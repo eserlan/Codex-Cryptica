@@ -3,6 +3,7 @@ import {
   computeImageRevision,
   MAX_ENTITY_IMAGES,
   MAX_IMAGE_TRANSFER_STORED_BYTES,
+  resolveEntityImages,
   type EntityImageAttachment,
 } from "schema";
 import type { StagedTransferPayload } from "chat-bridge-engine";
@@ -27,8 +28,12 @@ vi.mock("./vault/registry", () => ({
 
 import {
   undoAddedEntityImage,
+  undoDetachedEntityImage,
+  undoUpdatedEntityImage,
   vaultEntityImageWriter,
   type AddedEntityImageUndoInfo,
+  type DetachedEntityImageUndoInfo,
+  type UpdatedEntityImageUndoInfo,
   type VaultImageWriteTarget,
 } from "./chat-bridge-images";
 import {
@@ -94,7 +99,10 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
     isGuest: boolean,
   ) => Promise<void> = async () => {};
   const onAddedCalls: AddedEntityImageUndoInfo[] = [];
+  const onUpdatedCalls: UpdatedEntityImageUndoInfo[] = [];
+  const onDetachedCalls: DetachedEntityImageUndoInfo[] = [];
   const notifyCalls: Array<{ message: string; type: string }> = [];
+  let replaceSeq = 0;
   const diskWrites: Array<{
     vaultHandle: FileSystemDirectoryHandle;
     vaultId: string;
@@ -186,6 +194,7 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
   const writer = vaultEntityImageWriter(target, (id) => editingId === id, {
     now: () => 5000,
     createImageId: () => "img_added_1",
+    createReplacementSuffix: (imageId) => `${imageId}_r${++replaceSeq}`,
     deleteFile: async (path) => {
       deletedPaths.push(path);
       opfsFiles.delete(path.join("/"));
@@ -196,6 +205,8 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
       return blob;
     },
     onAdded: (undo) => onAddedCalls.push(undo),
+    onUpdated: (undo) => onUpdatedCalls.push(undo),
+    onDetached: (undo) => onDetachedCalls.push(undo),
   });
 
   return {
@@ -208,6 +219,8 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
     saveToDisk,
     vaultHandle,
     onAddedCalls,
+    onUpdatedCalls,
+    onDetachedCalls,
     notifyCalls,
     writer,
     setVaultId: (v: string | null) => {
@@ -224,6 +237,14 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
     },
     undo: (info: AddedEntityImageUndoInfo) =>
       undoAddedEntityImage(target, (id) => editingId === id, info, {
+        notify: (message, type) => notifyCalls.push({ message, type }),
+      }),
+    undoUpdate: (info: UpdatedEntityImageUndoInfo) =>
+      undoUpdatedEntityImage(target, (id) => editingId === id, info, {
+        notify: (message, type) => notifyCalls.push({ message, type }),
+      }),
+    undoDetach: (info: DetachedEntityImageUndoInfo) =>
+      undoDetachedEntityImage(target, (id) => editingId === id, info, {
         notify: (message, type) => notifyCalls.push({ message, type }),
       }),
   };
@@ -852,5 +873,673 @@ describe("vaultEntityImageWriter & undoAddedEntityImage (#6594)", () => {
     expect(h.opfsFiles.has("images/img_tavern_img_added_1_thumb.webp")).toBe(
       true,
     );
+  });
+});
+
+describe("vaultEntityImageUpdater, vaultEntityImageDetacher & Undo (#6596)", () => {
+  it("updates metadata only, clears nullable fields, preserves internalNotes on same kind, and returns no_change when identical", async () => {
+    const existingAttachment: EntityImageAttachment = {
+      id: "img_floor_1",
+      image: "images/floor_1.webp",
+      thumbnail: "images/floor_1_thumb.webp",
+      role: "floorplan",
+      label: "Ground Floor",
+      caption: "Taproom level",
+      alt: "Ground floor map",
+      visibility: "visible",
+      imageFocus: "center",
+      provenance: {
+        kind: "generated",
+        generator: "gemini",
+        sourceSha256: "f".repeat(64),
+        internalNotes: "Prompt: ink floorplan",
+      },
+      mimeType: "image/webp",
+      width: 1024,
+      height: 768,
+      sha256: "e".repeat(64),
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    const h = createHarness(
+      makeEntity({
+        images: [existingAttachment],
+      }),
+    );
+    h.opfsFiles.set("images/floor_1.webp", new Blob([new Uint8Array(10)]));
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev1 = await computeImageRevision(prep.snapshot);
+
+    // No-op effective metadata -> no_change, zero disk writes, no Undo toast
+    const noChange = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_floor_1",
+        expectedImageRevision: rev1,
+        requestId: "req-no-change",
+        role: "floorplan",
+        visibility: "visible",
+      },
+      undefined,
+      () => true,
+    );
+    expect(noChange).toMatchObject({
+      outcome: "no_change",
+      replacedBytes: false,
+      imageRevision: rev1,
+    });
+    expect(h.saveToDisk).not.toHaveBeenCalled();
+    expect(h.onUpdatedCalls).toHaveLength(0);
+
+    // Update caption, clear label/alt via null, update provenance with same kind (preserves internalNotes & sourceSha256)
+    const updated = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_floor_1",
+        expectedImageRevision: rev1,
+        requestId: "req-meta-1",
+        label: null,
+        alt: null,
+        caption: "Updated cellar stairs.",
+        visibility: "hidden",
+        provenance: {
+          kind: "generated",
+          generator: "imagen",
+        },
+      },
+      undefined,
+      () => true,
+    );
+    expect(updated).toMatchObject({
+      outcome: "saved",
+      entityId: "tavern",
+      imageId: "img_floor_1",
+      replacedBytes: false,
+      visibility: "hidden",
+    });
+    expect(h.target.saveImageToVault).not.toHaveBeenCalled();
+    expect(h.saveToDisk).toHaveBeenCalledTimes(1);
+
+    const attAfter = h.entities.tavern.images![0];
+    expect(attAfter.label).toBeUndefined();
+    expect(attAfter.alt).toBeUndefined();
+    expect(attAfter.caption).toBe("Updated cellar stairs.");
+    expect(attAfter.imageFocus).toBe("center");
+    expect(attAfter.createdAt).toBe(1000);
+    expect(attAfter.updatedAt).toBe(5000);
+    expect(attAfter.provenance).toEqual({
+      kind: "generated",
+      generator: "imagen",
+      sourceSha256: "f".repeat(64),
+      internalNotes: "Prompt: ink floorplan",
+    });
+
+    // Changing provenance kind drops stale internalNotes; clearProvenance clears all attribution & notes
+    const prep2 = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep2.ok) throw new Error("prep2 failed");
+    const rev2 = await computeImageRevision(prep2.snapshot);
+    const kindChanged = await h.writer.commitUpdate!(
+      prep2.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_floor_1",
+        expectedImageRevision: rev2,
+        requestId: "req-meta-2",
+        provenance: { kind: "external", creator: "Cartographer" },
+      },
+      undefined,
+      () => true,
+    );
+    expect(kindChanged).toMatchObject({ outcome: "saved" });
+    expect(h.entities.tavern.images![0].provenance).toEqual({
+      kind: "external",
+      creator: "Cartographer",
+      sourceSha256: "f".repeat(64),
+    });
+
+    const prep3 = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep3.ok) throw new Error("prep3 failed");
+    const rev3 = await computeImageRevision(prep3.snapshot);
+    const cleared = await h.writer.commitUpdate!(
+      prep3.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_floor_1",
+        expectedImageRevision: rev3,
+        requestId: "req-meta-3",
+        clearProvenance: true,
+      },
+      undefined,
+      () => true,
+    );
+    expect(cleared).toMatchObject({
+      outcome: "saved",
+      provenanceReset: true,
+    });
+    expect(h.entities.tavern.images![0].provenance).toEqual({
+      kind: "unknown",
+      sourceSha256: "f".repeat(64),
+    });
+  });
+
+  it("replaces bytes with fresh filename, keeps old OPFS file, resets provenance, clears imageArtDirection on primary, and supports Undo with superseded guard", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/old_cover.webp",
+        thumbnail: "images/old_cover_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          artDirectionVersion: 2,
+          prompt: "Old cover prompt",
+          provider: "gemini",
+        },
+      }),
+    );
+    h.opfsFiles.set("images/old_cover.webp", new Blob([new Uint8Array(12)]));
+    h.opfsFiles.set(
+      "images/old_cover_thumb.webp",
+      new Blob([new Uint8Array(6)]),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "legacy-primary",
+        expectedImageRevision: rev,
+        requestId: "req-replace-legacy",
+        role: "exterior",
+      },
+      makeStagedPayload({
+        binding: {
+          sessionKey: "sess_1",
+          vaultId: "vault_1",
+          entityId: "tavern",
+          entityTitle: "The Crooked Copper",
+          intent: "replace",
+          targetImageId: "legacy-primary",
+        },
+      }),
+      () => true,
+    );
+
+    expect(res).toMatchObject({
+      outcome: "saved",
+      entityId: "tavern",
+      imageId: "legacy-primary",
+      replacedBytes: true,
+      provenanceReset: true,
+      isPrimary: true,
+      role: "exterior",
+      sourceSha256: "a".repeat(64),
+      sha256: "b".repeat(64),
+    });
+    expect(h.entities.tavern.image).toBe(
+      "images/img_tavern_legacy-primary_r1.webp",
+    );
+    expect(h.entities.tavern.imageFocus).toBe("top");
+    expect(h.entities.tavern.imageArtDirection).toBeUndefined();
+    expect(h.entities.tavern.images![0].provenance).toEqual({
+      kind: "unknown",
+      sourceSha256: "a".repeat(64),
+    });
+    // Old OPFS files stayed completely intact
+    expect(h.opfsFiles.has("images/old_cover.webp")).toBe(true);
+    expect(h.opfsFiles.has("images/old_cover_thumb.webp")).toBe(true);
+
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+
+    // Refuses if superseded by a newer replacement
+    const savedPath = h.entities.tavern.image;
+    h.entities.tavern.images![0].image = "images/newer_replace.webp";
+    h.entities.tavern.image = "images/newer_replace.webp";
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+
+    // Restores cleanly when matching writtenImagePath
+    h.entities.tavern.images![0].image = savedPath!;
+    h.entities.tavern.image = savedPath;
+    expect(await h.undoUpdate(undoInfo)).toBe(true);
+    expect(h.entities.tavern.image).toBe("images/old_cover.webp");
+    expect(h.entities.tavern.thumbnail).toBe("images/old_cover_thumb.webp");
+    expect(h.entities.tavern.imageFocus).toBe("top");
+    expect(h.entities.tavern.imageArtDirection).toEqual({
+      artDirectionVersion: 2,
+      prompt: "Old cover prompt",
+      provider: "gemini",
+    });
+    expect(h.entities.tavern.images![0].role).toBe("other");
+    // Replacement OPFS file is retained (non-destructive Undo)
+    expect(h.opfsFiles.has("images/img_tavern_legacy-primary_r1.webp")).toBe(
+      true,
+    );
+  });
+
+  it("rolls back ONLY newly written replacement OPFS files on 5 MiB cap or disk failure", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/old_cover.webp",
+        images: [
+          {
+            id: "img_1",
+            image: "images/old_cover.webp",
+            thumbnail: "images/old_cover_thumb.webp",
+            role: "exterior",
+            visibility: "visible",
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        ],
+      }),
+    );
+    h.opfsFiles.set("images/old_cover.webp", new Blob([new Uint8Array(12)]));
+    h.opfsFiles.set(
+      "images/old_cover_thumb.webp",
+      new Blob([new Uint8Array(6)]),
+    );
+    h.setSaveToDiskImpl(async () => {
+      throw new Error("Disk write failed");
+    });
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_1",
+        expectedImageRevision: rev,
+        requestId: "req-fail-replace",
+      },
+      makeStagedPayload({
+        binding: {
+          sessionKey: "sess_1",
+          vaultId: "vault_1",
+          entityId: "tavern",
+          entityTitle: "The Crooked Copper",
+          intent: "replace",
+          targetImageId: "img_1",
+        },
+      }),
+      () => true,
+    );
+    expect(res).toMatchObject({
+      outcome: "unavailable",
+      code: "persistence_failed",
+    });
+    // Old OPFS files untouched; new replacement files deleted
+    expect(h.opfsFiles.has("images/old_cover.webp")).toBe(true);
+    expect(h.opfsFiles.has("images/old_cover_thumb.webp")).toBe(true);
+    expect(h.opfsFiles.has("images/img_tavern_img_1_r1.webp")).toBe(false);
+    expect(h.deletedPaths).toEqual([
+      ["images", "img_tavern_img_1_r1.webp"],
+      ["images", "img_tavern_img_1_r1_thumb.webp"],
+    ]);
+    expect(h.entities.tavern.image).toBe("images/old_cover.webp");
+    expect(h.onUpdatedCalls).toHaveLength(0);
+  });
+
+  it("soft-detaches primary and non-primary images without silent promotion or OPFS deletion, and restores via Undo", async () => {
+    const primaryAtt: EntityImageAttachment = {
+      id: "img_cover",
+      image: "images/cover.webp",
+      thumbnail: "images/cover_thumb.webp",
+      role: "exterior",
+      visibility: "visible",
+      imageFocus: "top",
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    const floorAtt: EntityImageAttachment = {
+      id: "img_floor",
+      image: "images/floor.webp",
+      role: "floorplan",
+      visibility: "hidden",
+      createdAt: 200,
+      updatedAt: 200,
+    };
+    const h = createHarness(
+      makeEntity({
+        image: "images/cover.webp",
+        thumbnail: "images/cover_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          artDirectionVersion: 2,
+          prompt: "Cover prompt",
+          provider: "gemini",
+        },
+        images: [primaryAtt, floorAtt],
+      }),
+    );
+    h.opfsFiles.set("images/cover.webp", new Blob([new Uint8Array(10)]));
+    h.opfsFiles.set("images/floor.webp", new Blob([new Uint8Array(10)]));
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    // Detach primary: clears primary fields WITHOUT silently promoting img_floor
+    const detachRes = await h.writer.commitDetach!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_cover",
+        expectedImageRevision: rev,
+        requestId: "req-detach-cover",
+      },
+      () => true,
+    );
+    expect(detachRes).toMatchObject({
+      outcome: "saved",
+      entityId: "tavern",
+      detachedImageId: "img_cover",
+      clearedPrimary: true,
+      remainingCount: 1,
+    });
+    expect(h.entities.tavern.image).toBeUndefined();
+    expect(h.entities.tavern.thumbnail).toBeUndefined();
+    expect(h.entities.tavern.imageFocus).toBeUndefined();
+    expect(h.entities.tavern.imageArtDirection).toBeUndefined();
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual(["img_floor"]);
+    expect(h.opfsFiles.has("images/cover.webp")).toBe(true);
+    expect(h.entities.tavern.content).toBe("Dockside tavern prose.");
+
+    const undoInfo = h.onDetachedCalls[0];
+    expect(undoInfo).toBeDefined();
+
+    // If a new cover was assigned after detach, Undo re-links img_cover without overwriting the new cover
+    h.entities.tavern.image = "images/floor.webp";
+    expect(await h.undoDetach(undoInfo)).toBe(true);
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_cover",
+      "img_floor",
+    ]);
+    expect(h.entities.tavern.image).toBe("images/floor.webp");
+
+    // Re-detach & Undo when no new cover was assigned -> restores previousPrimary
+    h.entities.tavern.image = "images/cover.webp";
+    h.entities.tavern.thumbnail = "images/cover_thumb.webp";
+    h.entities.tavern.imageFocus = "top";
+    const prep3 = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep3.ok) throw new Error("prep3 failed");
+    const rev3 = await computeImageRevision(prep3.snapshot);
+    await h.writer.commitDetach!(
+      prep3.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_cover",
+        expectedImageRevision: rev3,
+        requestId: "req-detach-cover-2",
+      },
+      () => true,
+    );
+    expect(await h.undoDetach(h.onDetachedCalls[1])).toBe(true);
+    expect(h.entities.tavern.image).toBe("images/cover.webp");
+    expect(h.entities.tavern.thumbnail).toBe("images/cover_thumb.webp");
+    expect(h.entities.tavern.imageFocus).toBe("top");
+  });
+
+  it("refuses Undo when attachment metadata changed after update (preserves synced edits)", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/cover.webp",
+        images: [
+          {
+            id: "img_cover",
+            image: "images/cover.webp",
+            role: "exterior",
+            caption: "Original caption",
+            alt: "Original alt",
+            visibility: "visible",
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        ],
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_cover",
+        expectedImageRevision: rev,
+        requestId: "req-update-meta",
+        caption: "Updated caption",
+      },
+      undefined,
+      () => true,
+    );
+    expect(res).toMatchObject({ outcome: "saved" });
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+
+    // Simulate a later synced metadata edit that leaves the image path unchanged
+    h.entities.tavern.images![0] = {
+      ...h.entities.tavern.images![0],
+      caption: "Synced newer caption",
+      alt: "Synced newer alt",
+      updatedAt: 999,
+    };
+
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+    expect(h.entities.tavern.images![0].caption).toBe("Synced newer caption");
+    expect(h.entities.tavern.images![0].alt).toBe("Synced newer alt");
+    expect(h.notifyCalls.at(-1)).toEqual({
+      message: "Cannot undo: this image was modified again more recently.",
+      type: "info",
+    });
+  });
+
+  it("places promoted attachment before duplicate-path siblings so resolved primary matches and Undo restores order", async () => {
+    const attA: EntityImageAttachment = {
+      id: "img_a",
+      image: "images/shared.webp",
+      role: "exterior",
+      visibility: "visible",
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    const attB: EntityImageAttachment = {
+      id: "img_b",
+      image: "images/shared.webp",
+      role: "interior",
+      visibility: "visible",
+      createdAt: 200,
+      updatedAt: 200,
+    };
+    const h = createHarness(
+      makeEntity({
+        image: "images/shared.webp",
+        images: [attA, attB],
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_b",
+        expectedImageRevision: rev,
+        requestId: "req-promote-shared",
+        setAsPrimary: true,
+      },
+      undefined,
+      () => true,
+    );
+    expect(res).toMatchObject({
+      outcome: "saved",
+      entityId: "tavern",
+      imageId: "img_b",
+      isPrimary: true,
+    });
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_b",
+      "img_a",
+    ]);
+    const listedAfterPromote = resolveEntityImages(h.entities.tavern);
+    expect(listedAfterPromote.find((i) => i.id === "img_b")?.isPrimary).toBe(
+      true,
+    );
+    expect(listedAfterPromote.find((i) => i.id === "img_a")?.isPrimary).toBe(
+      false,
+    );
+
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+    expect(await h.undoUpdate(undoInfo)).toBe(true);
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_a",
+      "img_b",
+    ]);
+    const listedAfterUndo = resolveEntityImages(h.entities.tavern);
+    expect(listedAfterUndo.find((i) => i.id === "img_a")?.isPrimary).toBe(true);
+    expect(listedAfterUndo.find((i) => i.id === "img_b")?.isPrimary).toBe(
+      false,
+    );
+  });
+
+  it("refuses update Undo without clobbering newer entity-level imageFocus or imageArtDirection", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/old_cover.webp",
+        thumbnail: "images/old_cover_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          artDirectionVersion: 2,
+          prompt: "Old cover prompt",
+          provider: "gemini",
+        },
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "legacy-primary",
+        expectedImageRevision: rev,
+        requestId: "req-replace-focus-guard",
+      },
+      makeStagedPayload({
+        binding: {
+          sessionKey: "sess_1",
+          vaultId: "vault_1",
+          entityId: "tavern",
+          entityTitle: "The Crooked Copper",
+          intent: "replace",
+          targetImageId: "legacy-primary",
+        },
+      }),
+      () => true,
+    );
+    expect(res).toMatchObject({ outcome: "saved", replacedBytes: true });
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+    const replacedPath = h.entities.tavern.image;
+
+    // User changes entity-level imageFocus without touching entity.images[0]
+    h.entities.tavern.imageFocus = "bottom";
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+    expect(h.entities.tavern.image).toBe(replacedPath);
+    expect(h.entities.tavern.imageFocus).toBe("bottom");
+    expect(h.notifyCalls.at(-1)).toEqual({
+      message: "Cannot undo: this image was modified again more recently.",
+      type: "info",
+    });
+
+    // Restoring imageFocus allows Undo check to move on; changing imageArtDirection also refuses Undo
+    h.entities.tavern.imageFocus = "top";
+    h.entities.tavern.imageArtDirection = {
+      artDirectionVersion: 2,
+      prompt: "Newer art direction",
+      provider: "openai",
+    };
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+    expect(h.entities.tavern.image).toBe(replacedPath);
+    expect(h.entities.tavern.imageArtDirection).toEqual({
+      artDirectionVersion: 2,
+      prompt: "Newer art direction",
+      provider: "openai",
+    });
+    expect(h.notifyCalls.at(-1)).toEqual({
+      message: "Cannot undo: this image was modified again more recently.",
+      type: "info",
+    });
+  });
+
+  it("preserves newer entity-level imageFocus on detach Undo when primary fields changed after detach", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/cover.webp",
+        thumbnail: "images/cover_thumb.webp",
+        imageFocus: "top",
+        imageArtDirection: {
+          artDirectionVersion: 2,
+          prompt: "Cover prompt",
+          provider: "gemini",
+        },
+        images: [
+          {
+            id: "img_cover",
+            image: "images/cover.webp",
+            thumbnail: "images/cover_thumb.webp",
+            role: "exterior",
+            visibility: "visible",
+            imageFocus: "top",
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        ],
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const detachRes = await h.writer.commitDetach!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_cover",
+        expectedImageRevision: rev,
+        requestId: "req-detach-focus-guard",
+      },
+      () => true,
+    );
+    expect(detachRes).toMatchObject({ outcome: "saved", clearedPrimary: true });
+    const undoInfo = h.onDetachedCalls[0];
+    expect(undoInfo).toBeDefined();
+
+    // Entity-level imageFocus edited while image remains undefined must not be clobbered on Undo
+    h.entities.tavern.imageFocus = "bottom";
+    expect(await h.undoDetach(undoInfo)).toBe(true);
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual(["img_cover"]);
+    expect(h.entities.tavern.image).toBeUndefined();
+    expect(h.entities.tavern.imageFocus).toBe("bottom");
+    expect(h.entities.tavern.imageArtDirection).toBeUndefined();
   });
 });

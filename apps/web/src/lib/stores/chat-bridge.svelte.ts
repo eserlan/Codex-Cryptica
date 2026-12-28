@@ -5,8 +5,14 @@ import {
 import { vaultCreator } from "./chat-bridge-create";
 import {
   undoAddedEntityImage,
+  undoDetachedEntityImage,
+  undoUpdatedEntityImage,
+  vaultEntityImageDetacher,
+  vaultEntityImageUpdater,
   vaultEntityImageWriter,
   type AddedEntityImageUndoInfo,
+  type DetachedEntityImageUndoInfo,
+  type UpdatedEntityImageUndoInfo,
 } from "./chat-bridge-images";
 import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
@@ -89,10 +95,14 @@ export interface ChatBridgeStoreDependencies {
   write: CommitNote;
   writeLabels: CommitLabels;
   create: NonNullable<BridgeDependencies["createRecord"]>;
-  writeEntityImage: (
-    onAdded?: (undo: AddedEntityImageUndoInfo) => void,
-  ) => CommitEntityImage;
+  writeEntityImage: (callbacks?: {
+    onAdded?: (undo: AddedEntityImageUndoInfo) => void;
+    onUpdated?: (undo: UpdatedEntityImageUndoInfo) => void;
+    onDetached?: (undo: DetachedEntityImageUndoInfo) => void;
+  }) => CommitEntityImage;
   undoEntityImage: (undo: AddedEntityImageUndoInfo) => Promise<boolean>;
+  undoUpdatedImage?: (undo: UpdatedEntityImageUndoInfo) => Promise<boolean>;
+  undoDetachedImage?: (undo: DetachedEntityImageUndoInfo) => Promise<boolean>;
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
@@ -241,12 +251,28 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   writeLabels: vaultLabelWriter(vault, (id) =>
     entityEditingRegistry.isEditing(id),
   ),
-  writeEntityImage: (onAdded) =>
-    vaultEntityImageWriter(vault, (id) => entityEditingRegistry.isEditing(id), {
-      onAdded,
-    }),
+  writeEntityImage: (callbacks) => {
+    const editing = (id: string) => entityEditingRegistry.isEditing(id);
+    return {
+      ...vaultEntityImageWriter(vault, editing, callbacks),
+      commitUpdate: vaultEntityImageUpdater(vault, editing, callbacks),
+      commitDetach: vaultEntityImageDetacher(vault, editing, callbacks),
+    };
+  },
   undoEntityImage: (undo) =>
     undoAddedEntityImage(
+      vault,
+      (id) => entityEditingRegistry.isEditing(id),
+      undo,
+    ),
+  undoUpdatedImage: (undo) =>
+    undoUpdatedEntityImage(
+      vault,
+      (id) => entityEditingRegistry.isEditing(id),
+      undo,
+    ),
+  undoDetachedImage: (undo) =>
+    undoDetachedEntityImage(
       vault,
       (id) => entityEditingRegistry.isEditing(id),
       undo,
@@ -425,14 +451,35 @@ export class ChatBridgeStore {
         this.adoptPendingTransfer(change),
       );
     }
-    const baseImageWriter = this.deps.writeEntityImage((undo) => {
-      this.deps.notifyEdit(
-        `ChatGPT added ${undo.role} image to ${undo.entityTitle}.`,
-        {
-          label: "Undo",
-          run: () => void this.deps.undoEntityImage(undo),
-        },
-      );
+    const baseImageWriter = this.deps.writeEntityImage({
+      onAdded: (undo) => {
+        this.deps.notifyEdit(
+          `ChatGPT added ${undo.role} image to ${undo.entityTitle}.`,
+          {
+            label: "Undo",
+            run: () => void this.deps.undoEntityImage(undo),
+          },
+        );
+      },
+      onUpdated: (undo) => {
+        const verb = undo.replacedBytes ? "replaced" : "updated";
+        this.deps.notifyEdit(
+          `ChatGPT ${verb} ${undo.role} image on ${undo.entityTitle}.`,
+          {
+            label: "Undo",
+            run: () => void this.deps.undoUpdatedImage?.(undo),
+          },
+        );
+      },
+      onDetached: (undo) => {
+        this.deps.notifyEdit(
+          `ChatGPT removed ${undo.role} image link from ${undo.entityTitle}.`,
+          {
+            label: "Undo",
+            run: () => void this.deps.undoDetachedImage?.(undo),
+          },
+        );
+      },
     });
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
@@ -459,6 +506,23 @@ export class ChatBridgeStore {
             staged,
             () => this.deps.isAllowed() && current(),
           ),
+        commitUpdate: baseImageWriter.commitUpdate
+          ? (snapshot, command, staged, current) =>
+              baseImageWriter.commitUpdate!(
+                snapshot,
+                command,
+                staged,
+                () => this.deps.isAllowed() && current(),
+              )
+          : undefined,
+        commitDetach: baseImageWriter.commitDetach
+          ? (snapshot, command, current) =>
+              baseImageWriter.commitDetach!(
+                snapshot,
+                command,
+                () => this.deps.isAllowed() && current(),
+              )
+          : undefined,
       },
       onTransferReady: (transfer) => this.handleTransferReady(transfer),
       verifyPreparedImage: this.deps.verifyPreparedImage

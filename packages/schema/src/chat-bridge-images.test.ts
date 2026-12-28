@@ -12,15 +12,20 @@ import {
   imageTransferWriteTools,
   addEntityImageTool,
   addImageWriteTools,
+  detachEntityImageTool,
+  imageManageWriteTools,
   parseAddEntityImage,
+  parseDetachEntityImage,
   parseImageTransferCommand,
   parseImageTransferRequest,
   parseImageTransferRequestWithFile,
   parseImageTransferStatusQuery,
   parseRelayImageTransferPayload,
+  parseUpdateEntityImage,
   RELAY_TRANSFER_ID_RE,
   RELAY_TRANSFER_TOKEN_RE,
   requestImageTransferTool,
+  updateEntityImageTool,
 } from "./chat-bridge-images";
 
 describe("chat-bridge-images schema & parsers (#6593)", () => {
@@ -508,6 +513,180 @@ describe("chat-bridge-images schema & parsers (#6593)", () => {
       },
     ]) {
       expect(parseRelayImageTransferPayload(bad)).toBeNull();
+    }
+  });
+
+  it("exposes updateEntityImageTool and detachEntityImageTool with safe schemas (#6596)", () => {
+    expect(imageManageWriteTools.map((t) => t.name)).toEqual([
+      "update_entity_image",
+      "detach_entity_image",
+    ]);
+    expect(updateEntityImageTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+    });
+    expect(detachEntityImageTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
+    expect(updateEntityImageTool.inputSchema.additionalProperties).toBe(false);
+    expect(detachEntityImageTool.inputSchema.additionalProperties).toBe(false);
+    expect(
+      Object.hasOwn(updateEntityImageTool.inputSchema.properties, "content"),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        updateEntityImageTool.inputSchema.properties.provenance.properties,
+        "internalNotes",
+      ),
+    ).toBe(false);
+    expect(
+      Object.hasOwn(
+        updateEntityImageTool.inputSchema.properties.provenance.properties,
+        "sourceSha256",
+      ),
+    ).toBe(false);
+  });
+
+  it("parses valid update_entity_image (metadata-only, null clears, clearProvenance, byte replace) and detach_entity_image", () => {
+    const rev = "a1".repeat(32);
+
+    expect(
+      parseUpdateEntityImage({
+        entityId: "crooked-copper",
+        imageId: "legacy-primary",
+        expectedImageRevision: rev,
+        requestId: "req-upd-meta",
+        role: "floorplan",
+        label: null,
+        caption: null,
+        alt: null,
+        visibility: "hidden",
+        setAsPrimary: true,
+        clearProvenance: true,
+      }),
+    ).toEqual({
+      entityId: "crooked-copper",
+      imageId: "legacy-primary",
+      expectedImageRevision: rev,
+      requestId: "req-upd-meta",
+      role: "floorplan",
+      label: null,
+      caption: null,
+      alt: null,
+      visibility: "hidden",
+      setAsPrimary: true,
+      clearProvenance: true,
+    });
+
+    expect(
+      parseUpdateEntityImage({
+        entityId: "crooked-copper",
+        imageId: "img_floor_1",
+        expectedImageRevision: rev,
+        requestId: "req-upd-bytes",
+        transferId: "tr_0123456789abcdef",
+        provenance: {
+          kind: "commissioned",
+          creator: "Aria",
+          sourceUrl: "https://example.org/art.png",
+        },
+      }),
+    ).toEqual({
+      entityId: "crooked-copper",
+      imageId: "img_floor_1",
+      expectedImageRevision: rev,
+      requestId: "req-upd-bytes",
+      transferId: "tr_0123456789abcdef",
+      provenance: {
+        kind: "commissioned",
+        creator: "Aria",
+        sourceUrl: "https://example.org/art.png",
+      },
+    });
+
+    expect(
+      parseDetachEntityImage({
+        entityId: "crooked-copper",
+        imageId: "img_floor_1",
+        expectedImageRevision: rev,
+        requestId: "req-det-1",
+      }),
+    ).toEqual({
+      entityId: "crooked-copper",
+      imageId: "img_floor_1",
+      expectedImageRevision: rev,
+      requestId: "req-det-1",
+    });
+  });
+
+  it("rejects unsafe or invalid update_entity_image and detach_entity_image payloads", () => {
+    const rev = "a1".repeat(32);
+    const baseUpdate = {
+      entityId: "crooked-copper",
+      imageId: "img_floor_1",
+      expectedImageRevision: rev,
+      requestId: "req-upd-bad",
+    };
+
+    const invalidUpdates: unknown[] = [
+      null,
+      [],
+      "bad",
+      // No-op (no mutation fields)
+      baseUpdate,
+      { ...baseUpdate, clearProvenance: false },
+      // setAsPrimary: false forbidden
+      { ...baseUpdate, setAsPrimary: false },
+      { ...baseUpdate, role: "floorplan", setAsPrimary: false },
+      // clearProvenance + provenance forbidden
+      {
+        ...baseUpdate,
+        clearProvenance: true,
+        provenance: { kind: "unknown" },
+      },
+      // Forbidden fields & unknown keys
+      { ...baseUpdate, role: "other", content: "forbidden" },
+      { ...baseUpdate, role: "other", extra: 1 },
+      {
+        ...baseUpdate,
+        provenance: { kind: "unknown", internalNotes: "secret" },
+      },
+      {
+        ...baseUpdate,
+        provenance: { kind: "unknown", sourceSha256: "b".repeat(64) },
+      },
+      // Invalid identifiers / revisions / control chars / label empty string
+      { ...baseUpdate, role: "other", imageId: "../bad" },
+      { ...baseUpdate, role: "other", imageId: "bad\nid" },
+      { ...baseUpdate, role: "other", expectedImageRevision: "xyz" },
+      { ...baseUpdate, label: "" },
+      { ...baseUpdate, label: "line\nbreak" },
+      { ...baseUpdate, alt: "bad\nalt" },
+      { ...baseUpdate, visibility: "public" },
+      { ...baseUpdate, provenance: { kind: "external", sourceUrl: "ftp://x" } },
+    ];
+    for (const bad of invalidUpdates) {
+      expect(parseUpdateEntityImage(bad)).toBeNull();
+    }
+
+    const baseDetach = {
+      entityId: "crooked-copper",
+      imageId: "img_floor_1",
+      expectedImageRevision: rev,
+      requestId: "req-det-bad",
+    };
+    for (const bad of [
+      null,
+      { ...baseDetach, extra: true },
+      { ...baseDetach, imageId: "../escape" },
+      { ...baseDetach, entityId: " " },
+      { ...baseDetach, expectedImageRevision: "short" },
+      { ...baseDetach, requestId: "bad\0id" },
+    ]) {
+      expect(parseDetachEntityImage(bad)).toBeNull();
     }
   });
 });
