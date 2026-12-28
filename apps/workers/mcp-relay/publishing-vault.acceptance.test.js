@@ -39,14 +39,21 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "search_entities",
         "get_entity",
         "list_labels",
+        "get_image_transfer_status",
         "update_entity",
         "update_entity_labels",
         "create_entity",
         "create_relationship",
+        "request_image_transfer",
       ]);
       expect(
         (await h.rpc("tools/list", {}, roCtx)).result.tools.map((t) => t.name),
-      ).toEqual(["search_entities", "get_entity", "list_labels"]);
+      ).toEqual([
+        "search_entities",
+        "get_entity",
+        "list_labels",
+        "get_image_transfer_status",
+      ]);
 
       expect((await h.callTool("list_labels", {}, roCtx)).body.labels).toEqual(
         fixture.plan.expected.initialLabels,

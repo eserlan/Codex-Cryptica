@@ -328,6 +328,14 @@
       {/await}
     {/if}
 
+    {#if modalUIStore.imageTransferDialog?.open}
+      {#await loadModal(() => import("./ImageTransferModal.svelte"), "ImageTransferModal") then ImageTransferModal}
+        {#if ImageTransferModal}
+          <ImageTransferModal />
+        {/if}
+      {/await}
+    {/if}
+
     {#if modalUIStore.generatorWorkflow.open}
       {#await loadModal(() => import("#lib/components/generators/CampaignGeneratorModal.svelte"), "CampaignGeneratorModal") then CampaignGeneratorModal}
         {#if CampaignGeneratorModal}

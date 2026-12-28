@@ -324,6 +324,10 @@ export const HELP_ARTICLE_METADATA = [
     id: "urban-fantasy-faction-generator",
     title: "Urban Fantasy Faction Generator",
   },
+  {
+    id: "chatgpt-image-handoff",
+    title: "ChatGPT Image Handoff",
+  },
 ] as const;
 export const HELP_ARTICLE_IDS: ReadonlySet<string> = new Set(
   HELP_ARTICLE_METADATA.map(({ id }) => id),
