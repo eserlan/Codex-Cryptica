@@ -1,3 +1,4 @@
+import { singularUnit, travelCostLabel } from "@codex/runtime";
 import { isRecordFieldGmOnly, type AdventureJsonV1 } from "./adventure-json";
 import { projectPlayerPackageProgress } from "./package-progress-view";
 import { normalizePlaceName } from "./place-names";
@@ -160,19 +161,6 @@ function normalizeMatchText(value: string): string {
 
 function pairKey(a: string, b: string): string {
   return a < b ? `${a}::${b}` : `${b}::${a}`;
-}
-
-function singularUnit(unit: string): string {
-  return unit.replace(/(?<=(?:ch|sh|x|ss))es$|(?<!s)s$/, "");
-}
-
-function travelCostLabel(cost: number, unit: string): string {
-  const singular = singularUnit(unit);
-  const article = /^(?:[aeiou]|hour)/i.test(singular) ? "an" : "a";
-  if (cost === 0.25) return `a quarter of ${article} ${singular}`;
-  if (cost === 0.5) return `half ${article} ${singular}`;
-  if (cost === 0.75) return `three quarters of ${article} ${singular}`;
-  return `${cost} ${cost === 1 ? singular : unit}`;
 }
 
 function formatCostBadge(cost: number, unit: string): string {

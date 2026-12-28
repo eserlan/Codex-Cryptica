@@ -1,3 +1,11 @@
+import {
+  travelCostLabel as sharedTravelCostLabel,
+  singularUnit as sharedSingularUnit,
+} from "@codex/runtime";
+import {
+  travelCostLabel as topologyTravelCostLabel,
+  singularUnit as topologySingularUnit,
+} from "./adventure-topology-tables";
 import { describe, expect, it } from "vitest";
 import type { Skeleton } from "./adventure-skeleton";
 import { buildClockSpec, buildRouteSummary } from "./adventure-structure-slots";
@@ -392,4 +400,9 @@ describe("adventure-topology-tables (#6420)", () => {
       midpointTurn: "Bell tolls early.",
     });
   });
+});
+
+it("uses shared runtime wording through the existing topology API", () => {
+  expect(topologyTravelCostLabel).toBe(sharedTravelCostLabel);
+  expect(topologySingularUnit).toBe(sharedSingularUnit);
 });

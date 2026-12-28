@@ -4,6 +4,7 @@
  * Ambient dependency defaults resolve globals lazily at call time — never
  * captured at construction (the lesson from #1363).
  */
+export { singularUnit, travelCostLabel } from "./travel-cost";
 export { extractJsonObject } from "./extract-json-object";
 
 export interface Clock {
