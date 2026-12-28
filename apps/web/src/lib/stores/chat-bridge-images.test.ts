@@ -3,6 +3,7 @@ import {
   computeImageRevision,
   MAX_ENTITY_IMAGES,
   MAX_IMAGE_TRANSFER_STORED_BYTES,
+  resolveEntityImages,
   type EntityImageAttachment,
 } from "schema";
 import type { StagedTransferPayload } from "chat-bridge-engine";
@@ -1286,5 +1287,133 @@ describe("vaultEntityImageUpdater, vaultEntityImageDetacher & Undo (#6596)", () 
     expect(h.entities.tavern.image).toBe("images/cover.webp");
     expect(h.entities.tavern.thumbnail).toBe("images/cover_thumb.webp");
     expect(h.entities.tavern.imageFocus).toBe("top");
+  });
+
+  it("refuses Undo when attachment metadata changed after update (preserves synced edits)", async () => {
+    const h = createHarness(
+      makeEntity({
+        image: "images/cover.webp",
+        images: [
+          {
+            id: "img_cover",
+            image: "images/cover.webp",
+            role: "exterior",
+            caption: "Original caption",
+            alt: "Original alt",
+            visibility: "visible",
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        ],
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_cover",
+        expectedImageRevision: rev,
+        requestId: "req-update-meta",
+        caption: "Updated caption",
+      },
+      undefined,
+      () => true,
+    );
+    expect(res).toMatchObject({ outcome: "saved" });
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+
+    // Simulate a later synced metadata edit that leaves the image path unchanged
+    h.entities.tavern.images![0] = {
+      ...h.entities.tavern.images![0],
+      caption: "Synced newer caption",
+      alt: "Synced newer alt",
+      updatedAt: 999,
+    };
+
+    expect(await h.undoUpdate(undoInfo)).toBe(false);
+    expect(h.entities.tavern.images![0].caption).toBe("Synced newer caption");
+    expect(h.entities.tavern.images![0].alt).toBe("Synced newer alt");
+    expect(h.notifyCalls.at(-1)).toEqual({
+      message: "Cannot undo: this image was modified again more recently.",
+      type: "info",
+    });
+  });
+
+  it("places promoted attachment before duplicate-path siblings so resolved primary matches and Undo restores order", async () => {
+    const attA: EntityImageAttachment = {
+      id: "img_a",
+      image: "images/shared.webp",
+      role: "exterior",
+      visibility: "visible",
+      createdAt: 100,
+      updatedAt: 100,
+    };
+    const attB: EntityImageAttachment = {
+      id: "img_b",
+      image: "images/shared.webp",
+      role: "interior",
+      visibility: "visible",
+      createdAt: 200,
+      updatedAt: 200,
+    };
+    const h = createHarness(
+      makeEntity({
+        image: "images/shared.webp",
+        images: [attA, attB],
+      }),
+    );
+
+    const prep = await h.writer.prepareEntity("tavern", () => true);
+    if (!prep.ok) throw new Error("prep failed");
+    const rev = await computeImageRevision(prep.snapshot);
+
+    const res = await h.writer.commitUpdate!(
+      prep.snapshot,
+      {
+        entityId: "tavern",
+        imageId: "img_b",
+        expectedImageRevision: rev,
+        requestId: "req-promote-shared",
+        setAsPrimary: true,
+      },
+      undefined,
+      () => true,
+    );
+    expect(res).toMatchObject({
+      outcome: "saved",
+      entityId: "tavern",
+      imageId: "img_b",
+      isPrimary: true,
+    });
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_b",
+      "img_a",
+    ]);
+    const listedAfterPromote = resolveEntityImages(h.entities.tavern);
+    expect(listedAfterPromote.find((i) => i.id === "img_b")?.isPrimary).toBe(
+      true,
+    );
+    expect(listedAfterPromote.find((i) => i.id === "img_a")?.isPrimary).toBe(
+      false,
+    );
+
+    const undoInfo = h.onUpdatedCalls[0];
+    expect(undoInfo).toBeDefined();
+    expect(await h.undoUpdate(undoInfo)).toBe(true);
+    expect(h.entities.tavern.images?.map((i) => i.id)).toEqual([
+      "img_a",
+      "img_b",
+    ]);
+    const listedAfterUndo = resolveEntityImages(h.entities.tavern);
+    expect(listedAfterUndo.find((i) => i.id === "img_a")?.isPrimary).toBe(true);
+    expect(listedAfterUndo.find((i) => i.id === "img_b")?.isPrimary).toBe(
+      false,
+    );
   });
 });

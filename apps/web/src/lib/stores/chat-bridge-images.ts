@@ -85,10 +85,13 @@ export interface UpdatedEntityImageUndoInfo {
   role: ImageTransferRole;
   replacedBytes: boolean;
   previousAttachment: EntityImageAttachment;
+  writtenAttachment: EntityImageAttachment;
   writtenImagePath: string;
   previousPrimary: PreviousPrimaryFields;
   changedPrimary: boolean;
   wasLegacyVirtual: boolean;
+  previousIndex: number;
+  writtenIndex: number;
 }
 
 export interface DetachedEntityImageUndoInfo {
@@ -786,6 +789,30 @@ function cloneAttachment(item: EntityImageAttachment): EntityImageAttachment {
   };
 }
 
+function sameAttachmentState(
+  a: EntityImageAttachment,
+  b: EntityImageAttachment,
+): boolean {
+  return (
+    a.id === b.id &&
+    a.image === b.image &&
+    a.thumbnail === b.thumbnail &&
+    (a.role ?? "other") === (b.role ?? "other") &&
+    a.label === b.label &&
+    a.caption === b.caption &&
+    a.alt === b.alt &&
+    (a.visibility ?? "visible") === (b.visibility ?? "visible") &&
+    sameProvenance(a.provenance, b.provenance) &&
+    a.imageFocus === b.imageFocus &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.mimeType === b.mimeType &&
+    a.sha256 === b.sha256 &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  );
+}
+
 function sameProvenance(
   a: EntityImageProvenance | undefined,
   b: EntityImageProvenance | undefined,
@@ -912,6 +939,8 @@ interface PreparedUpdateCommit {
   previousPrimary: PreviousPrimaryFields;
   changedPrimary: boolean;
   wasLegacyVirtual: boolean;
+  previousIndex: number;
+  writtenIndex: number;
   provenanceReset: boolean;
   noChangeRevision?: string;
   noChangeIsPrimary?: boolean;
@@ -1037,14 +1066,25 @@ function buildUpdateEntityPatch(
     saved: boolean;
     setAsPrimary?: true;
   },
-): Partial<LocalEntity> {
+): { patch: Partial<LocalEntity>; writtenIndex: number } {
   const nextImages = [...baseImages];
   nextImages[targetIndex] = nextAttachment;
+  let writtenIndex = targetIndex;
+  const promotesCover = !options.wasPrimary && options.setAsPrimary === true;
+  if (promotesCover) {
+    const firstSamePathIdx = nextImages.findIndex(
+      (item, idx) => idx < targetIndex && item.image === nextAttachment.image,
+    );
+    if (firstSamePathIdx !== -1) {
+      nextImages.splice(targetIndex, 1);
+      nextImages.splice(firstSamePathIdx, 0, nextAttachment);
+      writtenIndex = firstSamePathIdx;
+    }
+  }
   const patch: Partial<LocalEntity> = {
     images: nextImages,
     content: live.content ?? "",
   };
-  const promotesCover = !options.wasPrimary && options.setAsPrimary === true;
   if (options.isPrimary && (options.saved || promotesCover)) {
     patch.image = nextAttachment.image;
     patch.thumbnail = nextAttachment.thumbnail;
@@ -1053,7 +1093,7 @@ function buildUpdateEntityPatch(
       patch.imageArtDirection = undefined;
     }
   }
-  return patch;
+  return { patch, writtenIndex };
 }
 
 async function prepareUpdateCommit(
@@ -1138,6 +1178,8 @@ async function prepareUpdateCommit(
         previousPrimary: capturePrimaryFields(live),
         changedPrimary: false,
         wasLegacyVirtual: Boolean(found.target.isLegacyVirtual),
+        previousIndex: targetIndex,
+        writtenIndex: targetIndex,
         provenanceReset: false,
         noChangeRevision: found.liveRevision,
         noChangeIsPrimary: wasPrimary,
@@ -1145,7 +1187,7 @@ async function prepareUpdateCommit(
     };
   }
 
-  const patch = buildUpdateEntityPatch(
+  const { patch, writtenIndex } = buildUpdateEntityPatch(
     live,
     baseImages,
     targetIndex,
@@ -1170,6 +1212,8 @@ async function prepareUpdateCommit(
       previousPrimary: capturePrimaryFields(live),
       changedPrimary: promotesCover || (wasPrimary && Boolean(params.saved)),
       wasLegacyVirtual: Boolean(found.target.isLegacyVirtual),
+      previousIndex: targetIndex,
+      writtenIndex,
       provenanceReset,
     },
   };
@@ -1538,15 +1582,19 @@ async function finalizeCommittedUpdate(params: {
     role: meta.attachment.role ?? "other",
     replacedBytes: Boolean(staged),
     previousAttachment: meta.previousAttachment,
+    writtenAttachment: cloneAttachment(meta.attachment),
     writtenImagePath: meta.attachment.image,
     previousPrimary: meta.previousPrimary,
     changedPrimary: meta.changedPrimary,
     wasLegacyVirtual: meta.wasLegacyVirtual,
+    previousIndex: meta.previousIndex,
+    writtenIndex: meta.writtenIndex,
   });
 
-  const isPrimary =
-    Boolean(persistedEntity.image) &&
-    persistedEntity.image === meta.attachment.image;
+  const resolvedTarget = resolveEntityImages(persistedEntity).find(
+    (item) => item.id === command.imageId,
+  );
+  const isPrimary = Boolean(resolvedTarget?.isPrimary);
   return buildUpdateSuccessOutput(entityId, imageRevision, meta.attachment, {
     outcome: "saved",
     replacedBytes: Boolean(staged),
@@ -2105,14 +2153,31 @@ function buildUndoUpdatedImagePatch(
     (existing) => {
       const idx = existing.findIndex((item) => item.id === undo.imageId);
       if (idx === -1) return { ok: false, reason: "already_removed" };
-      if (existing[idx].image !== undo.writtenImagePath) {
+      if (!sameAttachmentState(existing[idx], undo.writtenAttachment)) {
         return { ok: false, reason: "superseded" };
       }
       const nextImages = [...existing];
-      nextImages[idx] = cloneAttachment(undo.previousAttachment);
+      const restored = cloneAttachment(undo.previousAttachment);
+      if (
+        undo.previousIndex !== undo.writtenIndex &&
+        idx === undo.writtenIndex
+      ) {
+        nextImages.splice(idx, 1);
+        nextImages.splice(
+          Math.min(undo.previousIndex, nextImages.length),
+          0,
+          restored,
+        );
+      } else {
+        nextImages[idx] = restored;
+      }
       return { ok: true, images: nextImages };
     },
-    (current) => undo.changedPrimary && current.image === undo.writtenImagePath,
+    (current) =>
+      undo.changedPrimary &&
+      current.image === undo.writtenImagePath &&
+      resolveEntityImages(current).find((item) => item.isPrimary)?.id ===
+        undo.imageId,
     undo.previousPrimary,
   );
 }
@@ -2172,7 +2237,7 @@ function undoAbortNotice(reason: string): {
   }
   if (reason === "superseded") {
     return {
-      message: "Cannot undo: this image was replaced again more recently.",
+      message: "Cannot undo: this image was modified again more recently.",
       type: "info",
     };
   }
