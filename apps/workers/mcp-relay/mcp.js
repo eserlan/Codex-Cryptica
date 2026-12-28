@@ -4,7 +4,6 @@ import {
   imageTransferReadTools,
   imageTransferWriteTools,
   parseAddEntityImage,
-  parseImageTransferRequest,
   parseImageTransferRequestWithFile,
   parseImageTransferStatusQuery,
 } from "schema/src/chat-bridge-images";
@@ -426,10 +425,6 @@ const WRITE_TOOLS = new Set([
 function encodeWrite(name, args) {
   if (name === updateTool.name) return encodeEdit(args);
   if (name === updateLabelsTool.name) return encodeLabelEdit(args);
-  if (name === "request_image_transfer") {
-    const parsed = parseImageTransferRequest(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
   if (name === "add_entity_image") {
     const parsed = parseAddEntityImage(args);
     return parsed ? JSON.stringify(parsed) : null;
