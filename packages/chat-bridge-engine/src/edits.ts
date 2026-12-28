@@ -99,10 +99,12 @@ export class Receipts {
   }
   add(requestId: string, payload: string, result: Promise<string>) {
     if (this.byId.size >= 32) this.byId.delete(this.byId.keys().next().value!);
-    this.byId.set(requestId, { payload, result });
+    const receipt = { payload, result };
+    this.byId.set(requestId, receipt);
     void result.then((answer) => {
       const changed = ["saved", "unknown"].includes(JSON.parse(answer).status);
-      if (!changed) this.byId.delete(requestId);
+      if (!changed && this.byId.get(requestId) === receipt)
+        this.byId.delete(requestId);
     });
     return result;
   }

@@ -1,5 +1,10 @@
 import { expect, it, vi } from "vitest";
-import { addRevision, NoteEdits, type CommitNote } from "../src/edits";
+import {
+  addRevision,
+  NoteEdits,
+  Receipts,
+  type CommitNote,
+} from "../src/edits";
 const note = {
   id: "voice",
   type: "note",
@@ -127,4 +132,24 @@ it("lets the same request be tried again only when it changed nothing", async ()
   expect(await resend()).toContain("unknown");
   expect(await resend()).toContain("unknown");
   expect(lost.commit).toHaveBeenCalledOnce();
+});
+
+it("does not let an evicted request clear its replacement receipt", async () => {
+  const receipts = new Receipts();
+  let finishOld!: (answer: string) => void;
+  const oldResult = new Promise<string>((resolve) => {
+    finishOld = resolve;
+  });
+  receipts.add("reused", "old payload", oldResult);
+
+  for (let index = 0; index < 32; index++) {
+    receipts.add(`other-${index}`, "payload", new Promise(() => {}));
+  }
+
+  const newResult = new Promise<string>(() => {});
+  receipts.add("reused", "new payload", newResult);
+  finishOld('{"status":"editing"}');
+  await oldResult;
+
+  expect(receipts.find("reused", "new payload")).toBe(newResult);
 });
