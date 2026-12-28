@@ -151,6 +151,38 @@ describe("NotificationStore", () => {
     expect(store.notification).toBeNull();
   });
 
+  it("keeps a dismissed series quiet until it pauses", () => {
+    const store = new NotificationStore();
+    store.notifySeries("chatgpt", "Edit 1");
+    expect(store.notification?.message).toBe("Edit 1");
+    store.dismissNotification();
+
+    vi.advanceTimersByTime(20_000);
+    store.notifySeries("chatgpt", "Edit 2");
+    vi.advanceTimersByTime(20_000);
+    store.notifySeries("chatgpt", "Edit 3");
+    expect(store.notification).toBeNull();
+
+    vi.advanceTimersByTime(30_000);
+    store.notifySeries("chatgpt", "Edit 4");
+    expect(store.notification?.message).toBe("Edit 4");
+  });
+
+  it("does not quieten a series that ran out, or any other toast", () => {
+    const store = new NotificationStore();
+    store.notifySeries("chatgpt", "Edit 1");
+    vi.advanceTimersByTime(5000);
+    store.notifySeries("chatgpt", "Edit 2");
+    expect(store.notification?.message).toBe("Edit 2");
+
+    store.dismissNotification();
+    store.notify("Connection lost", "error");
+    expect(store.notification?.message).toBe("Connection lost");
+    store.dismissNotification();
+    store.notify("Saved");
+    expect(store.notification?.message).toBe("Saved");
+  });
+
   it("does nothing when the toast has no action", () => {
     const store = new NotificationStore();
     store.notify("Hello");

@@ -76,6 +76,8 @@ export interface ChatBridgeStoreDependencies {
   /** Whether sharing may run at all: the trial is on and AI is not turned off. */
   isAllowed: () => boolean;
   notify: (message: string, type: "info" | "error") => void;
+  /** Says that ChatGPT changed something. Dismissing one quietens the run. */
+  notifyEdit: (message: string) => void;
   /** Lasts as long as the tab. Holds the running share. */
   tabStorage: StorageLike;
   /** Lasts on this device. Holds the trial password. */
@@ -180,6 +182,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   isAllowed: () =>
     featureFlags.isEnabled("chatBridge") && !discoveryPolicyStore.aiDisabled,
   notify: (message, type) => notificationStore.notify(message, type),
+  notifyEdit: (message) => notificationStore.notifySeries("chatgpt", message),
   tabStorage: browserSessionStorage,
   deviceStorage: browserStorage,
 });
@@ -259,11 +262,10 @@ export class ChatBridgeStore {
           () => this.deps.isAllowed() && current(),
         );
         if (result.status === "saved" && current())
-          this.deps.notify(
+          this.deps.notifyEdit(
             cmd.name === "create_entity"
               ? "ChatGPT created " + cmd.title + "."
               : "ChatGPT added a relationship.",
-            "info",
           );
         return result;
       },
@@ -271,9 +273,8 @@ export class ChatBridgeStore {
         const allowed = () => this.deps.isAllowed() && current();
         const result = await this.deps.write(before, edit, allowed);
         if (result === "saved")
-          this.deps.notify(
+          this.deps.notifyEdit(
             "ChatGPT saved changes to " + before.title + ".",
-            "info",
           );
         return result;
       },
@@ -281,9 +282,8 @@ export class ChatBridgeStore {
         const allowed = () => this.deps.isAllowed() && current();
         const result = await this.deps.writeLabels(before, edit, allowed);
         if (result.status === "saved")
-          this.deps.notify(
+          this.deps.notifyEdit(
             "ChatGPT updated labels on " + before.title + ".",
-            "info",
           );
         return result;
       },

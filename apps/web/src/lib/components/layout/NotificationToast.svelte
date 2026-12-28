@@ -9,7 +9,7 @@
   <div
     role={notification.type === "error" ? "alert" : "status"}
     data-testid="toast-{notification.type}"
-    class="fixed top-20 left-1/2 z-[1001] flex max-w-[min(92vw,44rem)] -translate-x-1/2 items-center gap-3 rounded-lg border px-4 py-3 pr-3 shadow-2xl animate-in slide-in-from-top-4 fade-in"
+    class="fixed top-20 left-1/2 z-[1001] flex w-max max-w-[min(92vw,44rem)] -translate-x-1/2 items-center gap-3 rounded-lg border px-4 py-3 pr-3 shadow-2xl animate-in slide-in-from-top-4 fade-in"
     class:bg-theme-surface={true}
     class:border-theme-primary={notification.type === "success"}
     class:text-theme-primary={notification.type === "success"}
@@ -67,7 +67,7 @@
       class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-current/25 opacity-80 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/40 md:min-h-8 md:min-w-8"
       aria-label="Dismiss notification"
       title="Dismiss"
-      onclick={() => notificationStore.clearNotification()}
+      onclick={() => notificationStore.dismissNotification()}
     >
       <span class="icon-[lucide--x] h-4 w-4" aria-hidden="true"></span>
     </button>

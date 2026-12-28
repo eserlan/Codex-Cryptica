@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import NotificationToast from "./NotificationToast.svelte";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
@@ -20,6 +20,8 @@ describe("NotificationToast info contrast", () => {
 
     const toast = screen.getByTestId("toast-info");
     expect(toast.className).toContain("text-theme-text");
+    // Without it, centring leaves the toast half the screen on a phone.
+    expect(toast.className).toContain("w-max");
     const actionBtn = screen.getByRole("button", { name: "Undo" });
     expect(actionBtn.className).toContain("border-current/40");
     expect(actionBtn.className).not.toContain("uppercase");
@@ -38,6 +40,20 @@ describe("NotificationToast info contrast", () => {
     expect(
       toast.querySelector(".icon-\\[lucide--info\\]")?.className,
     ).toContain("text-blue-500");
+  });
+
+  it("stays closed for the rest of a series once dismissed", async () => {
+    // jsdom has no Web Animations, which the fade needs.
+    Element.prototype.animate ??= vi.fn(
+      () => ({ cancel: vi.fn(), currentTime: 0 }) as unknown as Animation,
+    );
+    notificationStore.notifySeries("toast-test", "Edit 1");
+    render(NotificationToast);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" }),
+    );
+    notificationStore.notifySeries("toast-test", "Edit 2");
+    expect(notificationStore.notification).toBeNull();
   });
 
   it("uses alert role and readable theme text for error toasts", () => {

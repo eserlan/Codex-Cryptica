@@ -67,6 +67,11 @@ function setup({
   let opening = (_: string) => {};
   const unsubscribe = vi.fn();
   const notify = vi.fn();
+  const notifyEdit = vi.fn();
+  const writeLabels = vi.fn();
+  const write = vi.fn();
+  const create = vi.fn();
+  let commits: BridgeDependencies;
   const bridge = {
     state: OFF,
     start: vi.fn(async () => {}),
@@ -85,6 +90,7 @@ function setup({
     createBridge: (deps: BridgeDependencies) => {
       change = deps.onChange!;
       remember = deps.remember!;
+      commits = deps;
       return bridge;
     },
     onVaultOpening: (listener) => {
@@ -108,6 +114,10 @@ function setup({
     defaultVisibility: () => "hidden",
     isAllowed: () => allowed,
     notify,
+    notifyEdit,
+    writeLabels,
+    write,
+    create,
     tabStorage,
     deviceStorage,
   });
@@ -116,6 +126,11 @@ function setup({
     store,
     bridge,
     notify,
+    notifyEdit,
+    writeLabels,
+    write,
+    create,
+    commits: commits!,
     unsubscribe,
     become,
     tabStorage,
@@ -144,6 +159,30 @@ describe("ChatBridgeStore", () => {
       "info",
     );
     expect(store.isActive).toBe(true);
+  });
+
+  it("reports saved edits apart from notices that must always show", async () => {
+    const { notify, notifyEdit, writeLabels, write, create, commits } = setup();
+    const before = { title: "Harbour" } as never;
+    writeLabels.mockResolvedValueOnce({ status: "conflict" });
+    await commits.commitLabels!(before, {} as never, () => true);
+    expect(notifyEdit).not.toHaveBeenCalled();
+
+    writeLabels.mockResolvedValueOnce({ status: "saved" });
+    await commits.commitLabels!(before, {} as never, () => true);
+    write.mockResolvedValueOnce("saved");
+    await commits.commitNote!(before, {} as never, () => true);
+    create.mockResolvedValueOnce({ status: "saved" });
+    await commits.createRecord!(
+      { name: "create_entity", title: "Pier" } as never,
+      () => true,
+    );
+    expect(notifyEdit.mock.calls).toEqual([
+      ["ChatGPT updated labels on Harbour."],
+      ["ChatGPT saved changes to Harbour."],
+      ["ChatGPT created Pier."],
+    ]);
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("starts saving stored changes along with a share", async () => {
