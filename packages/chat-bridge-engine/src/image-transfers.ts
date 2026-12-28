@@ -942,6 +942,7 @@ export interface ImageTransfersDependencies {
   store: TransferSessionStore;
   source: Pick<NoteSource, "activeVaultId" | "readNote">;
   grant: ShareGrant;
+  getGrant?: () => ShareGrant;
   sessionKey: string;
   appOrigin?: string;
   now?: () => number;
@@ -1141,10 +1142,14 @@ export class ImageTransfers {
     this.now = deps.now ?? (() => Date.now());
   }
 
+  private currentGrant(): ShareGrant {
+    return this.deps.getGrant ? this.deps.getGrant() : this.deps.grant;
+  }
+
   async request(rawPayload: string, current: () => boolean): Promise<string> {
     if (
       !current() ||
-      !isGrantCurrent(this.deps.grant, this.deps.source, this.now())
+      !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
     ) {
       return statusReply(
         "unavailable",
@@ -1185,12 +1190,13 @@ export class ImageTransfers {
     const query = parseImageTransferStatusQuery(parseJson(rawPayload));
     if (!query) return null;
     const now = this.now();
-    if (!isGrantCurrent(this.deps.grant, this.deps.source, now)) return null;
+    const grant = this.currentGrant();
+    if (!isGrantCurrent(grant, this.deps.source, now)) return null;
     const record = this.deps.store.get(query.transferId, now);
     if (
       !record ||
       record.sessionKey !== this.deps.sessionKey ||
-      record.vaultId !== this.deps.grant.vaultId
+      record.vaultId !== grant.vaultId
     ) {
       return null;
     }
@@ -1211,7 +1217,7 @@ export class ImageTransfers {
     }
     if (
       !current() ||
-      !isGrantCurrent(this.deps.grant, this.deps.source, this.now())
+      !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
     ) {
       return failedIngestReply(
         "unavailable",
@@ -1281,7 +1287,7 @@ export class ImageTransfers {
 
     const persisted = this.deps.store.findByRequestId?.(
       this.deps.sessionKey,
-      this.deps.grant.vaultId,
+      this.currentGrant().vaultId,
       requestId,
       now,
     );
@@ -1442,7 +1448,7 @@ export class ImageTransfers {
       }
       if (
         !current() ||
-        !isGrantCurrent(this.deps.grant, this.deps.source, this.now())
+        !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
       ) {
         abortWith("cancelled");
         return false;
@@ -1623,7 +1629,10 @@ export class ImageTransfers {
   ): Promise<string> {
     const note = await this.deps.source.readNote(parsed.entityId);
     const now = this.now();
-    if (!current() || !isGrantCurrent(this.deps.grant, this.deps.source, now)) {
+    if (
+      !current() ||
+      !isGrantCurrent(this.currentGrant(), this.deps.source, now)
+    ) {
       return statusReply(
         "unavailable",
         "Nothing was changed. The vault share is not active.",
@@ -1661,7 +1670,7 @@ export class ImageTransfers {
   ): TransferSessionBinding {
     return {
       sessionKey: this.deps.sessionKey,
-      vaultId: this.deps.grant.vaultId,
+      vaultId: this.currentGrant().vaultId,
       entityId: parsed.entityId,
       entityTitle,
       intent: parsed.intent,

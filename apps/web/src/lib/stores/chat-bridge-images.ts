@@ -32,7 +32,7 @@ export type VaultImageWriteTarget = Pick<
   | "entities"
   | "loadEntityContent"
   | "isContentVerified"
-  | "updateEntity"
+  | "bulkUpdate"
   | "saveImageToVault"
   | "getActiveVaultHandle"
 > & {
@@ -52,7 +52,7 @@ export type UndoEntityImageTarget = Pick<
   | "entities"
   | "loadEntityContent"
   | "isContentVerified"
-  | "updateEntity"
+  | "bulkUpdate"
 >;
 
 export interface AddedEntityImageUndoInfo {
@@ -465,6 +465,7 @@ async function saveStagedBlobToVault(
   entityId: string,
   imageId: string,
   staged: StagedTransferPayload,
+  vaultHandle: FileSystemDirectoryHandle,
 ): Promise<SavedVaultImageResult | null> {
   const copy = new Uint8Array(staged.bytes.byteLength);
   copy.set(staged.bytes);
@@ -473,7 +474,7 @@ async function saveStagedBlobToVault(
       new Blob([copy], { type: staged.asset.mimeType }),
       entityId,
       undefined,
-      { uniqueSuffix: imageId, includeMetadata: true },
+      { uniqueSuffix: imageId, includeMetadata: true, vaultHandle },
     );
   } catch {
     return null;
@@ -481,12 +482,13 @@ async function saveStagedBlobToVault(
 }
 
 async function commitEntityPatch(
-  notes: VaultImageWriteTarget,
+  notes: Pick<VaultImageWriteTarget, "bulkUpdate">,
   entityId: string,
   patch: Partial<LocalEntity>,
 ): Promise<boolean> {
   try {
-    return await notes.updateEntity(entityId, patch);
+    const result = await notes.bulkUpdate({ [entityId]: patch });
+    return result.succeededIds.includes(entityId);
   } catch {
     return false;
   }
@@ -700,6 +702,26 @@ export function vaultEntityImageWriter(
             "Could not access vault storage. Stage a new image transfer and try again.",
         };
       }
+      if (
+        !current() ||
+        notes.activeVaultId !== startingVaultId ||
+        !isVaultEntityReady(notes, snapshot.id) ||
+        !notes.isContentVerified(snapshot.id)
+      ) {
+        return {
+          outcome: "unavailable",
+          code: "persistence_failed",
+          message:
+            "Could not save image attachment because the vault or share is no longer active. Stage a new image transfer to retry.",
+        };
+      }
+      if (editing(snapshot.id)) {
+        return {
+          outcome: "editing",
+          message:
+            "Nothing was changed. This entry is currently open for editing; stage a new image transfer when done.",
+        };
+      }
 
       const imageId = createImageId();
       const saved = await saveStagedBlobToVault(
@@ -707,6 +729,7 @@ export function vaultEntityImageWriter(
         snapshot.id,
         imageId,
         staged,
+        vaultHandle,
       );
       if (!saved) {
         return {
@@ -809,16 +832,11 @@ export async function undoAddedEntityImage(
     patch.imageArtDirection = undo.previousPrimary.imageArtDirection;
   }
 
-  try {
-    const ok = await notes.updateEntity(undo.entityId, patch);
-    if (!ok) {
-      notify("Could not undo image attachment.", "error");
-      return false;
-    }
-    notify(`Removed added image from ${live.title}.`, "info");
-    return true;
-  } catch {
+  const ok = await commitEntityPatch(notes, undo.entityId, patch);
+  if (!ok) {
     notify("Could not undo image attachment.", "error");
     return false;
   }
+  notify(`Removed added image from ${live.title}.`, "info");
+  return true;
 }

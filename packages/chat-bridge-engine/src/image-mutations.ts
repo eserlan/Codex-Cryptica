@@ -51,6 +51,7 @@ export interface ImageMutationsDependencies {
   store: TransferSessionStore;
   source: Pick<NoteSource, "activeVaultId">;
   grant: ShareGrant;
+  getGrant?: () => ShareGrant;
   sessionKey: string;
   commitEntityImage: CommitEntityImage;
   now?: () => number;
@@ -181,8 +182,14 @@ export class ImageMutations {
     this.now = deps.now ?? (() => Date.now());
   }
 
+  private currentGrant(): ShareGrant {
+    return this.deps.getGrant ? this.deps.getGrant() : this.deps.grant;
+  }
+
   private hasActiveShare(current: () => boolean, at = this.now()): boolean {
-    return current() && isGrantCurrent(this.deps.grant, this.deps.source, at);
+    return (
+      current() && isGrantCurrent(this.currentGrant(), this.deps.source, at)
+    );
   }
 
   async apply(rawPayload: string, current: () => boolean): Promise<string> {
@@ -232,7 +239,7 @@ export class ImageMutations {
   ): AddEntityImageOutput | null {
     if (
       record.sessionKey !== this.deps.sessionKey ||
-      record.vaultId !== this.deps.grant.vaultId
+      record.vaultId !== this.currentGrant().vaultId
     ) {
       return failReply(
         "unavailable",
@@ -368,7 +375,7 @@ export class ImageMutations {
       command.transferId,
       {
         sessionKey: this.deps.sessionKey,
-        vaultId: this.deps.grant.vaultId,
+        vaultId: this.currentGrant().vaultId,
         entityId: command.entityId,
       },
       consumeNow,

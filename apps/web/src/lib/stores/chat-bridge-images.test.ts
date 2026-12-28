@@ -12,6 +12,9 @@ import {
   type AddedEntityImageUndoInfo,
   type VaultImageWriteTarget,
 } from "./chat-bridge-images";
+import type { BulkMutationResult } from "./vault/bulk-results";
+import { EntityBulkUpdate } from "./vault/entity-bulk-update";
+import { EntityPersistenceService } from "./vault/entity-persistence";
 import type { LocalEntity } from "./vault/types";
 
 function makeEntity(overrides: Partial<LocalEntity> = {}): LocalEntity {
@@ -101,20 +104,46 @@ function createHarness(initialEntity: LocalEntity = makeEntity()) {
         height: 768,
       };
     }),
-    updateEntity: vi.fn(async (id, patch) => {
-      const live = entities[id];
-      if (!live) return false;
-      // Simulate EntityWriteMutations mutating memory before awaiting persistence.
-      entities[id] = {
-        ...live,
-        ...patch,
-        updatedAt: 9999,
-      };
-      for (const key of Object.keys(patch) as (keyof LocalEntity)[]) {
-        if (patch[key] === undefined) delete entities[id][key];
-      }
+    bulkUpdate: vi.fn(async (updates): Promise<BulkMutationResult> => {
+      const ids = Object.keys(updates);
       if (updateResult instanceof Error) throw updateResult;
-      return updateResult;
+      if (!updateResult) {
+        return {
+          succeededIds: [],
+          failedIds: ids,
+          skippedIds: [],
+          cancelledIds: [],
+          items: ids.map((id) => ({ id, status: "failed" })),
+        };
+      }
+      const succeededIds: string[] = [];
+      const skippedIds: string[] = [];
+      const items: BulkMutationResult["items"] = [];
+      for (const [id, patch] of Object.entries(updates)) {
+        const live = entities[id];
+        if (!live) {
+          skippedIds.push(id);
+          items.push({ id, status: "skipped" });
+          continue;
+        }
+        entities[id] = {
+          ...live,
+          ...patch,
+          updatedAt: 9999,
+        };
+        for (const key of Object.keys(patch) as (keyof LocalEntity)[]) {
+          if (patch[key] === undefined) delete entities[id][key];
+        }
+        succeededIds.push(id);
+        items.push({ id, status: "success" });
+      }
+      return {
+        succeededIds,
+        failedIds: [],
+        skippedIds,
+        cancelledIds: [],
+        items,
+      };
     }),
   };
 
@@ -359,7 +388,7 @@ describe("vaultEntityImageWriter & undoAddedEntityImage (#6594)", () => {
     ]);
   });
 
-  it("rolls back OPFS files and in-memory fields when updateEntity returns false or throws", async () => {
+  it("rolls back OPFS files and in-memory fields when bulkUpdate fails, throws, or disk persistence fails", async () => {
     for (const failure of [false, new Error("disk full")] as const) {
       const h = createHarness(
         makeEntity({
@@ -403,6 +432,165 @@ describe("vaultEntityImageWriter & undoAddedEntityImage (#6594)", () => {
       expect(h.entities.tavern.updatedAt).toBe(200);
       expect(h.onAddedCalls).toHaveLength(0);
     }
+
+    // Real EntityBulkUpdate + EntityPersistenceService disk write failure contract
+    const hReal = createHarness(makeEntity());
+    const vaultHandle = await hReal.target.getActiveVaultHandle();
+    const persistence = new EntityPersistenceService({
+      repository: {
+        get entities() {
+          return hReal.entities;
+        },
+        set entities(val) {
+          for (const key of Object.keys(hReal.entities)) {
+            delete hReal.entities[key];
+          }
+          Object.assign(hReal.entities, val);
+        },
+        pendingSaveCount: 0,
+        enqueueSave: async (_id, fn) => fn(),
+        waitForAllSaves: async () => {},
+        saveToDisk: vi.fn(async () => {
+          throw new Error("OPFS quota exceeded");
+        }),
+      } as unknown as ConstructorParameters<
+        typeof EntityPersistenceService
+      >[0]["repository"],
+      activeVaultId: () => "vault_1",
+      isGuest: () => false,
+      getSpecificVaultHandle: async () => vaultHandle,
+      isContentLoaded: () => true,
+      loadContent: async () => {},
+      markContentLoaded: () => {},
+      setStatus: () => {},
+      setErrorMessage: () => {},
+    });
+    const bulkUpdater = new EntityBulkUpdate(
+      {
+        get entities() {
+          return hReal.entities;
+        },
+        set entities(val) {
+          for (const key of Object.keys(hReal.entities)) {
+            delete hReal.entities[key];
+          }
+          Object.assign(hReal.entities, val);
+        },
+        deps: {
+          persistence,
+          activeVaultId: () => "vault_1",
+          isGuest: () => false,
+          loader: { markContentLoaded: () => {} } as never,
+          repository: { entities: hReal.entities } as never,
+        },
+      } as unknown as ConstructorParameters<typeof EntityBulkUpdate>[0],
+      {
+        start: () => ({
+          complete: () => {},
+          cancel: () => {},
+          fail: () => {},
+        }),
+      } as never,
+    );
+    hReal.target.bulkUpdate = (updates) => bulkUpdater.bulkUpdate(updates);
+
+    const prepReal = await hReal.writer.prepareEntity("tavern", () => true);
+    if (!prepReal.ok) throw new Error("prep failed");
+    const revReal = await computeImageRevision(prepReal.snapshot);
+    const resReal = await hReal.writer.commitAdd(
+      prepReal.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: revReal,
+        requestId: "req-disk-fail",
+        role: "interior",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+    expect(resReal).toMatchObject({
+      outcome: "unavailable",
+      code: "persistence_failed",
+    });
+    expect(hReal.opfsFiles.size).toBe(0);
+    expect(hReal.deletedPaths).toHaveLength(2);
+    expect(hReal.entities.tavern.images).toBeUndefined();
+    expect(hReal.onAddedCalls).toHaveLength(0);
+  });
+
+  it("aborts before writing on vault switch during handle lookup and scopes save+rollback to the captured handle", async () => {
+    // 1. Vault switches while getActiveVaultHandle() is awaiting -> saveImageToVault is never called
+    const h1 = createHarness();
+    const handleA = { name: "vault_1" } as FileSystemDirectoryHandle;
+    h1.target.getActiveVaultHandle = vi.fn(async () => {
+      h1.setVaultId("vault_2");
+      return handleA;
+    });
+    const prep1 = await h1.writer.prepareEntity("tavern", () => true);
+    if (!prep1.ok) throw new Error("prep failed");
+    const res1 = await h1.writer.commitAdd(
+      prep1.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: await computeImageRevision(prep1.snapshot),
+        requestId: "req-switch-before-save",
+        role: "exterior",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+    expect(res1).toMatchObject({
+      outcome: "unavailable",
+      code: "persistence_failed",
+    });
+    expect(h1.target.saveImageToVault).not.toHaveBeenCalled();
+
+    // 2. Vault switches while saveImageToVault() is awaiting -> save uses handleA and rollback deletes from handleA
+    const h2 = createHarness();
+    const handleA2 = { name: "vault_1" } as FileSystemDirectoryHandle;
+    const deletedHandles: FileSystemDirectoryHandle[] = [];
+    const writer2 = vaultEntityImageWriter(h2.target, () => false, {
+      now: () => 5000,
+      createImageId: () => "img_added_1",
+      deleteFile: async (path, root) => {
+        deletedHandles.push(root);
+        h2.deletedPaths.push(path);
+        h2.opfsFiles.delete(path.join("/"));
+      },
+      readStoredBlob: async (path) => {
+        const blob = h2.opfsFiles.get(path.join("/"));
+        if (!blob) throw new Error("NotFoundError");
+        return blob;
+      },
+    });
+    h2.target.getActiveVaultHandle = vi.fn(async () => handleA2);
+    const origSave = h2.target.saveImageToVault;
+    h2.target.saveImageToVault = vi.fn(async (blob, entityId, name, opts) => {
+      expect(opts?.vaultHandle).toBe(handleA2);
+      h2.setVaultId("vault_2");
+      return origSave(blob, entityId, name, opts);
+    });
+    const prep2 = await writer2.prepareEntity("tavern", () => true);
+    if (!prep2.ok) throw new Error("prep failed");
+    const res2 = await writer2.commitAdd(
+      prep2.snapshot,
+      {
+        entityId: "tavern",
+        transferId: "tr_test_1",
+        expectedImageRevision: await computeImageRevision(prep2.snapshot),
+        requestId: "req-switch-during-save",
+        role: "exterior",
+      },
+      makeStagedPayload(),
+      () => true,
+    );
+    expect(res2).toMatchObject({
+      outcome: "unavailable",
+    });
+    expect(h2.opfsFiles.size).toBe(0);
+    expect(deletedHandles).toEqual([handleA2, handleA2]);
   });
 
   it("rolls back OPFS files when stored WebP exceeds 5 MiB backup cap", async () => {
@@ -453,7 +641,7 @@ describe("vaultEntityImageWriter & undoAddedEntityImage (#6594)", () => {
     });
     expect(h.opfsFiles.size).toBe(0);
     expect(h.deletedPaths).toHaveLength(2);
-    expect(h.target.updateEntity).not.toHaveBeenCalled();
+    expect(h.target.bulkUpdate).not.toHaveBeenCalled();
     expect(h.onAddedCalls).toHaveLength(0);
   });
 

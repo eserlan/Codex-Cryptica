@@ -55,7 +55,7 @@
     {#if notification.action}
       <button
         type="button"
-        class="min-h-11 shrink-0 rounded-md border border-current/40 px-3 font-body text-xs font-semibold transition hover:bg-current/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/40 md:min-h-8"
+        class="min-h-11 shrink-0 rounded-md border border-current/75 px-3 font-body text-xs font-semibold transition hover:bg-current/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current md:min-h-8"
         onclick={() => notificationStore.runNotificationAction()}
       >
         {notification.action.label}
@@ -63,7 +63,7 @@
     {/if}
     <button
       type="button"
-      class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-current/25 opacity-80 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/40 md:min-h-8 md:min-w-8"
+      class="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-current/75 transition hover:bg-current/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current md:min-h-8 md:min-w-8"
       aria-label="Dismiss notification"
       title="Dismiss"
       onclick={() => notificationStore.dismissNotification()}
