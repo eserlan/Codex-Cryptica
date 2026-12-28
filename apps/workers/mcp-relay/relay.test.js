@@ -3,6 +3,7 @@ import { apiHandler } from "./mcp.js";
 import { readThrough, Relay } from "./relay.js";
 
 const MINUTE = 60_000;
+const DAY = 1440 * MINUTE;
 const chatgpt = { id: "client-1", name: "ChatGPT" };
 const writer = { ...chatgpt, canWrite: true };
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -41,6 +42,7 @@ function setup() {
       send(data) {
         const message = JSON.parse(data);
         if (message.type === "ended") tab.ended = message.reason;
+        if (message.type === "state") tab.until = message.expiresAt;
         if (message.type !== "read") return;
         tab.asked.push(message);
         if (awake) tab.answer(message);
@@ -117,15 +119,55 @@ describe("Relay", () => {
     expect(late.status).toBe(403);
   });
 
-  it("reads until four hours pass, then refuses without the alarm", async () => {
+  it("ends after 30 days without use, even without the alarm", async () => {
     const { send, read, addTab } = setup();
     await send("/open", { browser: "b", code: "c" });
     addTab();
     expect((await read()).status).toBe(403); // not paired yet
     await send("/claim", { secret: "c", client: chatgpt });
     expect(await (await read()).text()).toBe("private note text");
-    vi.advanceTimersByTime(240 * MINUTE);
+    vi.advanceTimersByTime(30 * DAY);
     expect((await read()).status).toBe(410);
+  });
+
+  it("lasts for as long as its client keeps using it", async () => {
+    const { storage, pair, read, addTab } = setup();
+    const tab = addTab();
+    await pair();
+    for (let day = 0; day < 60; day += 20) {
+      vi.advanceTimersByTime(20 * DAY);
+      expect((await read()).status).toBe(200);
+      expect(tab.until).toBe(Date.now() + 30 * DAY);
+      expect(storage.setAlarm).toHaveBeenLastCalledWith(tab.until);
+    }
+    // Once an hour is enough.
+    const renewals = storage.setAlarm.mock.calls.length;
+    vi.advanceTimersByTime(59 * MINUTE);
+    await read();
+    expect(storage.setAlarm).toHaveBeenCalledTimes(renewals);
+  });
+
+  it("is not kept alive by a stranger or by the browser", async () => {
+    const { pair, read, send, addTab } = setup();
+    const tab = addTab();
+    await pair();
+    const { until } = tab;
+    vi.advanceTimersByTime(20 * DAY);
+    expect((await read("client-2")).status).toBe(403);
+    void send("/take", { secret: "b" });
+    await tick();
+    expect(tab.until).toBe(until);
+    vi.advanceTimersByTime(10 * DAY);
+    expect((await read()).status).toBe(410);
+  });
+
+  it("ends after four hours when no client pairs", async () => {
+    const { send, storage } = setup();
+    await send("/open", { browser: "b", code: "c" });
+    expect(storage.setAlarm).toHaveBeenCalledWith(Date.now() + 240 * MINUTE);
+    vi.advanceTimersByTime(240 * MINUTE);
+    const late = await send("/take", { secret: "b" });
+    expect(late.status).toBe(410);
   });
 
   it("refuses a browser key offered as a pairing code", async () => {
@@ -151,7 +193,7 @@ describe("Relay", () => {
     await read();
     const kept = JSON.stringify([...stored]);
     expect(kept).not.toMatch(/browser-secret|code-secret|note text/);
-    expect(storage.setAlarm).toHaveBeenCalledWith(Date.now() + 240 * MINUTE);
+    expect(storage.setAlarm).toHaveBeenLastCalledWith(Date.now() + 30 * DAY);
 
     await relay.alarm();
     expect(stored.size).toBe(0);

@@ -44,6 +44,8 @@ interface RelayMessage {
   name?: string;
   value?: string;
   client?: string | null;
+  /** Moves forward while the client keeps using the share. */
+  expiresAt?: number;
   canWrite?: boolean;
   /** The relay answers pings, so silence means that the line is dead. */
   pings?: boolean;
@@ -52,7 +54,7 @@ interface RelayMessage {
 
 /** One live share. A new object per attempt, so late replies find it closed. */
 interface Attempt {
-  readonly share: SavedShare;
+  share: SavedShare;
   socket: BridgeSocket | null;
   /** Set once the client may write. */
   edits?: NoteEdits;
@@ -236,11 +238,24 @@ export class ChatBridgeConnection {
   ): Promise<void> {
     if (message?.type === "state") {
       attempt.drops = 0;
+      this.renew(attempt, message.expiresAt);
       this.setPermissions(attempt, message);
     } else if (message?.type === "ended")
       this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
     else if (message?.type === "read")
       await this.answer(attempt, socket, message);
+  }
+
+  /** The relay decides when a share ends, so follow what it says. */
+  private renew(attempt: Attempt, expiresAt: number | undefined): void {
+    const { grant } = attempt.share;
+    if (!Number.isFinite(expiresAt) || expiresAt === grant.expiresAt) return;
+    attempt.share = {
+      ...attempt.share,
+      grant: { ...grant, expiresAt: expiresAt! },
+    };
+    this.current = { ...this.current, grant: attempt.share.grant };
+    this.deps.remember?.(attempt.share);
   }
 
   private setPermissions(attempt: Attempt, message: RelayMessage) {

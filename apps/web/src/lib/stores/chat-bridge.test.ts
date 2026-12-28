@@ -307,6 +307,18 @@ describe("background answers", () => {
     expect(background.save).toHaveBeenCalledWith(share, "hidden");
   });
 
+  it("keeps a renewed share, here and for the worker, without starting over", async () => {
+    const renewed = { ...share, grant: { ...grant, expiresAt: 2 } };
+    const { store, background, remember, tabStorage } = await running();
+    remember(renewed);
+    expect(JSON.parse(tabStorage.getItem(SHARE)!)).toEqual(renewed);
+    expect(background.save).not.toHaveBeenCalled();
+    await store.setBackground(true);
+    remember(renewed);
+    expect(store.background.isOn).toBe(true);
+    expect(background.save).toHaveBeenCalledWith(renewed, "hidden");
+  });
+
   it("forgets the share when it ends, but not when another tab has it", async () => {
     const ended = await running({ background: { load: async () => share } });
     expect(ended.store.background.isOn).toBe(true);

@@ -85,7 +85,7 @@ export interface ChatBridgeStoreDependencies {
 export const END_MESSAGES: Record<BridgeEndReason, string> = {
   disconnected: "ChatGPT is disconnected.",
   "vault-changed": "ChatGPT was disconnected because you changed vault.",
-  expired: "The ChatGPT connection reached its time limit.",
+  expired: "ChatGPT was disconnected because the connection was not used.",
   "connection-lost": "The ChatGPT connection has ended. Get a new code.",
   "opened-elsewhere": "Another tab took over the ChatGPT connection.",
   refused: "The relay refused that password.",
@@ -415,7 +415,9 @@ export class ChatBridgeStore {
     const { tabStorage, deviceStorage } = this.deps;
     if (!share) return tabStorage.removeItem(CHAT_BRIDGE_SHARE_KEY);
     tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
+    const isRenewed = this.share?.key === share.key;
     this.share = share;
+    if (isRenewed) return this.refreshBackground();
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
     void this.restoreBackground(share);
     // A share can only start once the relay accepted the password.

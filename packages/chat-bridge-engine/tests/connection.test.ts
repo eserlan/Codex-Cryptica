@@ -182,6 +182,27 @@ describe("ChatBridgeConnection", () => {
     expect(sockets[0].sent).toEqual([]);
   });
 
+  it("lasts longer when the relay renews it", async () => {
+    const { bridge, pair, advanceTo, receive, sockets, saved } = setup();
+    await pair();
+    await receive({ type: "state", client: "ChatGPT", expiresAt: 5000 });
+    expect(bridge.state.grant).toEqual({ vaultId: "vault-a", expiresAt: 5000 });
+    expect(saved.at(-1)).toMatchObject({
+      key: "key",
+      grant: { expiresAt: 5000 },
+    });
+    const count = saved.length;
+    await receive({ type: "state", client: "ChatGPT", expiresAt: 5000 });
+    expect(saved).toHaveLength(count);
+
+    advanceTo(4999);
+    await receive(read);
+    expect(sockets[0].sent).toHaveLength(1);
+    advanceTo(5000);
+    await receive(read);
+    expect(bridge.state.endReason).toBe("expired");
+  });
+
   it("reconnects by itself after a drop, with the same key", async () => {
     const { bridge, pair, receive, sockets, revoked } = setup();
     await pair();

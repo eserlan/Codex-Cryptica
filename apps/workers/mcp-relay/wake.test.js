@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Relay } from "./relay.js";
 import { isPushAddress, publicPushKey } from "./wake.js";
 
+// The worker stores this, so that it knows when a renewed share ends.
+const expiresAt = expect.any(Number);
+
 const address = "https://fcm.googleapis.com/fcm/send/abc";
 const curve = { name: "ECDSA", namedCurve: "P-256" };
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
@@ -201,14 +204,14 @@ describe("waking a phone", () => {
     const waiting = take();
     await listening();
     await tick(20_000);
-    expect(await waiting).toEqual({ reads: [], writes: 0 });
+    expect(await waiting).toEqual({ reads: [], writes: 0, expiresAt });
   });
 
   it("reports a write once, and never hands it over", async () => {
     const { request, take, send, relay, listening } = await setup();
     const held = request("update_entity");
     await tick();
-    expect(await take()).toEqual({ reads: [], writes: 1 });
+    expect(await take()).toEqual({ reads: [], writes: 1, expiresAt });
     const [id] = relay.pending.keys();
     expect((await send("/answer", { id, text: "saved" })).status).toBe(404);
     // Told already, so the worker waits instead of asking in a loop.
@@ -239,6 +242,7 @@ describe("waking a phone", () => {
       reads: [],
       writes: 0,
       changes: [{ id, name: "update_entity", value: "x" }],
+      expiresAt,
     });
     // The page wakes up and refuses the question it was asked earlier.
     const [page] = relay.ctx.getWebSockets();
@@ -293,7 +297,12 @@ describe("waking a phone", () => {
     const waiting = take(changes);
     await listening();
     await tick(20_000);
-    expect(await waiting).toEqual({ reads: [], writes: 0, changes: [] });
+    expect(await waiting).toEqual({
+      reads: [],
+      writes: 0,
+      changes: [],
+      expiresAt,
+    });
     expect((await send("/answer", { id, text: "stored" })).status).toBe(404);
     relay.webSocketMessage(page, JSON.stringify({ id, text: "saved" }));
     expect(await (await held).text()).toBe("saved");

@@ -43,7 +43,12 @@ const waiting = async (vaultId = "vault-a") =>
   (await entityDb.appSettings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId))?.value;
 
 type Command = { name: string; value: string };
-function setup(reads: Command[], status = 200, writes: Command[] = []) {
+function setup(
+  reads: Command[],
+  status = 200,
+  writes: Command[] = [],
+  expiresAt?: number,
+) {
   const sent: Record<string, string>[] = [];
   let given = false;
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -56,7 +61,7 @@ function setup(reads: Command[], status = 200, writes: Command[] = []) {
         : writes.map((write, i) => ({ id: `w${i}`, ...write }));
       given = true;
       return status === 200
-        ? Response.json({ reads: work, writes: 0, changes })
+        ? Response.json({ reads: work, writes: 0, changes, expiresAt })
         : new Response(null, { status });
     }
     sent.push(Object.fromEntries(init.body as URLSearchParams) as never);
@@ -541,6 +546,25 @@ describe("ChatGPT answers from the service worker", () => {
     showNotification.mockRejectedValue(new TypeError("no permission"));
     await push();
     expect(sent).toHaveLength(1);
+  });
+
+  it("stores the new end of a share that was used", async () => {
+    await allow();
+    await setup([], 200, [], 9e12).push();
+    expect((await allowed())?.value).toEqual({
+      ...share,
+      grant: { vaultId: "vault-a", expiresAt: 9e12 },
+    });
+    // Ended while the worker was asking, so it must not come back.
+    const ended = setup([], 200, [], 9.1e12);
+    const { fetch } = ended;
+    const answer = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url, init) => {
+      await entityDb.appSettings.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      return answer(url, init);
+    });
+    await ended.push();
+    expect(await allowed()).toBeUndefined();
   });
 
   it("forgets a share that the relay has ended", async () => {

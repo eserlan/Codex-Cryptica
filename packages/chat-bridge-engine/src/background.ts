@@ -30,6 +30,8 @@ export interface BackgroundDependencies {
   loadShare(): Promise<BackgroundShare | null>;
   /** Forgets this share, unless another one has replaced it. */
   forgetShare(key: string): Promise<void>;
+  /** Stores a new end for this share, unless the user has ended it. */
+  renewShare(key: string, expiresAt: number): Promise<void>;
   /** Reads the vault as it is stored on this device now. */
   openVault(share: BackgroundShare): Promise<OpenedVault>;
   /** Stores a change for the page. See `ChangeStore.add`. */
@@ -106,6 +108,8 @@ interface Work {
   changes?: Request[];
   /** A change came in while this waited. Ask again to get it. */
   again?: boolean;
+  /** When the share ends now. Missing at a relay that never renews. */
+  expiresAt?: number;
 }
 type Request = { id: string } & BridgeCommand;
 
@@ -143,6 +147,9 @@ class BackgroundRun {
     }
     if (!response.ok) return null;
     const work = (await response.json()) as Work;
+    const { expiresAt } = work;
+    if (Number.isFinite(expiresAt) && expiresAt !== share.grant.expiresAt)
+      await this.deps.renewShare(share.key, expiresAt!);
     // The relay already waited for a while, so an empty answer is the end.
     const count = work.reads.length + work.writes + (work.changes ?? []).length;
     return count > 0 || work.again ? work : null;

@@ -28,6 +28,7 @@ let token;
 /** A second pairing, whose page never answers. The rate limit allows few. */
 let sleeper;
 const sockets = [];
+const refreshTokens = new Map();
 const pushKey = JSON.stringify(
   generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({
     format: "jwk",
@@ -118,7 +119,9 @@ async function signIn(
       resource: base + "/mcp",
     }),
   );
-  return (await response.json()).access_token;
+  const { access_token, refresh_token } = await response.json();
+  refreshTokens.set(access_token, refresh_token);
+  return access_token;
 }
 
 class TabSocket extends WebSocket {
@@ -182,7 +185,25 @@ describe("pairing", () => {
 
   it("tells the tab which client was paired, and until when", () => {
     expect(tab.states.map((state) => state.client)).toEqual([null, "Test <b>"]);
-    expect(tab.states[1].expiresAt).toBe(paired.expiresAt);
+    // Pairing starts the 30 days that each use begins again.
+    const days = (tab.states[1].expiresAt - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThanOrEqual(30);
+  });
+
+  it("lets the client renew its own access", async () => {
+    const response = await post(
+      "/token",
+      new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: client,
+        refresh_token: refreshTokens.get(token),
+        resource: base + "/mcp",
+      }),
+    );
+    const { access_token } = await response.json();
+    expect(access_token).not.toBe(token);
+    expect((await readNote(access_token)).isError).toBeFalsy();
   });
 
   it("shows the client's own name safely on the consent page", async () => {
@@ -1205,6 +1226,7 @@ describe("the browser tab", () => {
     const running = answerInBackground({
       loadShare: async () => share,
       forgetShare: async () => {},
+      renewShare: async () => {},
       openVault: async () => ({
         entries,
         texts: new Map([["voice", text]]),

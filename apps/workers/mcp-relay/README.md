@@ -101,7 +101,10 @@ this manual check once against the user's authorised publishing vault:
    when a client pairs. Reads arrive as `{type:"read", id, name, value}`. It
    answers `{id, text}`, or `{id, refused:true}` for a note it will not share.
 5. POST /revoke with the form field `key` ends the session at once, including
-   reads in progress. Otherwise it ends after four hours. Either way
+   reads in progress. Otherwise it ends after 30 days without a
+   request from its client, or four hours after step 1 if no client pairs.
+   A request moves the end at most once an hour, and the browser gets a new
+   `state` message with it. Either way
    the browser gets `{type:"ended", reason}` and the socket closes with 4001.
 
 Each session is its own Durable Object holding hashes, expiry and the client's
@@ -231,6 +234,7 @@ real Worker locally and runs the fixture script against an in-memory file.
    tool call. Verify the tool reports unavailable, after about 25 seconds. Record redacted results in
    #6473. Disconnect the plugin, remove the Worker and dispose of pilot KV data.
 
-Access tokens last 15 minutes and refresh tokens four hours, but the session is
+Access tokens last 15 minutes. Refresh tokens last 30 days from their last use
+and client registrations twice that, renewed while in use. The session is still
 checked on every read, so revoking or expiry takes effect at once. Rotating the
 password alone does not end existing sessions. No production deployment, write approval or general MCP conformance is claimed.

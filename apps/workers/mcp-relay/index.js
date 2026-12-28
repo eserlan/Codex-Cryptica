@@ -4,6 +4,7 @@ import {
   askSession,
   claimSession,
   connectBrowser,
+  IDLE_MS,
   openSession,
   parseCredential,
   revokeSession,
@@ -11,6 +12,11 @@ import {
 import { publicPushKey } from "./wake.js";
 import script from "./fixture.txt";
 export { Relay } from "./relay.js";
+
+const ACCESS_TOKEN_S = 900;
+// Outlasts the session, which is what decides: a token is refreshed up to one
+// token lifetime before the request that keeps the session alive.
+const GRANT_S = IDLE_MS / 1000 + ACCESS_TOKEN_S;
 
 const deny = () => new Response("Access denied", { status: 403 });
 // One shared count per path: the pilot has a single operator, and a count per
@@ -169,6 +175,7 @@ async function authorize(r, env) {
       "<strong>" +
         escapeHtml(name) +
         "</strong> wants to read this vault, create entries and relationships, and rename entries and change their text and GM lore immediately without individual review." +
+        " This lasts until you disconnect it in Codex Cryptica or open another vault there, or until it goes unused for 30 days." +
         " Continue only if you started this from your own ChatGPT.",
       "Pairing code",
       "code",
@@ -275,10 +282,12 @@ export default {
         m.redirect_uris[0] === env.CALLBACK
           ? undefined
           : { description: "Unexpected pilot callback" },
-      accessTokenTTL: 900,
-      // As long as a pairing. The session object still refuses once it ends.
-      refreshTokenTTL: 14400,
-      clientRegistrationTTL: 86400,
+      accessTokenTTL: ACCESS_TOKEN_S,
+      refreshTokenTTL: GRANT_S,
+      // Each refresh starts the full time again.
+      refreshTokenIdleTTL: GRANT_S,
+      // The provider renews this too, once half of it has passed.
+      clientRegistrationTTL: 2 * GRANT_S,
       scopesSupported: pairingScopes,
       requiredScopes: pairingScopes,
       resourceMetadata: {

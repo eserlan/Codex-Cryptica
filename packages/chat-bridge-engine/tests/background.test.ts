@@ -42,6 +42,7 @@ const read = (id: string, name: string, value: string) => ({ id, name, value });
 function setup(batches: (object | number)[], start = 0) {
   const calls: { path: string; fields: Record<string, string> }[] = [];
   const forgotten: string[] = [];
+  const renewed: [string, number][] = [];
   const state = { saved: share as BackgroundShare | null, time: start };
   let writes = 0;
   const changes: StoredChange[] = [];
@@ -57,6 +58,7 @@ function setup(batches: (object | number)[], start = 0) {
     answerInBackground({
       loadShare: async () => state.saved,
       forgetShare: async (key) => void forgotten.push(key),
+      renewShare: async (key, expiresAt) => void renewed.push([key, expiresAt]),
       openVault,
       addChange,
       onStored: async ({ title }, waiting) => void told.push([title, waiting]),
@@ -87,6 +89,7 @@ function setup(batches: (object | number)[], start = 0) {
     told,
     vault,
     forgotten,
+    renewed,
     state,
     run,
     writes: () => writes,
@@ -114,6 +117,15 @@ describe("answerInBackground", () => {
       connections: [{ id: "duke", direction: "from", relation: "enemy" }],
       revision: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
+  });
+
+  it("stores a new end, but not one it already has", async () => {
+    const { run, renewed } = setup([
+      { reads: [read("1", "get_entity", "king")], writes: 0, expiresAt: 1000 },
+      { reads: [], writes: 0, expiresAt: 9000 },
+    ]);
+    await run();
+    expect(renewed).toEqual([["k1", 9000]]);
   });
 
   it("refuses unknown entries, and one whose text is not stored", async () => {

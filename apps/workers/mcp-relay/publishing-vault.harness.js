@@ -341,6 +341,7 @@ export async function startBackgroundRelay(h) {
   const running = engine.answerInBackground({
     loadShare: async () => share,
     forgetShare: async () => {},
+    renewShare: async () => {},
     openVault: async () => ({
       entries,
       texts,
