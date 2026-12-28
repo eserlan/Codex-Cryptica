@@ -366,4 +366,164 @@ describe("OracleActionManager", () => {
 
     expect(result?.statureId).toBe("divine");
   });
+
+  it("forwards enrichment provenance into modalUIStore when drawing an entity or message", async () => {
+    mockExecutor.prepareEntityPrompt.mockResolvedValue({
+      prompt: "authored portrait",
+      negativeTerms: ["watermark"],
+      metadata: {
+        aspectRatio: "2:3",
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "context-inferred",
+        visualAnchors: ["dark curls", "patched coat"],
+      },
+    });
+
+    await manager.drawEntity("entity-1");
+
+    expect(modalUIStore.imagePromptReview).toMatchObject({
+      open: true,
+      prompt: "authored portrait",
+      aspectRatio: "2:3",
+      meta: {
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "context-inferred",
+        visualAnchors: ["dark curls", "patched coat"],
+      },
+    });
+
+    modalUIStore.closeImagePromptReview();
+    mockExecutor.prepareMessagePrompt.mockResolvedValue({
+      prompt: "fallback message prompt",
+      negativeTerms: ["blurry"],
+      metadata: {
+        aspectRatio: "16:9",
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "ai-disabled",
+        themeResolutionSource: "neutral-editorial",
+      },
+    });
+
+    await manager.drawMessage("message-1");
+
+    expect(modalUIStore.imagePromptReview).toMatchObject({
+      open: true,
+      prompt: "fallback message prompt",
+      aspectRatio: "16:9",
+      meta: {
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "ai-disabled",
+        themeResolutionSource: "neutral-editorial",
+      },
+    });
+  });
+
+  it("distinguishes legacy saved prompts from saved fallback and enriched prompts", async () => {
+    mockStore.vault.entities["entity-1"].imageArtDirection = {
+      artDirectionVersion: 2,
+      prompt: "legacy saved prompt",
+    };
+
+    await manager.drawEntity("entity-1");
+
+    expect(modalUIStore.imagePromptReview.meta).toEqual({
+      isSavedPrompt: true,
+    });
+    expect(modalUIStore.imagePromptReview.meta?.enrichmentMode).toBeUndefined();
+
+    modalUIStore.closeImagePromptReview();
+    mockStore.vault.entities["entity-1"].imageArtDirection = {
+      artDirectionVersion: 2,
+      prompt: "saved fallback prompt",
+      enrichmentMode: "deterministic-fallback",
+      fallbackReason: "timeout",
+      themeResolutionSource: "neutral-editorial",
+    };
+
+    await manager.drawEntity("entity-1");
+
+    expect(modalUIStore.imagePromptReview.meta).toEqual({
+      isSavedPrompt: true,
+      enrichmentMode: "deterministic-fallback",
+      fallbackReason: "timeout",
+      themeResolutionSource: "neutral-editorial",
+    });
+  });
+
+  it("returns provenance and aspectRatio from regenerateEntityPrompt and regenerateMessagePrompt", async () => {
+    mockStore.getExecutionContext.mockReturnValue({});
+    mockExecutor.prepareEntityPrompt.mockResolvedValue({
+      prompt: "revised entity",
+      negativeTerms: ["watermark"],
+      metadata: {
+        aspectRatio: "4:5",
+        statureId: "renowned",
+        statureSource: "labels",
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "explicit-theme",
+        visualAnchors: ["broad-brimmed hat"],
+      },
+    });
+
+    await expect(
+      manager.regenerateEntityPrompt("entity-1", { cameraVariant: "portrait" }),
+    ).resolves.toEqual({
+      prompt: "revised entity",
+      negativeTerms: ["watermark"],
+      aspectRatio: "4:5",
+      statureId: "renowned",
+      statureSource: "labels",
+      enrichmentMode: "llm-authored",
+      themeResolutionSource: "explicit-theme",
+      visualAnchors: ["broad-brimmed hat"],
+    });
+
+    mockExecutor.prepareMessagePrompt.mockResolvedValue({
+      prompt: "revised message",
+      negativeTerms: [],
+      metadata: {
+        aspectRatio: "16:9",
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "validation-failed",
+        themeResolutionSource: "neutral-editorial",
+      },
+    });
+
+    await expect(manager.regenerateMessagePrompt("message-1")).resolves.toEqual(
+      {
+        prompt: "revised message",
+        negativeTerms: [],
+        aspectRatio: "16:9",
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "validation-failed",
+        themeResolutionSource: "neutral-editorial",
+      },
+    );
+  });
+
+  it("forwards provenance options when submitting an approved entity prompt", async () => {
+    const context = { uiStore: { activeThemeId: "workspace" } };
+    mockStore.getExecutionContext.mockReturnValue(context);
+
+    await manager.generateEntityFromPrompt("entity-1", "reviewed prompt", {
+      negativeTerms: ["watermark"],
+      aspectRatio: "2:3",
+      enrichmentMode: "llm-authored",
+      themeResolutionSource: "context-inferred",
+      visualAnchors: ["dark curls"],
+    });
+
+    expect(mockExecutor.generateEntityFromPrompt).toHaveBeenCalledWith(
+      "entity-1",
+      {
+        prompt: "reviewed prompt",
+        negativeTerms: ["watermark"],
+        aspectRatio: "2:3",
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "context-inferred",
+        visualAnchors: ["dark curls"],
+      },
+      context,
+    );
+  });
 });

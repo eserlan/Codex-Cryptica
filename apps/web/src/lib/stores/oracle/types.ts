@@ -9,7 +9,13 @@ import type {
   OracleActionExecutor,
   DraftingEngine,
 } from "@codex/oracle-engine";
-import type { TextGenerationService, AspectRatio } from "schema";
+import type {
+  TextGenerationService,
+  AspectRatio,
+  ImagePromptEnrichmentMode,
+  ImagePromptFallbackReason,
+  ThemeResolutionSource,
+} from "schema";
 import type { AdventureManager } from "./adventure-manager.svelte";
 import type { OracleContextManager } from "./context-manager.svelte";
 
@@ -28,15 +34,24 @@ export interface PromptRegenerationOptions {
 export interface ReviewedPromptOptions {
   negativeTerms?: string[];
   aspectRatio?: AspectRatio;
+  enrichmentMode?: ImagePromptEnrichmentMode;
+  fallbackReason?: ImagePromptFallbackReason;
+  themeResolutionSource?: ThemeResolutionSource;
+  visualAnchors?: string[];
 }
 
 export interface RegeneratedPrompt {
   prompt: string;
   negativeTerms: string[];
+  aspectRatio?: AspectRatio;
   /** What the prompt was actually composed at, inferred or explicit. */
   statureId?: string;
   /** Whether that came from the request, a label, or the Oracle's reading. */
   statureSource?: string;
+  enrichmentMode?: ImagePromptEnrichmentMode;
+  fallbackReason?: ImagePromptFallbackReason;
+  themeResolutionSource?: ThemeResolutionSource;
+  visualAnchors?: string[];
 }
 
 export type OracleUiSnapshot = {

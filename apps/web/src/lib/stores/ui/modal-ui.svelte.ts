@@ -1,4 +1,10 @@
-import type { AspectRatio, Entity } from "schema";
+import type {
+  AspectRatio,
+  Entity,
+  ImagePromptEnrichmentMode,
+  ImagePromptFallbackReason,
+  ThemeResolutionSource,
+} from "schema";
 import {
   toEntityDetailTab,
   type EntityDetailTab,
@@ -26,6 +32,28 @@ export type SettingsTab =
 export type ImagePromptReviewTarget =
   | { kind: "entity"; id: string; title: string }
   | { kind: "message"; id: string; title: string; entityId?: string };
+
+export interface ImagePromptReviewMeta {
+  enrichmentMode?: ImagePromptEnrichmentMode;
+  fallbackReason?: ImagePromptFallbackReason;
+  themeResolutionSource?: ThemeResolutionSource;
+  visualAnchors?: string[];
+  isSavedPrompt?: boolean;
+}
+
+export function pickImagePromptProvenance(
+  source?: Partial<ImagePromptReviewMeta>,
+): ImagePromptReviewMeta | undefined {
+  if (!source) return undefined;
+  const next: ImagePromptReviewMeta = {};
+  if (source.enrichmentMode) next.enrichmentMode = source.enrichmentMode;
+  if (source.fallbackReason) next.fallbackReason = source.fallbackReason;
+  if (source.themeResolutionSource) {
+    next.themeResolutionSource = source.themeResolutionSource;
+  }
+  if (source.visualAnchors) next.visualAnchors = source.visualAnchors;
+  return Object.keys(next).length > 0 ? next : undefined;
+}
 
 export class ModalUIStore {
   constructor(
@@ -152,6 +180,7 @@ export class ModalUIStore {
      * the reviewed prompt rather than being recomposed.
      */
     aspectRatio?: AspectRatio;
+    meta?: ImagePromptReviewMeta;
   }>({
     open: false,
     target: null,
@@ -445,6 +474,7 @@ export class ModalUIStore {
     prompt: string,
     negativeTerms: string[] = [],
     aspectRatio?: AspectRatio,
+    meta?: ImagePromptReviewMeta,
   ) {
     this.imagePromptReview = {
       open: true,
@@ -452,6 +482,7 @@ export class ModalUIStore {
       prompt,
       negativeTerms,
       aspectRatio,
+      meta,
     };
   }
 
@@ -462,6 +493,7 @@ export class ModalUIStore {
       prompt: "",
       negativeTerms: [],
       aspectRatio: undefined,
+      meta: undefined,
     };
   }
 

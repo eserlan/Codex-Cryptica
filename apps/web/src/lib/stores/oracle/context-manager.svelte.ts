@@ -191,10 +191,16 @@ export class OracleContextManager {
         getConsolidatedContext: wrap(
           s.contextRetrieval.getConsolidatedContext?.bind(s.contextRetrieval),
         ),
+        buildEntityImageContext: wrap(
+          s.contextRetrieval.buildEntityImageContext?.bind(s.contextRetrieval),
+        ),
       },
       imageGeneration: {
         distillVisualSubject: wrap(
           s.imageGeneration.distillVisualSubject?.bind(s.imageGeneration),
+        ),
+        authorImagePrompt: wrap(
+          s.imageGeneration.authorImagePrompt?.bind(s.imageGeneration),
         ),
         generateImage: wrap(
           s.imageGeneration.generateImage?.bind(s.imageGeneration),

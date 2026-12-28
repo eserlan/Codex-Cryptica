@@ -38,4 +38,35 @@ describe("lazy Oracle AI services", () => {
       services.imageGenerationService.generateImage("key", "prompt", "model"),
     ).rejects.toThrow("AI chunk unavailable");
   });
+
+  it("lazily forwards buildEntityImageContext and authorImagePrompt", async () => {
+    const buildEntityImageContext = vi.fn().mockResolvedValue({
+      entityId: "e1",
+      title: "Matilda",
+    });
+    const authorImagePrompt = vi.fn().mockResolvedValue({
+      prompt: "authored",
+      enrichmentMode: "llm-authored",
+    });
+    const loadModule = vi.fn().mockResolvedValue({
+      contextRetrievalService: { buildEntityImageContext },
+      imageGenerationService: { authorImagePrompt },
+    });
+    const services = createLazyOracleAIServices(loadModule as any);
+
+    await expect(
+      services.contextRetrievalService.buildEntityImageContext?.(
+        "e1",
+        {} as any,
+      ),
+    ).resolves.toEqual({ entityId: "e1", title: "Matilda" });
+    await expect(
+      services.imageGenerationService.authorImagePrompt?.({} as any),
+    ).resolves.toEqual({
+      prompt: "authored",
+      enrichmentMode: "llm-authored",
+    });
+    expect(buildEntityImageContext).toHaveBeenCalledWith("e1", {});
+    expect(authorImagePrompt).toHaveBeenCalledWith({});
+  });
 });

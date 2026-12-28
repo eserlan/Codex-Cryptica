@@ -2,14 +2,23 @@
   import { fade, scale } from "svelte/transition";
   import { focusTrap } from "#lib/actions/focusTrap.js";
   import { oracle } from "#lib/stores/oracle.svelte.js";
-  import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import type { ReviewedPromptOptions } from "#lib/stores/oracle/types.js";
+  import {
+    modalUIStore,
+    pickImagePromptProvenance,
+    type ImagePromptReviewMeta,
+  } from "#lib/stores/ui/modal-ui.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import type { AspectRatio } from "schema";
+  import ImagePromptStatusBanner from "./ImagePromptStatusBanner.svelte";
 
   const dialog = $derived(modalUIStore.imagePromptReview);
   const target = $derived(dialog.target);
   let editedPrompt = $state("");
   let negativeTerms = $state<string[]>([]);
+  let currentAspectRatio = $state<AspectRatio | undefined>(undefined);
+  let currentMeta = $state<ImagePromptReviewMeta | undefined>(undefined);
   let error = $state("");
   let isRevisingPrompt = $state(false);
   let showAdvanced = $state(false);
@@ -62,12 +71,9 @@
     inferred: "read from your lore",
   };
 
-  const STATURE_LABELS: Record<string, string> = {
-    mundane: "Mundane",
-    renowned: "Renowned",
-    mythic: "Mythic",
-    divine: "Divine",
-  };
+  const resolvedStatureLabel = $derived(
+    STATURES.find((s) => s.value === resolvedStature)?.label || resolvedStature,
+  );
 
   const STYLE_MODES = [
     { value: "named", label: "Named style lineage" },
@@ -79,6 +85,8 @@
     if (dialog.open) {
       editedPrompt = dialog.prompt;
       negativeTerms = dialog.negativeTerms;
+      currentAspectRatio = dialog.aspectRatio;
+      currentMeta = dialog.meta;
       error = "";
       isRevisingPrompt = false;
       showAdvanced = false;
@@ -107,26 +115,27 @@
   const handleSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!target || isBusy) return;
-
     const prompt = editedPrompt.trim();
     if (!prompt) {
       error = "Prompt is required.";
       return;
     }
-
     error = "";
+    const reviewedOptions: ReviewedPromptOptions = {
+      negativeTerms,
+      aspectRatio: currentAspectRatio,
+      ...pickImagePromptProvenance(currentMeta),
+    };
     if (target.kind === "entity") {
       // The dialog already holds both; sending the text alone dropped every
       // negative term and the composed framing.
-      await oracle.generateEntityFromPrompt(target.id, prompt, {
-        negativeTerms,
-        aspectRatio: dialog.aspectRatio,
-      });
+      await oracle.generateEntityFromPrompt(target.id, prompt, reviewedOptions);
     } else {
-      await oracle.generateMessageFromPrompt(target.id, prompt, {
-        negativeTerms,
-        aspectRatio: dialog.aspectRatio,
-      });
+      await oracle.generateMessageFromPrompt(
+        target.id,
+        prompt,
+        reviewedOptions,
+      );
     }
     modalUIStore.closeImagePromptReview();
   };
@@ -145,6 +154,22 @@
     }
   };
 
+  const applyRegeneratedResult = (
+    result: Awaited<ReturnType<typeof oracle.regenerateEntityPrompt>>,
+  ) => {
+    const trimmed = result?.prompt?.trim();
+    if (!result || !trimmed) {
+      error = "Could not revise a prompt.";
+      return;
+    }
+    editedPrompt = trimmed;
+    negativeTerms = result.negativeTerms;
+    if ("aspectRatio" in result) currentAspectRatio = result.aspectRatio;
+    currentMeta = pickImagePromptProvenance(result);
+    resolvedStature = result.statureId || "mundane";
+    resolvedStatureSource = result.statureSource || "";
+  };
+
   const regeneratePrompt = async () => {
     if (!target || isBusy) return;
 
@@ -160,14 +185,7 @@
         target.kind === "entity"
           ? await oracle.regenerateEntityPrompt(target.id, options)
           : await oracle.regenerateMessagePrompt(target.id, options);
-      if (result?.prompt?.trim()) {
-        editedPrompt = result.prompt.trim();
-        negativeTerms = result.negativeTerms;
-        resolvedStature = result.statureId || "mundane";
-        resolvedStatureSource = result.statureSource || "";
-      } else {
-        error = "Could not revise a prompt.";
-      }
+      applyRegeneratedResult(result);
     } catch (err) {
       error = err instanceof Error ? err.message : "Could not revise a prompt.";
     } finally {
@@ -253,6 +271,8 @@
         </div>
 
         <div class="flex-1 overflow-y-auto px-4 py-4 md:px-6">
+          <ImagePromptStatusBanner meta={currentMeta} />
+
           <label
             for="image-prompt-review-text"
             class="mb-2 block text-micro font-bold uppercase tracking-widest text-theme-secondary"
@@ -380,8 +400,7 @@
                   class="mt-1 text-micro font-bold uppercase tracking-widest text-theme-secondary"
                   data-testid="image-prompt-resolved-stature"
                 >
-                  Drawn as: {STATURE_LABELS[resolvedStature] ||
-                    resolvedStature}{#if STATURE_SOURCES[resolvedStatureSource]}
+                  Drawn as: {resolvedStatureLabel}{#if STATURE_SOURCES[resolvedStatureSource]}
                     <span class="font-normal normal-case tracking-normal"
                       >({STATURE_SOURCES[resolvedStatureSource]})</span
                     >{/if}
@@ -394,9 +413,7 @@
                     data-testid="image-prompt-pin-stature"
                     class="mt-1 text-micro font-bold uppercase tracking-widest text-theme-primary underline-offset-2 transition hover:underline disabled:opacity-50"
                   >
-                    Keep it — label this {STATURE_LABELS[
-                      resolvedStature
-                    ]?.toLowerCase() || resolvedStature}
+                    Keep it — label this {resolvedStatureLabel.toLowerCase()}
                   </button>
                   <p class="mt-0.5 text-micro text-theme-muted">
                     Without a label the Oracle re-reads this every time, and its
