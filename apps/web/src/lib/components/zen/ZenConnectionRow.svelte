@@ -13,6 +13,8 @@
     onOpenChild: (conn: ConnectionListItem) => void;
     onDelete: (conn: ConnectionListItem) => void;
     onNavigate: (id: string) => void;
+    /** Puts a hidden connection back on the graph. */
+    onShow: (conn: ConnectionListItem) => void;
   }
 
   let {
@@ -24,6 +26,7 @@
     onOpenChild,
     onDelete,
     onNavigate,
+    onShow,
   }: Props = $props();
 </script>
 
@@ -77,11 +80,26 @@
         >
           {conn.title}
         </div>
+        {#if conn.hidden}
+          <div class="text-xs text-theme-text">Hidden from the graph</div>
+        {/if}
       </div>
     </button>
 
     {#if !vault.isGuest}
       <div class="flex items-center gap-1">
+        {#if conn.hidden}
+          <button
+            type="button"
+            onclick={() => onShow(conn)}
+            class="text-theme-text transition p-1 touch-target inline-flex items-center justify-center shrink-0"
+            aria-label="Show connection to {conn.title} in the graph"
+            title="Show in graph"
+          >
+            <span aria-hidden="true" class="icon-[lucide--eye] w-3.5 h-3.5"
+            ></span>
+          </button>
+        {/if}
         {#if conn.isOutbound && !conn.isChild}
           <button
             type="button"
