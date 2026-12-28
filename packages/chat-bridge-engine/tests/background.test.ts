@@ -66,6 +66,7 @@ function setup(batches: (object | number)[], start = 0) {
           return new Response(null, { status: 204 });
         }
         const next = batches.shift() ?? { reads: [], writes: 0 };
+        if (next instanceof Error) throw next;
         return typeof next === "number"
           ? new Response(null, { status: next })
           : Response.json(next);
@@ -123,6 +124,23 @@ describe("answerInBackground", () => {
       { id: "1", refused: "true" },
       { id: "2", refused: "true" },
     ]);
+  });
+
+  it("asks again when told to, and after a network error", async () => {
+    const work = { reads: [read("1", "get_entity", "king")], writes: 0 };
+    const offline = () => new Error("offline");
+    const { calls, run } = setup([
+      offline(),
+      { reads: [], writes: 0, changes: [], again: true },
+      offline(),
+      work,
+    ]);
+    await run();
+    expect(calls).toHaveLength(1);
+
+    const gone = setup([offline(), offline(), offline(), work]);
+    await expect(gone.run()).rejects.toThrow("offline");
+    expect(gone.calls).toHaveLength(0);
   });
 
   it("reports a waiting change without opening the vault", async () => {

@@ -222,7 +222,7 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     if (session.browser !== offered) return empty(403);
-    if (path === "/take") return this.take(body.changes === "true");
+    if (path === "/take") return this.take(body);
     if (path === "/answer") return this.accept(session, body);
     return empty((await this.waker.subscribe(body.address)) ? 204 : 400);
   }
@@ -231,9 +231,11 @@ export class Relay {
    * What the page left unanswered. Waits a while when there is nothing.
    * A worker that can store changes asks for them, and others get a count.
    */
-  async take(wantsChanges) {
+  async take({ changes, asksAgain }) {
+    const wantsChanges = changes === "true";
     this.waker.arrived();
-    if (this.asleep().length === 0) await this.waker.listen();
+    const waited = this.asleep().length === 0;
+    if (waited) await this.waker.listen();
     const session = await this.live();
     if (!session) return empty(410);
     const items = this.asleep().filter((item) => !refusal(session, item));
@@ -241,6 +243,15 @@ export class Relay {
     const reads = items.filter(isRead);
     const writes = items.filter((item) => !isRead(item));
     const describe = ({ id, command }) => ({ id, ...command });
+    // The line may have died while the worker waited. A change that is handed
+    // over is never sent again, so first let it show that it is still there.
+    if (waited && wantsChanges && asksAgain === "true" && writes.length > 0)
+      return Response.json({
+        reads: reads.map(describe),
+        writes: 0,
+        changes: [],
+        again: true,
+      });
     for (const item of writes) {
       if (!wantsChanges) item.told = true;
       else {

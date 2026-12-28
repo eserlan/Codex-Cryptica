@@ -1,5 +1,10 @@
 import { expect, it, vi } from "vitest";
-import { addRevision, NoteEdits, type CommitNote } from "../src/edits";
+import {
+  addRevision,
+  NoteEdits,
+  Receipts,
+  type CommitNote,
+} from "../src/edits";
 const note = {
   id: "voice",
   type: "note",
@@ -127,4 +132,20 @@ it("lets the same request be tried again only when it changed nothing", async ()
   expect(await resend()).toContain("unknown");
   expect(await resend()).toContain("unknown");
   expect(lost.commit).toHaveBeenCalledOnce();
+});
+
+it("forgets only its own outcome, not a newer one with the same ID", async () => {
+  const receipts = new Receipts();
+  let refuse = (_answer: string) => {};
+  const slow = new Promise<string>((resolve) => (refuse = resolve));
+  void receipts.add("a", "x", slow);
+  const saved = Promise.resolve('{"status":"saved"}');
+  // Enough others to push the first one out while it is still running.
+  for (let i = 0; i < 32; i++) void receipts.add("other" + i, "x", saved);
+  expect(receipts.find("a", "x")).toBeNull();
+  void receipts.add("a", "x", saved);
+  refuse('{"status":"unavailable"}');
+  await slow;
+  await Promise.resolve();
+  expect(receipts.find("a", "x")).toBe(saved);
 });

@@ -102,7 +102,9 @@ export class Receipts {
     this.byId.set(requestId, { payload, result });
     void result.then((answer) => {
       const changed = ["saved", "unknown"].includes(JSON.parse(answer).status);
-      if (!changed) this.byId.delete(requestId);
+      // It may have made way for a newer request with the same ID.
+      if (!changed && this.byId.get(requestId)?.result === result)
+        this.byId.delete(requestId);
     });
     return result;
   }

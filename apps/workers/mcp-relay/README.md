@@ -120,7 +120,9 @@ with the browser key in `key`.
    changes that are waiting for the page. Each is reported once. With
    `changes=true` the reply has `changes:[{id, name, value}]` instead, for a
    service worker that can store them. Each is handed over once, and the page never
-   gets it afterwards.
+   gets it afterwards. With `asksAgain=true` a call that had to wait gets
+   `again: true` instead of the changes, and the next call gets them. The line may
+   have died during the wait, and a change that is handed over is never sent again.
 5. POST /answer with `id` and either `text` or `refused` answers a read, or a
    change that was handed over. A change without an answer ends as `unknown`. 404
    means that somebody else answered it first, or that it has timed out.
