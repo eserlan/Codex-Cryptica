@@ -91,6 +91,17 @@ export class ChatBridgeBackground {
     return "unavailable";
   }
 
+  /**
+   * Gives the relay the push address again. The relay drops one that the push
+   * service refuses, and a browser can change it at any time.
+   */
+  async refreshAddress(key: string): Promise<void> {
+    if (!this.isAllowed) return;
+    const address = await this.subscribe();
+    // The user may have turned it off meanwhile.
+    if ((await this.load())?.key === key) await this.post(key, address);
+  }
+
   async turnOff(key: string): Promise<void> {
     await this.forget(key);
     // The relay may be out of reach. A wake-up then finds nothing to do.

@@ -132,7 +132,10 @@ one (#6559). `pings: true` in the state message tells the app that it may ask.
 
 To see why something was slow or failed, run `wrangler tail --env staging`. Each
 request logs its ID, whether it was a read or a write, the status, the time taken,
-whether a page was connected and whether the service worker was needed. It never
+whether a page was connected and whether the service worker was needed. If it was,
+`push` is the push service's last answer and `workerCame` says whether the worker
+called. A failure with `workerCame: false` is a lost or late wake-up. With `true`,
+the worker came but its answer did not. It never
 logs names, entry IDs or text, and nothing is stored.
 
 ## Waking a phone (#6518)

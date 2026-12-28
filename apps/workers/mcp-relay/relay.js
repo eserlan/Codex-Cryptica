@@ -352,6 +352,13 @@ export class Relay {
           ms: Date.now() - askedAt,
           hadPage,
           neededWorker: item.asleep === true,
+          // Tells a lost wake-up from a worker that came but could not answer.
+          ...(item.asleep
+            ? {
+                push: this.waker.lastPush,
+                workerCame: this.waker.arrivedAt >= askedAt,
+              }
+            : {}),
         });
         timers.forEach(clearTimeout);
         this.pending.delete(id);

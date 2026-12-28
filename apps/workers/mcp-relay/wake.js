@@ -85,6 +85,9 @@ async function sendPush(env, address) {
 /** Reaches the service worker of one browser while its page is asleep. */
 export class Waker {
   pushedAt = 0;
+  /** For the log only: when a worker last came, and how the last push went. */
+  arrivedAt = 0;
+  lastPush = "none";
   /** Lets go of the service worker that is waiting for work, if any. */
   release = null;
   constructor(storage, env) {
@@ -117,6 +120,7 @@ export class Waker {
 
   /** A worker is here, so the next request needs a wake-up of its own. */
   arrived() {
+    this.arrivedAt = Date.now();
     this.pushedAt = 0;
   }
 
@@ -132,8 +136,12 @@ export class Waker {
     if (Date.now() - this.pushedAt < PUSH_GAP_MS) return;
     this.pushedAt = Date.now();
     const address = await this.storage.get("push");
-    if (!address) return;
+    if (!address) {
+      this.lastPush = "no address";
+      return;
+    }
     const response = await sendPush(this.env, address).catch(() => null);
+    this.lastPush = response?.status ?? "failed";
     // The browser unsubscribed, or this address belongs to an older key.
     if ([403, 404, 410].includes(response?.status))
       await this.storage.delete("push");

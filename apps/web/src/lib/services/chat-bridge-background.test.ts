@@ -77,6 +77,20 @@ describe("ChatBridgeBackground", () => {
     expect(posts.at(-1)).toEqual({ key: "k1", address: "" });
   });
 
+  it("gives the relay a new address, but only for a share that is on", async () => {
+    const { background, posts, pushManager } = setup();
+    await background.refreshAddress("k1");
+    expect(posts).toEqual([]);
+    await background.turnOn(share, "hidden", () => true);
+    pushManager.subscribe.mockResolvedValueOnce({ endpoint: "https://push/2" });
+    await background.refreshAddress("k1");
+    expect(posts.at(-1)).toEqual({ key: "k1", address: "https://push/2" });
+
+    const denied = setup({ permission: "denied" });
+    await denied.background.refreshAddress("k1");
+    expect(denied.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
   it("replaces a subscription made with an older key", async () => {
     const { background, pushManager, old } = setup();
     pushManager.subscribe.mockRejectedValueOnce(new Error("other key"));
