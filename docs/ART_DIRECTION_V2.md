@@ -71,18 +71,28 @@ A theme's handcrafted-goods language ("worn leather, hammered iron") is right
 for a figure or a prop and wrong for a mountain range. Themes therefore carry
 two material clauses and each category selects via `materialFocus`:
 
-| Focus     | Categories                         | Emits                                     |
-| --------- | ---------------------------------- | ----------------------------------------- |
-| `craft`   | character, creature, item, faction | Clothing, equipment, props                |
-| `terrain` | location, cover                    | Landform, architecture, surfaces at scale |
-| `both`    | event, note                        | Both clauses                              |
-| `exalted` | any, via stature                   | Materials beyond mortal making            |
+| Focus     | Categories                                    | Emits                                     |
+| --------- | --------------------------------------------- | ----------------------------------------- |
+| `craft`   | character, creature, item, faction, encounter | Clothing, equipment, props                |
+| `terrain` | location, cover                               | Landform, architecture, surfaces at scale |
+| `both`    | event, note                                   | Both clauses                              |
+| `exalted` | any, via stature                              | Materials beyond mortal making            |
 
 `faction` is `craft` rather than `both` because a faction is people and their
 equipment. While it was `both`, the terrain clause supplied a thatched village
 behind one group portrait and a mossy watchtower behind another, neither of
 which any layer had asked for. A setting that matters comes through the
 subject.
+
+### Encounters
+
+An encounter is saved as a note or event, so `resolveEntityArtCategory`
+recognises it by its `encounter` label or kind, or by its text. It gets its own
+category: one dramatic moment, two or three distinct figures on opposing sides,
+visible stakes, and a 3:2 frame. The prompt author reads short descriptions of
+linked characters and places, and up to 4,000 characters of the owner's GM
+notes to learn who is present. Twists stay out. Sentences about running the
+game are skipped when the basic prompt is built.
 
 ## Stature
 

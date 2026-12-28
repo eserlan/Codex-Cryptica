@@ -129,6 +129,24 @@ describe("authorVaultImagePrompt", () => {
     expect(result.attempts).toBe(2);
   });
 
+  it("sends the encounter strategy for encounters only", async () => {
+    generateContent.mockResolvedValue({ response: { text: () => VALID_JSON } });
+    const sentPrompt = () =>
+      generateContent.mock.lastCall?.[0].contents[0].parts[0].text;
+
+    await authorVaultImagePrompt(
+      makeRequest({
+        brief: resolveArtDirectionBrief({ category: "encounter" }),
+      }),
+      aiClientManager,
+    );
+    expect(sentPrompt()).toContain("ENCOUNTER STRATEGY");
+    expect(sentPrompt()).toContain("aspectRatio: 3:2");
+
+    await authorVaultImagePrompt(makeRequest(), aiClientManager);
+    expect(sentPrompt()).not.toContain("ENCOUNTER STRATEGY");
+  });
+
   it("falls back deterministically with grounded public facts after 2 failed attempts", async () => {
     const badJson = "{not valid json";
     generateContent

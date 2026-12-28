@@ -78,6 +78,13 @@ export const CATEGORY_NEGATIVE_PROMPTS: Record<string, readonly string[]> = {
     "no consequences",
     "equal focus everywhere",
   ],
+  encounter: [
+    "posed adventuring party",
+    "heroic poses",
+    "exaggerated anger",
+    "characters facing the viewer",
+    "duplicated figures",
+  ],
   note: [
     "illegible glyph soup",
     "competing focal points",

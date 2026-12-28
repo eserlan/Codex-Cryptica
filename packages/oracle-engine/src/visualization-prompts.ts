@@ -306,7 +306,11 @@ export async function prepareEntityVisualizationPrompt(
     };
     const artDirection = resolveGuardedArtDirection(entity, context, options);
     const brief = resolveArtDirectionBrief({
-      category: entity.categoryId || entity.type || entityContext.entityType,
+      category:
+        entityContext.categoryId ||
+        entity.categoryId ||
+        entity.type ||
+        entityContext.entityType,
       theme: context?.uiStore?.activeThemeId,
       stature: options.stature,
       statureLabels: entityContext.labels.length

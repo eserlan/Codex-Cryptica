@@ -324,6 +324,84 @@ describe("buildEntityImageContext", () => {
     expect(ctx.omittedSecretTokens).not.toContain("Happened");
   });
 
+  it("gives an encounter saved as a note its cast, place, and GM stakes", async () => {
+    const linked = (
+      id: string,
+      type: string,
+      title: string,
+      content: string,
+    ) => ({
+      id,
+      type,
+      title,
+      labels: [],
+      aliases: [],
+      connections: [],
+      content,
+      status: "active" as const,
+    });
+    const vault = makeVault({
+      entities: {
+        "ent-load": {
+          ...linked(
+            "ent-load",
+            "note",
+            "One Load, Two Receipts",
+            "Two buyers arrive to collect the same load of oats. An optional, system-neutral social encounter. No outcome is predetermined.",
+          ),
+          lore: "The carter sold the oats twice.",
+          connections: [
+            { target: "ent-guild", type: "involves", strength: 1 },
+            { target: "ent-inn", type: "located_at", strength: 1 },
+            { target: "ent-carter", type: "involves", strength: 1 },
+          ],
+        },
+        "ent-guild": linked(
+          "ent-guild",
+          "faction",
+          "Oat Guild",
+          "Grain sellers.",
+        ),
+        "ent-inn": linked(
+          "ent-inn",
+          "location",
+          "Crooked Copper",
+          "A weather-darkened stone inn.",
+        ),
+        "ent-carter": linked(
+          "ent-carter",
+          "character",
+          "Brannoc",
+          `${"He hauls freight between towns. ".repeat(200)}\n\n## Appearance\nA half-orc with olive-grey skin and a rust-brown coat.`,
+        ),
+      },
+    });
+
+    const ctx = await buildEntityImageContext("ent-load", vault);
+
+    expect(ctx.categoryId).toBe("encounter");
+    expect(ctx.sourceIds).toEqual([
+      "ent-load",
+      "ent-carter",
+      "ent-inn",
+      "ent-guild",
+    ]);
+    expect(ctx.linkedContextText).toContain("olive-grey skin");
+    expect(ctx.linkedContextText).toContain("weather-darkened stone inn");
+    expect(ctx.gmBackgroundText).toContain("sold the oats twice");
+    expect(ctx.groundedFallbackSubject).toBe(
+      "Two buyers arrive to collect the same load of oats.",
+    );
+
+    const guest = await buildEntityImageContext("ent-load", {
+      ...vault,
+      isGuest: true,
+      defaultVisibility: "visible",
+    });
+    expect(guest.categoryId).toBe("encounter");
+    expect(guest.gmBackgroundText).toBeUndefined();
+  });
+
   it("marks empty or GM-only-content entities as hasUsableContext=false", async () => {
     const vault = makeVault({
       entities: {
