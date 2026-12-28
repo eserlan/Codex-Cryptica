@@ -86,32 +86,57 @@ export class AssetStorage {
       options?.quality !== undefined
         ? await this.imageProcessor.convertToWebP(blob, options.quality)
         : await this.imageProcessor.convertToWebP(blob);
-    await this.ioAdapter.writeOpfsFile(
-      ["images", filename],
-      webpBlob,
-      vaultHandle,
-      vaultHandle.name,
-    );
+    let mainWritten = false;
+    let thumbWritten = false;
+    try {
+      await this.ioAdapter.writeOpfsFile(
+        ["images", filename],
+        webpBlob,
+        vaultHandle,
+        vaultHandle.name,
+      );
+      mainWritten = true;
 
-    // Generate and save thumbnail
-    const thumbnailBlob = await this.imageProcessor.generateThumbnail(
-      blob,
-      200,
-    );
-    await this.ioAdapter.writeOpfsFile(
-      ["images", thumbFilename],
-      thumbnailBlob,
-      vaultHandle,
-      vaultHandle.name,
-    );
+      // Generate and save thumbnail
+      const thumbnailBlob = await this.imageProcessor.generateThumbnail(
+        blob,
+        200,
+      );
+      await this.ioAdapter.writeOpfsFile(
+        ["images", thumbFilename],
+        thumbnailBlob,
+        vaultHandle,
+        vaultHandle.name,
+      );
+      thumbWritten = true;
 
+      return await this.buildSavedImageResult(
+        filename,
+        thumbFilename,
+        webpBlob,
+        options?.includeMetadata,
+      );
+    } catch (error) {
+      await this.cleanupWrittenImages(
+        vaultHandle,
+        mainWritten ? filename : undefined,
+        thumbWritten ? thumbFilename : undefined,
+      );
+      throw error;
+    }
+  }
+
+  private async buildSavedImageResult(
+    filename: string,
+    thumbFilename: string,
+    webpBlob: Blob,
+    includeMetadata?: boolean,
+  ): Promise<SavedVaultImageResult> {
     const baseResult: SavedVaultImageResult = {
       image: `images/${filename}`,
       thumbnail: `images/${thumbFilename}`,
     };
-    if (!options?.includeMetadata) {
-      return baseResult;
-    }
+    if (!includeMetadata) return baseResult;
 
     const sha256 = await computeBlobSha256Hex(webpBlob);
     const dimensions = this.imageProcessor.getImageDimensions
@@ -126,6 +151,21 @@ export class AssetStorage {
         ? { width: dimensions.width, height: dimensions.height }
         : {}),
     };
+  }
+
+  private async cleanupWrittenImages(
+    vaultHandle: FileSystemDirectoryHandle,
+    mainFilename?: string,
+    thumbFilename?: string,
+  ): Promise<void> {
+    const deleteFile = this.ioAdapter.deleteFile;
+    if (!deleteFile) return;
+    for (const name of [thumbFilename, mainFilename]) {
+      if (!name) continue;
+      await deleteFile
+        .call(this.ioAdapter, ["images", name], vaultHandle, vaultHandle.name)
+        .catch(() => undefined);
+    }
   }
 
   async readLocal(

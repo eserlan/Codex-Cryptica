@@ -23,13 +23,16 @@ describe("NotificationToast info contrast", () => {
     // Without it, centring leaves the toast half the screen on a phone.
     expect(toast.className).toContain("w-max");
     const actionBtn = screen.getByRole("button", { name: "Undo" });
-    expect(actionBtn.className).toContain("border-current/40");
+    expect(actionBtn.className).toContain("border-current/75");
+    expect(actionBtn.className).toContain("focus-visible:ring-current");
     expect(actionBtn.className).not.toContain("uppercase");
     expect(actionBtn.className).toContain("min-h-11");
 
     const dismissBtn = screen.getByRole("button", {
       name: "Dismiss notification",
     });
+    expect(dismissBtn.className).toContain("border-current/75");
+    expect(dismissBtn.className).toContain("focus-visible:ring-current");
     expect(dismissBtn.className).toContain("min-h-11");
     expect(dismissBtn.className).toContain("min-w-11");
 

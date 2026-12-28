@@ -3,6 +3,10 @@ import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 
+export type AssetStoreSaveImageOptions = SaveImageOptions & {
+  vaultHandle?: FileSystemDirectoryHandle;
+};
+
 export interface AssetStoreDependencies {
   assetManager: AssetManager;
   getActiveVaultHandle: () => Promise<FileSystemDirectoryHandle | undefined>;
@@ -71,16 +75,18 @@ export class AssetStore {
     blob: Blob | File,
     entityId: string,
     originalName?: string,
-    options?: SaveImageOptions,
+    options?: AssetStoreSaveImageOptions,
   ) {
-    const handle = await this.deps.getActiveVaultHandle();
-    return options !== undefined
+    const { vaultHandle: explicitHandle, ...forwardOptions } = options ?? {};
+    const handle = explicitHandle ?? (await this.deps.getActiveVaultHandle());
+    const hasForwardOptions = Object.keys(forwardOptions).length > 0;
+    return hasForwardOptions
       ? this.deps.assetManager.saveImageToVault(
           handle,
           blob,
           entityId,
           originalName,
-          options,
+          forwardOptions,
         )
       : this.deps.assetManager.saveImageToVault(
           handle,

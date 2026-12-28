@@ -3,9 +3,18 @@ import {
   registerChatBridgeImageTransferHandler,
 } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
+import {
+  undoAddedEntityImage,
+  vaultEntityImageWriter,
+  type AddedEntityImageUndoInfo,
+} from "./chat-bridge-images";
 import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
-import type { CommitLabels, CommitNote } from "chat-bridge-engine";
+import type {
+  CommitEntityImage,
+  CommitLabels,
+  CommitNote,
+} from "chat-bridge-engine";
 import {
   aggregateLabels,
   ChatBridgeConnection,
@@ -50,7 +59,10 @@ import {
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import {
+  notificationStore,
+  type NotificationAction,
+} from "#lib/stores/ui/notification.svelte.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { basePath } from "#lib/utils/base-path.js";
@@ -77,6 +89,10 @@ export interface ChatBridgeStoreDependencies {
   write: CommitNote;
   writeLabels: CommitLabels;
   create: NonNullable<BridgeDependencies["createRecord"]>;
+  writeEntityImage: (
+    onAdded?: (undo: AddedEntityImageUndoInfo) => void,
+  ) => CommitEntityImage;
+  undoEntityImage: (undo: AddedEntityImageUndoInfo) => Promise<boolean>;
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
@@ -115,7 +131,7 @@ export interface ChatBridgeStoreDependencies {
     action?: { label: string; run: () => void },
   ) => void;
   /** Says that ChatGPT changed something. Dismissing one quietens the run. */
-  notifyEdit: (message: string) => void;
+  notifyEdit: (message: string, action?: NotificationAction) => void;
   /** Scoped Path B image transfer session store. */
   transfers?: TransferSessionStore;
   /** Current app origin used to build `?imageTransfer=<id>` handoff URLs. */
@@ -225,6 +241,16 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   writeLabels: vaultLabelWriter(vault, (id) =>
     entityEditingRegistry.isEditing(id),
   ),
+  writeEntityImage: (onAdded) =>
+    vaultEntityImageWriter(vault, (id) => entityEditingRegistry.isEditing(id), {
+      onAdded,
+    }),
+  undoEntityImage: (undo) =>
+    undoAddedEntityImage(
+      vault,
+      (id) => entityEditingRegistry.isEditing(id),
+      undo,
+    ),
   source: createVaultNoteSource(vault, () => discoveryPolicyStore.aiDisabled),
   createBridge: (deps) => new ChatBridgeConnection(deps),
   onVaultOpening: (listener) =>
@@ -244,7 +270,8 @@ const defaults = (): ChatBridgeStoreDependencies => ({
     featureFlags.isEnabled("chatBridge") && !discoveryPolicyStore.aiDisabled,
   notify: (message, type, action) =>
     notificationStore.notify(message, type, false, action),
-  notifyEdit: (message) => notificationStore.notifySeries("chatgpt", message),
+  notifyEdit: (message, action) =>
+    notificationStore.notifySeries("chatgpt", message, action),
   appOrigin: defaultAppUrl(),
   openTransferDialog: (transferId) =>
     modalUIStore.openImageTransfer(transferId),
@@ -398,6 +425,15 @@ export class ChatBridgeStore {
         this.adoptPendingTransfer(change),
       );
     }
+    const baseImageWriter = this.deps.writeEntityImage((undo) => {
+      this.deps.notifyEdit(
+        `ChatGPT added ${undo.role} image to ${undo.entityTitle}.`,
+        {
+          label: "Undo",
+          run: () => void this.deps.undoEntityImage(undo),
+        },
+      );
+    });
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
@@ -410,6 +446,20 @@ export class ChatBridgeStore {
             document.visibilityState === "visible",
       allowDirectImageTransfer: () => this.directImageTransfer,
       onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
+      commitEntityImage: {
+        prepareEntity: (entityId, current) =>
+          baseImageWriter.prepareEntity(
+            entityId,
+            () => this.deps.isAllowed() && current(),
+          ),
+        commitAdd: (snapshot, command, staged, current) =>
+          baseImageWriter.commitAdd(
+            snapshot,
+            command,
+            staged,
+            () => this.deps.isAllowed() && current(),
+          ),
+      },
       onTransferReady: (transfer) => this.handleTransferReady(transfer),
       verifyPreparedImage: this.deps.verifyPreparedImage
         ? (rawBytes, meta) =>

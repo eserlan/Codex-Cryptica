@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { computeImageRevision } from "schema";
 import { ChatBridgeConnection } from "../src/connection";
 import type { CommitNote } from "../src/edits";
+import { InMemoryTransferSessionStore } from "../src/image-transfers";
 import type {
   BridgeDependencies,
   BridgeSocket,
@@ -774,5 +776,104 @@ describe("ChatBridgeConnection", () => {
     );
     await receive({ type: "cancel_direct_transfer", transferId: cancelId });
     expect(transfers.get(cancelId, 1)?.state).toBe("cancelled");
+  });
+
+  it("allows request_image_transfer and add_entity_image between old and renewed share expiry", async () => {
+    const transfers = new InMemoryTransferSessionStore();
+    const snapshot = {
+      id: "voice",
+      type: "note",
+      title: "Title",
+      hidden: false,
+      createdAt: 100,
+      updatedAt: 200,
+    };
+    const expectedImageRevision = await computeImageRevision(snapshot);
+    const { bridge, pair, advanceTo, receive, sockets } = setup(
+      async () => json(session),
+      {
+        transfers,
+        commitNote: async () => "saved",
+        commitEntityImage: {
+          prepareEntity: async () => ({ ok: true, snapshot }),
+          commitAdd: async (_snap, cmd) => ({
+            outcome: "saved",
+            entityId: cmd.entityId,
+            imageId: "img_renewed_1",
+            imageRevision: "b".repeat(64),
+            isPrimary: false,
+            role: cmd.role,
+            visibility: "visible",
+            mimeType: "image/webp",
+            width: 64,
+            height: 64,
+            sourceSha256: "a".repeat(64),
+            sha256: "c".repeat(64),
+          }),
+        },
+      },
+    );
+
+    await pair();
+    // Initial share expires at 1000; relay renews to 10_000.
+    await receive({
+      type: "state",
+      client: "ChatGPT",
+      canWrite: true,
+      expiresAt: 10_000,
+    });
+    expect(bridge.state.grant?.expiresAt).toBe(10_000);
+
+    // Advance past the original expiry (1000) while still before renewed expiry (10_000).
+    advanceTo(2000);
+
+    await receive({
+      type: "read",
+      id: "req-transfer-after-renew",
+      name: "request_image_transfer",
+      value: JSON.stringify({
+        requestId: "r-tr-renew",
+        entityId: "voice",
+        intent: "add",
+      }),
+    });
+    const transferReply = JSON.parse(JSON.parse(sockets[0].sent.at(-1)!).text);
+    expect(transferReply).toMatchObject({
+      status: "saved",
+      transferState: "awaiting_upload",
+    });
+
+    const readyRecord = transfers.markReady(
+      transferReply.transferId,
+      {
+        mimeType: "image/png",
+        bytes: 8,
+        width: 64,
+        height: 64,
+        sourceSha256: "a".repeat(64),
+      },
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      2000,
+    );
+    expect(readyRecord?.state).toBe("ready");
+
+    await receive({
+      type: "read",
+      id: "req-add-after-renew",
+      name: "add_entity_image",
+      value: JSON.stringify({
+        entityId: "voice",
+        transferId: transferReply.transferId,
+        expectedImageRevision,
+        requestId: "r-add-renew",
+        role: "portrait",
+      }),
+    });
+    const addReply = JSON.parse(JSON.parse(sockets[0].sent.at(-1)!).text);
+    expect(addReply).toMatchObject({
+      outcome: "saved",
+      entityId: "voice",
+      imageId: "img_renewed_1",
+    });
   });
 });

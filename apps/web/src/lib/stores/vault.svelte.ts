@@ -15,6 +15,10 @@ import { canvasRegistry } from "./canvas-registry.svelte";
 import type { LocalEntity, BatchCreateInput } from "./vault/types";
 import type { Entity, GuestChatTranscript } from "schema";
 import type { BulkMutationResult } from "./vault/bulk-results";
+import type {
+  VaultScopedEntityCommitParams,
+  VaultScopedEntityCommitResult,
+} from "./vault/entity-persistence";
 import { getDB } from "../utils/idb";
 import type { VaultLifecycleManager } from "./vault/lifecycle";
 import type { EntityStore } from "./vault/entity-store.svelte";
@@ -24,7 +28,10 @@ import {
 } from "./vault/family-mutations";
 import type { FamilyConnectionType } from "@codex/family-engine";
 import type { SyncStore } from "./vault/sync-store.svelte";
-import type { AssetStore } from "./vault/asset-store.svelte";
+import type {
+  AssetStore,
+  AssetStoreSaveImageOptions,
+} from "./vault/asset-store.svelte";
 import type { FileStore } from "./vault/file-store.svelte";
 import type { ServiceRegistry } from "./vault/service-registry";
 import type { SearchStore } from "./vault/search-store.svelte";
@@ -33,7 +40,6 @@ import {
   SyncCoordinator,
   AssetManager,
   FileManager,
-  type SaveImageOptions,
 } from "@codex/vault-engine";
 
 import {
@@ -324,6 +330,11 @@ export class VaultStore {
   ): Promise<BulkMutationResult> {
     return this.entityStore.bulkUpdate(updates);
   }
+  commitEntityConditionally(
+    params: Omit<VaultScopedEntityCommitParams, "applyInMemory">,
+  ): Promise<VaultScopedEntityCommitResult> {
+    return this.entityStore.commitEntityConditionally(params);
+  }
   deleteEntity(id: string) {
     return this.entityStore.deleteEntity(id);
   }
@@ -439,7 +450,7 @@ export class VaultStore {
     blob: Blob | File,
     entityId: string,
     name?: string,
-    options?: SaveImageOptions,
+    options?: AssetStoreSaveImageOptions,
   ) {
     return options !== undefined
       ? this.assetStore.saveImageToVault(blob, entityId, name, options)

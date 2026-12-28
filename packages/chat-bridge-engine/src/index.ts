@@ -52,6 +52,15 @@ export {
   type LabelEditResult,
 } from "./label-edits";
 export {
+  canonicalAddImagePayload,
+  ImageMutations,
+  type CommitEntityImage,
+  type EntityImageMutationResult,
+  type EntityImageSnapshot,
+  type ImageMutationsDependencies,
+  type PrepareEntityImageResult,
+} from "./image-mutations";
+export {
   buildImageTransferHandoffUrl,
   createTransferId,
   formatStoredTransferRequestReply,

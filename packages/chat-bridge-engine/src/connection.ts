@@ -1,6 +1,7 @@
 import { Creations } from "./creations";
 import { addRevision, NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
+import { ImageMutations } from "./image-mutations";
 import {
   ImageTransfers,
   InMemoryTransferSessionStore,
@@ -72,6 +73,7 @@ interface Attempt {
   labelEdits?: NoteLabelEdits;
   creations?: Creations;
   imageTransfers?: ImageTransfers;
+  imageMutations?: ImageMutations;
   heartbeat?: Heartbeat;
   drops: number;
   retry: ReturnType<typeof setTimeout> | null;
@@ -345,6 +347,7 @@ export class ChatBridgeConnection {
       commitNote,
       commitLabels,
       createRecord,
+      commitEntityImage,
       source,
       appOrigin,
       onTransferRequested,
@@ -378,10 +381,25 @@ export class ChatBridgeConnection {
           store: attempt.transfersStore,
           source,
           grant: attempt.share.grant,
+          getGrant: () => attempt.share.grant,
           sessionKey: attempt.share.key,
           appOrigin,
           now: this.now,
           onTransferRequested,
+        }),
+    );
+    attempt.imageMutations = keep(
+      canWrite && !!commitEntityImage,
+      attempt.imageMutations,
+      () =>
+        new ImageMutations({
+          store: attempt.transfersStore,
+          source,
+          grant: attempt.share.grant,
+          getGrant: () => attempt.share.grant,
+          sessionKey: attempt.share.key,
+          commitEntityImage: commitEntityImage!,
+          now: this.now,
         }),
     );
     this.showClient(message.client ?? null, canWrite);
@@ -464,6 +482,9 @@ export class ChatBridgeConnection {
     if (name === "get_image_transfer_status") {
       return Promise.resolve(attempt.imageTransfers.status(value));
     }
+    if (name === "add_entity_image" && attempt.imageMutations) {
+      return attempt.imageMutations.apply(value, current);
+    }
     return undefined;
   }
   private showClient(client: string | null, canWrite: boolean): void {
@@ -503,11 +524,13 @@ export class ChatBridgeConnection {
     const command: BridgeCommand = { name, value };
     const edits = attempt.edits;
     const labelEdits = attempt.labelEdits;
+    const imageMutations = attempt.imageMutations;
     const current = () =>
       this.attempt === attempt &&
       attempt.socket === socket &&
       attempt.edits === edits &&
       attempt.labelEdits === labelEdits &&
+      attempt.imageMutations === imageMutations &&
       this.current.status === "paired" &&
       this.stillShared(attempt);
     let text = await this.dispatch(attempt, command, current);

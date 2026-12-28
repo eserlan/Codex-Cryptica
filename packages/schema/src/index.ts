@@ -54,6 +54,8 @@ export {
 } from "./chat-bridge-creation";
 export {
   ACCEPTED_IMAGE_TRANSFER_MIME_TYPES,
+  addEntityImageTool,
+  addImageWriteTools,
   IMAGE_TRANSFER_ERROR_CODES,
   IMAGE_TRANSFER_INTENTS,
   IMAGE_TRANSFER_ROLES,
@@ -64,6 +66,7 @@ export {
   MAX_IMAGE_TRANSFER_INPUT_BYTES,
   MAX_IMAGE_TRANSFER_PIXELS,
   MAX_IMAGE_TRANSFER_STORED_BYTES,
+  parseAddEntityImage,
   parseImageTransferCommand,
   parseImageTransferRequest,
   parseImageTransferRequestWithFile,
@@ -72,6 +75,10 @@ export {
   RELAY_TRANSFER_ID_RE,
   RELAY_TRANSFER_TOKEN_RE,
   type AcceptedImageTransferMimeType,
+  type AddEntityImageErrorCode,
+  type AddEntityImageInput,
+  type AddEntityImageOutput,
+  type AddEntityImageProvenanceInput,
   type ImageTransferCommand,
   type ImageTransferErrorCode,
   type ImageTransferIntent,
