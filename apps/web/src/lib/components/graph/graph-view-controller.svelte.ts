@@ -199,10 +199,13 @@ export class GraphViewController {
     browserPerformanceCapture.start();
 
     try {
+      const renderer = await this.deps.loadRenderer?.();
+      if (this.isDestroyed) return;
       const instance = (await initGraph({
         container,
         elements: untrack(() => this.deps.graph.elements),
         style: untrack(() => graphStyle),
+        renderer,
       })) as any;
 
       if (this.isDestroyed || !this.container) {

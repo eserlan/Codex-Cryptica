@@ -23,6 +23,8 @@ export interface GraphViewDependencies {
   layoutUIStore: typeof layoutUIStoreType;
   connectionModeStore: typeof connectionModeStoreType;
   modalUIStore: typeof modalUIStoreType;
+  /** Loads another way to draw the graph; nothing means Cytoscape's own. */
+  loadRenderer?: () => Promise<{ name: string } | undefined>;
 }
 
 /** Reactive state stays on the facade; collaborators receive the live host. */

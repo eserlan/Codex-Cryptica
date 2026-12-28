@@ -31,7 +31,7 @@ const logChunkError = (name: string, error: unknown) => {
   }
 };
 
-const defaultDependencies = {
+export const defaultDependencies = {
   GraphView: () => import("../../lib/components/GraphView.svelte"),
   FrontPage: () => import("../../lib/components/world/FrontPage.svelte"),
   EntityDetailPanel: () =>

@@ -21,6 +21,21 @@ describe("preloadGraphCore", () => {
   });
 });
 
+describe("initGraph renderer", () => {
+  const rendererOf = (cy: Core) =>
+    (cy as unknown as { options(): { renderer: object } }).options().renderer;
+
+  it("passes the chosen renderer on, and leaves the choice open by default", async () => {
+    const renderer = { name: "null", chosenHere: true };
+    const cy = await initGraph({ headless: true, renderer });
+    expect(rendererOf(cy)).toEqual(renderer);
+    cy.destroy();
+    const plain = await initGraph({ headless: true });
+    expect(rendererOf(plain)).not.toHaveProperty("chosenHere");
+    plain.destroy();
+  });
+});
+
 describe("initGraph adaptive zoom", () => {
   it("should calculate higher minZoom for small graphs", async () => {
     const cy = await initGraph({
