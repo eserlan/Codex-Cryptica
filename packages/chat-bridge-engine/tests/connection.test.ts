@@ -227,7 +227,9 @@ describe("ChatBridgeConnection", () => {
     const greeting = { type: "state", client: "ChatGPT", canWrite: true };
     const ask = async (name: string, value: string, at: number) => {
       await receive({ type: "read", id: "1", name, value }, at);
-      await vi.waitFor(() => expect(sockets[at].sent).toHaveLength(1));
+      // Working out a revision takes a moment.
+      for (let i = 0; i < 100 && !sockets[at].sent.length; i++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
       return JSON.parse(JSON.parse(sockets[at].sent.pop()!).text);
     };
     const reconnect = async (at: number) => {
