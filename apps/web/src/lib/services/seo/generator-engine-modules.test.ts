@@ -63,7 +63,7 @@ function adventureResponse(title: string) {
     ],
     npcs: [
       {
-        name: "Mara Venn",
+        name: "Agatha Whitcombe",
         role: "Courier",
         relation: "She carries the ledger.",
         goal: "Stay hidden",
@@ -581,7 +581,7 @@ describe("generator engine modules", () => {
     const item = (title: string) => ({
       title,
       text: `${title} before sunset.`,
-      involves: ["Mara Venn"],
+      involves: ["Agatha Whitcombe"],
     });
 
     /** The structure the model designs: clues for each conclusion at different places. */
@@ -684,11 +684,11 @@ describe("generator engine modules", () => {
               location("Iron Vault", { act: 4, connectsTo: [] }),
             ],
             npcs: [
-              npc("Mara Venn", "Copper Market", "Iko Brand"),
+              npc("Agatha Whitcombe", "Copper Market", "Iko Brand"),
               npc("Iko Brand", "Salt Stair", "Tamsin Rook"),
               npc("Tamsin Rook", "Bell Wharf", "Corvus Pike"),
               npc("Corvus Pike", "Iron Vault", "Sera Holt"),
-              npc("Sera Holt", "Copper Market", "Mara Venn"),
+              npc("Sera Holt", "Copper Market", "Agatha Whitcombe"),
             ],
           };
         }
@@ -704,9 +704,9 @@ describe("generator engine modules", () => {
             location("Bell Wharf", { act: 3, connectsTo: [] }),
           ],
           npcs: [
-            npc("Mara Venn", "Copper Market", "Iko Brand"),
+            npc("Agatha Whitcombe", "Copper Market", "Iko Brand"),
             npc("Iko Brand", "Salt Stair", "Tamsin Rook"),
-            npc("Tamsin Rook", "Bell Wharf", "Mara Venn"),
+            npc("Tamsin Rook", "Bell Wharf", "Agatha Whitcombe"),
           ],
         };
       }
@@ -738,7 +738,7 @@ describe("generator engine modules", () => {
             phase: "Act I",
             trigger: "Bell rings",
             consequence: "Gates close.",
-            involves: ["Mara Venn"],
+            involves: ["Agatha Whitcombe"],
           },
           {
             phase: "Act II",
@@ -758,7 +758,7 @@ describe("generator engine modules", () => {
                   phase: "Act IV",
                   trigger: "Signal flare",
                   consequence: "Showdown begins.",
-                  involves: ["Mara Venn"],
+                  involves: ["Agatha Whitcombe"],
                 },
               ]
             : []),
@@ -770,7 +770,7 @@ describe("generator engine modules", () => {
             situation: "Rivals converge at the threshold.",
             dynamicElements: "Flooding stairs.",
             stakes: "Control of the ledger.",
-            involves: ["Mara Venn", targetSite],
+            involves: ["Agatha Whitcombe", targetSite],
           },
           ...(isCampaign
             ? [
@@ -794,7 +794,7 @@ describe("generator engine modules", () => {
           {
             title: "Favour",
             text: "The magistrate owes you.",
-            involves: ["Mara Venn"],
+            involves: ["Agatha Whitcombe"],
           },
           {
             title: "Pardon",
@@ -818,7 +818,11 @@ describe("generator engine modules", () => {
           ...(isCampaign ? [item("Harbour Rebuilt")] : []),
         ],
         hooks: [
-          { title: "Plea", text: "Mara begs.", involves: ["Mara Venn"] },
+          {
+            title: "Plea",
+            text: "Agatha begs.",
+            involves: ["Agatha Whitcombe"],
+          },
           {
             title: "Bounty",
             text: "A reward is posted.",
