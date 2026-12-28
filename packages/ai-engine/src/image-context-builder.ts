@@ -229,11 +229,10 @@ function collectSecretNames(
  */
 function collectHeadingNames(
   heading: string,
-  block: string,
+  blockWords: ReadonlySet<string>,
   publicLower: string,
   tokens: Set<string>,
 ): void {
-  const words = new Set(block.split(/[^\p{L}\p{N}'-]+/u));
   for (const word of heading.split(/[^\p{L}\p{N}'-]+/u)) {
     const lower = word.toLowerCase();
     if (
@@ -241,7 +240,7 @@ function collectHeadingNames(
       word.length >= 4 &&
       !SECRET_STOPWORDS.has(lower) &&
       !HEADING_WORDS.has(lower) &&
-      !words.has(lower)
+      !blockWords.has(lower)
     ) {
       addCandidateToken(word, publicLower, tokens);
     }
@@ -260,13 +259,14 @@ function extractSecretTokens(
   const publicLower = publicText.toLowerCase();
   const tokens = new Set<string>();
   for (const block of secretBlocks) {
+    const blockWords = new Set(block.split(/[^\p{L}\p{N}'-]+/u));
     // Line by line, so a heading or list item never runs into the next one.
     for (const line of block.split(/\r?\n/)) {
       const plain = cleanMarkdownToPlain(line);
       if (!plain) continue;
       collectSecretPhrases(plain, publicLower, tokens);
       if (/^\s*#{1,6}\s/.test(line)) {
-        collectHeadingNames(plain, block, publicLower, tokens);
+        collectHeadingNames(plain, blockWords, publicLower, tokens);
       } else {
         collectSecretNames(plain, publicLower, tokens);
       }
