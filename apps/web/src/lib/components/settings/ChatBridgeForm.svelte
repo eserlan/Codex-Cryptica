@@ -32,7 +32,10 @@
   without further review in CC. What it reads goes through our Cloudflare relay
   to OpenAI. Local image uploads stay in your browser; if you later enable
   direct image transfers from ChatGPT, those images pass temporarily through our
-  Cloudflare relay in memory for up to 120 seconds.
+  Cloudflare relay in memory for up to 120 seconds. If you turn on outbound
+  image previews or exports, selected vault images also pass temporarily through
+  our Cloudflare relay in memory (for up to 120 seconds for exports) to the
+  connected client.
 </p>
 
 <form class="space-y-4" onsubmit={start}>

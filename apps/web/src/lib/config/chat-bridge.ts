@@ -17,6 +17,9 @@ export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
 /** Set on this device once the user explicitly opted into Cloudflare relay image fetches. */
 export const CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-direct-images";
+/** Set on this device once the user explicitly opted into outbound vault image previews and exports. */
+export const CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY =
+  "codex-chat-bridge-outbound-images";
 /** In the entry database, for the service worker, which cannot see a tab. */
 export const CHAT_BRIDGE_BACKGROUND_KEY = "chat-bridge-background";
 /** In the entry database, for the service worker, mirroring `codex_ai_disabled`. */

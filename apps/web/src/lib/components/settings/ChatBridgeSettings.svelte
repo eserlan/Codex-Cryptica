@@ -30,6 +30,8 @@
       | "setBackground"
       | "directImageTransfer"
       | "setDirectImageTransfer"
+      | "outboundImageExport"
+      | "setOutboundImageExport"
     >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
     policy?: { aiDisabled: boolean; aiDisabledSyncError?: string | null };
@@ -73,8 +75,10 @@
         {clipboard}
         background={bridge.background}
         directImageTransfer={bridge.directImageTransfer}
+        outboundImageExport={bridge.outboundImageExport}
         onBackgroundChange={(on) => void bridge.setBackground(on)}
         onDirectImageTransferChange={(on) => bridge.setDirectImageTransfer(on)}
+        onOutboundImageExportChange={(on) => bridge.setOutboundImageExport(on)}
         onDisconnect={() => bridge.disconnect()}
       />
     {:else}

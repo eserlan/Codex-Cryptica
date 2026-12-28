@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY as CHOICE,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY as DIRECT_IMAGE_CHOICE,
+  CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY as OUTBOUND_IMAGE_CHOICE,
   CHAT_BRIDGE_PASSWORD_KEY as PASSWORD,
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
@@ -91,6 +92,7 @@ function setup({
     resume: vi.fn(),
     reconnect: vi.fn(),
     revokeDirectImageTransfer: vi.fn(),
+    revokeOutboundImageExport: vi.fn(),
   };
   const store = new ChatBridgeStore({
     source: {
@@ -851,6 +853,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
           disconnect: vi.fn(),
           checkVault: vi.fn(),
           revokeDirectImageTransfer: vi.fn(),
+          revokeOutboundImageExport: vi.fn(),
         };
       },
       onVaultOpening: (listener) => {
@@ -950,6 +953,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         disconnect: vi.fn(),
         checkVault: vi.fn(),
         revokeDirectImageTransfer: vi.fn(),
+        revokeOutboundImageExport: vi.fn(),
       }),
       onVaultOpening: () => () => {},
       onWake: () => () => {},
@@ -1035,6 +1039,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
           disconnect: vi.fn(),
           checkVault: vi.fn(),
           revokeDirectImageTransfer: vi.fn(),
+          revokeOutboundImageExport: vi.fn(),
         };
       },
       onVaultOpening: () => () => {},
@@ -1170,5 +1175,128 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     });
     expect(restored.store.directImageTransfer).toBe(true);
     expect(restored.commits.isForeground?.()).toBe(false);
+  });
+
+  it("persists outbound image consent separately (default OFF), gates on aiDisabled, and revokes on toggle-off, vault switch, and disconnect", () => {
+    const deviceStorage = memory();
+    let allowed = true;
+    const all = setup({ deviceStorage });
+    const allowStore = (() => {
+      let open = (_id: string) => {};
+      let remember = (_s: SavedShare | null) => {};
+      let commits!: BridgeDependencies;
+      const bridge = {
+        state: OFF,
+        start: vi.fn(async () => {}),
+        disconnect: vi.fn(),
+        checkVault: vi.fn(),
+        resume: vi.fn(),
+        reconnect: vi.fn(),
+        revokeDirectImageTransfer: vi.fn(),
+        revokeOutboundImageExport: vi.fn(),
+      };
+      const store = new ChatBridgeStore({
+        source: {
+          activeVaultId: () => "a",
+          findNotes: async () => [],
+          connectionsOf: () => [],
+          readNote: async () => null,
+        },
+        createBridge: (deps) => {
+          commits = deps;
+          remember = deps.remember!;
+          return bridge;
+        },
+        onVaultOpening: (listener) => {
+          open = listener;
+          return () => {};
+        },
+        onWake: () => () => {},
+        onHide: () => () => {},
+        whenVaultReady: () => () => {},
+        background: all.background,
+        changes: { start: vi.fn() },
+        defaultVisibility: () => "hidden",
+        isAllowed: () => allowed,
+        notify: vi.fn(),
+        notifyEdit: vi.fn(),
+        openTransferDialog: vi.fn(),
+        closeTransferDialog: vi.fn(),
+        write: vi.fn(),
+        writeLabels: vi.fn(),
+        create: vi.fn(),
+        tabStorage: memory(),
+        deviceStorage,
+      });
+      return {
+        store,
+        bridge,
+        commits,
+        open: (id: string) => open(id),
+        remember,
+      };
+    })();
+
+    // Default OFF & independent of directImageTransfer
+    expect(all.store.outboundImageExport).toBe(false);
+    expect(allowStore.store.outboundImageExport).toBe(false);
+    expect(
+      (allowStore.commits.allowOutboundImageExport as () => boolean)(),
+    ).toBe(false);
+    expect(allowStore.commits.readEntityImageForExport).toBeTypeOf("function");
+    expect(allowStore.commits.encodePreviewImage).toBeTypeOf("function");
+
+    allowStore.store.setDirectImageTransfer(true);
+    expect(allowStore.store.outboundImageExport).toBe(false);
+    expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBeNull();
+
+    // Toggle ON persists to separate key and gates on isAllowed (!aiDisabled)
+    allowStore.store.setOutboundImageExport(true);
+    expect(allowStore.store.outboundImageExport).toBe(true);
+    expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBe("on");
+    expect(
+      (allowStore.commits.allowOutboundImageExport as () => boolean)(),
+    ).toBe(true);
+
+    allowed = false;
+    expect(
+      (allowStore.commits.allowOutboundImageExport as () => boolean)(),
+    ).toBe(false);
+    allowed = true;
+    expect(
+      (allowStore.commits.allowOutboundImageExport as () => boolean)(),
+    ).toBe(true);
+
+    // Toggle OFF revokes outbound export without touching directImageTransfer
+    allowStore.store.setOutboundImageExport(false);
+    expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBeNull();
+    expect(allowStore.store.directImageTransfer).toBe(true);
+    expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(allowStore.bridge.revokeDirectImageTransfer).not.toHaveBeenCalled();
+
+    // Vault switch revokes outbound export
+    allowStore.store.setOutboundImageExport(true);
+    void allowStore.store.start("pw");
+    allowStore.remember(share);
+    allowStore.open("b");
+    expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
+      2,
+    );
+
+    // Disconnect revokes outbound export
+    allowStore.store.disconnect();
+    expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
+      3,
+    );
+    expect(allowStore.bridge.disconnect).toHaveBeenCalledTimes(1);
+
+    // Restores persisted choice on reload
+    const restored = setup({
+      deviceStorage: memory({ [OUTBOUND_IMAGE_CHOICE]: "on" }),
+    });
+    expect(restored.store.outboundImageExport).toBe(true);
+    expect(restored.store.directImageTransfer).toBe(false);
   });
 });

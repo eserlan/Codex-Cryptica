@@ -43,6 +43,8 @@ function setup(
     setBackground: vi.fn(async () => {}),
     directImageTransfer: false,
     setDirectImageTransfer: vi.fn(),
+    outboundImageExport: false,
+    setOutboundImageExport: vi.fn(),
   };
   const writeText = vi.fn(async (_: string) => {});
   const props = {
@@ -67,6 +69,7 @@ describe("ChatBridgeSettings", () => {
     expect(
       screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
+    expect(screen.getByText(/outbound image previews or exports/)).toBeTruthy();
     const password = screen.getByLabelText(/Trial password/);
     expect(submit().disabled).toBe(true);
     await fireEvent.input(password, { target: { value: " secret " } });
@@ -168,6 +171,22 @@ describe("ChatBridgeSettings", () => {
     expect(screen.getByText(/Cloudflare relay.*120 seconds/)).toBeTruthy();
     await fireEvent.click(box);
     expect(bridge.setDirectImageTransfer).toHaveBeenCalledWith(true);
+  });
+
+  it("keeps outbound image previews and exports off by default with Cloudflare relay disclosure", async () => {
+    const { bridge } = setup(paired);
+    const box = screen.getByRole("checkbox", {
+      name: /Allow outbound image previews and exports/,
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(
+      screen.getByText(
+        /Cloudflare in-memory relay buffers.*120 seconds.*Local-only browsing stays on your device/,
+      ),
+    ).toBeTruthy();
+    await fireEvent.click(box);
+    expect(bridge.setOutboundImageExport).toHaveBeenCalledWith(true);
+    expect(bridge.setDirectImageTransfer).not.toHaveBeenCalled();
   });
 
   it("explains blocked notifications, and hides what a browser lacks", () => {

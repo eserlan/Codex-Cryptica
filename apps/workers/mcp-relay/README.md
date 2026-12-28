@@ -186,6 +186,38 @@ Unlinks the attachment without deleting vault files and clears primary cover fie
 4. Turn direct transfer off (verify `consent_required` and Path B fallback), switch vaults (verify pairing ends immediately), and confirm a read-only connector sees zero image write tools.
 5. Check the native gallery UI, confirm `wrangler tail --env staging` logs only `byteLengthBucket`, timing, status and, for a refused file link, `refused` and `host` (never entity names, full URLs, or bytes), record redacted observations on `#6597` / `#6590`, and disconnect the throwaway pairing.
 
+## Outbound image retrieval & file export spike (#6626)
+
+Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview` and `export_entity_image`, `readOnlyHint: true`, `openWorldHint: false`, `destructiveHint: false`) are exposed to both `vault:read` and `vault:read + vault:write` grants (15 tools total on read-write grants). Neither tool enters the background service worker's `/take` queue.
+
+### Security & privacy invariants
+
+- **Separate default-OFF consent**: **Allow outbound image previews and exports** (`codex-chat-bridge-outbound-images`) is off by default, independent of inbound **Allow direct image transfers from ChatGPT**, and gated on `!aiDisabled`. Disabling the toggle, triggering `aiDisabled`, switching vaults, or disconnecting immediately aborts in-flight browser reads/uploads and purges all `stagedExports` and `pendingExportUploads` buffers (`revoke_outbound_image_export`).
+- **Foreground-only & vault-local**: Offline or background tabs fail with `503` (`errorCode: "tab_offline"`). Browser reads resolve strictly from the active vault OPFS handle and reject external URLs (`https?:`, `data:`, `blob:`, `file:`), `..` traversal, absolute/empty/control-char paths, and SVG/GIF/BMP/TIFF/PDF payloads (`PNG`, `JPEG`, and `WebP` magic bytes only). `hiddenFromPlayers: true` is preserved on hidden entities, hidden attachments, and private artwork snapshot paths, with zero base64 or `content` keys in `type: "text"` blocks.
+- **Bounds & zero-persistence ephemeral DO buffers**:
+  - **Probe A (`get_entity_image_preview`)**: local canvas resize/compress to `<= 512 px` max edge and `<= 32 KiB` raw (`<= 44,000` base64 chars, JPEG or WebP only), returning `[text, image]`.
+  - **Probe B (`export_entity_image`, `mode: "resource"`)**: validates `<= 48 KiB` (`49,152` bytes) raw (`too_large_for_resource` above), uploads via `POST /outbound/:exportId` with `X-Browser-Secret` + single-use `X-Relay-Export-Upload-Token` + `X-Export-Sha256`, purges synchronously, and returns `[text, resource]`.
+  - **Probe C (`export_entity_image`, default `mode: "url"`)**: validates `<= 10 MiB` raw, stages in DO RAM (`max 2` active / `15 MiB` total / `120 s` TTL), and returns `[text, resource_link]` with single-use `GET /export/:exportId?token=<64-hex>`. `GET` validates `SHA-256(token)` via `timingSafeEqual`, deletes synchronously before returning (`404` on second `GET`, `403` on bad token with purge after 3 failed attempts, `405` on `HEAD`/non-`GET`), and sets `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Content-Disposition: attachment`.
+- **Redacted telemetry**: `wrangler tail --env staging` logs only `kind` (`outbound_preview` / `outbound_export`), `status`, `ms`, `byteLengthBucket`, and `mode` — never tokens, `downloadUrl`, `exportId`, entity/image IDs, filenames, or bytes.
+
+### Probes A / B / C staging runbook (disposable vault)
+
+1. **Prerequisites (`#6622` deploy blocker)**: Ensure `#6622` (`[env.staging.vars]` in `apps/workers/mcp-relay/wrangler.toml`) is resolved and deploy both `apps/web` staging (PR 2) and `apps/workers/mcp-relay` staging (PR 1 `#6630`). Open a disposable staging vault with `chatBridge` enabled, pair ChatGPT, record the negotiated MCP `protocolVersion`, and confirm `tools/list` exposes `get_entity_image_preview` and `export_entity_image`.
+2. **Consent & negative gates**: Before enabling the toggle, call `get_entity_image_preview` and confirm `403 consent_required`. Enable **Allow outbound image previews and exports** in **Settings → AI**, switch to another tab and verify `503 tab_offline`, then return the CC tab to the front.
+3. **Probe A (`get_entity_image_preview`)**: Call on a multi-detail vault image (e.g., numbered tavern floorplan) and a hidden/private attachment (`hiddenFromPlayers: true`). Verify ChatGPT visually inspects fine details accurately without base64 in `type: "text"`.
+4. **Probe B (`export_entity_image`, `mode: "resource"`)**: Test a synthetic `<= 48 KiB` PNG/WebP/JPEG (record whether ChatGPT renders or parses the embedded `resource` blob) and a `> 48 KiB` image (verify `too_large_for_resource`).
+5. **Probe C (`export_entity_image`, `mode: "url"`)**: Call on a full-resolution `<= 10 MiB` image. Record how ChatGPT handles `resource_link` + `downloadUrl`, whether it performs a clean single-use `GET /export/:exportId?token=...` or double-fetches (confirming a second `GET` returns `404`), and verify byte-exact SHA-256 download.
+6. **Revocation & log audit**: Toggle **Allow outbound image previews and exports** off (confirm immediate `consent_required` + buffer purge), switch vaults / disconnect, inspect `wrangler tail --env staging` for zero PII/token/byte leaks, record redacted results below and on `#6626`, and disconnect the throwaway pairing.
+
+### Redacted real-ChatGPT spike results (#6626)
+
+| Check / Probe                                       | Negotiated `protocolVersion` | Observed ChatGPT behaviour                             | Single-use `GET` / errors                    | Status  |
+| --------------------------------------------------- | ---------------------------- | ------------------------------------------------------ | -------------------------------------------- | ------- |
+| Probe A (`get_entity_image_preview`)                | _pending staging run_        | _visual inspection fidelity & `hiddenFromPlayers`_     | —                                            | Pending |
+| Probe B (`export_entity_image`, `mode: "resource"`) | _pending staging run_        | _`<= 48 KiB` resource rendering & `> 48 KiB` guard_    | —                                            | Pending |
+| Probe C (`export_entity_image`, `mode: "url"`)      | _pending staging run_        | _`resource_link` / `downloadUrl` handling_             | _clean single `GET` vs double-fetch (`404`)_ | Pending |
+| Revocation, `tab_offline` & `wrangler tail` audit   | —                            | _consent-off, tab sleep, vault switch, zero log leaks_ | —                                            | Pending |
+
 ## Pairing
 
 1. The browser gets a session from POST /pair (the CC app, form field `secret`)
