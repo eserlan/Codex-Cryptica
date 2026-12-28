@@ -406,7 +406,8 @@ const failure = (code, message) => ({ error: { code, message } });
 function accepted(result, name) {
   try {
     const parsed = JSON.parse(result);
-    if (name === "request_image_transfer" && parsed?.status === "ready") return true;
+    if (name === "request_image_transfer" && parsed?.status === "ready")
+      return true;
     return (
       ["saved", "stored"].includes(parsed?.status) ||
       ["saved", "stored", "no_change"].includes(parsed?.outcome)
