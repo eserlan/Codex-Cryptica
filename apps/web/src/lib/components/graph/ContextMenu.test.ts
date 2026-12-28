@@ -185,6 +185,25 @@ describe("ContextMenu", () => {
     );
   });
 
+  it.each([
+    [undefined, 1],
+    [false, 0],
+  ])(
+    "offers Set as Central Node only on the main graph (mainGraph: %s)",
+    async (mainGraph, count) => {
+      render(ContextMenu, { cy: createCy() as any, mainGraph });
+
+      await openNodeMenu();
+
+      expect(
+        screen.queryAllByRole("menuitem", { name: "Set as Central Node" }),
+      ).toHaveLength(count);
+      expect(
+        screen.getByRole("menuitem", { name: "Open in Zen Mode" }),
+      ).toBeTruthy();
+    },
+  );
+
   it("hides Mark Important for guest graph sessions", async () => {
     (vault as any).isGuest = true;
     render(ContextMenu, { cy: createCy() as any });

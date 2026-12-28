@@ -33,6 +33,8 @@
   X-Robots-Tag: noindex, nofollow
 /dice*
   X-Robots-Tag: noindex, nofollow
+/graph-lab*
+  X-Robots-Tag: noindex, nofollow
 /guest*
   X-Robots-Tag: noindex, nofollow
 /help*
