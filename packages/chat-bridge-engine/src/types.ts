@@ -148,6 +148,10 @@ export interface BridgeDependencies {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
+  /** Returns true when the Codex Cryptica tab is currently open in front. */
+  isForeground?: () => boolean;
+  /** Explicit user consent for temporary Cloudflare relay direct image fetches (default false). */
+  allowDirectImageTransfer?: boolean | (() => boolean);
   onChange?: (state: BridgeState) => void;
   /** Called with the share when it starts or is renewed, and with null when it
    *  ends. A renewed share keeps its key. */

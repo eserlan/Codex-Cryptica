@@ -254,6 +254,7 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
       transfers: store,
       appOrigin: app,
       commitNote: async () => "saved",
+      allowDirectImageTransfer: true,
       verifyPreparedImage: async (bytes, meta) =>
         verifyOverride ? verifyOverride(bytes, meta) : { ok: true },
       onTransferReady: (record) => readyEvents.push(record),
@@ -569,6 +570,90 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
     expect(mockFetches.length).toBe(fetchesBefore);
   });
 
+  it("refuses to fetch download_url when the tab is hidden or lacks direct-transfer consent", async () => {
+    const scenarios = [
+      {
+        name: "hidden tab",
+        isForeground: () => false,
+        allowDirectImageTransfer: true,
+        expectedCode: "tab_offline",
+      },
+      {
+        name: "consent disabled",
+        isForeground: () => true,
+        allowDirectImageTransfer: false,
+        expectedCode: "consent_required",
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const paired = await openPair();
+      const notes = {
+        "crooked-copper": {
+          id: "crooked-copper",
+          title: "The Crooked Copper",
+          type: "location",
+          aliases: [],
+          labels: [],
+          content: "A riverside tavern.",
+          lore: "",
+          hidden: false,
+        },
+      };
+      const bridge = new ChatBridgeConnection({
+        relayUrl: base,
+        source: makeNoteSource(notes),
+        transfers: new InMemoryTransferSessionStore(),
+        appOrigin: app,
+        commitNote: async () => "saved",
+        isForeground: scenario.isForeground,
+        allowDirectImageTransfer: scenario.allowDirectImageTransfer,
+        fetch: (url, init) =>
+          fetch(url, {
+            ...init,
+            headers: { ...init.headers, origin: app },
+          }),
+        createSocket: (_url, protocols) =>
+          new TabSocket("/connect", protocols, app),
+      });
+
+      bridge.resume({
+        key: paired.browserKey,
+        grant: { vaultId: "vault-1", expiresAt: paired.expiresAt },
+        pairingCode: paired.pairingCode,
+        codeExpiresAt: paired.codeExpiresAt,
+      });
+      await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
+      const bearer = await signIn(paired.pairingCode);
+      await expect.poll(() => bridge.state.status).toBe("paired");
+
+      try {
+        const fetchesBefore = mockFetches.length;
+        const reply = await callMcp(bearer, "tools/call", {
+          name: "request_image_transfer",
+          arguments: {
+            requestId: `gate-${scenario.expectedCode}`,
+            entityId: "crooked-copper",
+            intent: "add",
+            file: {
+              download_url: `${mockOrigin}/valid.png?secret=${scenario.expectedCode}`,
+              file_id: `f_${scenario.expectedCode}`,
+            },
+          },
+        });
+        expect(reply.result.isError).toBe(true);
+        expect(JSON.parse(reply.result.content[0].text)).toMatchObject({
+          status: "unavailable",
+          transferState: "failed",
+          errorCode: scenario.expectedCode,
+        });
+        expect(mockFetches.length).toBe(fetchesBefore);
+      } finally {
+        bridge.disconnect();
+      }
+    }
+  });
+
   it("ignores IMAGE_FETCH_TEST_ORIGIN on HTTPS ORIGIN, honours OPENAI_EXTRA_FILE_HOSTS safely, and enforces fetch timeouts", async () => {
     // IMAGE_FETCH_TEST_ORIGIN is ignored whenever env.ORIGIN is https://...
     const prodEnv = {
@@ -693,7 +778,13 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
           if (msg.type === "read" && msg.name === "awake") {
             relay.webSocketMessage(
               tab,
-              JSON.stringify({ id: msg.id, refused: true }),
+              JSON.stringify({
+                id: msg.id,
+                text: JSON.stringify({
+                  visible: true,
+                  directTransferConsented: true,
+                }),
+              }),
             );
           } else if (
             msg.type === "read" &&
@@ -740,6 +831,40 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
       expect(retryGoodTokenStatus).toBe(404);
       expect(relay.stagedTransfers.size).toBe(0);
       expect(relay.stagedTransferBytes).toBe(0);
+
+      // 1b. Concurrent pullTransfer calls: one succeeds (200), the second returns 404 (never 500)
+      let concurrentStatuses = [];
+      onIngest = (msg, payload) => {
+        void (async () => {
+          const [pullA, pullB] = await Promise.all([
+            relay.pullTransfer(
+              payload.transferId,
+              "b-secret",
+              payload.relayTransferToken,
+            ),
+            relay.pullTransfer(
+              payload.transferId,
+              "b-secret",
+              payload.relayTransferToken,
+            ),
+          ]);
+          concurrentStatuses = [pullA.status, pullB.status].sort();
+          relay.webSocketMessage(
+            tab,
+            JSON.stringify({ id: msg.id, text: '{"status":"failed"}' }),
+          );
+        })();
+      };
+      await relay.directTransfer({
+        client: "client-1",
+        command: {
+          requestId: "r-concurrent",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        downloadUrl: `${mockOrigin}/valid.png`,
+      });
+      expect(concurrentStatuses).toEqual([200, 404]);
 
       // 2. Socket disconnect mid-pull wipes buffer & returns 503
       onIngest = () => {

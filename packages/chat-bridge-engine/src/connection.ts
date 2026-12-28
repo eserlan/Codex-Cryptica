@@ -101,6 +101,8 @@ export class ChatBridgeConnection {
     BridgeDependencies["createSocket"]
   >;
   private readonly now: () => number;
+  private readonly isForeground: () => boolean;
+  private readonly allowDirectImageTransfer?: boolean | (() => boolean);
 
   constructor(private readonly deps: BridgeDependencies) {
     this.send = deps.fetch ?? ((url, init) => fetch(url, init));
@@ -109,6 +111,18 @@ export class ChatBridgeConnection {
       ((url, protocols) =>
         new WebSocket(url, protocols) as unknown as BridgeSocket);
     this.now = deps.now ?? (() => Date.now());
+    this.isForeground =
+      deps.isForeground ??
+      (() =>
+        typeof document === "undefined" ||
+        document.visibilityState === "visible");
+    this.allowDirectImageTransfer = deps.allowDirectImageTransfer;
+  }
+
+  private isDirectImageTransferAllowed(): boolean {
+    return typeof this.allowDirectImageTransfer === "function"
+      ? this.allowDirectImageTransfer()
+      : Boolean(this.allowDirectImageTransfer);
   }
 
   get state(): BridgeState {
@@ -356,6 +370,17 @@ export class ChatBridgeConnection {
       return attempt.imageTransfers.request(value, current);
     }
     if (name === "ingest_image_transfer" && attempt.canWrite) {
+      if (!this.isDirectImageTransferAllowed()) {
+        return Promise.resolve(
+          JSON.stringify({
+            status: "unavailable",
+            transferState: "failed",
+            errorCode: "consent_required",
+            message:
+              "Direct ChatGPT image transfer is turned off in Codex Cryptica. Enable it in Settings -> AI, or use browser-local handoff without file.",
+          }),
+        );
+      }
       return attempt.imageTransfers.ingestFromRelay(value, current, {
         relayUrl: this.deps.relayUrl,
         fetch: this.send,
@@ -383,6 +408,25 @@ export class ChatBridgeConnection {
     socket: BridgeSocket,
     { id, name = "", value = "" }: RelayMessage,
   ): Promise<void> {
+    if (name === "awake" && value === "direct_image") {
+      if (
+        this.attempt !== attempt ||
+        !this.stillShared(attempt) ||
+        attempt.socket !== socket
+      ) {
+        return;
+      }
+      socket.send(
+        JSON.stringify({
+          id,
+          text: JSON.stringify({
+            visible: this.isForeground(),
+            directTransferConsented: this.isDirectImageTransferAllowed(),
+          }),
+        }),
+      );
+      return;
+    }
     const command: BridgeCommand = { name, value };
     const edits = attempt.edits;
     const labelEdits = attempt.labelEdits;

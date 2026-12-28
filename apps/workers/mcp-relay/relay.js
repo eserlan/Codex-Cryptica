@@ -34,8 +34,33 @@ const READS = new Set([
 ]);
 // No tab knows this name, so an awake one refuses it and changes nothing.
 const PROBE = { name: "awake", value: "" };
+// Direct image transfers require an affirmative visible-tab + consent probe reply.
+const DIRECT_IMAGE_PROBE = { name: "awake", value: "direct_image" };
 const TAB_OFFLINE_MESSAGE =
   "Codex Cryptica is not open in front, so the image could not be transferred directly. No bytes were stored. Ask the user to open Codex Cryptica and retry, or call request_image_transfer without file for a manual handoff.";
+const CONSENT_REQUIRED_MESSAGE =
+  "Direct ChatGPT image transfer is turned off in Codex Cryptica. Ask the user to enable Allow direct image transfers from ChatGPT in Settings -> AI (transfers temporarily pass through the Cloudflare relay in memory for up to 120 seconds), or call request_image_transfer without file for a browser-local handoff.";
+
+function parseDirectProbeAck(message) {
+  if (typeof message?.text !== "string") {
+    return { ok: false, status: 503, errorCode: "tab_offline" };
+  }
+  try {
+    const parsed = JSON.parse(message.text);
+    if (!parsed || typeof parsed !== "object") {
+      return { ok: false, status: 503, errorCode: "tab_offline" };
+    }
+    if (parsed.visible !== true) {
+      return { ok: false, status: 503, errorCode: "tab_offline" };
+    }
+    if (parsed.directTransferConsented !== true) {
+      return { ok: false, status: 403, errorCode: "consent_required" };
+    }
+    return { ok: true, status: 200 };
+  } catch {
+    return { ok: false, status: 503, errorCode: "tab_offline" };
+  }
+}
 const CREDENTIAL =
   /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.([0-9a-f]{64})$/;
 
@@ -522,6 +547,11 @@ export class Relay {
     );
     if (denied) return empty(denied);
 
+    // Re-check after async credential awaits so concurrent pulls fail closed with 404.
+    if (this.stagedTransfers.get(transferId) !== entry || !entry.bytes) {
+      return empty(404);
+    }
+
     // Delete buffer synchronously before returning bytes (single-use guarantee).
     const bytes = entry.bytes;
     this.purgeTransfer(transferId);
@@ -541,27 +571,30 @@ export class Relay {
     return new Promise((resolve) => {
       const id = crypto.randomUUID();
       let settled = false;
-      const finish = (ok, status = 503) => {
+      const finish = (ok, status = 503, errorCode = "tab_offline") => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         this.pending.delete(id);
-        resolve({ ok, status });
+        resolve({ ok, status, errorCode });
       };
       const timer = setTimeout(() => finish(false, 503), PROBE_MS);
       const item = {
         id,
         client,
-        command: PROBE,
+        command: DIRECT_IMAGE_PROBE,
         ws,
         sent: false,
         isDirectProbe: true,
         done: (status) => finish(false, status),
-        onProbeAck: () => finish(true, 200),
+        onProbeAck: (message) => {
+          const ack = parseDirectProbeAck(message);
+          finish(ack.ok, ack.status, ack.errorCode);
+        },
       };
       this.pending.set(id, item);
       try {
-        ws.send(JSON.stringify({ type: "read", id, ...PROBE }));
+        ws.send(JSON.stringify({ type: "read", id, ...DIRECT_IMAGE_PROBE }));
       } catch {
         finish(false, 503);
       }
@@ -660,12 +693,16 @@ export class Relay {
   async probeAndFetchDirectImage(initialWs, client, downloadUrl, failJson) {
     const probe = await this.probeSocket(initialWs, client);
     if (!probe.ok) {
-      return probe.status === 410
-        ? { ok: false, status: 410, hadPage: true }
-        : {
-            ok: false,
-            response: failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, true),
-          };
+      if (probe.status === 410) {
+        return { ok: false, status: 410, hadPage: true };
+      }
+      return {
+        ok: false,
+        response:
+          probe.errorCode === "consent_required"
+            ? failJson(403, "consent_required", CONSENT_REQUIRED_MESSAGE, true)
+            : failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, true),
+      };
     }
     if (!(await this.live())) return { ok: false, status: 410, hadPage: true };
     if (!this.socket()) {
@@ -817,7 +854,7 @@ export class Relay {
   }
 
   handlePendingReply(item, message) {
-    if (item.isDirectProbe) return item.onProbeAck();
+    if (item.isDirectProbe) return item.onProbeAck(message);
     if (!item.sent && !READS.has(item.command.name))
       return this.sendWrite(item);
     if (typeof message.text === "string") item.done(200, message.text);

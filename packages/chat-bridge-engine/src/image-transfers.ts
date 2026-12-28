@@ -1185,7 +1185,11 @@ export class ImageTransfers {
         ),
       );
     }
-    if (persisted.record.state === "ready" && persisted.record.asset) {
+    if (
+      (persisted.record.state === "ready" ||
+        persisted.record.state === "consumed") &&
+      persisted.record.asset
+    ) {
       const reply = formatReadyTransferReply(persisted.record);
       return this.recordReadyReceipt(
         requestId,

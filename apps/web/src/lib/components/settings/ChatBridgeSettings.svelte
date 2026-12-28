@@ -28,6 +28,8 @@
       | "forgetPassword"
       | "background"
       | "setBackground"
+      | "directImageTransfer"
+      | "setDirectImageTransfer"
     >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
     policy?: { aiDisabled: boolean };
@@ -64,7 +66,9 @@
         vaultName={vault.vaultName}
         {clipboard}
         background={bridge.background}
+        directImageTransfer={bridge.directImageTransfer}
         onBackgroundChange={(on) => void bridge.setBackground(on)}
+        onDirectImageTransferChange={(on) => bridge.setDirectImageTransfer(on)}
         onDisconnect={() => bridge.disconnect()}
       />
     {:else}

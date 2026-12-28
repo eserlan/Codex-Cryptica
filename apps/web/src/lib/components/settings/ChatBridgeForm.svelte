@@ -29,7 +29,10 @@
   <strong>{vaultName}</strong>, including drafts, entries hidden from players
   and GM-only lore. If you grant write access, ChatGPT can immediately create
   entries and relationships and rename or edit existing entries and GM-only lore
-  without further review in CC. What it reads goes through our relay to OpenAI.
+  without further review in CC. What it reads goes through our Cloudflare relay
+  to OpenAI. Local image uploads stay in your browser; if you later enable
+  direct image transfers from ChatGPT, those images pass temporarily through our
+  Cloudflare relay in memory for up to 120 seconds.
 </p>
 
 <form class="space-y-4" onsubmit={start}>

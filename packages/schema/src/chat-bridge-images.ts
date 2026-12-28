@@ -56,7 +56,7 @@ export const RELAY_TRANSFER_TOKEN_RE = /^[0-9a-f]{64}$/;
 export const requestImageTransferTool = {
   name: "request_image_transfer",
   description:
-    "Transfer or request a PNG, JPEG, or WebP image for an entity in Codex Cryptica without base64 in chat. When the user attached or generated an image in chat, pass it in `file` for direct transfer (requires the Codex Cryptica tab open in front); otherwise omit `file` to open a 10-minute local handoff session and poll get_image_transfer_status.",
+    "Transfer or request a PNG, JPEG, or WebP image for an entity in Codex Cryptica without base64 in chat. When the user attached or generated an image in chat, pass it in `file` for direct transfer: this requires explicit user consent in Codex Cryptica (Settings -> AI) and the Codex Cryptica tab open in front, and temporarily fetches and holds the bytes in Codex Cryptica's Cloudflare relay memory for up to 120 seconds for a single-use pull. Otherwise omit `file` to open a 10-minute browser-local handoff session where bytes never leave the browser, and poll get_image_transfer_status.",
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,

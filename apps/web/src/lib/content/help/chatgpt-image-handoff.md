@@ -1,14 +1,17 @@
 ---
 id: chatgpt-image-handoff
 title: ChatGPT Image Handoff
-description: Upload a local PNG, JPEG, or WebP image for your paired ChatGPT session without sending raw image bytes through ChatGPT or the relay.
+description: Upload a local PNG, JPEG, or WebP image for your paired ChatGPT session in your browser, or opt in to temporary Cloudflare relay transfer for images shared in ChatGPT.
 icon: icon-[lucide--image-up]
 tags: [chatgpt, image, handoff, upload, mcp, privacy, webp]
 ---
 
 # ChatGPT Image Handoff
 
-When you pair Codex Cryptica with ChatGPT, ChatGPT can ask you to provide a local image for a specific vault entry (such as a portrait, map, or illustration). Your raw image bytes stay strictly inside your browser and are never sent through ChatGPT or the relay.
+When you pair Codex Cryptica with ChatGPT, ChatGPT can transfer or request an image for a specific vault entry (such as a portrait, map, or illustration):
+
+- **Local Image Handoff (browser-only)**: When you choose a file in Codex Cryptica, raw image bytes stay strictly inside your browser and are never sent through ChatGPT or the relay.
+- **Direct ChatGPT Image Transfer (opt-in)**: Turned off by default. If you explicitly turn on **Allow direct image transfers from ChatGPT** in **Settings → AI** while paired and keep Codex Cryptica open in front, Codex Cryptica's **Cloudflare** relay worker fetches images you attached or generated in ChatGPT from OpenAI's signed file URL and holds the bytes temporarily in memory for up to **120 seconds** until your open browser tab pulls them once (or the connection closes), then immediately wipes the relay buffer.
 
 ## Prerequisites
 

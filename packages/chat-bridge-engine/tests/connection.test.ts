@@ -606,4 +606,81 @@ describe("ChatBridgeConnection", () => {
     await expect(bridge.start("p")).rejects.toThrow("Open a vault");
     expect(posts).toEqual([]);
   });
+
+  it("reports foreground visibility and direct image consent on direct_image probes and refuses unconsented ingest", async () => {
+    let visible = false;
+    let consented = false;
+    const fetchSpy = vi.fn();
+    const { bridge, receive, sockets } = setup(async () => json(session), {
+      isForeground: () => visible,
+      allowDirectImageTransfer: () => consented,
+    });
+    await bridge.start("password");
+    await receive({ type: "state", client: null });
+    await receive({
+      type: "state",
+      client: "ChatGPT",
+      canWrite: true,
+    });
+
+    await receive({
+      type: "read",
+      id: "probe-1",
+      name: "awake",
+      value: "direct_image",
+    });
+    visible = true;
+    await receive({
+      type: "read",
+      id: "probe-2",
+      name: "awake",
+      value: "direct_image",
+    });
+    consented = true;
+    await receive({
+      type: "read",
+      id: "probe-3",
+      name: "awake",
+      value: "direct_image",
+    });
+
+    consented = false;
+    await receive({
+      type: "read",
+      id: "ingest-denied",
+      name: "ingest_image_transfer",
+      value: JSON.stringify({
+        requestId: "r-denied",
+        entityId: "voice",
+        intent: "add",
+        transferId: "tr_" + "a".repeat(32),
+        relayTransferToken: "b".repeat(64),
+        byteLength: 100,
+        mimeType: "image/png",
+      }),
+    });
+
+    expect(sockets[0].sent.map((d) => JSON.parse(d))).toEqual([
+      {
+        id: "probe-1",
+        text: JSON.stringify({
+          visible: false,
+          directTransferConsented: false,
+        }),
+      },
+      {
+        id: "probe-2",
+        text: JSON.stringify({ visible: true, directTransferConsented: false }),
+      },
+      {
+        id: "probe-3",
+        text: JSON.stringify({ visible: true, directTransferConsented: true }),
+      },
+      {
+        id: "ingest-denied",
+        text: expect.stringContaining('"consent_required"'),
+      },
+    ]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

@@ -14,6 +14,9 @@ export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
 export const CHAT_BRIDGE_PASSWORD_KEY = "codex-chat-bridge-password";
 /** Set on this device once the user turned background answers on. */
 export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
+/** Set on this device once the user explicitly opted into Cloudflare relay image fetches. */
+export const CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY =
+  "codex-chat-bridge-direct-images";
 /** In the entry database, for the service worker, which cannot see a tab. */
 export const CHAT_BRIDGE_BACKGROUND_KEY = "chat-bridge-background";
 /** In the entry database, per vault: changes that wait for the page. */

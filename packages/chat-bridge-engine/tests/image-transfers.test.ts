@@ -905,4 +905,113 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
       ),
     ).not.toBeNull();
   });
+
+  it("replays a consumed direct transfer after readyReceipts eviction without creating a duplicate transfer", async () => {
+    const store = new InMemoryTransferSessionStore();
+    const png = makePng(200, 150);
+    const clock = 100_000;
+    let fetchCount = 0;
+    const readyEvents: string[] = [];
+
+    const manager = new ImageTransfers({
+      store,
+      source: makeNoteSource("vault-1"),
+      grant: { vaultId: "vault-1", expiresAt: clock + 9_999_999 },
+      sessionKey: "s-direct-replay",
+      now: () => clock,
+    });
+
+    const ingest = async (index: number) => {
+      const hex = index.toString(16).padStart(4, "0");
+      return JSON.parse(
+        await manager.ingestFromRelay(
+          JSON.stringify({
+            requestId: `direct-req-${index}`,
+            entityId: "crooked-copper",
+            intent: "add",
+            transferId: `tr_${hex}${"0".repeat(28)}`,
+            relayTransferToken: "a".repeat(64),
+            byteLength: png.byteLength,
+            mimeType: "image/png",
+          }),
+          () => true,
+          {
+            relayUrl: "https://relay.example",
+            fetch: async () => {
+              fetchCount++;
+              return new Response(png, { status: 200 });
+            },
+            onTransferReady: (record) => readyEvents.push(record.transferId),
+          },
+        ),
+      );
+    };
+
+    // 1. Ingest and consume request 0
+    const first = await ingest(0);
+    expect(first.status).toBe("ready");
+    expect(
+      store.consume(
+        first.transferId,
+        {
+          sessionKey: "s-direct-replay",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+        },
+        clock,
+      ).ok,
+    ).toBe(true);
+
+    // 2. Ingest & consume 35 more distinct requests to evict direct-req-0 from the 32-entry readyReceipts cache
+    for (let i = 1; i <= 35; i++) {
+      const next = await ingest(i);
+      expect(next.status).toBe("ready");
+      expect(
+        store.consume(
+          next.transferId,
+          {
+            sessionKey: "s-direct-replay",
+            vaultId: "vault-1",
+            entityId: "crooked-copper",
+          },
+          clock,
+        ).ok,
+      ).toBe(true);
+    }
+
+    const fetchesBeforeReplay = fetchCount;
+    const readyBeforeReplay = readyEvents.length;
+
+    // 3. Replaying direct-req-0 after cache eviction & consumption returns the original ready receipt
+    const replay = await ingest(0);
+    expect(replay).toEqual(first);
+    expect(fetchCount).toBe(fetchesBeforeReplay);
+    expect(readyEvents).toHaveLength(readyBeforeReplay);
+
+    // 4. Mismatched args with the same requestId still return conflict
+    const conflict = JSON.parse(
+      await manager.ingestFromRelay(
+        JSON.stringify({
+          requestId: "direct-req-0",
+          entityId: "crooked-copper",
+          intent: "replace",
+          targetImageId: "img_1",
+          transferId: `tr_9999${"0".repeat(28)}`,
+          relayTransferToken: "b".repeat(64),
+          byteLength: png.byteLength,
+          mimeType: "image/png",
+        }),
+        () => true,
+        {
+          relayUrl: "https://relay.example",
+          fetch: async () => {
+            fetchCount++;
+            return new Response(png, { status: 200 });
+          },
+        },
+      ),
+    );
+    expect(conflict.status).toBe("conflict");
+    expect(fetchCount).toBe(fetchesBeforeReplay);
+  });
 });

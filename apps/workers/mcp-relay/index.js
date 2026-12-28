@@ -187,6 +187,7 @@ async function authorize(r, env) {
       "<strong>" +
         escapeHtml(name) +
         "</strong> wants to read this vault, create entries and relationships, and rename entries and change their text and GM lore immediately without individual review." +
+        " If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds." +
         " This lasts until you disconnect it in Codex Cryptica or open another vault there, or until it goes unused for 30 days." +
         " Continue only if you started this from your own ChatGPT.",
       "Pairing code",
