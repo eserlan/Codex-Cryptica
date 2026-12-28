@@ -367,6 +367,55 @@ describe("Vault Entities Operations", () => {
       expect(deletedEntity).toBe(e1);
       expect(deleteOpfsEntry).toHaveBeenCalledTimes(2);
     });
+
+    it("deletes unique entity.images files and preserves media shared with other entities (#6598)", async () => {
+      const e1 = {
+        id: "e1",
+        status: "active",
+        connections: [],
+        image: "images/unique_cover.webp",
+        images: [
+          {
+            id: "img_1",
+            image: "images/unique_cover.webp",
+            thumbnail: "images/unique_cover_thumb.webp",
+          },
+          {
+            id: "img_2",
+            image: "images/shared_map.webp",
+          },
+        ],
+      } as any;
+      const e2 = {
+        id: "e2",
+        status: "active",
+        connections: [],
+        images: [{ id: "img_other", image: "images/shared_map.webp" }],
+      } as any;
+
+      await deleteEntity(mockVaultDir, { e1, e2 }, "e1");
+
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["e1.md"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "unique_cover.webp"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "unique_cover_thumb.webp"],
+        "test-vault",
+      );
+      expect(deleteOpfsEntry).not.toHaveBeenCalledWith(
+        mockVaultDir,
+        ["images", "shared_map.webp"],
+        "test-vault",
+      );
+    });
   });
 
   describe("applyBatchDelete", () => {

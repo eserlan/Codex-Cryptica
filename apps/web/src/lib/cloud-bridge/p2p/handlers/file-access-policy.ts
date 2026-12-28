@@ -9,6 +9,11 @@ export interface FileAccessPolicyEntity {
   tags?: readonly string[];
   image?: string;
   thumbnail?: string;
+  images?: ReadonlyArray<{
+    image?: string;
+    thumbnail?: string;
+    visibility?: "visible" | "hidden";
+  }>;
   soundBite?: { audioFile?: string };
 }
 
@@ -139,6 +144,22 @@ function addDerivedEntityThumbnail(
   }
 }
 
+function collectEntityImageAttachments(
+  allowlist: Set<string>,
+  images: FileAccessPolicyEntity["images"],
+): void {
+  if (!Array.isArray(images)) return;
+  for (const attachment of images) {
+    if (!attachment || attachment.visibility === "hidden") continue;
+    if (isPrivateArtworkSnapshotPath(attachment.image)) continue;
+    addAllowlistedAsset(allowlist, attachment.image);
+    addDerivedEntityThumbnail(allowlist, attachment.image);
+    if (!isPrivateArtworkSnapshotPath(attachment.thumbnail)) {
+      addAllowlistedAsset(allowlist, attachment.thumbnail);
+    }
+  }
+}
+
 function collectEntityAssets(
   allowlist: Set<string>,
   entities: Record<string, FileAccessPolicyEntity>,
@@ -149,6 +170,7 @@ function collectEntityAssets(
     addAllowlistedAsset(allowlist, entity.image);
     addDerivedEntityThumbnail(allowlist, entity.image);
     addAllowlistedAsset(allowlist, entity.thumbnail);
+    collectEntityImageAttachments(allowlist, entity.images);
     addAllowlistedAsset(allowlist, entity.soundBite?.audioFile);
   }
 }

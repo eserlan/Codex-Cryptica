@@ -1,5 +1,9 @@
 import { isPrivateArtworkSnapshotPath } from "./adventure-artwork";
 import type { Entity } from "./entity";
+import {
+  sanitizePlayerSafeEntityImages,
+  type EntityImageAttachment,
+} from "./entity-image";
 
 export type VisibilitySettings = {
   sharedMode: boolean;
@@ -586,6 +590,12 @@ export function sanitizePlayerSafeEntity(
   if (isPrivateArtworkSnapshotPath(sanitized.thumbnail)) {
     delete sanitized.thumbnail;
   }
+  const safeImages = sanitizePlayerSafeEntityImages(sanitized.images);
+  if (safeImages === undefined) {
+    delete sanitized.images;
+  } else {
+    sanitized.images = safeImages;
+  }
   delete (sanitized as { _path?: unknown })._path;
 
   const isTargetExcluded =
@@ -620,4 +630,20 @@ export function sanitizePlayerSafeEntity(
     );
   }
   return sanitized;
+}
+
+/**
+ * Effective player visibility for a single image attachment: both the parent
+ * entity and the individual attachment must be player-visible and non-private.
+ */
+export function isImageVisibleToPlayers(
+  entity: Parameters<typeof isPlayerSafeEntity>[0],
+  attachment: Pick<EntityImageAttachment, "visibility" | "image">,
+  defaultVisibility: VisibilitySettings["defaultVisibility"],
+): boolean {
+  return (
+    isPlayerSafeEntity(entity, defaultVisibility) &&
+    attachment.visibility !== "hidden" &&
+    !isPrivateArtworkSnapshotPath(attachment.image)
+  );
 }

@@ -125,7 +125,7 @@ export async function deleteEntity(
   const entity = entities[id];
   if (!entity) return { entities, deletedEntity: null, modifiedIds: [] };
 
-  await deleteEntityFiles(vaultDir, entity);
+  await deleteEntityFiles(vaultDir, entity, entities);
 
   // 3. Remove from memory
   const newEntities = { ...entities };
@@ -187,29 +187,63 @@ export async function deleteEntity(
   };
 }
 
+function collectEntityMediaPaths(
+  entity: Pick<LocalEntity, "image" | "thumbnail" | "images">,
+): string[] {
+  const paths = new Set<string>();
+  const add = (value: unknown) => {
+    if (
+      typeof value === "string" &&
+      value.length > 0 &&
+      !/^(?:https?:|data:|blob:)/i.test(value.trim())
+    ) {
+      paths.add(value);
+    }
+  };
+  add(entity.image);
+  add(entity.thumbnail);
+  if (Array.isArray(entity.images)) {
+    for (const attachment of entity.images) {
+      add(attachment?.image);
+      add(attachment?.thumbnail);
+    }
+  }
+  return [...paths];
+}
+
+function collectSharedMediaPaths(
+  deletedEntityId: string,
+  otherEntities?: Record<string, LocalEntity> | readonly LocalEntity[],
+): Set<string> {
+  const shared = new Set<string>();
+  if (!otherEntities) return shared;
+  const list = Array.isArray(otherEntities)
+    ? otherEntities
+    : Object.values(otherEntities);
+  for (const other of list) {
+    if (!other || other.id === deletedEntityId) continue;
+    for (const mediaPath of collectEntityMediaPaths(other)) {
+      shared.add(mediaPath);
+    }
+  }
+  return shared;
+}
+
 export async function deleteEntityFiles(
   vaultDir: FileSystemDirectoryHandle,
   entity: LocalEntity,
+  otherEntities?: Record<string, LocalEntity> | readonly LocalEntity[],
 ): Promise<void> {
   const path = entity._path || [`${entity.id}.md`];
   await deleteOpfsEntry(vaultDir, path, vaultDir.name);
 
-  if (entity.image) {
+  const sharedPaths = collectSharedMediaPaths(entity.id, otherEntities);
+  for (const mediaPath of collectEntityMediaPaths(entity)) {
+    if (sharedPaths.has(mediaPath)) continue;
     try {
-      await deleteOpfsEntry(vaultDir, entity.image.split("/"), vaultDir.name);
+      await deleteOpfsEntry(vaultDir, mediaPath.split("/"), vaultDir.name);
     } catch (e) {
-      console.warn("Failed to delete image", e);
-    }
-  }
-  if (entity.thumbnail) {
-    try {
-      await deleteOpfsEntry(
-        vaultDir,
-        entity.thumbnail.split("/"),
-        vaultDir.name,
-      );
-    } catch (e) {
-      console.warn("Failed to delete thumbnail", e);
+      console.warn("Failed to delete entity media file", e);
     }
   }
 }

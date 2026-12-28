@@ -1073,4 +1073,49 @@ describe("GuestExporter", () => {
     expect(exported.nodes[1].data.villainMotive).toBeUndefined();
     expect(JSON.stringify(bundle)).not.toContain(MOTIVE_CANARY);
   });
+
+  it("strips hidden entity.images attachments and GM-only image provenance (#6598)", () => {
+    const GM_NOTE = "SECRET-IMAGE-PROMPT-CANARY";
+    const entityWithImages: Entity = {
+      ...publicEntity,
+      images: [
+        {
+          id: "img_vis",
+          image: "images/visible.webp",
+          thumbnail: "images/visible_thumb.webp",
+          role: "exterior",
+          visibility: "visible",
+          provenance: {
+            kind: "generated",
+            creator: "Artist",
+            seed: "seed-1",
+            sourceSha256: "a".repeat(64),
+            internalNotes: GM_NOTE,
+          },
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: "img_hid",
+          image: "images/hidden_cellar.webp",
+          role: "floorplan",
+          visibility: "hidden",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    };
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      entities: [entityWithImages],
+    });
+    expect(bundle.entities[0].images).toHaveLength(1);
+    expect(bundle.entities[0].images![0].id).toBe("img_vis");
+    expect(bundle.entities[0].images![0].provenance).toEqual({
+      kind: "generated",
+      creator: "Artist",
+    });
+    expect(JSON.stringify(bundle)).not.toContain(GM_NOTE);
+    expect(JSON.stringify(bundle)).not.toContain("hidden_cellar");
+  });
 });

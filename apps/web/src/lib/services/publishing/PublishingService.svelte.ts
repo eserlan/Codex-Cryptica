@@ -155,6 +155,12 @@ export class PublishingService {
     for (const e of bundle.entities) {
       add(e.image);
       add(e.thumbnail);
+      if (Array.isArray(e.images)) {
+        for (const img of e.images) {
+          add(img?.image);
+          add(img?.thumbnail);
+        }
+      }
     }
     for (const m of bundle.maps || []) add(m.assetPath);
     return paths;

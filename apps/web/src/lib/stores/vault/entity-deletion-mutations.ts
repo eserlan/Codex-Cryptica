@@ -218,7 +218,11 @@ export class EntityDeletionMutations {
       return { id, ok: false, cancelled: true };
     try {
       await this.context.deps.repository.enqueueSave(id, () =>
-        vaultEntities.deleteEntityFiles(vaultHandle, entity),
+        vaultEntities.deleteEntityFiles(
+          vaultHandle,
+          entity,
+          this.context.entities,
+        ),
       );
       return { id, ok: true, cancelled: false };
     } catch (error) {

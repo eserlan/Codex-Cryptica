@@ -5,24 +5,59 @@ import {
   readAdventureArtworkState,
 } from "schema";
 
+type OwnerEntityImage = {
+  image?: string;
+  thumbnail?: string;
+};
+
 type OwnerEntity = {
   adventureArtwork?: unknown;
   image?: string;
   thumbnail?: string;
+  images?: readonly OwnerEntityImage[];
 };
 type AdventureDocument = { artwork?: unknown };
 
+function hasPrivateAttachment(
+  images: readonly OwnerEntityImage[] | undefined,
+): boolean {
+  return (
+    Array.isArray(images) &&
+    images.some(
+      (img) =>
+        isPrivateArtworkSnapshotPath(img?.image) ||
+        isPrivateArtworkSnapshotPath(img?.thumbnail),
+    )
+  );
+}
+
 export function omitArtworkForBackup<T extends OwnerEntity>(entity: T): T {
+  const hasPrivateImage = isPrivateArtworkSnapshotPath(entity.image);
+  const hasPrivateThumb = isPrivateArtworkSnapshotPath(entity.thumbnail);
+  const hasPrivateImages = hasPrivateAttachment(entity.images);
   if (
     !Object.hasOwn(entity, "adventureArtwork") &&
-    !isPrivateArtworkSnapshotPath(entity.image) &&
-    !isPrivateArtworkSnapshotPath(entity.thumbnail)
+    !hasPrivateImage &&
+    !hasPrivateThumb &&
+    !hasPrivateImages
   )
     return entity;
   const copy = { ...entity };
   delete copy.adventureArtwork;
-  if (isPrivateArtworkSnapshotPath(copy.image)) delete copy.image;
-  if (isPrivateArtworkSnapshotPath(copy.thumbnail)) delete copy.thumbnail;
+  if (hasPrivateImage) delete copy.image;
+  if (hasPrivateThumb) delete copy.thumbnail;
+  if (hasPrivateImages && Array.isArray(copy.images)) {
+    const safeImages = copy.images.filter(
+      (img) =>
+        !isPrivateArtworkSnapshotPath(img?.image) &&
+        !isPrivateArtworkSnapshotPath(img?.thumbnail),
+    );
+    if (safeImages.length > 0) {
+      copy.images = safeImages;
+    } else {
+      delete copy.images;
+    }
+  }
   return copy;
 }
 

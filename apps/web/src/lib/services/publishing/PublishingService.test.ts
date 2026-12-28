@@ -136,6 +136,40 @@ describe("PublishingService", () => {
     expect(JSON.stringify(publication)).not.toContain("artwork_secret");
   });
 
+  it("includes visible entity.images assets and excludes hidden ones during guest publishing (#6598)", async () => {
+    deps.vault.allEntities = [
+      {
+        id: "tavern",
+        type: "place",
+        title: "Crooked Copper",
+        status: "active",
+        images: [
+          {
+            id: "img_vis",
+            image: "images/exterior.webp",
+            thumbnail: "images/exterior_thumb.webp",
+            role: "exterior",
+            visibility: "visible",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          {
+            id: "img_hid",
+            image: "images/cellar.webp",
+            role: "floorplan",
+            visibility: "hidden",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      },
+    ] as never;
+    deps.mapRegistry.allMaps = [];
+    const service = new PublishingService(deps);
+    const preview = await service.getPublishPreview("vault-1");
+    expect(preview.included.assetCount).toBe(2);
+  });
+
   it("should publish a new campaign snapshot successfully", async () => {
     const mockBlob = new Blob(["image data"], { type: "image/webp" });
     mockFetch.mockImplementation(async (url: string) => {

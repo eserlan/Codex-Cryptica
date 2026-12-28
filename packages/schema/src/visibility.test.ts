@@ -403,3 +403,73 @@ describe("revealEntityPatch (shared image auto-reveal)", () => {
     expect(tags).toEqual(["hidden"]);
   });
 });
+
+describe("sanitizePlayerSafeEntity multi-image filtering (#6598)", () => {
+  it("strips hidden attachments, private snapshot paths, and GM-only provenance fields", () => {
+    const base: Entity = {
+      id: "tavern",
+      type: "place",
+      title: "Tavern",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Public",
+      status: "active",
+      images: [
+        {
+          id: "img_pub",
+          image: "images/pub.webp",
+          thumbnail: "images/pub_thumb.webp",
+          role: "exterior",
+          visibility: "visible",
+          provenance: {
+            kind: "generated",
+            creator: "A. Artist",
+            generator: "gemini",
+            seed: "secret-seed",
+            sourceSha256: "a".repeat(64),
+            internalNotes: "GM prompt secret",
+          },
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: "img_gm",
+          image: "images/cellar.webp",
+          role: "floorplan",
+          visibility: "hidden",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: "img_priv",
+          image: "images/artwork_snap.webp",
+          role: "handout",
+          visibility: "visible",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    };
+
+    const sanitized = sanitizePlayerSafeEntity(
+      base,
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect(sanitized.images).toHaveLength(1);
+    expect(sanitized.images![0].id).toBe("img_pub");
+    expect(sanitized.images![0].provenance).toEqual({
+      kind: "generated",
+      creator: "A. Artist",
+      generator: "gemini",
+    });
+
+    const allHidden = sanitizePlayerSafeEntity(
+      { ...base, images: [base.images![1]] },
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect("images" in allHidden).toBe(false);
+  });
+});
