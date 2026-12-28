@@ -1,14 +1,75 @@
 import { appEventBus } from "@codex/events";
-import { ORACLE_EVENTS } from "@codex/oracle-engine";
+import {
+  ORACLE_EVENTS,
+  type PreparedVisualizationPrompt,
+} from "@codex/oracle-engine";
 import type {
   IOracleStore,
   PromptRegenerationOptions,
   RegeneratedPrompt,
   ReviewedPromptOptions,
 } from "./types";
-import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+import {
+  modalUIStore,
+  type ImagePromptReviewMeta,
+} from "#lib/stores/ui/modal-ui.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { ASPECT_RATIO_DIMENSIONS, type AspectRatio } from "schema";
+
+const REVIEW_META_KEYS = [
+  "enrichmentMode",
+  "fallbackReason",
+  "themeResolutionSource",
+  "visualAnchors",
+] as const;
+
+const REGENERATED_META_KEYS = [
+  "aspectRatio",
+  "statureId",
+  "statureSource",
+  ...REVIEW_META_KEYS,
+] as const;
+
+function pickDefined<T extends Record<string, unknown>>(
+  source: Partial<T> | undefined,
+  keys: readonly (keyof T)[],
+): Partial<T> {
+  const picked: Partial<T> = {};
+  if (!source) return picked;
+  for (const key of keys) {
+    if (source[key] !== undefined) {
+      picked[key] = source[key];
+    }
+  }
+  return picked;
+}
+
+function buildReviewMeta(
+  metadata: Partial<PreparedVisualizationPrompt["metadata"]> | undefined,
+  isSavedPrompt = false,
+): ImagePromptReviewMeta | undefined {
+  const meta: ImagePromptReviewMeta = {
+    ...(isSavedPrompt ? { isSavedPrompt: true } : {}),
+    ...pickDefined(
+      metadata as Partial<ImagePromptReviewMeta>,
+      REVIEW_META_KEYS,
+    ),
+  };
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
+function toRegeneratedPrompt(
+  result: PreparedVisualizationPrompt,
+): RegeneratedPrompt {
+  return {
+    prompt: result.prompt,
+    negativeTerms: result.negativeTerms,
+    ...pickDefined(
+      result.metadata as Partial<RegeneratedPrompt>,
+      REGENERATED_META_KEYS,
+    ),
+  };
+}
 
 export class OracleActionManager {
   constructor(private store: IOracleStore) {}
@@ -70,6 +131,7 @@ export class OracleActionManager {
           saved.prompt,
           negativeTerms,
           validAspectRatio,
+          buildReviewMeta(saved, true),
         );
         return;
       }
@@ -84,6 +146,7 @@ export class OracleActionManager {
           result.prompt,
           result.negativeTerms,
           result.metadata?.aspectRatio,
+          buildReviewMeta(result.metadata),
         );
       }
     } catch (err) {
@@ -122,6 +185,7 @@ export class OracleActionManager {
           result.prompt,
           result.negativeTerms,
           result.metadata?.aspectRatio,
+          buildReviewMeta(result.metadata),
         );
       }
     } catch (err) {
@@ -195,14 +259,7 @@ export class OracleActionManager {
       this.store.getExecutionContext(),
       { ignoreSavedArtDirection: true, ...options },
     );
-    return result
-      ? {
-          prompt: result.prompt,
-          negativeTerms: result.negativeTerms,
-          statureId: result.metadata?.statureId,
-          statureSource: result.metadata?.statureSource,
-        }
-      : null;
+    return result ? toRegeneratedPrompt(result) : null;
   }
 
   async regenerateMessagePrompt(
@@ -214,14 +271,7 @@ export class OracleActionManager {
       this.store.getExecutionContext(),
       options,
     );
-    return result
-      ? {
-          prompt: result.prompt,
-          negativeTerms: result.negativeTerms,
-          statureId: result.metadata?.statureId,
-          statureSource: result.metadata?.statureSource,
-        }
-      : null;
+    return result ? toRegeneratedPrompt(result) : null;
   }
 
   pushUndoAction(

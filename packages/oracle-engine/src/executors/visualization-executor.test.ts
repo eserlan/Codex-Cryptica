@@ -189,4 +189,132 @@ describe("VisualizationExecutor", () => {
       thumbnail: "thumb",
     });
   });
+
+  it("persists imageArtDirection provenance when submitting a reviewed prompt", async () => {
+    const blob = new Blob([]);
+    const generator = {
+      generateVisualizationFromPrompt: vi.fn().mockResolvedValue(blob),
+    };
+    const executor = new VisualizationExecutor(generator as any, {
+      now: () => 1700000000000,
+    });
+    const saveImageToVault = vi
+      .fn()
+      .mockResolvedValue({ image: "path", thumbnail: "thumb" });
+    const updateEntity = vi.fn();
+
+    const context = {
+      imageProvider: "gemini",
+      vault: {
+        entities: {
+          e1: {
+            id: "e1",
+            title: "Matilda",
+            artDirection: "User authored style",
+          },
+        },
+        saveImageToVault,
+        updateEntity,
+      },
+      chatHistory: { addMessage: vi.fn() },
+      isDemoMode: false,
+    } as any;
+
+    await executor.generateEntityFromPrompt(
+      "e1",
+      {
+        prompt: "Coach driver in patched waterproof coat",
+        negativeTerms: ["watermark", "blurry"],
+        aspectRatio: "2:3",
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "context-inferred",
+        visualAnchors: ["dark curls", "patched waterproof coat"],
+      },
+      context,
+    );
+
+    expect(updateEntity).toHaveBeenCalledWith("e1", {
+      image: "path",
+      thumbnail: "thumb",
+      imageArtDirection: {
+        artDirectionVersion: 2,
+        prompt: "Coach driver in patched waterproof coat",
+        negativePrompt: "watermark, blurry",
+        aspectRatio: "2:3",
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "context-inferred",
+        visualAnchors: ["dark curls", "patched waterproof coat"],
+        provider: "gemini",
+        generatedAt: 1700000000000,
+      },
+    });
+  });
+
+  it("records MISSING_KEY_PROMPT| to imageArtDirection without overwriting entity.artDirection", async () => {
+    const generator = {
+      generateVisualizationFromPrompt: vi
+        .fn()
+        .mockRejectedValue(
+          new Error("MISSING_KEY_PROMPT|Formatted prompt text"),
+        ),
+    };
+    const executor = new VisualizationExecutor(generator as any, {
+      now: () => 1700000000123,
+    });
+    const addMessage = vi.fn();
+    const updateEntity = vi.fn();
+
+    const context = {
+      imageProvider: "gemini",
+      vault: {
+        entities: {
+          e1: {
+            id: "e1",
+            title: "Matilda",
+            artDirection: "User authored charcoal style",
+          },
+        },
+        updateEntity,
+      },
+      chatHistory: { addMessage },
+      isDemoMode: false,
+    } as any;
+
+    await executor.generateEntityFromPrompt(
+      "e1",
+      {
+        prompt: "Formatted prompt text",
+        negativeTerms: ["watermark"],
+        aspectRatio: "2:3",
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "ai-disabled",
+        themeResolutionSource: "neutral-editorial",
+      },
+      context,
+    );
+
+    expect(addMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "assistant",
+        content: expect.stringContaining("Formatted prompt text"),
+      }),
+    );
+    expect(addMessage.mock.calls[0]![0].content).not.toContain(
+      "[object Object]",
+    );
+    expect(updateEntity).toHaveBeenCalledWith("e1", {
+      imageArtDirection: {
+        artDirectionVersion: 2,
+        prompt: "Formatted prompt text",
+        negativePrompt: "watermark",
+        aspectRatio: "2:3",
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "ai-disabled",
+        themeResolutionSource: "neutral-editorial",
+        provider: "gemini",
+        generatedAt: 1700000000123,
+      },
+    });
+    expect(updateEntity.mock.calls[0]![1]).not.toHaveProperty("artDirection");
+  });
 });

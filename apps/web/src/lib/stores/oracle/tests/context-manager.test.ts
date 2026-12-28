@@ -1,7 +1,19 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { OracleTurnDiagnostic } from "@codex/oracle-engine";
+import * as Comlink from "comlink";
+import { oracleBridge } from "../../../cloud-bridge/oracle-bridge";
 import { OracleContextManager } from "../context-manager.svelte";
 import type { IOracleStore } from "../types";
+
+vi.mock("comlink", () => ({
+  proxy: vi.fn((fn) => Object.assign(fn, { __comlinkProxy: true })),
+}));
+
+vi.mock("../../../cloud-bridge/oracle-bridge", () => ({
+  oracleBridge: {
+    isReady: false,
+  },
+}));
 
 describe("OracleContextManager", () => {
   let manager: OracleContextManager;
@@ -326,5 +338,54 @@ describe("OracleContextManager", () => {
     expect(ctx.chatHistory.flushStreamUpdates).toBeUndefined();
     expect(ctx.chatHistory.cancelStreamUpdates).toBeUndefined();
     expect(ctx.chatHistory.setStreamingMessageId).toBeUndefined();
+  });
+
+  it("forwards buildEntityImageContext and authorImagePrompt in plain and Comlink.proxy modes", async () => {
+    const buildEntityImageContext = vi.fn().mockResolvedValue({
+      entityId: "e1",
+      title: "Matilda",
+    });
+    const authorImagePrompt = vi.fn().mockResolvedValue({
+      prompt: "authored prompt",
+    });
+    const loadEntityContent = vi.fn();
+
+    mockStore.vault.loadEntityContent = loadEntityContent;
+    mockStore.contextRetrieval.buildEntityImageContext =
+      buildEntityImageContext;
+    mockStore.imageGeneration.authorImagePrompt = authorImagePrompt;
+
+    (oracleBridge as any).isReady = false;
+    const plainCtx = manager.getExecutionContext();
+    await expect(
+      plainCtx.contextRetrieval.buildEntityImageContext("e1", plainCtx.vault),
+    ).resolves.toEqual({ entityId: "e1", title: "Matilda" });
+    await expect(
+      plainCtx.imageGeneration.authorImagePrompt({ modelName: "m" }),
+    ).resolves.toEqual({ prompt: "authored prompt" });
+    expect(Comlink.proxy).not.toHaveBeenCalled();
+
+    (oracleBridge as any).isReady = true;
+    const workerCtx = manager.getExecutionContext();
+    expect(workerCtx.contextRetrieval.buildEntityImageContext).toHaveProperty(
+      "__comlinkProxy",
+      true,
+    );
+    expect(workerCtx.imageGeneration.authorImagePrompt).toHaveProperty(
+      "__comlinkProxy",
+      true,
+    );
+    expect(workerCtx.vault.loadEntityContent).toHaveProperty(
+      "__comlinkProxy",
+      true,
+    );
+
+    (oracleBridge as any).isReady = false;
+  });
+
+  it("leaves buildEntityImageContext and authorImagePrompt undefined when absent on minimal mocks", () => {
+    const ctx = manager.getExecutionContext();
+    expect(ctx.contextRetrieval.buildEntityImageContext).toBeUndefined();
+    expect(ctx.imageGeneration.authorImagePrompt).toBeUndefined();
   });
 });
