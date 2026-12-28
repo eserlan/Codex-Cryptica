@@ -6,7 +6,7 @@ export function validStages() {
     openingHook: "The town asks the party to find its missing keeper.",
     perpetratorId: "person-1",
     truth: {
-      perpetratorName: "Mara Quill",
+      perpetratorName: "Agatha Quill",
       motive: "Hide a forged claim",
       means: "Changed the bell record",
       opportunity: "Held the archive key",
@@ -35,7 +35,7 @@ export function validStages() {
   };
   const cast = {
     keyItemLocationId: "place-1",
-    suspects: ["Mara Quill", "Oren Pike", "Sella Reed", "Tovin Elm"].map(
+    suspects: ["Agatha Quill", "Oren Pike", "Sella Reed", "Tovin Elm"].map(
       (name, index) => ({
         id: `person-${index + 1}`,
         name,

@@ -26,7 +26,7 @@ describe("generateMysteryStaged", () => {
 
     expect(result?.output.content).toContain("People to Question");
     expect(result?.output.content).not.toContain("Responsible party");
-    expect(result?.output.lore).toContain("Responsible party:** Mara Quill");
+    expect(result?.output.lore).toContain("Responsible party:** Agatha Quill");
     expect(result?.output.content).toContain("Routes to Each Conclusion");
     expect(result?.stats.aiCalls).toBe(6);
     expect(result?.stats.outcome).toBe("staged");
@@ -180,7 +180,7 @@ describe("generateMysteryStaged", () => {
       keyItemLocationId: undefined,
       keyItemLocation: "archive",
       suspects: cast.suspects.map((suspect, index) =>
-        index === 0 ? { ...suspect, name: "Mara" } : suspect,
+        index === 0 ? { ...suspect, name: "Agatha" } : suspect,
       ),
     };
     const replies = [
@@ -200,7 +200,7 @@ describe("generateMysteryStaged", () => {
     expect(result?.output.lore).toContain("Stay on watch; No key");
     // The perpetrator's name stays the one locked by the foundation.
     expect(result?.output.content).toContain(
-      "**Mara Quill:** starts at Archive.",
+      "**Agatha Quill:** starts at Archive.",
     );
   });
 
@@ -683,7 +683,7 @@ describe("generateMysteryStaged", () => {
     });
 
     expect(result?.stats.outcome).toBe("staged");
-    expect(result?.output.content).toContain("**Mara Quill — clerk:**");
+    expect(result?.output.content).toContain("**Agatha Quill — clerk:**");
   });
 
   it("carries the clue network for the GM graph", async () => {
@@ -703,7 +703,7 @@ describe("generateMysteryStaged", () => {
     const graph = result?.output.mysteryGraph;
     expect(graph?.nodes.filter((n) => n.kind === "clue")).toHaveLength(6);
     expect(graph?.nodes.find((n) => n.mark === "culprit")?.label).toBe(
-      "Mara Quill",
+      "Agatha Quill",
     );
     expect(graph?.edges.some((e) => e.kind === "supports")).toBe(true);
     expect(result?.output.content).not.toContain("mysteryGraph");
@@ -806,7 +806,7 @@ describe("generateMysteryStaged", () => {
     const all = `${result?.output.content}\n${result?.output.lore}`;
     expect(all).not.toMatch(/\b(?:person|place|clue|rev)-\d+\b/);
     expect(result?.output.lore).toContain(
-      "Mara Quill wanted what Lead 2 hints at",
+      "Agatha Quill wanted what Lead 2 hints at",
     );
     expect(result?.output.content).toContain(
       "If Bell tower burns, Sella Reed flees.",
@@ -893,7 +893,7 @@ describe("generateMysteryStaged", () => {
     (foundation.truth as Record<string, string>).atStart =
       "The record is still in the archive vault";
     (clues.independentPaths[0] as Record<string, unknown>).reasoning =
-      "the scratch matches Mara's key";
+      "the scratch matches Agatha's key";
     const replies = [
       foundation,
       cast,
@@ -910,7 +910,7 @@ describe("generateMysteryStaged", () => {
       "**When play starts:** The record is still in the archive vault",
     );
     expect(result?.output.content).toContain(
-      "**Culprit:** Lead 1. The scratch matches Mara's key.",
+      "**Culprit:** Lead 1. The scratch matches Agatha's key.",
     );
   });
 
@@ -928,7 +928,7 @@ describe("generateMysteryStaged", () => {
     expect(seen[0][0]).toContain("Vale");
     expect(seen[0][0]).toContain("Ilyra");
     expect(seen[0][1]).toContain('"summary":');
-    expect(seen[1][1]).toContain("locked perpetratorName Mara Quill");
+    expect(seen[1][1]).toContain("locked perpetratorName Agatha Quill");
   });
 
   it("runs a targeted repair before the final audit when the audit flags issues", async () => {
