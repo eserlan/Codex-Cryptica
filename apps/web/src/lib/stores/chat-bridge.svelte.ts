@@ -384,6 +384,13 @@ export class ChatBridgeStore {
       transfers: this.transfers,
       appOrigin: this.deps.appOrigin,
       onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
+      onTransferReady: (transfer) => this.handleTransferReady(transfer),
+      verifyPreparedImage: this.deps.verifyPreparedImage
+        ? (rawBytes, meta) =>
+            runSerializedVerify(() =>
+              this.deps.verifyPreparedImage!(rawBytes, meta),
+            )
+        : undefined,
       createRecord: async (cmd, current) => {
         const result = await this.deps.create(
           cmd,
@@ -688,6 +695,12 @@ export class ChatBridgeStore {
       run: () => this.openImageTransfer(transfer.transferId),
     });
     this.deps.openTransferDialog(transfer.transferId);
+  }
+
+  private handleTransferReady(transfer: TransferSessionRecord): void {
+    this.syncPendingTransfers();
+    const target = transfer.entityTitle || transfer.entityId;
+    this.deps.notify(`Image received from ChatGPT for ${target}.`, "success");
   }
 
   private syncPendingTransfers(): void {

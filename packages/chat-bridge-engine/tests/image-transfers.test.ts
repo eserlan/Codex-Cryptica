@@ -804,4 +804,105 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
       store.findByRequestId("s1", "vault-1", "bg-adopted-1", clock),
     ).toBeNull();
   });
+
+  it("preserves active TTL replay records when requestIndex is full and updates snapshots on terminal transitions (#6601 carryover)", async () => {
+    const store = new InMemoryTransferSessionStore({
+      maxConcurrentPerSession: 200,
+    });
+    let clock = 50_000;
+
+    // 1. Update requestIndex snapshot on terminal transitions so trimTerminalHistory eviction never leaves stale awaiting_upload
+    const tracked = store.create(
+      {
+        sessionKey: "s-snap",
+        vaultId: "v1",
+        entityId: "crooked-copper",
+        intent: "add",
+        requestId: "req-tracked",
+        requestPayload: "p-tracked",
+      },
+      clock,
+    )!;
+    const png = makePng(320, 240);
+    await submitTransferBytes(store, tracked.transferId, png, { now: clock });
+    const consumed = store.consume(
+      tracked.transferId,
+      { sessionKey: "s-snap", vaultId: "v1", entityId: "crooked-copper" },
+      clock,
+    );
+    expect(consumed.ok).toBe(true);
+
+    // Trigger >64 terminal entries so tracked is evicted from entries Map
+    for (let i = 0; i < 70; i++) {
+      const extra = store.create(
+        {
+          sessionKey: "s-other",
+          vaultId: "v1",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        clock,
+      )!;
+      store.cancel(extra.transferId, clock);
+    }
+    expect(store.get(tracked.transferId, clock)).toBeNull();
+    const replayed = store.findByRequestId(
+      "s-snap",
+      "v1",
+      "req-tracked",
+      clock,
+    );
+    expect(replayed?.record.state).toBe("consumed");
+    expect(replayed?.record.hasStagedBytes).toBe(false);
+
+    // 2. When requestIndex hits MAX_REQUEST_INDEX (128), new unique requests are rejected cleanly without evicting active records
+    for (let i = 1; i < 128; i++) {
+      const rec = store.create(
+        {
+          sessionKey: "s-fill",
+          vaultId: "v1",
+          entityId: "crooked-copper",
+          intent: "add",
+          requestId: `fill-${i}`,
+          requestPayload: `p-${i}`,
+        },
+        clock,
+      );
+      expect(rec).not.toBeNull();
+      store.cancel(rec!.transferId, clock);
+    }
+    expect(
+      store.create(
+        {
+          sessionKey: "s-fill",
+          vaultId: "v1",
+          entityId: "crooked-copper",
+          intent: "add",
+          requestId: "overflow-req",
+          requestPayload: "p-overflow",
+        },
+        clock,
+      ),
+    ).toBeNull();
+    expect(
+      store.findByRequestId("s-snap", "v1", "req-tracked", clock)?.record
+        .transferId,
+    ).toBe(tracked.transferId);
+
+    // Once TTL expires, expired index entries are pruned and new unique requests succeed again
+    clock += IMAGE_TRANSFER_TTL_MS + 1;
+    expect(
+      store.create(
+        {
+          sessionKey: "s-fill",
+          vaultId: "v1",
+          entityId: "crooked-copper",
+          intent: "add",
+          requestId: "after-expiry-req",
+          requestPayload: "p-after",
+        },
+        clock,
+      ),
+    ).not.toBeNull();
+  });
 });

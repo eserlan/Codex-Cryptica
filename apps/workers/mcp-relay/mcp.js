@@ -2,7 +2,7 @@ import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
 import {
   imageTransferReadTools,
   imageTransferWriteTools,
-  parseImageTransferRequest,
+  parseImageTransferRequestWithFile,
   parseImageTransferStatusQuery,
 } from "schema/src/chat-bridge-images";
 import {
@@ -15,7 +15,8 @@ import {
   updateLabelsTool,
   encodeLabelEdit,
 } from "./update.js";
-import { readThrough } from "./relay.js";
+import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
+import { directTransferThrough, readThrough } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
@@ -336,10 +337,12 @@ async function read(env, props, name, value) {
 
 const failure = (code, message) => ({ error: { code, message } });
 
-/** Saved in the vault, or stored on the device until the app opens. */
-function accepted(result) {
+/** Saved in the vault, stored on the device, or staged ready for direct image transfer. */
+function accepted(result, name) {
   try {
-    return ["saved", "stored"].includes(JSON.parse(result)?.status);
+    const status = JSON.parse(result)?.status;
+    if (name === "request_image_transfer" && status === "ready") return true;
+    return ["saved", "stored"].includes(status);
   } catch {
     return false;
   }
@@ -353,15 +356,89 @@ const WRITE_TOOLS = new Set([
 function encodeWrite(name, args) {
   if (name === updateTool.name) return encodeEdit(args);
   if (name === updateLabelsTool.name) return encodeLabelEdit(args);
-  if (name === "request_image_transfer") {
-    const parsed = parseImageTransferRequest(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
   return parseCreation(name, args) && JSON.stringify(args);
+}
+function withFallbackReason(rawResult, fallbackReason) {
+  if (!fallbackReason) return rawResult;
+  try {
+    const parsed = JSON.parse(rawResult);
+    if (isPlainObject(parsed)) {
+      return JSON.stringify({ ...parsed, fallbackReason });
+    }
+  } catch {
+    // Keep original non-JSON text untouched.
+  }
+  return rawResult;
+}
+async function callDirectImageTransfer(env, props, parsed) {
+  if (parsed.kind === "handoff") {
+    const response = await readThrough(env, props, {
+      name: "request_image_transfer",
+      value: JSON.stringify(parsed.request),
+    });
+    if (!response.ok) return { result: unconfirmed(response.status) };
+    const result = withFallbackReason(
+      await response.text(),
+      parsed.fallbackReason,
+    );
+    return {
+      result: {
+        ...text(result),
+        isError: !accepted(result, "request_image_transfer"),
+      },
+    };
+  }
+
+  const urlCheck = validateFileDownloadUrl(parsed.file.download_url, env);
+  if (!urlCheck.ok) {
+    return {
+      result: {
+        isError: true,
+        ...text(
+          JSON.stringify({
+            status: "unavailable",
+            transferState: "failed",
+            errorCode: urlCheck.errorCode,
+            message: urlCheck.message,
+          }),
+        ),
+      },
+    };
+  }
+
+  const response = await directTransferThrough(env, props, {
+    command: parsed.request,
+    downloadUrl: urlCheck.url.href,
+    fileName: sanitiseFileName(parsed.file.file_name),
+  });
+  if (response.status === 410) return { result: ended() };
+  const rawBody = await response.text();
+  if (!response.ok) {
+    try {
+      const parsedBody = JSON.parse(rawBody);
+      if (isPlainObject(parsedBody) && parsedBody.status === "unavailable") {
+        return { result: { isError: true, ...text(rawBody) } };
+      }
+    } catch {
+      // Fall back to standard unconfirmed error formatting below.
+    }
+    return { result: unconfirmed(response.status) };
+  }
+  return {
+    result: {
+      ...text(rawBody),
+      isError: !accepted(rawBody, "request_image_transfer"),
+    },
+  };
 }
 async function callTool(env, props, params) {
   const name = params?.name;
   if (props.canWrite && WRITE_TOOLS.has(name)) {
+    if (name === "request_image_transfer") {
+      const parsed = parseImageTransferRequestWithFile(params.arguments);
+      if (!parsed) return failure(-32602, "Invalid edit");
+      return callDirectImageTransfer(env, props, parsed);
+    }
     const value = encodeWrite(name, params.arguments);
     if (!value) return failure(-32602, "Invalid edit");
     const response = await readThrough(env, props, {
@@ -371,7 +448,7 @@ async function callTool(env, props, params) {
     if (!response.ok) return { result: unconfirmed(response.status) };
     const result = await response.text();
     return {
-      result: { ...text(result), isError: !accepted(result) },
+      result: { ...text(result), isError: !accepted(result, name) },
     };
   }
   const tool = tools.find((t) => t.name === params?.name);

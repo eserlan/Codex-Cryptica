@@ -7,6 +7,7 @@ import {
   IDLE_MS,
   openSession,
   parseCredential,
+  pullRelayTransfer,
   revokeSession,
 } from "./relay.js";
 import { publicPushKey } from "./wake.js";
@@ -231,6 +232,40 @@ async function openFixture(r, env) {
     nonce,
   );
 }
+const TRANSFER_PATH_RE = /^\/transfer\/(tr_[0-9a-f]{32})$/;
+async function pullTransfer(r, env, transferId) {
+  if (r.method === "OPTIONS") {
+    if (!fromApp(r, env)) return deny();
+    const reply = new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "X-Browser-Secret, X-Relay-Transfer-Token",
+        "Access-Control-Max-Age": "600",
+        "Cache-Control": "no-store",
+      },
+    });
+    return shareWithApp(r, env, reply);
+  }
+  if (r.method !== "GET") {
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: "GET, OPTIONS" },
+    });
+  }
+  if (!fromApp(r, env)) return deny();
+  const credential = parseCredential(r.headers.get("X-Browser-Secret"));
+  const token = r.headers.get("X-Relay-Transfer-Token") ?? "";
+  const response = credential
+    ? await pullRelayTransfer(env, credential, transferId, token)
+    : deny();
+  const reply = new Response(response.body, response);
+  reply.headers.set("Cache-Control", "no-store");
+  reply.headers.set("X-Content-Type-Options", "nosniff");
+  reply.headers.set("Referrer-Policy", "no-referrer");
+  return shareWithApp(r, env, reply);
+}
 const routes = new Map([
   ["/connect", connect],
   ["/authorize", authorize],
@@ -244,7 +279,10 @@ const routes = new Map([
 ]);
 const defaultHandler = {
   async fetch(r, env) {
-    const route = routes.get(new URL(r.url).pathname);
+    const pathname = new URL(r.url).pathname;
+    const transferMatch = TRANSFER_PATH_RE.exec(pathname);
+    if (transferMatch) return pullTransfer(r, env, transferMatch[1]);
+    const route = routes.get(pathname);
     return route ? route(r, env) : new Response(null, { status: 404 });
   },
 };

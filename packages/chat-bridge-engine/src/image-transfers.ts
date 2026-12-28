@@ -7,11 +7,13 @@ import {
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   parseImageTransferRequest,
   parseImageTransferStatusQuery,
+  parseRelayImageTransferPayload,
   type AcceptedImageTransferMimeType,
   type ImageTransferErrorCode,
   type ImageTransferIntent,
   type ImageTransferRole,
   type ImageTransferState,
+  type RelayImageTransferPayload,
 } from "schema";
 import { isGrantCurrent } from "./answer";
 import { Receipts } from "./edits";
@@ -247,10 +249,27 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         if (now >= item.expiresAt) this.requestIndex.delete(key);
       }
     }
-    while (this.requestIndex.size > MAX_REQUEST_INDEX) {
-      const oldest = this.requestIndex.keys().next().value;
-      if (!oldest) break;
-      this.requestIndex.delete(oldest);
+  }
+
+  private canAcceptRequestId(
+    sessionKey: string,
+    vaultId: string,
+    requestId: string | undefined,
+    now: number,
+  ): boolean {
+    if (!requestId) return true;
+    const key = this.requestKey(sessionKey, vaultId, requestId);
+    if (this.requestIndex.has(key)) return true;
+    this.trimRequestIndex(now);
+    return this.requestIndex.size < MAX_REQUEST_INDEX;
+  }
+
+  private syncRequestSnapshots(entry: InternalEntry): void {
+    const snapshot = toRecord(entry);
+    for (const item of this.requestIndex.values()) {
+      if (item.transferId === entry.transferId) {
+        item.snapshot = snapshot;
+      }
     }
   }
 
@@ -262,7 +281,17 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     now: number,
   ): TransferSessionRecord | null {
     this.sweepExpired(now);
-    if (!this.hasSessionSlot(binding.sessionKey)) return null;
+    if (
+      !this.hasSessionSlot(binding.sessionKey) ||
+      !this.canAcceptRequestId(
+        binding.sessionKey,
+        binding.vaultId,
+        binding.requestId,
+        now,
+      )
+    ) {
+      return null;
+    }
 
     const transferId = createTransferId();
     const record = this.insertActive({
@@ -284,6 +313,16 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     now: number,
   ): TransferSessionRecord | null {
     this.sweepExpired(now);
+    if (
+      !this.canAcceptRequestId(
+        record.sessionKey,
+        record.vaultId,
+        record.requestId,
+        now,
+      )
+    ) {
+      return null;
+    }
     const existing = this.entries.get(record.transferId);
     if (existing) {
       const current = toRecord(existing);
@@ -358,6 +397,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     const entry = this.activeEntry(transferId, now);
     if (!entry || entry.state !== "awaiting_upload") return null;
     entry.state = "validating";
+    this.syncRequestSnapshots(entry);
     this.onChange?.();
     return toRecord(entry);
   }
@@ -383,6 +423,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     entry.stagedBytes = copy;
     delete entry.errorCode;
     delete entry.errorMessage;
+    this.syncRequestSnapshots(entry);
     this.onChange?.();
     return toRecord(entry);
   }
@@ -419,6 +460,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     }
     delete entry.asset;
     this.purgeBytes(entry);
+    this.syncRequestSnapshots(entry);
     this.onChange?.();
     return toRecord(entry);
   }
@@ -438,6 +480,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     const asset = { ...entry.asset! };
     entry.state = "consumed";
     this.purgeBytes(entry);
+    this.syncRequestSnapshots(entry);
     this.onChange?.();
     return {
       ok: true,
@@ -543,6 +586,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     entry.state = "expired";
     delete entry.asset;
     this.purgeBytes(entry);
+    this.syncRequestSnapshots(entry);
     return true;
   }
 
@@ -843,9 +887,133 @@ export interface ImageTransfersDependencies {
   onTransferRequested?: (transfer: TransferSessionRecord) => void;
 }
 
-/** Coordinates `request_image_transfer` and `get_image_transfer_status` for one paired share. */
+const MAX_READY_RECEIPTS = 32;
+
+export interface RelayIngestDependencies {
+  relayUrl: string;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  verifyPreparedImage?: (
+    bytes: Uint8Array,
+    meta: ValidatedImageMeta,
+  ) => Promise<VerifyPreparedImageResult>;
+  onTransferReady?: (transfer: TransferSessionRecord) => void;
+}
+
+type RelayByteFetchResult =
+  | { ok: true; bytes: Uint8Array }
+  | {
+      ok: false;
+      errorCode: ImageTransferErrorCode | "unavailable";
+      message: string;
+    };
+
+async function readBoundedRelayStream(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): Promise<RelayByteFetchResult> {
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.byteLength === 0) continue;
+    totalBytes += value.byteLength;
+    if (totalBytes > MAX_IMAGE_TRANSFER_INPUT_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return {
+        ok: false,
+        errorCode: "too_large",
+        message: "Image exceeds the 10 MiB transfer limit.",
+      };
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
+}
+
+/** Pulls single-use staged bytes from the relay with a hard 10 MiB streaming cap. */
+async function fetchRelayTransferBytes(options: {
+  relayUrl: string;
+  transferId: string;
+  sessionKey: string;
+  relayTransferToken: string;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}): Promise<RelayByteFetchResult> {
+  const send = options.fetch ?? ((url, init) => fetch(url, init));
+  const url = `${options.relayUrl.replace(/\/+$/, "")}/transfer/${options.transferId}`;
+  let response: Response;
+  try {
+    response = await send(url, {
+      method: "GET",
+      headers: {
+        "X-Browser-Secret": options.sessionKey,
+        "X-Relay-Transfer-Token": options.relayTransferToken,
+      },
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+    });
+  } catch {
+    return {
+      ok: false,
+      errorCode: "unavailable",
+      message: "Could not download the staged image from the relay.",
+    };
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      errorCode: "unavailable",
+      message: "Could not download the staged image from the relay.",
+    };
+  }
+  const declared = response.headers.get("Content-Length");
+  if (declared !== null && declared !== "") {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > MAX_IMAGE_TRANSFER_INPUT_BYTES) {
+      await response.body?.cancel?.().catch(() => undefined);
+      return {
+        ok: false,
+        errorCode: "too_large",
+        message: "Image exceeds the 10 MiB transfer limit.",
+      };
+    }
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES
+      ? {
+          ok: false,
+          errorCode: "too_large",
+          message: "Image exceeds the 10 MiB transfer limit.",
+        }
+      : { ok: true, bytes };
+  }
+  const reader = response.body.getReader();
+  try {
+    return await readBoundedRelayStream(reader);
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return {
+      ok: false,
+      errorCode: "unavailable",
+      message: "Could not download the staged image from the relay.",
+    };
+  }
+}
+
+/** Coordinates `request_image_transfer`, `ingest_image_transfer`, and `get_image_transfer_status` for one paired share. */
 export class ImageTransfers {
   private readonly receipts = new Receipts();
+  private readonly readyReceipts = new Map<
+    string,
+    { payload: string; result: Promise<string>; expiresAt: number }
+  >();
   private readonly now: () => number;
 
   constructor(private readonly deps: ImageTransfersDependencies) {
@@ -928,6 +1096,225 @@ export class ImageTransfers {
     return formatTransferStatusReply(record);
   }
 
+  async ingestFromRelay(
+    rawPayload: string,
+    current: () => boolean,
+    deps: RelayIngestDependencies,
+  ): Promise<string> {
+    if (
+      !current() ||
+      !isGrantCurrent(this.deps.grant, this.deps.source, this.now())
+    ) {
+      return failedIngestReply(
+        "unavailable",
+        "unavailable",
+        "Nothing was changed. The vault share is not active.",
+      );
+    }
+    const parsed = parseRelayImageTransferPayload(parseJson(rawPayload));
+    if (!parsed) {
+      return failedIngestReply(
+        "invalid",
+        "invalid",
+        "Nothing was changed. The direct image transfer payload is not valid.",
+      );
+    }
+    const baseRequest = toBaseRequest(parsed);
+    const canonical = sortedJson(baseRequest);
+    const now = this.now();
+
+    const replay = this.lookupIngestReplay(parsed.requestId, canonical, now);
+    if (replay) return replay;
+
+    const result = this.performRelayIngest(
+      parsed,
+      baseRequest,
+      canonical,
+      current,
+      deps,
+    ).catch(() =>
+      failedIngestReply(
+        "unavailable",
+        "unavailable",
+        "Nothing was changed. Could not ingest image from relay.",
+      ),
+    );
+    return this.recordReadyReceipt(
+      parsed.requestId,
+      canonical,
+      now + IMAGE_TRANSFER_TTL_MS,
+      result,
+    );
+  }
+
+  private lookupIngestReplay(
+    requestId: string,
+    canonical: string,
+    now: number,
+  ): Promise<string> | null {
+    this.pruneReadyReceipts(now);
+    const knownReady = this.readyReceipts.get(requestId);
+    if (knownReady) {
+      return knownReady.payload === canonical
+        ? knownReady.result
+        : Promise.resolve(
+            statusReply(
+              "conflict",
+              "That requestId was used before with different arguments.",
+            ),
+          );
+    }
+    const knownPathB = this.receipts.find(requestId, canonical);
+    if (knownPathB) return Promise.resolve(knownPathB);
+
+    const persisted = this.deps.store.findByRequestId?.(
+      this.deps.sessionKey,
+      this.deps.grant.vaultId,
+      requestId,
+      now,
+    );
+    if (!persisted) return null;
+    if (
+      persisted.requestPayload !== undefined &&
+      persisted.requestPayload !== canonical
+    ) {
+      return Promise.resolve(
+        statusReply(
+          "conflict",
+          "That requestId was used before with different arguments.",
+        ),
+      );
+    }
+    if (persisted.record.state === "ready" && persisted.record.asset) {
+      const reply = formatReadyTransferReply(persisted.record);
+      return this.recordReadyReceipt(
+        requestId,
+        canonical,
+        persisted.record.expiresAt,
+        Promise.resolve(reply),
+      );
+    }
+    return null;
+  }
+
+  private pruneReadyReceipts(now: number): void {
+    for (const [key, item] of this.readyReceipts) {
+      if (now >= item.expiresAt) this.readyReceipts.delete(key);
+    }
+  }
+
+  private recordReadyReceipt(
+    requestId: string,
+    payload: string,
+    expiresAt: number,
+    result: Promise<string>,
+  ): Promise<string> {
+    this.pruneReadyReceipts(this.now());
+    while (this.readyReceipts.size >= MAX_READY_RECEIPTS) {
+      const oldest = this.readyReceipts.keys().next().value;
+      if (!oldest) break;
+      this.readyReceipts.delete(oldest);
+    }
+    this.readyReceipts.set(requestId, { payload, result, expiresAt });
+    void result.then((answer) => {
+      let ok: boolean;
+      try {
+        ok = JSON.parse(answer)?.status === "ready";
+      } catch {
+        ok = false;
+      }
+      if (!ok && this.readyReceipts.get(requestId)?.result === result) {
+        this.readyReceipts.delete(requestId);
+      }
+    });
+    return result;
+  }
+
+  private async performRelayIngest(
+    parsed: RelayImageTransferPayload,
+    baseRequest: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
+    canonical: string,
+    current: () => boolean,
+    deps: RelayIngestDependencies,
+  ): Promise<string> {
+    const note = await this.deps.source.readNote(parsed.entityId);
+    let now = this.now();
+    if (!current() || !isGrantCurrent(this.deps.grant, this.deps.source, now)) {
+      return failedIngestReply(
+        "unavailable",
+        "unavailable",
+        "Nothing was changed. The vault share is not active.",
+      );
+    }
+    if (!note || note.id !== parsed.entityId) {
+      return failedIngestReply(
+        "invalid",
+        "invalid",
+        "Nothing was changed. No entity with that ID exists in the active vault.",
+      );
+    }
+
+    const pulled = await fetchRelayTransferBytes({
+      relayUrl: deps.relayUrl,
+      transferId: parsed.transferId,
+      sessionKey: this.deps.sessionKey,
+      relayTransferToken: parsed.relayTransferToken,
+      fetch: deps.fetch,
+    });
+    now = this.now();
+    if (!current() || !isGrantCurrent(this.deps.grant, this.deps.source, now)) {
+      return failedIngestReply(
+        "unavailable",
+        "unavailable",
+        "Nothing was changed. The vault share is not active.",
+      );
+    }
+    if (!pulled.ok) {
+      return failedIngestReply("unavailable", pulled.errorCode, pulled.message);
+    }
+
+    const adopted = this.deps.store.adopt(
+      {
+        transferId: parsed.transferId,
+        requestId: parsed.requestId,
+        requestPayload: canonical,
+        ...this.toSessionBinding(baseRequest, note.title),
+        state: "awaiting_upload",
+        createdAt: now,
+        expiresAt: now + IMAGE_TRANSFER_TTL_MS,
+      },
+      now,
+    );
+    if (!adopted) {
+      return failedIngestReply(
+        "unavailable",
+        "unavailable",
+        "Nothing was changed. Too many pending image transfers are already open.",
+      );
+    }
+
+    const submitted = await submitTransferBytes(
+      this.deps.store,
+      adopted.transferId,
+      pulled.bytes,
+      {
+        now: this.now,
+        verifyPrepared: deps.verifyPreparedImage,
+      },
+    );
+    if (!submitted.ok) {
+      return failedIngestReply(
+        "failed",
+        submitted.errorCode,
+        submitted.message,
+        adopted.transferId,
+      );
+    }
+
+    deps.onTransferReady?.(submitted.record);
+    return formatReadyTransferReply(submitted.record);
+  }
+
   private async openSession(
     parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
     canonical: string,
@@ -986,6 +1373,52 @@ export class ImageTransfers {
         : {}),
     };
   }
+}
+
+function toBaseRequest(
+  parsed: RelayImageTransferPayload,
+): NonNullable<ReturnType<typeof parseImageTransferRequest>> {
+  return {
+    requestId: parsed.requestId,
+    entityId: parsed.entityId,
+    intent: parsed.intent,
+    ...(parsed.targetImageId !== undefined
+      ? { targetImageId: parsed.targetImageId }
+      : {}),
+    ...(parsed.roleHint !== undefined ? { roleHint: parsed.roleHint } : {}),
+    ...(parsed.labelHint !== undefined ? { labelHint: parsed.labelHint } : {}),
+  };
+}
+
+function failedIngestReply(
+  status: string,
+  errorCode: string,
+  message: string,
+  transferId?: string,
+): string {
+  return JSON.stringify({
+    status,
+    transferState: "failed",
+    ...(transferId ? { transferId } : {}),
+    errorCode,
+    message,
+  });
+}
+
+function formatReadyTransferReply(record: TransferSessionRecord): string {
+  const asset = record.asset!;
+  return JSON.stringify({
+    status: "ready",
+    transferId: record.transferId,
+    transferState: "ready",
+    entityId: record.entityId,
+    sourceSha256: asset.sourceSha256,
+    mimeType: asset.mimeType,
+    width: asset.width,
+    height: asset.height,
+    byteLength: asset.bytes,
+    expiresAt: record.expiresAt,
+  });
 }
 
 function formatOpenedTransferReply(

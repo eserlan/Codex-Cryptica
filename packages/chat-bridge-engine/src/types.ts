@@ -3,7 +3,9 @@ import type { CommitNote } from "./edits";
 import type {
   TransferSessionRecord,
   TransferSessionStore,
+  VerifyPreparedImageResult,
 } from "./image-transfers";
+import type { ValidatedImageMeta } from "./image-validation";
 import type { CommitLabels } from "./label-edits";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
@@ -136,6 +138,11 @@ export interface BridgeDependencies {
   transfers?: TransferSessionStore;
   appOrigin?: string;
   onTransferRequested?: (transfer: TransferSessionRecord) => void;
+  onTransferReady?: (transfer: TransferSessionRecord) => void;
+  verifyPreparedImage?: (
+    bytes: Uint8Array,
+    meta: ValidatedImageMeta,
+  ) => Promise<VerifyPreparedImageResult>;
   relayUrl: string;
   source: NoteSource;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;

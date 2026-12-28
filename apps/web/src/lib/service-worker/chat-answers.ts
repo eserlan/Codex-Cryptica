@@ -283,17 +283,22 @@ function appScopeUrl(): string | undefined {
 function relativeClientPathname(
   clientUrl: string,
   scopeUrl: string | undefined,
-): string {
-  const client = new URL(clientUrl);
+): string | null {
+  let client: URL;
+  try {
+    client = new URL(clientUrl);
+  } catch {
+    return null;
+  }
   if (!scopeUrl) return client.pathname;
   const scope = new URL(scopeUrl, client.origin);
-  if (client.origin !== scope.origin) return client.pathname;
+  if (client.origin !== scope.origin) return null;
   const base = scope.pathname.replace(/\/+$/, "");
   if (!base) return client.pathname;
   if (client.pathname === base) return "/";
   return client.pathname.startsWith(`${base}/`)
     ? client.pathname.slice(base.length)
-    : client.pathname;
+    : null;
 }
 
 export async function handleChatNotificationClick({
@@ -310,9 +315,10 @@ export async function handleChatNotificationClick({
     type: "window",
     includeUncontrolled: true,
   });
-  const page = open.find(({ url }) =>
-    isVaultAppPath(relativeClientPathname(url, scopeUrl)),
-  );
+  const page = open.find(({ url }) => {
+    const pathname = relativeClientPathname(url, scopeUrl);
+    return pathname !== null && isVaultAppPath(pathname);
+  });
   if (page) {
     await page.focus();
     return;

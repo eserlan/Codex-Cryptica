@@ -707,6 +707,19 @@ describe("ChatGPT answers from the service worker", () => {
       expect(fallback.openWindow).toHaveBeenCalledWith(
         "https://codexcryptica.com/codex/",
       );
+
+      // Out-of-scope vault-like paths (outside /codex/) are skipped rather than focused
+      const outOfScope = click("", [
+        "https://codexcryptica.com/map",
+        "https://other.example.com/codex/map",
+      ]);
+      await outOfScope.done;
+      expect(outOfScope.pages.map((p) => p.focus.mock.calls.length)).toEqual([
+        0, 0,
+      ]);
+      expect(outOfScope.openWindow).toHaveBeenCalledWith(
+        "https://codexcryptica.com/codex/",
+      );
     } finally {
       (globalThis as { registration?: unknown }).registration = prevReg;
     }

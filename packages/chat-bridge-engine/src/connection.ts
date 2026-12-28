@@ -355,6 +355,14 @@ export class ChatBridgeConnection {
     if (name === "request_image_transfer" && attempt.canWrite) {
       return attempt.imageTransfers.request(value, current);
     }
+    if (name === "ingest_image_transfer" && attempt.canWrite) {
+      return attempt.imageTransfers.ingestFromRelay(value, current, {
+        relayUrl: this.deps.relayUrl,
+        fetch: this.send,
+        verifyPreparedImage: this.deps.verifyPreparedImage,
+        onTransferReady: this.deps.onTransferReady,
+      });
+    }
     if (name === "get_image_transfer_status") {
       return Promise.resolve(attempt.imageTransfers.status(value));
     }

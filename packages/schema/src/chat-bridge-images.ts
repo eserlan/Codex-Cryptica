@@ -50,15 +50,20 @@ export type ImageTransferErrorCode =
 
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 const TARGET_IMAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+export const RELAY_TRANSFER_ID_RE = /^tr_[0-9a-f]{32}$/;
+export const RELAY_TRANSFER_TOKEN_RE = /^[0-9a-f]{64}$/;
 
 export const requestImageTransferTool = {
   name: "request_image_transfer",
   description:
-    "Open a short-lived (10 min), single-use local handoff session so the user can drop or select a PNG, JPEG, or WebP image directly inside Codex Cryptica without sending base64 through chat. Returns a transferId, handoffUrl, and byte/pixel limits. Poll get_image_transfer_status until transferState is 'ready'. Use a unique requestId.",
+    "Transfer or request a PNG, JPEG, or WebP image for an entity in Codex Cryptica without base64 in chat. When the user attached or generated an image in chat, pass it in `file` for direct transfer (requires the Codex Cryptica tab open in front); otherwise omit `file` to open a 10-minute local handoff session and poll get_image_transfer_status.",
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
     openWorldHint: false,
+  },
+  _meta: {
+    "openai/fileParams": ["file"],
   },
   inputSchema: {
     type: "object",
@@ -71,6 +76,16 @@ export const requestImageTransferTool = {
       targetImageId: { type: "string", minLength: 1, maxLength: 64 },
       roleHint: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       labelHint: { type: "string", minLength: 1, maxLength: 120 },
+      file: {
+        type: "object",
+        required: ["download_url", "file_id"],
+        properties: {
+          download_url: { type: "string" },
+          file_id: { type: "string" },
+          mime_type: { type: "string" },
+          file_name: { type: "string" },
+        },
+      },
     },
   },
 } as const;
@@ -108,6 +123,33 @@ export interface ImageTransferRequestInput {
   targetImageId?: string;
   roleHint?: ImageTransferRole;
   labelHint?: string;
+}
+
+export interface OpenAiFileParam {
+  download_url: string;
+  file_id: string;
+  mime_type?: string;
+  file_name?: string;
+}
+
+export type ParsedImageTransferRequestWithFile =
+  | {
+      kind: "handoff";
+      request: ImageTransferRequestInput;
+      fallbackReason?: "file_param_not_hydrated";
+    }
+  | {
+      kind: "direct_file";
+      request: ImageTransferRequestInput;
+      file: OpenAiFileParam;
+    };
+
+export interface RelayImageTransferPayload extends ImageTransferRequestInput {
+  transferId: string;
+  relayTransferToken: string;
+  byteLength: number;
+  mimeType: AcceptedImageTransferMimeType;
+  fileName?: string;
 }
 
 export interface ImageTransferStatusQueryInput {
@@ -205,6 +247,113 @@ export function parseImageTransferRequest(
       ? { roleHint: roleHint as ImageTransferRole }
       : {}),
     ...(typeof labelHint === "string" ? { labelHint } : {}),
+  };
+}
+
+const ALLOWED_RELAY_PAYLOAD_KEYS = new Set([
+  ...ALLOWED_REQUEST_KEYS,
+  "transferId",
+  "relayTransferToken",
+  "byteLength",
+  "mimeType",
+  "fileName",
+]);
+
+/**
+ * Parses `request_image_transfer` arguments including optional `_meta["openai/fileParams"]`
+ * `file` hydration, falling back cleanly to Path B handoff if `file` is omitted or malformed.
+ */
+export function parseImageTransferRequestWithFile(
+  args: unknown,
+): ParsedImageTransferRequestWithFile | null {
+  if (!isPlainObject(args)) return null;
+  const hasFile = Object.hasOwn(args, "file") && args.file !== undefined;
+  const baseArgs: Record<string, unknown> = {};
+  for (const key of Object.keys(args)) {
+    if (key !== "file") baseArgs[key] = args[key];
+  }
+  const request = parseImageTransferRequest(baseArgs);
+  if (!request) return null;
+
+  if (!hasFile) {
+    return { kind: "handoff", request };
+  }
+
+  const rawFile = args.file;
+  if (
+    !isPlainObject(rawFile) ||
+    !isCleanString(rawFile.download_url, 1, 16_384) ||
+    !isCleanString(rawFile.file_id, 1, 512)
+  ) {
+    return {
+      kind: "handoff",
+      request,
+      fallbackReason: "file_param_not_hydrated",
+    };
+  }
+
+  const file: OpenAiFileParam = {
+    download_url: rawFile.download_url,
+    file_id: rawFile.file_id,
+    ...(isCleanString(rawFile.mime_type, 1, 128)
+      ? { mime_type: rawFile.mime_type }
+      : {}),
+    ...(isCleanString(rawFile.file_name, 1, 256)
+      ? { file_name: rawFile.file_name }
+      : {}),
+  };
+  return { kind: "direct_file", request, file };
+}
+
+/** Strictly validates the internal relay-to-browser direct image transfer command payload. */
+export function parseRelayImageTransferPayload(
+  args: unknown,
+): RelayImageTransferPayload | null {
+  if (
+    !isPlainObject(args) ||
+    !Object.keys(args).every((key) => ALLOWED_RELAY_PAYLOAD_KEYS.has(key))
+  ) {
+    return null;
+  }
+  const baseArgs: Record<string, unknown> = {};
+  for (const key of ALLOWED_REQUEST_KEYS) {
+    if (Object.hasOwn(args, key)) baseArgs[key] = args[key];
+  }
+  const baseRequest = parseImageTransferRequest(baseArgs);
+  if (!baseRequest) return null;
+
+  const { transferId, relayTransferToken, byteLength, mimeType, fileName } =
+    args;
+  if (
+    typeof transferId !== "string" ||
+    !RELAY_TRANSFER_ID_RE.test(transferId) ||
+    typeof relayTransferToken !== "string" ||
+    !RELAY_TRANSFER_TOKEN_RE.test(relayTransferToken) ||
+    typeof byteLength !== "number" ||
+    !Number.isInteger(byteLength) ||
+    byteLength <= 0 ||
+    byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES ||
+    typeof mimeType !== "string" ||
+    !(ACCEPTED_IMAGE_TRANSFER_MIME_TYPES as readonly string[]).includes(
+      mimeType,
+    )
+  ) {
+    return null;
+  }
+  if (
+    fileName !== undefined &&
+    (!isCleanString(fileName, 1, 120) || /[\\/]/.test(fileName))
+  ) {
+    return null;
+  }
+
+  return {
+    ...baseRequest,
+    transferId,
+    relayTransferToken,
+    byteLength,
+    mimeType: mimeType as AcceptedImageTransferMimeType,
+    ...(typeof fileName === "string" ? { fileName } : {}),
   };
 }
 
