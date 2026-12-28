@@ -23,17 +23,27 @@ export function vaultToLabGraph(
   const links: LabLink[] = [];
   for (const element of elements) {
     if (element.group === "nodes") {
-      const { id, label, type, image, thumbnail } = element.data;
+      const { image, thumbnail, ...data } = element.data as LabNode & {
+        thumbnail?: string;
+      };
       nodes.push({
-        id,
-        label,
-        type,
+        id: data.id,
+        label: data.label,
+        type: data.type,
+        weight: data.weight,
+        status: data.status,
+        isImportant: data.isImportant,
+        isRevealed: data.isRevealed,
+        isChatEnabled: data.isChatEnabled,
+        isPast: data.isPast,
+        textureVariant: data.textureVariant,
         image: thumbnail ?? image,
+        imageFocus: data.imageFocus,
         position: element.position,
       });
     } else {
-      const { source, target, connectionType } = element.data;
-      links.push({ source, target, type: connectionType });
+      const { source, target, connectionType, label } = element.data;
+      links.push({ source, target, type: connectionType, label });
     }
   }
   return buildLabGraph(nodes, links);

@@ -15,6 +15,7 @@ import {
 } from "graph-lab-engine";
 import { FrameStats, type FrameSummary } from "./frame-stats";
 import type { LabRenderer, NodeArt } from "./lab-renderer";
+import { SpeedTest, type SpeedResult } from "./speed-test";
 
 /** The choices on the page, with their names. */
 export const ENGINES = { blood: "Blood", typescript: "TypeScript" };
@@ -23,13 +24,10 @@ export const RENDERERS = { three: "Three.js", cytoscape: "Cytoscape" };
 export type EngineName = keyof typeof ENGINES;
 export type RendererName = keyof typeof RENDERERS;
 
-export interface Measurement extends FrameSummary {
+export interface Measurement extends SpeedResult {
   id: number;
   renderer: RendererName;
-  /** Null when the layout was paused. */
-  engine: EngineName | null;
   nodes: number;
-  edges: number;
 }
 
 export interface SessionDependencies {
@@ -54,7 +52,6 @@ const COOLING = 0.02;
 const COLD = 0.004;
 const WARM = 0.3;
 const STATS_INTERVAL_MS = 500;
-const MEASURE_MS = 6000;
 /** Screen pixels around a node or edge that still count as touching it. */
 const REACH = 6;
 
@@ -63,6 +60,7 @@ const emptyGraph: LabGraph = {
   links: [],
   indexById: new Map(),
   edges: new Uint32Array(),
+  bends: new Float32Array(),
   degree: new Float32Array(),
   radius: new Float32Array(),
   start: new Float32Array(),
@@ -101,7 +99,7 @@ export class GraphLabSession {
   private art = new AbortController();
   /** Only the latest start may finish; a newer one replaces it. */
   private run = 0;
-  private measurement: { from: Camera; startedAt: number } | null = null;
+  private test: SpeedTest | null = null;
 
   constructor(private readonly deps: SessionDependencies) {}
 
@@ -209,15 +207,26 @@ export class GraphLabSession {
     this.pinned = NO_PIN;
   }
 
-  /** Flies the same route over the graph and records how it went. */
+  /**
+   * Makes the same gestures and selections every time and records how it
+   * went. The layout keeps still, as it does in the main graph.
+   */
   measure(): void {
-    if (!this.kernel || !this.view || this.measuring) return;
+    const { kernel, view, graph } = this;
+    if (!kernel || !view || this.measuring) return;
     this.measuring = true;
-    this.frames.take();
-    this.measurement = {
-      from: fitCamera(this.graph, this.kernel.xy, this.size),
-      startedAt: this.lastFrame,
-    };
+    this.test = new SpeedTest(
+      this.lastFrame,
+      fitCamera(graph, kernel.xy, this.size),
+      this.size,
+      (on) => {
+        view.setFocus(
+          focusOn(graph, new Set(on ? graph.byDegree.slice(0, 1) : [])),
+        );
+        this.stale = true;
+      },
+      this.deps.now,
+    );
   }
 
   destroy(): void {
@@ -232,6 +241,8 @@ export class GraphLabSession {
   }
 
   private applyFocus(): void {
+    // The speed test makes its own selections, and calls this when it is done.
+    if (this.test) return;
     const { indexById } = this.graph;
     const selected = new Set(
       [...this.selected].flatMap((id) => indexById.get(id) ?? []),
@@ -263,7 +274,7 @@ export class GraphLabSession {
     this.view = null;
     this.kernel = null;
     this.pinned = NO_PIN;
-    this.measurement = null;
+    this.test = null;
     this.measuring = false;
   }
 
@@ -326,7 +337,7 @@ export class GraphLabSession {
     this.lastFrame = now;
     try {
       const layoutMs = this.stepLayout();
-      this.stepCamera(now, layoutMs !== null);
+      this.stepCamera(now, interval, layoutMs !== null);
       const drawMs = this.stepDraw(now, layoutMs !== null);
       this.frames.add(interval, layoutMs, drawMs);
       this.stepStats(now);
@@ -341,7 +352,8 @@ export class GraphLabSession {
   /** Returns how long the layout took, or null if it had nothing to do. */
   private stepLayout(): number | null {
     const dragging = this.pinned !== NO_PIN;
-    const target = dragging || this.measuring ? WARM : 0;
+    if (this.measuring) return null;
+    const target = dragging ? WARM : 0;
     this.alpha += (target - this.alpha) * COOLING;
     if (dragging) this.alpha = Math.max(this.alpha, WARM / 2);
     if (!this.running || this.alpha < COLD) return null;
@@ -350,18 +362,13 @@ export class GraphLabSession {
     return this.deps.now() - startedAt;
   }
 
-  private stepCamera(now: number, moved: boolean): void {
-    if (this.measurement) {
-      const { from, startedAt } = this.measurement;
-      const t = Math.min(1, (now - startedAt) / MEASURE_MS);
-      const turn = t * Math.PI * 2;
-      const reach = (0.25 * this.size.width) / from.zoom;
-      const zoom = from.zoom * (1 + 5 * Math.sin(turn / 2) ** 2);
-      this.camera = {
-        x: from.x + Math.sin(turn) * reach,
-        y: from.y + Math.sin(turn * 2) * reach * 0.5,
-        zoom: Math.min(2, zoom),
-      };
+  private stepCamera(now: number, interval: number, moved: boolean): void {
+    if (this.test) {
+      const camera = this.test.step(now, interval);
+      if (!camera) return;
+      const { x, y, zoom } = this.camera;
+      if (camera.x === x && camera.y === y && camera.zoom === zoom) return;
+      this.camera = camera;
       this.stale = true;
     } else if (this.following && (moved || this.stale)) {
       this.camera = fitCamera(this.graph, this.kernel!.xy, this.size);
@@ -379,21 +386,20 @@ export class GraphLabSession {
   }
 
   private stepStats(now: number): void {
-    if (this.measurement) {
-      if (now - this.measurement.startedAt < MEASURE_MS) return;
+    const result = this.test?.result;
+    if (result) {
       this.measurements = [
         {
-          ...this.frames.take(),
+          ...result,
           id: this.measurements.length + 1,
           renderer: this.renderer,
-          engine: this.running ? this.engine : null,
           nodes: this.graph.nodes.length,
-          edges: this.graph.links.length,
         },
         ...this.measurements,
       ];
-      this.measurement = null;
+      this.test = null;
       this.measuring = false;
+      this.applyFocus();
       this.fit();
     } else if (now - this.lastStats >= STATS_INTERVAL_MS) {
       this.stats = this.frames.take();

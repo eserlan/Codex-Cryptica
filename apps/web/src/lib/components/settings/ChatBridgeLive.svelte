@@ -8,14 +8,18 @@
     connection,
     vaultName,
     background,
+    directImageTransfer = false,
     onBackgroundChange,
+    onDirectImageTransferChange,
     onDisconnect,
     clipboard,
   }: {
     connection: BridgeState;
     vaultName: string;
     background: ChatBridgeStore["background"];
+    directImageTransfer?: boolean;
     onBackgroundChange: (on: boolean) => void;
+    onDirectImageTransferChange?: (on: boolean) => void;
     onDisconnect: () => void;
     clipboard: Pick<Clipboard, "writeText">;
   } = $props();
@@ -110,6 +114,29 @@
   until={dateOf(connection.grant?.expiresAt ?? 0)}
   onChange={onBackgroundChange}
 />
+
+<div class="space-y-2">
+  <label
+    class="flex min-h-11 items-center gap-3 text-sm font-semibold text-chrome-text"
+  >
+    <input
+      type="checkbox"
+      class="h-5 w-5 shrink-0 accent-chrome-accent"
+      checked={directImageTransfer}
+      aria-describedby="chat-bridge-direct-image-help"
+      onchange={(event) => {
+        onDirectImageTransferChange?.(event.currentTarget.checked);
+      }}
+    />
+    Allow direct image transfers from ChatGPT
+  </label>
+  <p id="chat-bridge-direct-image-help" class="text-xs text-chrome-muted">
+    Off by default. When on and this tab is open in front, images you share in
+    ChatGPT are fetched by our Cloudflare relay and held temporarily in memory
+    for up to 120 seconds until this tab pulls them once. Local image uploads
+    from your device always stay in your browser.
+  </p>
+</div>
 
 <p class="text-xs text-chrome-muted">
   Opening another vault disconnects ChatGPT.

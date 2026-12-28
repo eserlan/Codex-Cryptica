@@ -15,7 +15,12 @@ import {
   parseAddEntityImage,
   parseImageTransferCommand,
   parseImageTransferRequest,
+  parseImageTransferRequestWithFile,
   parseImageTransferStatusQuery,
+  parseRelayImageTransferPayload,
+  RELAY_TRANSFER_ID_RE,
+  RELAY_TRANSFER_TOKEN_RE,
+  requestImageTransferTool,
 } from "./chat-bridge-images";
 
 describe("chat-bridge-images schema & parsers (#6593)", () => {
@@ -291,6 +296,218 @@ describe("chat-bridge-images schema & parsers (#6593)", () => {
 
     for (const bad of invalidInputs) {
       expect(parseAddEntityImage(bad)).toBeNull();
+    }
+  });
+
+  it("advertises _meta['openai/fileParams'], hydrates valid file objects, and falls back on malformed file params", () => {
+    expect(requestImageTransferTool._meta).toEqual({
+      "openai/fileParams": ["file"],
+    });
+    expect(requestImageTransferTool.inputSchema.required).toEqual([
+      "requestId",
+      "entityId",
+      "intent",
+    ]);
+    expect(requestImageTransferTool.inputSchema.properties.file).toMatchObject({
+      type: "object",
+      required: ["download_url", "file_id"],
+    });
+
+    // Omitted file -> handoff without fallbackReason
+    expect(
+      parseImageTransferRequestWithFile({
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+      }),
+    ).toEqual({
+      kind: "handoff",
+      request: {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+      },
+    });
+
+    // Hydrated file with extra host-added key -> direct_file stripping extra keys
+    expect(
+      parseImageTransferRequestWithFile({
+        requestId: "req-2",
+        entityId: "crooked-copper",
+        intent: "replace",
+        targetImageId: "img_1",
+        file: {
+          download_url: "https://files.oaiusercontent.com/file-abc?sig=1",
+          file_id: "file_123",
+          mime_type: "image/png",
+          file_name: "map.png",
+          name: "ignored-host-field.png",
+        },
+      }),
+    ).toEqual({
+      kind: "direct_file",
+      request: {
+        requestId: "req-2",
+        entityId: "crooked-copper",
+        intent: "replace",
+        targetImageId: "img_1",
+      },
+      file: {
+        download_url: "https://files.oaiusercontent.com/file-abc?sig=1",
+        file_id: "file_123",
+        mime_type: "image/png",
+        file_name: "map.png",
+      },
+    });
+
+    // Malformed file placeholders -> clean Path B fallback with fallbackReason
+    for (const malformed of [
+      "chat_upload",
+      "chat_upload://image_0",
+      null,
+      {},
+      { download_url: "https://files.oaiusercontent.com/a" },
+      { file_id: "f1" },
+      { download_url: "   ", file_id: "f1" },
+    ]) {
+      expect(
+        parseImageTransferRequestWithFile({
+          requestId: "req-3",
+          entityId: "crooked-copper",
+          intent: "add",
+          file: malformed,
+        }),
+      ).toEqual({
+        kind: "handoff",
+        request: {
+          requestId: "req-3",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        fallbackReason: "file_param_not_hydrated",
+      });
+    }
+
+    // Invalid base args still fail strictly (-32602) even with file
+    expect(
+      parseImageTransferRequestWithFile({
+        requestId: " ",
+        entityId: "crooked-copper",
+        intent: "add",
+        file: "chat_upload",
+      }),
+    ).toBeNull();
+    expect(
+      parseImageTransferRequestWithFile({
+        requestId: "r1",
+        entityId: "crooked-copper",
+        intent: "add",
+        unknownTopLevel: true,
+        file: {
+          download_url: "https://files.oaiusercontent.com/a",
+          file_id: "f1",
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("validates parseRelayImageTransferPayload strictly and rejects leaked URLs or bad tokens", () => {
+    const validId = `tr_${"a".repeat(32)}`;
+    const validToken = "b".repeat(64);
+    expect(RELAY_TRANSFER_ID_RE.test(validId)).toBe(true);
+    expect(RELAY_TRANSFER_TOKEN_RE.test(validToken)).toBe(true);
+
+    expect(
+      parseRelayImageTransferPayload({
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: validToken,
+        byteLength: 1024,
+        mimeType: "image/png",
+        fileName: "tavern.png",
+      }),
+    ).toEqual({
+      requestId: "req-1",
+      entityId: "crooked-copper",
+      intent: "add",
+      transferId: validId,
+      relayTransferToken: validToken,
+      byteLength: 1024,
+      mimeType: "image/png",
+      fileName: "tavern.png",
+    });
+
+    for (const bad of [
+      null,
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: "tr_short",
+        relayTransferToken: validToken,
+        byteLength: 1024,
+        mimeType: "image/png",
+      },
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: "bad",
+        byteLength: 1024,
+        mimeType: "image/png",
+      },
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: validToken,
+        byteLength: 0,
+        mimeType: "image/png",
+      },
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: validToken,
+        byteLength: MAX_IMAGE_TRANSFER_INPUT_BYTES + 1,
+        mimeType: "image/png",
+      },
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: validToken,
+        byteLength: 1024,
+        mimeType: "image/svg+xml",
+      },
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: validToken,
+        byteLength: 1024,
+        mimeType: "image/png",
+        fileName: "../evil.png",
+      },
+      {
+        requestId: "req-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        transferId: validId,
+        relayTransferToken: validToken,
+        byteLength: 1024,
+        mimeType: "image/png",
+        download_url: "https://files.oaiusercontent.com/leak",
+      },
+    ]) {
+      expect(parseRelayImageTransferPayload(bad)).toBeNull();
     }
   });
 });

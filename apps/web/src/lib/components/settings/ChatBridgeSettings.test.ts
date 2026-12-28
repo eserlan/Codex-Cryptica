@@ -41,6 +41,8 @@ function setup(
       ...background,
     },
     setBackground: vi.fn(async () => {}),
+    directImageTransfer: false,
+    setDirectImageTransfer: vi.fn(),
   };
   const writeText = vi.fn(async (_: string) => {});
   const props = {
@@ -149,8 +151,23 @@ describe("ChatBridgeSettings", () => {
   it("can turn background answers off again", async () => {
     const { bridge } = setup(paired, { background: { isOn: true } });
     expect(screen.queryByText(/Keep this tab open/)).toBeNull();
-    await fireEvent.click(screen.getByRole("checkbox"));
+    await fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Answer while this page is in the background/,
+      }),
+    );
     expect(bridge.setBackground).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps direct ChatGPT image transfers off by default with Cloudflare relay disclosure", async () => {
+    const { bridge } = setup(paired);
+    const box = screen.getByRole("checkbox", {
+      name: /Allow direct image transfers from ChatGPT/,
+    }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/Cloudflare relay.*120 seconds/)).toBeTruthy();
+    await fireEvent.click(box);
+    expect(bridge.setDirectImageTransfer).toHaveBeenCalledWith(true);
   });
 
   it("explains blocked notifications, and hides what a browser lacks", () => {
@@ -158,7 +175,11 @@ describe("ChatBridgeSettings", () => {
     expect(screen.getByText(/blocks notifications/)).toBeTruthy();
     unmount();
     setup(paired, { background: { isSupported: false } });
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(
+      screen.queryByRole("checkbox", {
+        name: /Answer while this page is in the background/,
+      }),
+    ).toBeNull();
   });
 
   it("explains why sharing ended", () => {

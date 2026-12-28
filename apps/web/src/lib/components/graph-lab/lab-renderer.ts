@@ -4,6 +4,8 @@ export interface NodeArt {
   url: string;
   /** Silhouettes sit inside the node on its own colour; pictures fill it. */
   silhouette: boolean;
+  /** The part of a picture to keep in view when it is cropped. */
+  focus?: string;
 }
 
 /**
@@ -18,15 +20,6 @@ export interface LabRenderer {
   /** Shows a picture on one node. */
   setArt(node: number, art: NodeArt): void;
   destroy(): void;
-}
-
-export interface LabColours {
-  background: string;
-  text: string;
-  edge: string;
-  highlight: string;
-  font: string;
-  node(type: string): { fill: string; border: string };
 }
 
 export interface RendererOptions {

@@ -5,7 +5,9 @@ import type { CommitEntityImage } from "./image-mutations";
 import type {
   TransferSessionRecord,
   TransferSessionStore,
+  VerifyPreparedImageResult,
 } from "./image-transfers";
+import type { ValidatedImageMeta } from "./image-validation";
 import type { CommitLabels } from "./label-edits";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
@@ -145,11 +147,20 @@ export interface BridgeDependencies {
   transfers?: TransferSessionStore;
   appOrigin?: string;
   onTransferRequested?: (transfer: TransferSessionRecord) => void;
+  onTransferReady?: (transfer: TransferSessionRecord) => void;
+  verifyPreparedImage?: (
+    bytes: Uint8Array,
+    meta: ValidatedImageMeta,
+  ) => Promise<VerifyPreparedImageResult>;
   relayUrl: string;
   source: NoteSource;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
+  /** Returns true when the Codex Cryptica tab is currently open in front. */
+  isForeground?: () => boolean;
+  /** Explicit user consent for temporary Cloudflare relay direct image fetches (default false). */
+  allowDirectImageTransfer?: boolean | (() => boolean);
   onChange?: (state: BridgeState) => void;
   /** Called with the share when it starts or is renewed, and with null when it
    *  ends. A renewed share keeps its key. */

@@ -12,6 +12,7 @@
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+  import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import {
     ENGINES,
@@ -26,7 +27,7 @@
 
   const PAN_STEP = 60;
 
-  let source = $state<"vault" | "1600" | "10000">("vault");
+  let source = $state<"vault" | "500" | "1600" | "10000">("vault");
   /** Shows the settings and measurements that only matter for comparing. */
   let showExperiment = $state(false);
   let stage: HTMLDivElement;
@@ -38,6 +39,8 @@
       host: () => host,
       theme: () => themeStore.activeTheme,
       categories: () => categories.list,
+      artworkMode: () =>
+        vaultRegistry.activeVaultRecord?.artworkMode ?? "silhouettes-only",
       vault,
     }),
   );
@@ -90,6 +93,7 @@
     void vault.graphStructureVersion;
     const types = categories.list.map(({ id }) => id);
     void themeStore.activeTheme;
+    void vaultRegistry.activeVaultRecord?.artworkMode;
     const graph =
       source === "vault"
         ? vaultToLabGraph(
@@ -186,6 +190,7 @@
             disabled={session.measuring}
           >
             <option value="vault">My vault</option>
+            <option value="500">Sample: 500</option>
             <option value="1600">Sample: 1,600 entities</option>
             <option value="10000">Sample: 10,000 entities</option>
           </select>

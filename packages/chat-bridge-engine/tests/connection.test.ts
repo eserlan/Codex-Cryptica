@@ -46,11 +46,13 @@ function setup(
     now: () => time,
     onChange: (state) => states.push(state),
     remember: (share) => saved.push(share),
-    fetch: async (url, init) => {
-      const path = new URL(url).pathname;
-      posts.push({ path, body: String(init.body) });
-      return path === "/pair" ? reply() : new Response(null, { status: 204 });
-    },
+    fetch:
+      more.fetch ??
+      (async (url, init) => {
+        const path = new URL(url).pathname;
+        posts.push({ path, body: String(init.body) });
+        return path === "/pair" ? reply() : new Response(null, { status: 204 });
+      }),
     createSocket: (url, protocols) => {
       expect(url).toBe("wss://relay.test/connect");
       expect(protocols).toEqual(["cc-relay", "key"]);
@@ -605,5 +607,172 @@ describe("ChatBridgeConnection", () => {
     openVault(null);
     await expect(bridge.start("p")).rejects.toThrow("Open a vault");
     expect(posts).toEqual([]);
+  });
+
+  it("reports foreground visibility and direct image consent on direct_image probes and refuses unconsented ingest", async () => {
+    let visible = false;
+    let consented = false;
+    const fetchSpy = vi.fn();
+    const { bridge, receive, sockets } = setup(async () => json(session), {
+      isForeground: () => visible,
+      allowDirectImageTransfer: () => consented,
+    });
+    await bridge.start("password");
+    await receive({ type: "state", client: null });
+    await receive({
+      type: "state",
+      client: "ChatGPT",
+      canWrite: true,
+    });
+
+    await receive({
+      type: "read",
+      id: "probe-1",
+      name: "awake",
+      value: "direct_image",
+    });
+    visible = true;
+    await receive({
+      type: "read",
+      id: "probe-2",
+      name: "awake",
+      value: "direct_image",
+    });
+    consented = true;
+    await receive({
+      type: "read",
+      id: "probe-3",
+      name: "awake",
+      value: "direct_image",
+    });
+
+    consented = false;
+    await receive({
+      type: "read",
+      id: "ingest-denied",
+      name: "ingest_image_transfer",
+      value: JSON.stringify({
+        requestId: "r-denied",
+        entityId: "voice",
+        intent: "add",
+        transferId: "tr_" + "a".repeat(32),
+        relayTransferToken: "b".repeat(64),
+        byteLength: 100,
+        mimeType: "image/png",
+      }),
+    });
+
+    expect(sockets[0].sent.map((d) => JSON.parse(d))).toEqual([
+      {
+        id: "probe-1",
+        text: JSON.stringify({
+          visible: false,
+          directTransferConsented: false,
+        }),
+      },
+      {
+        id: "probe-2",
+        text: JSON.stringify({ visible: true, directTransferConsented: false }),
+      },
+      {
+        id: "probe-3",
+        text: JSON.stringify({ visible: true, directTransferConsented: true }),
+      },
+      {
+        id: "ingest-denied",
+        text: expect.stringContaining('"consent_required"'),
+      },
+    ]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("revokes in-flight direct transfers locally and on the relay, and honors relay cancel_direct_transfer", async () => {
+    const { InMemoryTransferSessionStore } =
+      await import("../src/image-transfers");
+    const transfers = new InMemoryTransferSessionStore();
+    const onTransferReady = vi.fn();
+    let abortedFetches = 0;
+    let notifyStarted = () => {};
+    const fetchStarted = new Promise<void>((r) => {
+      notifyStarted = r;
+    });
+    let consented = true;
+
+    const { bridge, receive, sockets } = setup(undefined, {
+      transfers,
+      allowDirectImageTransfer: () => consented,
+      onTransferReady,
+      fetch: async (url, init) => {
+        if (String(url).endsWith("/pair")) return json(session);
+        if (String(url).endsWith("/revoke")) {
+          return new Response(null, { status: 204 });
+        }
+        notifyStarted();
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              abortedFetches++;
+              reject(
+                Object.assign(new Error("aborted"), { name: "AbortError" }),
+              );
+            },
+            { once: true },
+          );
+        });
+      },
+    });
+
+    await bridge.start("password");
+    await receive({ type: "state", client: "ChatGPT", canWrite: true });
+
+    const transferId = "tr_" + "c".repeat(32);
+    const ingestPromise = receive({
+      type: "read",
+      id: "ingest-1",
+      name: "ingest_image_transfer",
+      value: JSON.stringify({
+        requestId: "r-revoke-1",
+        entityId: "voice",
+        intent: "add",
+        transferId,
+        relayTransferToken: "d".repeat(64),
+        byteLength: 100,
+        mimeType: "image/png",
+      }),
+    });
+
+    await fetchStarted;
+    consented = false;
+    bridge.revokeDirectImageTransfer();
+    await ingestPromise;
+
+    expect(abortedFetches).toBe(1);
+    expect(onTransferReady).not.toHaveBeenCalled();
+    expect(sockets[0].sent.map((d) => JSON.parse(d))).toContainEqual({
+      type: "revoke_direct_image_transfer",
+    });
+    expect(
+      sockets[0].sent.map((d) => JSON.parse(d)).find((m) => m.id === "ingest-1")
+        ?.text,
+    ).toContain('"consent_required"');
+
+    // cancel_direct_transfer cancels an active adopted transfer session
+    const cancelId = "tr_" + "e".repeat(32);
+    transfers.adopt(
+      {
+        transferId: cancelId,
+        sessionKey: session.browserKey,
+        vaultId: "vault-a",
+        entityId: "voice",
+        intent: "add",
+        state: "awaiting_upload",
+        createdAt: 0,
+        expiresAt: 60_000,
+      },
+      0,
+    );
+    await receive({ type: "cancel_direct_transfer", transferId: cancelId });
+    expect(transfers.get(cancelId, 1)?.state).toBe("cancelled");
   });
 });

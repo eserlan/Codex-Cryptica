@@ -45,6 +45,22 @@ async function findNode(page: Page) {
   throw new Error("No node found");
 }
 
+/** The middle of a node, as `findNode` may stop just beside its outline. */
+async function centreOf(page: Page, node: { x: number; y: number }) {
+  const centre = { ...node };
+  for (const axis of ["x", "y"] as const) {
+    const touching: number[] = [];
+    for (let step = -60; step <= 60; step += 4) {
+      const at = { ...centre, [axis]: centre[axis] + step };
+      await page.mouse.move(at.x, at.y);
+      if (await page.getByTestId("graph-tooltip-type").count())
+        touching.push(at[axis]);
+    }
+    centre[axis] = (touching[0] + touching.at(-1)!) / 2;
+  }
+  return centre;
+}
+
 test.describe("Graph lab", () => {
   test("shows the vault with the graph's hover card and menu", async ({
     page,
@@ -66,6 +82,26 @@ test.describe("Graph lab", () => {
     await expect(page.getByTestId("zen-mode-modal")).toBeVisible();
   });
 
+  test("draws entries in place when the layout never runs", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await openLab(page);
+    await page.getByRole("button", { name: "Pause layout" }).click();
+    for (const drawing of ["cytoscape", "three"])
+      await page.getByLabel("Drawing").selectOption(drawing);
+    const node = await centreOf(page, await findNode(page));
+    const box = (await page.getByTestId("graph-lab-canvas").boundingBox())!;
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await expect(page.getByTestId("graph-tooltip-type")).toHaveCount(0);
+    const pixels = ({ x, y }: { x: number; y: number }) =>
+      page.screenshot({ clip: { x, y, width: 4, height: 4 } });
+    const empty = await pixels({ x: box.x + 5, y: box.y + 5 });
+    await expect
+      .poll(async () => (await pixels(node)).equals(empty))
+      .toBe(false);
+  });
+
   test("draws and measures with every combination", async ({ page }) => {
     test.setTimeout(60_000);
     const errors: string[] = [];
@@ -83,7 +119,7 @@ test.describe("Graph lab", () => {
     await page.getByRole("button", { name: "Measure speed" }).click();
     const results = page.getByTestId("graph-lab-results");
     await expect(results).toContainText("Cytoscape", { timeout: 15_000 });
-    await expect(results).toContainText("TypeScript");
+    await expect(results).toContainText("Time to select");
     expect(errors).toEqual([]);
   });
 });

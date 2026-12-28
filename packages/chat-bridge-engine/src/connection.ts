@@ -58,6 +58,7 @@ interface RelayMessage {
   /** The relay answers pings, so silence means that the line is dead. */
   pings?: boolean;
   reason?: string;
+  transferId?: string;
 }
 
 /** One live share. A new object per attempt, so late replies find it closed. */
@@ -65,6 +66,7 @@ interface Attempt {
   share: SavedShare;
   socket: BridgeSocket | null;
   transfersStore: TransferSessionStore;
+  activeDirectIngests: Map<AbortController, string | null>;
   canWrite?: boolean;
   /** Set once the client may write. */
   edits?: NoteEdits;
@@ -103,6 +105,8 @@ export class ChatBridgeConnection {
     BridgeDependencies["createSocket"]
   >;
   private readonly now: () => number;
+  private readonly isForeground: () => boolean;
+  private readonly allowDirectImageTransfer?: boolean | (() => boolean);
 
   constructor(private readonly deps: BridgeDependencies) {
     this.send = deps.fetch ?? ((url, init) => fetch(url, init));
@@ -111,6 +115,18 @@ export class ChatBridgeConnection {
       ((url, protocols) =>
         new WebSocket(url, protocols) as unknown as BridgeSocket);
     this.now = deps.now ?? (() => Date.now());
+    this.isForeground =
+      deps.isForeground ??
+      (() =>
+        typeof document === "undefined" ||
+        document.visibilityState === "visible");
+    this.allowDirectImageTransfer = deps.allowDirectImageTransfer;
+  }
+
+  private isDirectImageTransferAllowed(): boolean {
+    return typeof this.allowDirectImageTransfer === "function"
+      ? this.allowDirectImageTransfer()
+      : Boolean(this.allowDirectImageTransfer);
   }
 
   get state(): BridgeState {
@@ -157,6 +173,53 @@ export class ChatBridgeConnection {
     this.stop("disconnected");
   }
 
+  /** Aborts any in-flight direct image transfers locally and on the relay. */
+  revokeDirectImageTransfer(): void {
+    const attempt = this.attempt;
+    if (!attempt) return;
+    this.abortDirectIngests(attempt, "consent_revoked");
+    try {
+      attempt.socket?.send(
+        JSON.stringify({ type: "revoke_direct_image_transfer" }),
+      );
+    } catch {
+      // Socket is closing or unreachable; relay fails and purges on close too.
+    }
+  }
+
+  private cancelIfActive(attempt: Attempt, transferId: string | null): void {
+    if (!transferId) return;
+    const record = attempt.transfersStore.get(transferId, this.now());
+    if (
+      record &&
+      record.sessionKey === attempt.share.key &&
+      record.state !== "consumed"
+    ) {
+      attempt.transfersStore.cancel(transferId, this.now());
+    }
+  }
+
+  private abortDirectIngests(
+    attempt: Attempt,
+    reason: "consent_revoked" | "cancelled",
+  ): void {
+    for (const [controller, transferId] of [...attempt.activeDirectIngests]) {
+      controller.abort(reason);
+      this.cancelIfActive(attempt, transferId);
+    }
+  }
+
+  private cancelDirectTransfer(
+    attempt: Attempt,
+    transferId: string | undefined,
+  ): void {
+    if (typeof transferId !== "string" || !transferId) return;
+    for (const [controller, id] of [...attempt.activeDirectIngests]) {
+      if (id === transferId) controller.abort("timeout");
+    }
+    this.cancelIfActive(attempt, transferId);
+  }
+
   /** Call when a vault opens. Ends the share unless it is the shared one. */
   checkVault(openVaultId = this.deps.source.activeVaultId()): void {
     const grant = this.attempt?.share.grant;
@@ -179,6 +242,7 @@ export class ChatBridgeConnection {
       share,
       socket: null,
       transfersStore: this.deps.transfers ?? new InMemoryTransferSessionStore(),
+      activeDirectIngests: new Map(),
       drops: 0,
       retry: null,
     };
@@ -260,6 +324,8 @@ export class ChatBridgeConnection {
       this.setPermissions(attempt, message);
     } else if (message?.type === "ended")
       this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
+    else if (message?.type === "cancel_direct_transfer")
+      this.cancelDirectTransfer(attempt, message.transferId);
     else if (message?.type === "read")
       await this.answer(attempt, socket, message);
   }
@@ -371,6 +437,46 @@ export class ChatBridgeConnection {
     if (name === "request_image_transfer" && attempt.canWrite) {
       return attempt.imageTransfers.request(value, current);
     }
+    if (name === "ingest_image_transfer" && attempt.canWrite) {
+      if (!this.isDirectImageTransferAllowed()) {
+        return Promise.resolve(
+          JSON.stringify({
+            status: "unavailable",
+            transferState: "failed",
+            errorCode: "consent_required",
+            message:
+              "Direct ChatGPT image transfer is turned off in Codex Cryptica. Enable it in Settings -> AI, or use browser-local handoff without file.",
+          }),
+        );
+      }
+      const controller = new AbortController();
+      let transferId: string | null = null;
+      try {
+        const parsed = JSON.parse(value) as { transferId?: unknown };
+        if (typeof parsed?.transferId === "string") {
+          transferId = parsed.transferId;
+        }
+      } catch {
+        transferId = null;
+      }
+      attempt.activeDirectIngests.set(controller, transferId);
+      const isAllowed = () =>
+        current() &&
+        !controller.signal.aborted &&
+        this.isDirectImageTransferAllowed();
+      return attempt.imageTransfers
+        .ingestFromRelay(value, isAllowed, {
+          relayUrl: this.deps.relayUrl,
+          fetch: this.send,
+          signal: controller.signal,
+          isConsentAllowed: () => this.isDirectImageTransferAllowed(),
+          verifyPreparedImage: this.deps.verifyPreparedImage,
+          onTransferReady: this.deps.onTransferReady,
+        })
+        .finally(() => {
+          attempt.activeDirectIngests.delete(controller);
+        });
+    }
     if (name === "get_image_transfer_status") {
       return Promise.resolve(attempt.imageTransfers.status(value));
     }
@@ -394,6 +500,25 @@ export class ChatBridgeConnection {
     socket: BridgeSocket,
     { id, name = "", value = "" }: RelayMessage,
   ): Promise<void> {
+    if (name === "awake" && value === "direct_image") {
+      if (
+        this.attempt !== attempt ||
+        !this.stillShared(attempt) ||
+        attempt.socket !== socket
+      ) {
+        return;
+      }
+      socket.send(
+        JSON.stringify({
+          id,
+          text: JSON.stringify({
+            visible: this.isForeground(),
+            directTransferConsented: this.isDirectImageTransferAllowed(),
+          }),
+        }),
+      );
+      return;
+    }
     const command: BridgeCommand = { name, value };
     const edits = attempt.edits;
     const labelEdits = attempt.labelEdits;
@@ -422,6 +547,7 @@ export class ChatBridgeConnection {
     const attempt = this.attempt;
     this.attempt = null;
     if (attempt) {
+      this.abortDirectIngests(attempt, "cancelled");
       attempt.transfersStore.purgeScope(
         { sessionKey: attempt.share.key },
         reason === "expired" ? "expired" : "cancelled",

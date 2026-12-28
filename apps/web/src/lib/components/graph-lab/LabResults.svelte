@@ -1,10 +1,6 @@
 <script lang="ts">
   import type { FrameSummary } from "./frame-stats";
-  import {
-    ENGINES,
-    RENDERERS,
-    type Measurement,
-  } from "./graph-lab-session.svelte";
+  import { RENDERERS, type Measurement } from "./graph-lab-session.svelte";
 
   let {
     summary,
@@ -38,8 +34,8 @@
         <caption class="pb-1 text-left font-body">Speed test results</caption>
         <thead>
           <tr>
-            {#each ["Drawing", "Layout", "Entities", "fps", "Slow frame", "Layout time", "Draw time"] as heading (heading)}
-              <th class="pr-3 font-semibold">{heading}</th>
+            {#each ["Drawing", "Entities", "fps", "Longest pause", "Time to select"] as heading (heading)}
+              <th class="pr-3 align-bottom font-semibold">{heading}</th>
             {/each}
           </tr>
         </thead>
@@ -47,14 +43,10 @@
           {#each measurements as row (row.id)}
             <tr>
               <td class="pr-3">{RENDERERS[row.renderer]}</td>
-              <td class="pr-3">
-                {row.engine ? ENGINES[row.engine] : "Paused"}
-              </td>
               <td class="pr-3">{row.nodes.toLocaleString()}</td>
               <td class="pr-3">{row.fps.toFixed(0)}</td>
-              <td class="pr-3">{milliseconds(row.slowFrameMs)}</td>
-              <td class="pr-3">{milliseconds(row.layoutMs)}</td>
-              <td class="pr-3">{milliseconds(row.drawMs)}</td>
+              <td class="pr-3">{row.longestMs.toFixed(0)} ms</td>
+              <td class="pr-3">{row.selectMs.toFixed(0)} ms</td>
             </tr>
           {/each}
         </tbody>

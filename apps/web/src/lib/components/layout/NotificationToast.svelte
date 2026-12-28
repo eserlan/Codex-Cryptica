@@ -9,12 +9,10 @@
   <div
     role={notification.type === "error" ? "alert" : "status"}
     data-testid="toast-{notification.type}"
-    class="fixed top-20 left-1/2 z-[1001] flex w-max max-w-[min(92vw,44rem)] -translate-x-1/2 items-center gap-3 rounded-lg border px-4 py-3 pr-3 shadow-2xl animate-in slide-in-from-top-4 fade-in"
+    class="fixed top-20 left-1/2 z-[1001] flex w-max max-w-[min(92vw,44rem)] -translate-x-1/2 items-center gap-3 rounded-lg border px-4 py-3 pr-3 shadow-2xl animate-in slide-in-from-top-4 fade-in text-theme-text"
     class:bg-theme-surface={true}
     class:border-theme-primary={notification.type === "success"}
-    class:text-theme-primary={notification.type === "success"}
     class:border-blue-500={notification.type === "info"}
-    class:text-theme-text={notification.type !== "success"}
     class:border-red-500={notification.type === "error"}
     style:box-shadow="var(--theme-glow)"
     transition:fade
@@ -22,6 +20,7 @@
     <span
       class="icon-[lucide--check-circle] h-5 w-5 shrink-0"
       aria-hidden="true"
+      class:text-theme-primary={notification.type === "success"}
       class:hidden={notification.type !== "success"}
     ></span>
     <span

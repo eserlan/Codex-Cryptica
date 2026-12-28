@@ -47,6 +47,7 @@ import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
+  CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY,
   CHAT_BRIDGE_PASSWORD_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
@@ -74,7 +75,13 @@ import {
 
 type Bridge = Pick<
   ChatBridgeConnection,
-  "state" | "start" | "resume" | "reconnect" | "disconnect" | "checkVault"
+  | "state"
+  | "start"
+  | "resume"
+  | "reconnect"
+  | "disconnect"
+  | "checkVault"
+  | "revokeDirectImageTransfer"
 >;
 
 export interface ChatBridgeStoreDependencies {
@@ -108,6 +115,8 @@ export interface ChatBridgeStoreDependencies {
     | "hold"
   >;
   defaultVisibility: () => "visible" | "hidden";
+  /** Returns true when this browser tab is visible in the foreground. */
+  isTabVisible?: () => boolean;
   /** Saves what the service worker stores while the page sleeps. */
   changes: Pick<typeof chatBridgeChanges, "start"> & {
     save?: () => Promise<void>;
@@ -254,6 +263,8 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   background: new ChatBridgeBackground(),
   changes: chatBridgeChanges,
   defaultVisibility: () => vault.defaultVisibility,
+  isTabVisible: () =>
+    typeof document === "undefined" || document.visibilityState === "visible",
   whenVaultReady,
   isAllowed: () =>
     featureFlags.isEnabled("chatBridge") && !discoveryPolicyStore.aiDisabled,
@@ -394,6 +405,7 @@ export class ChatBridgeStore {
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
   hasPassword = $state(false);
+  directImageTransfer = $state(false);
   private backgroundState = $state.raw<{
     isOn: boolean;
     isBusy: boolean;
@@ -427,6 +439,12 @@ export class ChatBridgeStore {
       source: this.deps.source,
       transfers: this.transfers,
       appOrigin: this.deps.appOrigin,
+      isForeground: () =>
+        this.deps.isTabVisible
+          ? this.deps.isTabVisible()
+          : typeof document === "undefined" ||
+            document.visibilityState === "visible",
+      allowDirectImageTransfer: () => this.directImageTransfer,
       onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
       commitEntityImage: {
         prepareEntity: (entityId, current) =>
@@ -442,6 +460,13 @@ export class ChatBridgeStore {
             () => this.deps.isAllowed() && current(),
           ),
       },
+      onTransferReady: (transfer) => this.handleTransferReady(transfer),
+      verifyPreparedImage: this.deps.verifyPreparedImage
+        ? (rawBytes, meta) =>
+            runSerializedVerify(() =>
+              this.deps.verifyPreparedImage!(rawBytes, meta),
+            )
+        : undefined,
       createRecord: async (cmd, current) => {
         const result = await this.deps.create(
           cmd,
@@ -478,6 +503,24 @@ export class ChatBridgeStore {
     });
     this.state = this.bridge.state;
     this.hasPassword = !!this.savedPassword();
+    this.directImageTransfer =
+      this.deps.deviceStorage.getItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY) ===
+      "on";
+  }
+
+  /** Opts into or out of temporary Cloudflare relay fetches for ChatGPT images. */
+  setDirectImageTransfer(on: boolean): void {
+    this.directImageTransfer = on;
+    if (on) {
+      this.deps.deviceStorage.setItem(
+        CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY,
+        "on",
+      );
+    } else {
+      this.deps.deviceStorage.removeItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY);
+      this.bridge.revokeDirectImageTransfer();
+      this.syncPendingTransfers();
+    }
   }
 
   get isActive(): boolean {
@@ -758,6 +801,13 @@ export class ChatBridgeStore {
       run: () => this.openImageTransfer(transfer.transferId),
     });
     this.deps.openTransferDialog(transfer.transferId);
+  }
+
+  private handleTransferReady(transfer: TransferSessionRecord): void {
+    if (!this.directImageTransfer) return;
+    this.syncPendingTransfers();
+    const target = transfer.entityTitle || transfer.entityId;
+    this.deps.notify(`Image received from ChatGPT for ${target}.`, "success");
   }
 
   private syncPendingTransfers(): void {
