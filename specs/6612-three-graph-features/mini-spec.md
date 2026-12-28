@@ -100,3 +100,12 @@ The renderer reads some of Cytoscape's internals (`pstyle`, `_private.rscratch`)
 | Select        | 293 to 318 ms        | 251 to 317 ms        |
 
 One run each, taken when curves had 10 pieces; they now have 24, to look smooth close up. Without a graphics card there is no gain. Profiles show that most of the time goes to the browser imitating one, and little to this code, so a real device has to decide. Selecting costs about the same because Cytoscape restyles the elements in both.
+
+## 5. The switch
+
+After testing `/graph-lab` on real devices, the main graph uses the same drawing (step 6 of #6612). See [ADR 023](../../docs/adr/023-three-graph-renderer.md). This replaces "Out of scope: changing what `/` shows".
+
+- `GraphView.svelte` loads the Three.js renderer by default, so `/` and shared worlds use it.
+- Devices without a graphics card keep Cytoscape's drawing, where the browser says so. `/graph-lab` uses Three.js regardless.
+- **Found before switching:** pictures from sites that send no CORS headers (Google Photos, Scabard) can't be used by WebGL and would have disappeared. `plain-pictures.ts` loads them and `overlay-layer.ts` draws them on the 2D canvas. `tests/graph-three.spec.ts` checks this with a real server.
+- **Browser tests on `/` with the new default:** 105 of 107 pass. `search` (offline) also fails with Cytoscape's drawing. `bulk-labels` (AND/OR logic) is unsteady: the label box clears itself after a label is saved, wiping text typed meanwhile. That also happens with Cytoscape's drawing, but less often in this test.

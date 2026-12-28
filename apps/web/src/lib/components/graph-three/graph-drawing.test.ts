@@ -5,6 +5,7 @@ import { GraphDrawing } from "./graph-drawing";
 import type { GraphScene } from "./graph-scene";
 import type { OverlayLayer } from "./overlay-layer";
 import type { PictureStore } from "./picture-store";
+import type { PlainPictures } from "./plain-pictures";
 
 /** A node with a picture, styled just enough to be read. */
 function node(url: string, x: number): GraphElement {
@@ -34,7 +35,7 @@ function node(url: string, x: number): GraphElement {
   };
 }
 
-function setup() {
+function setup(urls = ["near.png", "far.png"]) {
   let time = 0;
   const numbers = new Float32Array(NODE_NUMBERS * 4);
   const copies = { room: () => numbers, show: vi.fn() };
@@ -47,6 +48,8 @@ function setup() {
   });
   const stores: ReturnType<typeof store>[] = [];
   const redraw = vi.fn();
+  const plain = { want: vi.fn(), get: vi.fn(() => ({})), destroy: vi.fn() };
+  const overlay = vi.fn();
   const drawing = new GraphDrawing({
     scene: {
       nodes: copies,
@@ -61,11 +64,12 @@ function setup() {
     } as unknown as GraphScene,
     overlay: {
       canvas: document.createElement("canvas"),
-      draw: vi.fn(),
+      draw: overlay,
       resize: vi.fn(),
     } as unknown as OverlayLayer,
     labels: { getLabelText: () => "" },
     redraw,
+    createPlain: () => plain as unknown as PlainPictures,
     prepare: vi.fn(),
     now: () => time,
     createStore: (side) => {
@@ -74,7 +78,7 @@ function setup() {
     },
   });
   drawing.resize(800, 600, 1);
-  const order = [node("near.png", 0), node("far.png", 5000)];
+  const order = urls.map((url, i) => node(url, i * 5000));
   const draw = (zoom: number, x = 400) => {
     time += 1000;
     drawing.draw(
@@ -87,7 +91,10 @@ function setup() {
   const wanted = (i: number) =>
     stores[i].want.mock.lastCall![0].map(({ url }: { url: string }) => url);
   const layer = (i: number) => numbers[i * NODE_NUMBERS + NODE_PICTURE];
-  return { drawing, draw, stores, wanted, layer, redraw, order };
+  return {
+    ...{ drawing, draw, stores, wanted, layer, redraw, order },
+    ...{ plain, overlay },
+  };
 }
 
 describe("GraphDrawing", () => {
@@ -123,6 +130,22 @@ describe("GraphDrawing", () => {
     expect(stores[0].want.mock.calls.length).toBe(before);
     vi.runAllTimers();
     expect(redraw).toHaveBeenCalledOnce();
+  });
+
+  it("draws pictures it may only show on the 2D canvas", () => {
+    const urls = ["https://photos.test/a.jpg", "https://photos.test/b.jpg"];
+    const { draw, wanted, plain, overlay, drawing } = setup(urls);
+    draw(1);
+    expect(wanted(0)).toEqual([]);
+    expect(plain.want.mock.lastCall![0]).toEqual([
+      expect.objectContaining({ url: urls[0] }),
+    ]);
+    // Inside the border, and only the one in view.
+    expect(overlay.mock.lastCall![0].pictures).toEqual([
+      expect.objectContaining({ x: 0, y: 0, reach: 20, radius: 19 }),
+    ]);
+    drawing.destroy();
+    expect(plain.destroy).toHaveBeenCalledOnce();
   });
 
   it("asks for nothing more once it is gone", () => {
