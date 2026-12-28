@@ -1,5 +1,8 @@
 import type { LabelRecord, PressRecord } from "./element-look";
 import type { View } from "./graph-scene";
+import { SHIELD } from "../graph-lab/look";
+import { placePicture, type PictureSpec } from "./picture-store";
+import { SMALL_SIDE, type PlainPicture } from "./plain-pictures";
 
 export interface OverlayColours {
   selection: string;
@@ -11,7 +14,22 @@ export interface OverlayColours {
   pressSize: number;
 }
 
+/** A node's picture that the graphics card can't have. */
+export interface OverlayPicture {
+  x: number;
+  y: number;
+  /** Up to the inside of the border. */
+  radius: number;
+  /** Half the node's box, which the picture is placed in. */
+  reach: number;
+  opacity: number;
+  shield: boolean;
+  spec: PictureSpec;
+  picture: PlainPicture;
+}
+
 export interface OverlayContent {
+  pictures: OverlayPicture[];
   /** Connections' labels first, as names go over them. */
   labels: LabelRecord[];
   presses: PressRecord[];
@@ -53,6 +71,8 @@ export class OverlayLayer {
     context.clearRect(0, 0, width, height);
     context.setTransform(scale, 0, 0, scale, left, top);
 
+    for (const picture of content.pictures)
+      drawPicture(context, picture, scale);
     for (const press of content.presses) drawPress(context, press);
     context.lineJoin = "round";
     context.textBaseline = "bottom";
@@ -98,6 +118,33 @@ export class OverlayLayer {
     }
     context.globalAlpha = 1;
   }
+}
+
+function drawPicture(
+  context: CanvasRenderingContext2D,
+  { x, y, radius, reach, opacity, shield, spec, picture }: OverlayPicture,
+  scale: number,
+): void {
+  const side = reach * 2;
+  const [left, top, width, height] = placePicture(spec, picture, side);
+  context.save();
+  context.globalAlpha = opacity;
+  context.imageSmoothingQuality = "high";
+  context.beginPath();
+  if (shield) {
+    for (let i = 0; i < SHIELD.length; i += 2)
+      context.lineTo(x + SHIELD[i] * radius, y + SHIELD[i + 1] * radius);
+    context.closePath();
+  } else context.arc(x, y, radius, 0, Math.PI * 2);
+  context.clip();
+  context.drawImage(
+    side * scale > SMALL_SIDE ? picture.image : picture.small,
+    x - reach + left,
+    y - reach + top,
+    width,
+    height,
+  );
+  context.restore();
 }
 
 function drawPress(

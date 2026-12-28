@@ -8,6 +8,6 @@
 
 <GraphView
   bind:selectedId
-  loadRenderer={() => loadThreeRenderer()}
+  loadRenderer={() => loadThreeRenderer({ anyDevice: true })}
   coveredByWorldPage={false}
 />

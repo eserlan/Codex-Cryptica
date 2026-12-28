@@ -31,6 +31,7 @@
     buildSelectionAnnouncement,
   } from "./graph/graph-a11y";
   import type { GraphViewDependencies } from "./graph/graph-view-types";
+  import { loadThreeRenderer } from "./graph-three/load-three-renderer";
   import { GraphViewLifecycle } from "./graph/graph-view-lifecycle.svelte";
   import {
     connectGraphRendering,
@@ -45,11 +46,11 @@
 
   let {
     selectedId = $bindable(null),
-    loadRenderer,
+    loadRenderer = () => loadThreeRenderer(),
     coveredByWorldPage = true,
   }: {
     selectedId: string | null;
-    /** Loads another way to draw the graph than Cytoscape's own. */
+    /** How the graph is drawn. Three.js where it runs well, else Cytoscape. */
     loadRenderer?: GraphViewDependencies["loadRenderer"];
     /** Off where the landing and world pages are never shown on top. */
     coveredByWorldPage?: boolean;

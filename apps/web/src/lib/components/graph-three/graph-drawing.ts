@@ -19,8 +19,10 @@ import {
   OverlayLayer,
   type OverlayColours,
   type OverlayContent,
+  type OverlayPicture,
 } from "./overlay-layer";
 import { PictureStore, type PictureSpec } from "./picture-store";
+import { canRead, PlainPictures } from "./plain-pictures";
 
 /** 64 KB each, before the smaller copies for zooming out. */
 const MOST_PICTURES = 512;
@@ -50,6 +52,7 @@ export interface DrawingDependencies {
     most: number,
     changed: () => void,
   ) => PictureStore;
+  createPlain?: (changed: () => void) => PlainPictures;
 }
 
 /** Joins records into the scene's numbers and says how many there were. */
@@ -77,11 +80,16 @@ export class GraphDrawing {
   private readonly edgeRecords = new WeakMap<GraphElement, EdgeRecord | null>();
   private readonly pictures: PictureStore;
   private readonly closeUps: PictureStore;
+  /** Pictures from sites that only let them be shown, not read. */
+  private readonly plain: PlainPictures;
+  private shield = false;
   private readonly now: () => number;
   private order: DrawingOrder | undefined;
   private stale = true;
   /** The nodes on screen, by their place in the scene's numbers. */
   private nodes: NodeRecord[] = [];
+  /** Those whose picture goes on the 2D canvas. */
+  private plainNodes: NodeRecord[] = [];
   private labels: LabelRecord[] = [];
   private presses: PressRecord[] = [];
   private size = { width: 0, height: 0 };
@@ -103,6 +111,8 @@ export class GraphDrawing {
     const most = Math.min(MOST_PICTURES, deps.scene.mostPictures);
     this.pictures = create(SIDE, most, changed);
     this.closeUps = create(CLOSE_UP_SIDE, MOST_CLOSE_UPS, changed);
+    this.plain =
+      deps.createPlain?.(deps.redraw) ?? new PlainPictures(deps.redraw);
   }
 
   /** Forgets how these look, so that the next frame reads them again. */
@@ -140,13 +150,15 @@ export class GraphDrawing {
     scene.setPictures(this.pictures.texture, this.closeUps.texture);
     scene.render(view);
     const { labels, presses } = this;
-    overlay.draw({ labels, presses, ...gestures }, view, colours);
+    const pictures = this.plainPictures(view);
+    overlay.draw({ pictures, labels, presses, ...gestures }, view, colours);
   }
 
   destroy(): void {
     clearTimeout(this.timer);
     this.pictures.destroy();
     this.closeUps.destroy();
+    this.plain.destroy();
     this.deps.scene.destroy();
     this.deps.overlay.canvas.remove();
   }
@@ -174,8 +186,9 @@ export class GraphDrawing {
       }
     }
     const { scene } = this.deps;
+    this.shield = shield ?? false;
     scene.setShapes(
-      shield ?? false,
+      this.shield,
       edges.some(({ straight }) => !straight),
     );
     const lines = edges.map((edge) => edge.lines);
@@ -185,6 +198,9 @@ export class GraphDrawing {
     fill(scene.nodes, numbers, NODE_NUMBERS);
 
     this.nodes = nodes;
+    this.plainNodes = nodes.filter(
+      ({ picture }) => picture && !canRead(picture.url),
+    );
     const all = [...edges, ...nodes];
     this.labels = defined(all.map(({ label }) => label));
     this.presses = defined(all.map(({ press }) => press));
@@ -211,29 +227,59 @@ export class GraphDrawing {
     if (now - this.lookedAt < LOOK_INTERVAL_MS) return this.later();
     this.lookedAt = now;
     this.lookAgain = false;
-    const { width, height } = this.size;
-    const within = ({ numbers, reach }: NodeRecord, margin: number) => {
-      const x = numbers[0] * zoom + pan.x;
-      const y = numbers[1] * zoom + pan.y;
-      const far = reach * zoom;
-      return (
-        x + far >= -width * margin &&
-        x - far <= width * (1 + margin) &&
-        y + far >= -height * margin &&
-        y - far <= height * (1 + margin)
-      );
-    };
+    const within = (node: NodeRecord, margin: number) =>
+      this.isWithin(node, { zoom, pan }, margin);
+    const wantedPlain: PictureSpec[] = [];
     const wanted: PictureSpec[] = [];
     const wantedUpClose: PictureSpec[] = [];
     for (const node of this.nodes) {
       if (!node.picture || !within(node, MARGIN)) continue;
+      if (!canRead(node.picture.url)) {
+        wantedPlain.push(node.picture);
+        continue;
+      }
       wanted.push(node.picture);
       if (this.isCloseUp(node, zoom) && within(node, 0))
         wantedUpClose.push(node.picture);
     }
     this.pictures.want(wanted);
     this.closeUps.want(wantedUpClose);
+    this.plain.want(wantedPlain);
     this.showPictures();
+  }
+
+  /** Whether a node is on screen, or as near it as the margin says. */
+  private isWithin(
+    { numbers, reach }: NodeRecord,
+    { zoom, pan }: View,
+    margin: number,
+  ): boolean {
+    const { width, height } = this.size;
+    const x = numbers[0] * zoom + pan.x;
+    const y = numbers[1] * zoom + pan.y;
+    const far = reach * zoom;
+    return (
+      x + far >= -width * margin &&
+      x - far <= width * (1 + margin) &&
+      y + far >= -height * margin &&
+      y - far <= height * (1 + margin)
+    );
+  }
+
+  /** The pictures in view for the 2D canvas to draw. */
+  private plainPictures(view: View): OverlayPicture[] {
+    const pictures: OverlayPicture[] = [];
+    for (const node of this.plainNodes) {
+      const spec = node.picture;
+      const picture = spec && this.plain.get(spec.url);
+      if (!picture || !this.isWithin(node, view, 0)) continue;
+      const [x, y] = node.numbers;
+      const [reach, border, , opacity] = node.numbers.subarray(14, 18);
+      const radius = Math.max(0, reach - border / 2);
+      const { shield } = this;
+      pictures.push({ x, y, radius, reach, opacity, shield, spec, picture });
+    }
+    return pictures;
   }
 
   /** Larger on screen than the ordinary pictures are. */
