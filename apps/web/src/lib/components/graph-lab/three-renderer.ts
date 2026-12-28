@@ -1,18 +1,22 @@
 import {
-  Color,
+  BufferAttribute,
+  CustomBlending,
   DataTexture,
   FloatType,
   GLSL3,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
-  LinearSRGBColorSpace,
-  BufferAttribute,
+  DoubleSide,
   Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   OrthographicCamera,
   RGFormat,
   RawShaderMaterial,
   Scene,
   Vector2,
+  Vector3,
+  Vector4,
   WebGLRenderer,
   type IUniform,
 } from "three";
@@ -21,17 +25,17 @@ import {
   focusOn,
   type Camera,
   type Focus,
+  type LabGraph,
   type Size,
 } from "graph-lab-engine";
 import { ArtTexture } from "./art-texture";
 import { LabelLayer } from "./label-layer";
-import type {
-  LabColours,
-  LabRenderer,
-  NodeArt,
-  RendererOptions,
-} from "./lab-renderer";
+import type { LabRenderer, NodeArt, RendererOptions } from "./lab-renderer";
+import type { GraphLook } from "./look";
+import { EdgeBuffers, NodeBuffers, toRgb } from "./look-buffers";
 import {
+  ARROW_FRAGMENT,
+  ARROW_VERTEX,
   EDGE_FRAGMENT,
   EDGE_VERTEX,
   NODE_FRAGMENT,
@@ -39,103 +43,194 @@ import {
 } from "./three-shaders";
 
 const MAX_PIXEL_RATIO = 2;
+/** Below these zooms the main graph draws simpler lines, and no texture. */
+const DETAILED_ZOOM = 0.5;
+const TEXTURED_ZOOM = 0.2;
+/** Pieces each connection is made of, so that it can curve. */
+const CURVE_PIECES = 8;
+const CURVED = { start: 0, count: CURVE_PIECES * 6 };
+const STRAIGHT = { start: CURVE_PIECES * 6, count: 6 };
 
-/** Keeps the theme's own values: the shaders write straight to the screen. */
-const colour = (value: string) =>
-  new Color().setStyle(value, LinearSRGBColorSpace);
+/** A position per node, in the layout the shaders look nodes up in. */
+function positionTexture(xy: Float32Array) {
+  const texture = new DataTexture(
+    xy as Float32Array<ArrayBuffer>,
+    TEXTURE_WIDTH,
+    xy.length / 2 / TEXTURE_WIDTH,
+    RGFormat,
+    FloatType,
+  );
+  // Without this, a graph that starts out still is never uploaded.
+  texture.needsUpdate = true;
+  return texture;
+}
 
-function quads(corners: number[], count: number): InstancedBufferGeometry {
+/**
+ * A strip along x from 0 to 1 and across y from -1 to 1, followed by the same
+ * strip in a single piece for lines that are straight.
+ */
+function strip(pieces: number) {
+  const corners: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i <= pieces; i++) {
+    corners.push(i / pieces, -1, 0, i / pieces, 1, 0);
+    const at = i * 2;
+    if (i < pieces) index.push(at, at + 1, at + 2, at + 2, at + 1, at + 3);
+  }
+  const end = pieces * 2;
+  index.push(0, 1, end, end, 1, end + 1);
+  return { corners, index };
+}
+
+const SQUARE = {
+  corners: [-1, -1, 0, -1, 1, 0, 1, -1, 0, 1, 1, 0],
+  index: [0, 1, 2, 2, 1, 3],
+};
+/** The tip at the origin and the back along x, as large as Cytoscape's. */
+const ARROW = {
+  corners: [0, 0, 0, 0.3, -0.15, 0, 0.3, 0.15, 0],
+  index: [0, 1, 2],
+};
+
+type Shape = typeof SQUARE;
+
+function instances(
+  { corners, index }: Shape,
+  count: number,
+  attributes: Record<string, InstancedBufferAttribute>,
+): InstancedBufferGeometry {
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute(
     "position",
     new BufferAttribute(new Float32Array(corners), 3),
   );
-  geometry.setIndex([0, 1, 2, 2, 1, 3]);
+  geometry.setIndex(index);
+  for (const [name, attribute] of Object.entries(attributes))
+    geometry.setAttribute(name, attribute);
   geometry.instanceCount = count;
   return geometry;
 }
 
-/** Draws all edges in one call and all nodes in another. */
+const perItem = (values: Float32Array | Uint32Array, size: number) =>
+  new InstancedBufferAttribute(values, size);
+
+/** Cytoscape's own rule for how large an arrow is. */
+const arrowSize = (width: number, scale: number) =>
+  Math.max((width * 13.37) ** 0.9, 29) * scale;
+
+function lookUniforms(look: GraphLook): Record<string, IUniform> {
+  const [line = 0, gap = 0, line2 = 0, gap2 = 0] = look.dash;
+  return {
+    shield: { value: look.shield },
+    background: { value: new Vector3(...toRgb(look.background)) },
+    width: { value: look.edgeWidth },
+    halo: { value: look.edgeHalo },
+    dash: { value: new Vector4(line, gap, line2, gap2) },
+    dashOffset: { value: look.dashOffset },
+    roundDash: { value: look.roundDash },
+    arrowSize: { value: arrowSize(look.edgeWidth, look.arrowScale) },
+    arrowGap: { value: look.edgeWidth * look.arrowScale * 2 },
+  };
+}
+
+/** Draws all edges in one call, their arrows in another, then all nodes. */
 export class ThreeRenderer implements LabRenderer {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   /** Unused by the shaders, which place everything themselves. */
   private readonly camera = new OrthographicCamera();
+  private readonly graph: LabGraph;
+  private readonly xy: Float32Array;
   private readonly positions: DataTexture;
+  /** Each node's radius with its border included. */
+  private readonly reaches: Float32Array;
   private readonly art: ArtTexture;
   private readonly labels: LabelLayer;
-  private readonly nodes: InstancedBufferGeometry;
-  private readonly edges: InstancedBufferGeometry;
-  private readonly materials: RawShaderMaterial[] = [];
+  private readonly nodes: NodeBuffers;
+  private readonly edges: EdgeBuffers;
+  private readonly nodeAttributes: Record<string, InstancedBufferAttribute>;
+  private readonly edgeAttributes: Record<string, InstancedBufferAttribute>;
+  private readonly meshes: Mesh<InstancedBufferGeometry, RawShaderMaterial>[] =
+    [];
   private readonly uniforms: Record<string, IUniform>;
+  /** The picture on each node, by node index. */
+  private readonly layers: Float32Array;
+  private readonly ownArt: number;
   private focus: Focus;
+  private nodesChanged = true;
+  private edgesChanged = true;
   private destroyed = false;
 
   constructor(
     { host, graph, xy, size }: RendererOptions,
-    colours: LabColours,
+    private readonly look: GraphLook,
     private readonly now: () => number = () => performance.now(),
   ) {
     this.renderer = new WebGLRenderer({ antialias: false, alpha: true });
-    this.positions = new DataTexture(
-      xy as Float32Array<ArrayBuffer>,
-      TEXTURE_WIDTH,
-      xy.length / 2 / TEXTURE_WIDTH,
-      RGFormat,
-      FloatType,
-    );
-    this.positions.needsUpdate = true;
-    this.art = new ArtTexture(graph.nodes.length);
-    this.labels = new LabelLayer(graph, xy, colours);
+    this.graph = graph;
+    this.xy = xy;
     this.focus = focusOn(graph, new Set());
+    this.nodes = new NodeBuffers(graph, look);
+    this.edges = new EdgeBuffers(graph, look);
+    this.layers = new Float32Array(graph.nodes.length).fill(-1);
+    const textures = this.themeTextures();
+    this.ownArt = textures.size;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    this.art = new ArtTexture(
+      graph.nodes.length + this.ownArt,
+      look.shield ? { size: 0.64, top: 0.44 } : { size: 0.72, top: 0.5 },
+      undefined,
+      gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS),
+    );
+    for (const [url, nodes] of textures)
+      this.showArt(nodes, { url, silhouette: false });
+    this.labels = new LabelLayer(graph, xy, look);
+
+    this.positions = positionTexture(xy);
+    this.reaches = new Float32Array(graph.nodes.length);
     this.uniforms = {
+      ...lookUniforms(look),
       positions: { value: this.positions },
       centre: { value: new Vector2() },
       viewport: { value: new Vector2() },
       zoom: { value: 1 },
+      simple: { value: false },
+      textured: { value: true },
       art: { value: this.art.texture },
-      edge: { value: colour(colours.edge) },
-      highlight: { value: colour(colours.highlight) },
+      ownArt: { value: this.ownArt },
     };
 
-    this.edges = quads(
-      [0, -1, 0, 0, 1, 0, 1, -1, 0, 1, 1, 0],
-      graph.links.length,
+    const { nodes, edges } = this;
+    this.edgeAttributes = {
+      curve: perItem(edges.curve, 4),
+      finish: perItem(edges.finish, 2),
+      paint: perItem(edges.paint, 4),
+    };
+    this.nodeAttributes = {
+      node: perItem(nodes.node, 1),
+      fill: perItem(nodes.fill, 4),
+      border: perItem(nodes.border, 4),
+      glow: perItem(nodes.glow, 4),
+      measures: perItem(nodes.measures, 4),
+      kinds: perItem(nodes.kinds, 3),
+    };
+    const links = graph.links.length;
+    this.addLayer(
+      instances(strip(CURVE_PIECES), links, this.edgeAttributes),
+      EDGE_VERTEX,
+      EDGE_FRAGMENT,
     );
-    this.edges.setAttribute(
-      "ends",
-      new InstancedBufferAttribute(graph.edges, 2),
+    this.addLayer(
+      instances(ARROW, links, this.edgeAttributes),
+      ARROW_VERTEX,
+      ARROW_FRAGMENT,
     );
-    this.nodes = quads(
-      [-1, -1, 0, -1, 1, 0, 1, -1, 0, 1, 1, 0],
-      graph.nodes.length,
-    );
-    const fill = new Float32Array(graph.nodes.length * 3);
-    const border = new Float32Array(graph.nodes.length * 3);
-    const byType = new Map<string, { fill: Color; border: Color }>();
-    graph.nodes.forEach(({ type }, i) => {
-      let tone = byType.get(type);
-      if (!tone) {
-        const css = colours.node(type);
-        tone = { fill: colour(css.fill), border: colour(css.border) };
-        byType.set(type, tone);
-      }
-      tone.fill.toArray(fill, i * 3);
-      tone.border.toArray(border, i * 3);
-    });
-    const perNode = (values: Float32Array, size: number) =>
-      new InstancedBufferAttribute(values, size);
-    this.nodes.setAttribute("radius", perNode(graph.radius, 1));
-    this.nodes.setAttribute("fill", perNode(fill, 3));
-    this.nodes.setAttribute("border", perNode(border, 3));
-    this.nodes.setAttribute(
-      "layer",
-      perNode(new Float32Array(graph.nodes.length).fill(-1), 1),
+    this.addLayer(
+      instances(SQUARE, graph.nodes.length, this.nodeAttributes),
+      NODE_VERTEX,
+      NODE_FRAGMENT,
     );
     this.setFocus(this.focus);
-
-    this.addLayer(this.edges, EDGE_VERTEX, EDGE_FRAGMENT, 0);
-    this.addLayer(this.nodes, NODE_VERTEX, NODE_FRAGMENT, 1);
     for (const canvas of [this.renderer.domElement, this.labels.canvas]) {
       canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
       host.append(canvas);
@@ -144,12 +239,21 @@ export class ThreeRenderer implements LabRenderer {
   }
 
   draw(camera: Camera, moved: boolean): void {
+    if (this.nodesChanged) this.updateNodes();
     if (moved) this.positions.needsUpdate = true;
-    this.uniforms.centre.value.set(camera.x, camera.y);
-    this.uniforms.zoom.value = camera.zoom;
+    if (moved || this.edgesChanged) this.placeEdges();
+    const { centre, zoom, simple, textured } = this.uniforms;
+    centre.value.set(camera.x, camera.y);
+    zoom.value = camera.zoom;
+    simple.value = camera.zoom < DETAILED_ZOOM;
+    const [lines, arrows] = this.meshes;
+    arrows.visible = !simple.value;
+    const pieces = simple.value ? STRAIGHT : CURVED;
+    lines.geometry.setDrawRange(pieces.start, pieces.count);
+    textured.value = camera.zoom >= TEXTURED_ZOOM;
     this.art.upload(this.now());
     this.renderer.render(this.scene, this.camera);
-    this.labels.draw(camera, this.focus);
+    this.labels.draw(camera, this.focus, this.nodes.looks);
   }
 
   resize(size: Size): void {
@@ -162,33 +266,22 @@ export class ThreeRenderer implements LabRenderer {
 
   setFocus(focus: Focus): void {
     this.focus = focus;
-    const emphasise = (geometry: InstancedBufferGeometry, by: Uint8Array) =>
-      geometry.setAttribute(
-        "emphasis",
-        new InstancedBufferAttribute(Float32Array.from(by), 1),
-      );
-    emphasise(this.nodes, focus.nodes);
-    emphasise(this.edges, focus.edges);
+    this.nodesChanged = true;
+    this.edgesChanged = true;
+    this.edges.update(focus);
+    this.edgeAttributes.paint.needsUpdate = true;
   }
 
   setArt(node: number, art: NodeArt): void {
-    void this.art
-      .layerFor(art)
-      .then((layer) => {
-        if (this.destroyed) return;
-        const layers = this.nodes.getAttribute("layer");
-        layers.setX(node, layer);
-        (layers as InstancedBufferAttribute).needsUpdate = true;
-      })
-      // The node keeps its plain colour when its picture cannot be read.
-      .catch(() => {});
+    this.showArt([node], art);
   }
 
   destroy(): void {
     this.destroyed = true;
-    this.nodes.dispose();
-    this.edges.dispose();
-    for (const material of this.materials) material.dispose();
+    for (const { geometry, material } of this.meshes) {
+      geometry.dispose();
+      material.dispose();
+    }
     this.positions.dispose();
     this.art.texture.dispose();
     this.renderer.dispose();
@@ -198,11 +291,56 @@ export class ThreeRenderer implements LabRenderer {
     this.labels.canvas.remove();
   }
 
+  /** The theme's texture files, with the nodes that start out showing each. */
+  private themeTextures(): Map<string, number[]> {
+    const textures = new Map<string, number[]>();
+    this.graph.nodes.forEach(({ textureVariant = 0 }, i) => {
+      const url = this.look.texture(textureVariant);
+      if (!url) return;
+      const nodes = textures.get(url);
+      if (nodes) nodes.push(i);
+      else textures.set(url, [i]);
+    });
+    return textures;
+  }
+
+  private showArt(nodes: number[], art: NodeArt): void {
+    void this.art
+      .layerFor(art)
+      .then((layer) => {
+        if (this.destroyed || layer < 0) return;
+        for (const node of nodes) {
+          // A texture that loads late must not replace a node's own picture.
+          if (layer >= this.layers[node]) this.layers[node] = layer;
+        }
+        this.nodesChanged = true;
+      })
+      // The nodes keep their plain colour when a picture cannot be read.
+      .catch(() => {});
+  }
+
+  private updateNodes(): void {
+    this.nodesChanged = false;
+    this.nodes.update(this.focus, this.layers, this.ownArt);
+    refresh(this.nodeAttributes);
+    this.nodes.looks.forEach(({ borderWidth }, i) => {
+      this.reaches[i] = this.graph.radius[i] + borderWidth / 2;
+    });
+    this.edgesChanged = true;
+  }
+
+  private placeEdges(): void {
+    this.edgesChanged = false;
+    this.edges.place(this.xy, this.reaches);
+    this.edgeAttributes.curve.needsUpdate = true;
+    this.edgeAttributes.finish.needsUpdate = true;
+  }
+
+  /** Later layers are drawn over earlier ones. */
   private addLayer(
     geometry: InstancedBufferGeometry,
     vertexShader: string,
     fragmentShader: string,
-    order: number,
   ): void {
     const material = new RawShaderMaterial({
       glslVersion: GLSL3,
@@ -210,13 +348,23 @@ export class ThreeRenderer implements LabRenderer {
       vertexShader,
       fragmentShader,
       transparent: true,
+      side: DoubleSide,
+      // The shaders already multiply colours by their opacity.
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendDst: OneMinusSrcAlphaFactor,
       depthTest: false,
       depthWrite: false,
     });
     const mesh = new Mesh(geometry, material);
     mesh.frustumCulled = false;
-    mesh.renderOrder = order;
-    this.materials.push(material);
+    mesh.renderOrder = this.meshes.length;
+    this.meshes.push(mesh);
     this.scene.add(mesh);
   }
+}
+
+function refresh(attributes: Record<string, InstancedBufferAttribute>): void {
+  for (const attribute of Object.values(attributes))
+    attribute.needsUpdate = true;
 }

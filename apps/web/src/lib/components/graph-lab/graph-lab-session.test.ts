@@ -113,24 +113,44 @@ describe("GraphLabSession", () => {
     expect(session.edgeAt(middle)).toBeNull();
   });
 
-  it("measures for a fixed time and records the settings", async () => {
-    const { session, frames } = setup();
+  it("measures with the layout still and records the result", async () => {
+    const { session, views, frames } = setup();
     await session.show(graphOf("a", "b", "c"));
     frames(5);
+    const [view] = views;
+    view.setFocus.mockClear();
     session.measure();
+    session.hover("a");
+    expect(view.setFocus).not.toHaveBeenCalled();
+    view.draw.mockClear();
+    frames(200);
+    expect(view.draw.mock.calls.some(([, moved]) => moved)).toBe(false);
     expect(session.measuring).toBe(true);
-    frames(400);
+    frames(250);
     expect(session.measuring).toBe(false);
     expect(session.measurements).toEqual([
       expect.objectContaining({
         renderer: "three",
-        engine: "blood",
         nodes: 3,
-        edges: 2,
         fps: 62.5,
-        slowFrameMs: 16,
+        longestMs: 16,
+        selectMs: 32,
       }),
     ]);
+    // Three selections, each cleared, and then the user's own again.
+    expect(view.setFocus).toHaveBeenCalledTimes(7);
+    expect(view.setFocus.mock.lastCall![0].hovered).toBe(0);
+  });
+
+  it("forgets a measurement that is interrupted", async () => {
+    const { session, frames } = setup();
+    await session.show(graphOf("a", "b"));
+    session.measure();
+    frames(20);
+    await session.use({ renderer: "cytoscape" });
+    frames(600);
+    expect(session.measuring).toBe(false);
+    expect(session.measurements).toEqual([]);
   });
 
   it("explains when WebGL is missing and recovers with Cytoscape", async () => {

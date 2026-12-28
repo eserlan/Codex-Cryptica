@@ -1,33 +1,40 @@
 import { describe, expect, it } from "vitest";
 import { EMPHASIS, buildLabGraph, focusOn } from "../src";
 
-const { normal, strong, faded } = EMPHASIS;
+const { faded, normal, second, near, selected } = EMPHASIS;
+const link = (source: string, target: string) => ({
+  source,
+  target,
+  type: "ally",
+});
+/** a - b - c - d, with a also linked to e and e to b. */
 const graph = buildLabGraph(
-  ["a", "b", "c", "d"].map((id) => ({ id, label: id, type: "note" })),
+  ["a", "b", "c", "d", "e"].map((id) => ({ id, label: id, type: "note" })),
   [
-    { source: "a", target: "b", type: "ally" },
-    { source: "c", target: "d", type: "ally" },
+    link("a", "b"),
+    link("c", "b"),
+    link("c", "d"),
+    link("a", "e"),
+    link("e", "b"),
   ],
 );
 
 describe("focusOn", () => {
   it("draws everything normally without a selection", () => {
     const { nodes, edges } = focusOn(graph, new Set());
-    expect([...nodes, ...edges]).toEqual(Array(6).fill(normal));
+    expect([...nodes, ...edges]).toEqual(Array(10).fill(normal));
   });
 
-  it("brings out the selection and its links, and fades the rest", () => {
+  it("fades in steps away from the selection", () => {
     const { nodes, edges } = focusOn(graph, new Set([0]));
-    expect([...nodes]).toEqual([strong, normal, faded, faded]);
-    expect([...edges]).toEqual([strong, faded]);
+    expect([...nodes]).toEqual([selected, near, second, faded, near]);
+    // A link between two neighbours fades, as it does in the main graph.
+    expect([...edges]).toEqual([near, second, faded, near, faded]);
   });
 
-  it("marks the hovered node without fading the others", () => {
-    expect([...focusOn(graph, new Set(), 2).nodes]).toEqual([
-      normal,
-      normal,
-      strong,
-      normal,
-    ]);
+  it("keeps the hovered node without changing the others", () => {
+    const { nodes, hovered } = focusOn(graph, new Set(), 2);
+    expect([...nodes]).toEqual(Array(5).fill(normal));
+    expect(hovered).toBe(2);
   });
 });
