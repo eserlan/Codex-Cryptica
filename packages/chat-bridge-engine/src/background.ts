@@ -13,6 +13,8 @@ import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 // A browser stops a service worker that runs for five minutes. Whatever comes
 // after this gets a new wake-up.
 const MAX_RUN_MS = 4 * 60 * 1000;
+const MAX_POSTS = 3;
+const RETRY_MS = 500;
 
 /** What a service worker needs to answer without the page. */
 export interface BackgroundShare {
@@ -80,6 +82,8 @@ interface Work {
   writes: number;
   /** Missing at a relay that leaves changes to the page. */
   changes?: Request[];
+  /** A change came in while this waited. Ask again to get it. */
+  again?: boolean;
 }
 type Request = { id: string } & BridgeCommand;
 
@@ -110,7 +114,7 @@ class BackgroundRun {
     const expired = this.now() >= share.grant.expiresAt;
     const response = expired
       ? null
-      : await this.post(share, "/take", { changes: "true" });
+      : await this.post(share, "/take", { changes: "true", asksAgain: "true" });
     if (!response || response.status === 410 || response.status === 403) {
       await this.deps.forgetShare(share.key);
       return null;
@@ -119,7 +123,7 @@ class BackgroundRun {
     const work = (await response.json()) as Work;
     // The relay already waited for a while, so an empty answer is the end.
     const count = work.reads.length + work.writes + (work.changes ?? []).length;
-    return count > 0 ? work : null;
+    return count > 0 || work.again ? work : null;
   }
 
   private async handle(share: BackgroundShare, { reads, writes }: Work) {
@@ -168,12 +172,22 @@ class BackgroundRun {
     return this.post(share, "/answer", { id, ...answer });
   }
 
-  private post(share: BackgroundShare, path: string, fields = {}) {
-    return this.send(share.relayUrl + path, {
-      method: "POST",
-      body: new URLSearchParams({ key: share.key, ...fields }),
-      credentials: "omit",
-    });
+  /**
+   * After a network change, the browser may first try a connection that is
+   * dead. The relay ignores a repeated answer, so trying again is safe.
+   */
+  private async post(share: BackgroundShare, path: string, fields = {}) {
+    for (let tries = 1; ; tries++)
+      try {
+        return await this.send(share.relayUrl + path, {
+          method: "POST",
+          body: new URLSearchParams({ key: share.key, ...fields }),
+          credentials: "omit",
+        });
+      } catch (error) {
+        if (tries === MAX_POSTS) throw error;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
   }
 }
 

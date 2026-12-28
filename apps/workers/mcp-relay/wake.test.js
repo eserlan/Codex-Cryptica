@@ -254,6 +254,25 @@ describe("waking a phone", () => {
     expect((await send("/answer", { id, text: "again" })).status).toBe(404);
   });
 
+  it("keeps a change when the waiting worker has lost its line", async () => {
+    const { request, take, send, pushes, listening } = await setup();
+    const asking = { ...changes, asksAgain: "true" };
+    const lost = take(asking);
+    await listening();
+    const held = request("update_entity");
+    await tick();
+    // This never arrives, as the line died while the worker waited.
+    expect(await lost).toMatchObject({ changes: [], again: true });
+    await tick(3000);
+    await pushed(pushes, 1);
+    // The next worker has only just connected, so it gets the change at once.
+    const work = await take(asking);
+    expect(work.again).toBeUndefined();
+    expect(work.changes).toHaveLength(1);
+    await send("/answer", { id: work.changes[0].id, text: "stored" });
+    expect(await (await held).text()).toBe("stored");
+  });
+
   it("calls a change unknown when the worker dies with it", async () => {
     const { request, take } = await setup();
     const held = request("create_entity");
