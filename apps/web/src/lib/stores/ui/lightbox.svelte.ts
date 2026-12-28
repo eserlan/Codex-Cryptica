@@ -21,12 +21,23 @@ export class LightboxStore {
     imagePath: "",
   });
 
+  private onRelease: (() => void) | null = null;
+
+  private releaseOwnedImage() {
+    const release = this.onRelease;
+    this.onRelease = null;
+    release?.();
+  }
+
   open(
     imageUrl: string,
     title?: string,
     originRect?: LightboxOriginRect | null,
     imagePath?: string,
+    onRelease?: () => void,
   ) {
+    this.releaseOwnedImage();
+    this.onRelease = onRelease ?? null;
     this.state = {
       show: true,
       imageUrl,
@@ -37,6 +48,7 @@ export class LightboxStore {
   }
 
   close() {
+    this.releaseOwnedImage();
     this.state.show = false;
     this.state.originRect = null;
     this.state.imagePath = "";

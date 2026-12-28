@@ -13,6 +13,7 @@
   import EntityProposals from "./EntityProposals.svelte";
   import EntityGmNotes from "./EntityGmNotes.svelte";
   import DelveCanvasBlock from "./DelveCanvasBlock.svelte";
+  import DetailImageGallery from "./DetailImageGallery.svelte";
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { revisionService } from "#lib/services/RevisionService.svelte.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
@@ -32,6 +33,7 @@
     editLore = $bindable(),
     editStartDate = $bindable(),
     editEndDate = $bindable(),
+    onPrimaryImageChange,
   }: {
     entity: Entity;
     isEditing: boolean;
@@ -40,6 +42,7 @@
     editLore: string;
     editStartDate: Entity["start_date"];
     editEndDate: Entity["end_date"];
+    onPrimaryImageChange?: (nextImage: string, entityId: string) => void;
   } = $props();
 
   let editingConnectionTarget = $state<string | null>(null);
@@ -203,6 +206,8 @@
       </div>
     </div>
   {/if}
+
+  <DetailImageGallery {entity} {isEditing} {onPrimaryImageChange} />
 
   <!-- Connections -->
   <div>

@@ -45,6 +45,8 @@ export const ENTRY_GRAPH_DENYLIST = [
   "layout.worker",
   "packages/gdrive-sync/src/",
   "cytoscape",
+  "node_modules/three/",
+  "packages/graph-lab-engine/src/",
   "src/lib/cloud-bridge/p2p/",
   "packages/cloud-backup-sync/src/",
   "packages/stat-sheet-engine/src/",

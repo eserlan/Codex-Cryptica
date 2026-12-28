@@ -410,6 +410,7 @@ describe("a write the tab did not report on", () => {
     for (const command of [
       { name: "get_entity", value: "x" },
       { name: "list_labels", value: "{}" },
+      { name: "list_entity_images", value: JSON.stringify({ id: "x" }) },
       {
         name: "search_entities",
         value: JSON.stringify({ labels: ["publishing"] }),
@@ -454,9 +455,18 @@ describe("a write the tab did not report on", () => {
       },
     });
     expect(filteredAllowed.status).toBe(200);
+    const imagesAllowed = await send("/read", {
+      client: chatgpt.id,
+      command: {
+        name: "list_entity_images",
+        value: JSON.stringify({ id: "x" }),
+      },
+    });
+    expect(imagesAllowed.status).toBe(200);
     expect(tab.asked.map((m) => m.name)).toEqual([
       "list_labels",
       "search_entities",
+      "list_entity_images",
     ]);
 
     for (const name of ["update_entity", "update_entity_labels"]) {
@@ -524,6 +534,36 @@ describe("a write the tab did not report on", () => {
     expect(JSON.parse(searchFetch.mock.calls[0][1].body).command).toEqual({
       name: "search_entities",
       value: '{"labels":["publishing"]}',
+    });
+
+    const imgPayload =
+      '{"entityId":"tavern","imageRevision":"' +
+      "a".repeat(64) +
+      '","total":0,"truncated":false,"primaryImageId":null,"images":[]}';
+    const imgFetch = vi.fn(async () => new Response(imgPayload));
+    const imgEnv = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch: imgFetch }) },
+    };
+    const imgReq = new Request("https://relay/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "list_entity_images",
+          arguments: { id: "tavern", limit: 10, cursor: "0" },
+        },
+      }),
+    });
+    const imgReply = await (await apiHandler.fetch(imgReq, imgEnv, ctx)).json();
+    expect(imgReply.result).toEqual({
+      content: [{ type: "text", text: imgPayload }],
+    });
+    expect(JSON.parse(imgFetch.mock.calls[0][1].body).command).toEqual({
+      name: "list_entity_images",
+      value: '{"id":"tavern","limit":10,"cursor":"0"}',
     });
   });
 

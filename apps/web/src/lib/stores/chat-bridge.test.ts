@@ -12,6 +12,7 @@ import {
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
 import { ChatBridgeBackground } from "#lib/services/chat-bridge-background.js";
+import { computeImageRevision } from "schema";
 import { ChatBridgeStore, createVaultNoteSource } from "./chat-bridge.svelte";
 
 const OFF: BridgeState = {
@@ -516,6 +517,20 @@ describe("background answers", () => {
     await settled();
     expect(left.bridge.resume).not.toHaveBeenCalled();
   });
+
+  it("does not enable or renew background answers when sharing is not allowed", async () => {
+    const off = await running({
+      allowed: false,
+      deviceStorage: memory({ [CHOICE]: "on" }),
+      background: { load: async () => share },
+    });
+    expect(off.background.turnOn).not.toHaveBeenCalled();
+    expect(off.background.refreshAddress).not.toHaveBeenCalled();
+    await off.store.setBackground(true);
+    expect(off.background.turnOn).not.toHaveBeenCalled();
+    off.hide();
+    expect(off.background.renew).not.toHaveBeenCalled();
+  });
 });
 
 describe("createVaultNoteSource", () => {
@@ -572,6 +587,8 @@ describe("createVaultNoteSource", () => {
       content: "Body",
       lore: "GM secret",
       hidden: false,
+      hasImage: false,
+      imageCount: 0,
     });
     expect(await source.readNote("2")).toBeNull();
   });
@@ -723,8 +740,67 @@ describe("createVaultNoteSource", () => {
     expect(off.connectionsOf("1")).toEqual([]);
     expect(await off.listLabels?.()).toEqual([]);
     expect(await off.listNotes?.()).toEqual([]);
+    expect(await off.readEntityImages?.("1")).toBeNull();
     expect(search.search).not.toHaveBeenCalled();
     expect(vault.readFullEntity).not.toHaveBeenCalled();
+  });
+
+  it("exposes image counts in readNote and safe image discovery source via readEntityImages", async () => {
+    const vault = notes();
+    const tavern = {
+      id: "tavern",
+      title: "The Crooked Copper",
+      type: "location",
+      content: "A rainy dockside tavern.",
+      lore: "",
+      image: "images/tavern_ext.webp",
+      images: [
+        {
+          id: "img_ext",
+          image: "images/tavern_ext.webp",
+          role: "exterior",
+          visibility: "visible",
+          createdAt: 10,
+          updatedAt: 20,
+        },
+        {
+          id: "img_cellar",
+          image: "images/tavern_cellar.webp",
+          role: "floorplan",
+          visibility: "hidden",
+          createdAt: 11,
+          updatedAt: 21,
+        },
+      ],
+    };
+    vault.readFullEntity = vi.fn(async (id: string) =>
+      id === "tavern" ? (tavern as never) : null,
+    );
+
+    const source = createVaultNoteSource(vault, () => false);
+    const note = await source.readNote("tavern");
+    expect(note).toMatchObject({
+      hasImage: true,
+      imageCount: 2,
+      hiddenImageCount: 1,
+    });
+
+    const imgSource = await source.readEntityImages?.("tavern");
+    expect(imgSource).toMatchObject({
+      id: "tavern",
+      type: "location",
+      image: "images/tavern_ext.webp",
+      hidden: false,
+    });
+    expect(await computeImageRevision(imgSource!)).toBe(
+      await computeImageRevision(tavern as never),
+    );
+    expect(await source.readEntityImages?.("missing")).toBeNull();
+    expect(
+      await createVaultNoteSource(notes(true), () => false).readEntityImages?.(
+        "tavern",
+      ),
+    ).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import type { SavedShare } from "chat-bridge-engine";
 import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANNEL,
   CHAT_BRIDGE_RELAY_URL,
@@ -81,19 +82,19 @@ export class ChatBridgeBackground {
     isCurrent: () => boolean,
   ): Promise<BackgroundFailure | null> {
     const { notifications } = this.deps;
-    if (!notifications) return "unavailable";
+    if (!notifications || (await this.isAiDisabled())) return "unavailable";
     if ((await notifications.requestPermission()) !== "granted")
       return "blocked";
     let previous: AppSettingRecord | undefined;
     try {
       const address = await this.subscribe();
       // Stored first, so that a wake-up never finds the worker without it.
-      if (!isCurrent()) return "unavailable";
+      if (!isCurrent() || (await this.isAiDisabled())) return "unavailable";
       const held = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
-      await this.save(share, visibility);
+      if (!(await this.save(share, visibility))) return "unavailable";
       previous = held;
       const response = await this.post(share.key, address);
-      if (response.ok && isCurrent()) {
+      if (response.ok && isCurrent() && !(await this.isAiDisabled())) {
         // Only now, so that a failed attempt costs the old one nothing.
         const old = keyOf(previous);
         if (old && old !== share.key) this.revoke(old);
@@ -111,10 +112,11 @@ export class ChatBridgeBackground {
    * service refuses, and a browser can change it at any time.
    */
   async refreshAddress(key: string): Promise<void> {
-    if (!this.isAllowed) return;
+    if (!this.isAllowed || (await this.isAiDisabled())) return;
     const address = await this.subscribe();
-    // The user may have turned it off meanwhile.
-    if ((await this.load())?.key === key) await this.post(key, address);
+    // The user may have turned it off or disabled AI meanwhile.
+    if (!(await this.isAiDisabled()) && (await this.load())?.key === key)
+      await this.post(key, address);
   }
 
   async turnOff(key: string): Promise<void> {
@@ -123,13 +125,16 @@ export class ChatBridgeBackground {
     await this.post(key, "").catch(() => undefined);
   }
 
-  /** Takes the slot, whoever holds it. */
-  async save(share: Key, defaultVisibility: Visibility) {
+  /** Takes the slot, whoever holds it. Returns false when AI is disabled. */
+  async save(share: Key, defaultVisibility: Visibility): Promise<boolean> {
+    if (await this.isAiDisabled()) return false;
     await this.deps.table.put(this.row(share, defaultVisibility));
+    return true;
   }
 
   /** Brings the stored copy up to date, unless another share has the slot. */
   async renew(share: Key, defaultVisibility: Visibility) {
+    if (await this.isAiDisabled()) return;
     // One operation, so that nothing can take the slot in between.
     await this.deps.table.update(CHAT_BRIDGE_BACKGROUND_KEY, (row) => {
       if (keyOf(row) !== share.key) return false;
@@ -148,8 +153,14 @@ export class ChatBridgeBackground {
       await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
   }
 
+  private async isAiDisabled(): Promise<boolean> {
+    const row = await this.deps.table.get(CHAT_BRIDGE_AI_DISABLED_KEY);
+    return row?.value === true;
+  }
+
   /** Takes back a share that could not be set up. */
   private async undo(key: string, previous: AppSettingRecord | undefined) {
+    if (await this.isAiDisabled()) return this.forget(key);
     if (!previous || keyOf(previous) === key) return this.forget(key);
     // The slot is empty when the new share was disconnected meanwhile.
     const held = (await this.load())?.key;
@@ -160,6 +171,10 @@ export class ChatBridgeBackground {
   async findAbandoned(): Promise<SavedShare | null> {
     const saved = await this.load();
     if (!saved) return null;
+    if (await this.isAiDisabled()) {
+      await this.forget(saved.key);
+      return null;
+    }
     // Its pairing code is long used up.
     const { key, grant } = saved;
     if (this.deps.now() >= grant.expiresAt) {

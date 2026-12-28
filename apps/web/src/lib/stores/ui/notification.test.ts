@@ -189,4 +189,91 @@ describe("NotificationStore", () => {
     store.runNotificationAction();
     expect(store.notification).toBeNull();
   });
+
+  it("supports an optional action on notifySeries with 12s duration and single execution", () => {
+    const store = new NotificationStore();
+    const run = vi.fn();
+
+    store.notifySeries("chatgpt", "Added image to Dock", {
+      label: "Undo",
+      run,
+    });
+    expect(store.notification).toEqual({
+      message: "Added image to Dock",
+      type: "info",
+      persistent: false,
+      series: "chatgpt",
+      action: { label: "Undo", run },
+    });
+
+    vi.advanceTimersByTime(11_999);
+    expect(store.notification).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(store.notification).toBeNull();
+
+    store.notifySeries("chatgpt", "Added image 2 to Dock", {
+      label: "Undo",
+      run,
+    });
+    store.runNotificationAction();
+    store.runNotificationAction();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(store.notification).toBeNull();
+  });
+
+  it("suppresses notifySeries with action for 30s when manually dismissed", () => {
+    const store = new NotificationStore();
+    const run1 = vi.fn();
+    const run2 = vi.fn();
+
+    store.notifySeries("chatgpt", "Added image 1", {
+      label: "Undo",
+      run: run1,
+    });
+    store.dismissNotification();
+    expect(store.notification).toBeNull();
+
+    vi.advanceTimersByTime(20_000);
+    store.notifySeries("chatgpt", "Added image 2", {
+      label: "Undo",
+      run: run2,
+    });
+    expect(store.notification).toBeNull();
+
+    vi.advanceTimersByTime(30_000);
+    store.notifySeries("chatgpt", "Added image 3", {
+      label: "Undo",
+      run: run2,
+    });
+    expect(store.notification?.message).toBe("Added image 3");
+    expect(store.notification?.action?.label).toBe("Undo");
+  });
+
+  it("updates and clears action cleanly when replacing an existing series toast", () => {
+    const store = new NotificationStore();
+    const run1 = vi.fn();
+    const run2 = vi.fn();
+
+    store.notifySeries("chatgpt", "Edit 1", { label: "Undo 1", run: run1 });
+    expect(store.notification?.action?.label).toBe("Undo 1");
+
+    store.notifySeries("chatgpt", "Edit 2", { label: "Undo 2", run: run2 });
+    expect(store.notification?.action?.label).toBe("Undo 2");
+    expect(store.notification?.series).toBe("chatgpt");
+
+    store.notifySeries("chatgpt", "Edit 3");
+    expect(store.notification).toEqual({
+      message: "Edit 3",
+      type: "info",
+      persistent: false,
+      series: "chatgpt",
+    });
+    expect(store.notification?.action).toBeUndefined();
+
+    // Without action, display duration returns to 5s
+    vi.advanceTimersByTime(4999);
+    expect(store.notification).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(store.notification).toBeNull();
+  });
 });

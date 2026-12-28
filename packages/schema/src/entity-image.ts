@@ -50,11 +50,15 @@ const SafePublicUrlSchema = z
   .refine((val) => {
     try {
       const url = new URL(val);
-      return url.protocol === "https:" || url.protocol === "http:";
+      return (
+        (url.protocol === "https:" || url.protocol === "http:") &&
+        !url.username &&
+        !url.password
+      );
     } catch {
       return false;
     }
-  }, "Must be an http(s) URL");
+  }, "Must be an http(s) URL without embedded credentials");
 
 const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/i);
 
@@ -321,15 +325,48 @@ const GM_PROVENANCE_EXTRA_KEYS = [
   "sourceSha256",
 ] as const;
 
-/** Strips GM-only provenance fields (`internalNotes`, `sourceSha256`, `seed`) for player-safe exports. */
+function sanitizeSafeProvenanceUrl(rawUrl: unknown): string | undefined {
+  if (typeof rawUrl !== "string") return undefined;
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      return undefined;
+    }
+    if (url.username || url.password || url.search) {
+      return undefined;
+    }
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function copySafeProvenance(
+  provenance: EntityImageProvenance | undefined,
+  keys: readonly string[],
+): EntityImageProvenance | undefined {
+  if (!provenance) return undefined;
+  const out = copyDefinedFields<EntityImageProvenance>(
+    provenance as Record<string, unknown>,
+    keys,
+  );
+  if (Object.hasOwn(out, "sourceUrl")) {
+    const cleanUrl = sanitizeSafeProvenanceUrl(out.sourceUrl);
+    if (cleanUrl === undefined) {
+      delete out.sourceUrl;
+    } else {
+      out.sourceUrl = cleanUrl;
+    }
+  }
+  return out;
+}
+
+/** Strips GM-only provenance fields (`internalNotes`, `sourceSha256`, `seed`) and unsafe URLs for player-safe exports. */
 export function projectPlayerSafeImageProvenance(
   provenance?: EntityImageProvenance,
 ): EntityImageProvenance | undefined {
-  if (!provenance) return undefined;
-  return copyDefinedFields<EntityImageProvenance>(
-    provenance as Record<string, unknown>,
-    PUBLIC_PROVENANCE_KEYS,
-  );
+  return copySafeProvenance(provenance, PUBLIC_PROVENANCE_KEYS);
 }
 
 const SAFE_ATTACHMENT_OPTIONAL_KEYS = [
@@ -359,12 +396,10 @@ export function projectSafeEntityImageMetadata(
   const provenanceKeys = options?.includeSourceSha256
     ? GM_PROVENANCE_EXTRA_KEYS
     : PUBLIC_PROVENANCE_KEYS;
-  const safeProvenance = attachment.provenance
-    ? copyDefinedFields<EntityImageProvenance>(
-        attachment.provenance as Record<string, unknown>,
-        provenanceKeys,
-      )
-    : undefined;
+  const safeProvenance = copySafeProvenance(
+    attachment.provenance,
+    provenanceKeys,
+  );
 
   const isPrimary =
     options?.isPrimary ??
@@ -595,7 +630,7 @@ export async function computeImageRevision(
     entity.image ?? "",
     entity.thumbnail ?? "",
     entity.imageFocus ?? "",
-    canonicalizeAttachmentsForRevision(entity.images ?? []),
+    canonicalizeAttachmentsForRevision(resolveEntityImages(entity)),
   ]);
   const bytes = new TextEncoder().encode(payload);
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));

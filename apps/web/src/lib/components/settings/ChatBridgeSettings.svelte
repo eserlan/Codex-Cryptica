@@ -32,13 +32,19 @@
       | "setDirectImageTransfer"
     >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
-    policy?: { aiDisabled: boolean };
+    policy?: { aiDisabled: boolean; aiDisabledSyncError?: string | null };
     clipboard?: Pick<Clipboard, "writeText">;
     flags?: Pick<typeof featureFlags, "isEnabled">;
   } = $props();
 
   const available = $derived(
     flags.isEnabled("chatBridge") && !vault.isGuest && !policy.aiDisabled,
+  );
+  const showSyncError = $derived(
+    flags.isEnabled("chatBridge") &&
+      !vault.isGuest &&
+      policy.aiDisabled &&
+      Boolean(policy.aiDisabledSyncError),
   );
   const connection = $derived(bridge.state);
   // Turning AI off must also stop a share that is already running.
@@ -85,4 +91,12 @@
       />
     {/if}
   </section>
+{:else if showSyncError}
+  <p
+    role="alert"
+    data-testid="ai-disabled-sync-error"
+    class="border-l-2 border-theme-danger pl-3 text-sm text-chrome-text"
+  >
+    {policy.aiDisabledSyncError}
+  </p>
 {/if}

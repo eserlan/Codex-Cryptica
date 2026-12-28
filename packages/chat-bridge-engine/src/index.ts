@@ -13,7 +13,22 @@ export {
   type StoredVault,
 } from "./changes";
 export { ChatBridgeConnection } from "./connection";
-export { connectionsOf, toSharedNote } from "./entries";
+export {
+  connectionsOf,
+  toEntityImageDiscoverySource,
+  toSharedNote,
+} from "./entries";
+export {
+  DEFAULT_LIST_IMAGES_LIMIT,
+  formatListEntityImagesPage,
+  MAX_LIST_IMAGES_LIMIT,
+  parseListEntityImagesArgs,
+  summarizeEntityImages,
+  type EntityImageDiscoverySource,
+  type EntityImageSummary,
+  type ListEntityImagesRequest,
+  type ListEntityImagesResponse,
+} from "./image-discovery";
 export { aggregateLabels } from "./labels";
 export type {
   BridgeDependencies,

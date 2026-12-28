@@ -68,14 +68,14 @@ export class NotificationStore {
    * Shows an info toast that is one of a run, such as edits from ChatGPT. Once
    * the user dismisses one, the rest of the run stays quiet.
    */
-  notifySeries(series: string, message: string) {
+  notifySeries(series: string, message: string, action?: NotificationAction) {
     const now = Date.now();
     if (now < (this.quietSeries.get(series) ?? 0)) {
       this.quietSeries.set(series, now + SERIES_QUIET_MS);
       return;
     }
     this.quietSeries.delete(series);
-    this.notify(message, "info");
+    this.notify(message, "info", false, action);
     if (this.notification) this.notification.series = series;
   }
 
