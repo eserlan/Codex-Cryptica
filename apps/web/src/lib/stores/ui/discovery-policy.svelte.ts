@@ -15,52 +15,60 @@ import {
 } from "./persistence";
 
 // Uses raw IndexedDB instead of Dexie/entityDb because marketing routes import this store.
-function syncAiDisabledToIndexedDb(enabled: boolean): Promise<void> {
-  if (typeof indexedDB === "undefined") return Promise.resolve();
-  return new Promise<void>((resolve) => {
+function writeAiDisabledSetting(
+  db: IDBDatabase,
+  enabled: boolean,
+  resolve: (synced: boolean) => void,
+): void {
+  db.onversionchange = () => db.close();
+  if (!db.objectStoreNames.contains("appSettings")) {
+    db.close();
+    resolve(true);
+    return;
+  }
+  const finish = (synced: boolean) => {
+    db.close();
+    resolve(synced);
+  };
+  try {
+    const tx = db.transaction("appSettings", "readwrite");
+    const store = tx.objectStore("appSettings");
+    store.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: enabled,
+      updatedAt: Date.now(),
+    });
+    if (enabled) {
+      store.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+    }
+    tx.oncomplete = () => finish(true);
+    tx.onerror = () => finish(false);
+    tx.onabort = () => finish(false);
+  } catch {
+    finish(false);
+  }
+}
+
+export function syncAiDisabledToIndexedDb(enabled: boolean): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
     let request: IDBOpenDBRequest;
     try {
       request = indexedDB.open("CodexEntityDb");
     } catch {
-      resolve();
+      resolve(false);
       return;
     }
+    let upgradeAborted = false;
     request.onupgradeneeded = () => {
+      upgradeAborted = true;
       // Never create CodexEntityDb with an empty schema; wait until the app initializes it.
       request.transaction?.abort();
     };
-    request.onerror = () => resolve();
-    request.onblocked = () => resolve();
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => db.close();
-      if (!db.objectStoreNames.contains("appSettings")) {
-        db.close();
-        resolve();
-        return;
-      }
-      const finish = () => {
-        db.close();
-        resolve();
-      };
-      try {
-        const tx = db.transaction("appSettings", "readwrite");
-        const store = tx.objectStore("appSettings");
-        store.put({
-          key: CHAT_BRIDGE_AI_DISABLED_KEY,
-          value: enabled,
-          updatedAt: Date.now(),
-        });
-        if (enabled) {
-          store.delete(CHAT_BRIDGE_BACKGROUND_KEY);
-        }
-        tx.oncomplete = finish;
-        tx.onerror = finish;
-        tx.onabort = finish;
-      } catch {
-        finish();
-      }
-    };
+    request.onerror = () => resolve(upgradeAborted);
+    request.onblocked = () => resolve(false);
+    request.onsuccess = () =>
+      writeAiDisabledSetting(request.result, enabled, resolve);
   });
 }
 
@@ -76,11 +84,18 @@ function isConnectionDiscoveryMode(
   return value === "off" || value === "suggest";
 }
 
+const AI_DISABLED_SYNC_FAIL_MESSAGE =
+  "Could not save AI Disabled to background storage. Background ChatGPT sharing may remain active until storage is available or disconnected.";
+const AI_ENABLED_SYNC_FAIL_MESSAGE =
+  "Could not update background storage for AI Disabled.";
+
 export class DiscoveryPolicyStore {
   private persistence: UIPersistence;
-  private syncAiDisabled: (enabled: boolean) => Promise<void>;
+  private syncAiDisabled: (enabled: boolean) => Promise<boolean | void>;
+  private aiDisabledSyncSeq = 0;
 
   aiDisabled = $state(false);
+  aiDisabledSyncError = $state<string | null>(null);
   autoArchive = $state(false);
   entityDiscoveryMode = $state<EntityDiscoveryMode>("suggest");
   connectionDiscoveryMode = $state<ConnectionDiscoveryMode>("suggest");
@@ -88,13 +103,31 @@ export class DiscoveryPolicyStore {
 
   constructor(
     persistence?: UIPersistence,
-    syncAiDisabled?: (enabled: boolean) => Promise<void>,
+    syncAiDisabled?: (enabled: boolean) => Promise<boolean | void>,
   ) {
     this.persistence = persistence ?? new DefaultPersistence();
     this.syncAiDisabled =
       syncAiDisabled ??
-      (persistence ? async () => {} : syncAiDisabledToIndexedDb);
+      (persistence ? async () => true : syncAiDisabledToIndexedDb);
     this.loadFromPersistence();
+  }
+
+  private async runAiDisabledSync(enabled: boolean): Promise<boolean> {
+    const seq = ++this.aiDisabledSyncSeq;
+    let ok: boolean;
+    try {
+      ok = (await this.syncAiDisabled(enabled)) !== false;
+    } catch {
+      ok = false;
+    }
+    if (seq === this.aiDisabledSyncSeq) {
+      this.aiDisabledSyncError = ok
+        ? null
+        : enabled
+          ? AI_DISABLED_SYNC_FAIL_MESSAGE
+          : AI_ENABLED_SYNC_FAIL_MESSAGE;
+    }
+    return ok;
   }
 
   private loadFromPersistence() {
@@ -105,7 +138,7 @@ export class DiscoveryPolicyStore {
     );
     if (aiDisabled !== null) {
       this.aiDisabled = aiDisabled;
-      void this.syncAiDisabled(aiDisabled);
+      void this.runAiDisabledSync(aiDisabled);
     } else {
       const lite = this.persistence.read(
         UI_STORAGE_KEYS.LITE_MODE,
@@ -116,7 +149,7 @@ export class DiscoveryPolicyStore {
         this.aiDisabled = lite;
         this.persistence.write(UI_STORAGE_KEYS.AI_DISABLED, lite, String);
         this.persistence.remove(UI_STORAGE_KEYS.LITE_MODE);
-        void this.syncAiDisabled(lite);
+        void this.runAiDisabledSync(lite);
       }
     }
 
@@ -171,10 +204,10 @@ export class DiscoveryPolicyStore {
     };
   }
 
-  toggleAiDisabled(enabled: boolean): Promise<void> {
+  toggleAiDisabled(enabled: boolean): Promise<boolean> {
     this.aiDisabled = enabled;
     this.persistence.write(UI_STORAGE_KEYS.AI_DISABLED, enabled, String);
-    return this.syncAiDisabled(enabled);
+    return this.runAiDisabledSync(enabled);
   }
 
   // fallow-ignore-next-line unused-class-member -- Pre-existing legacy helper retained on DiscoveryPolicyStore.

@@ -19,6 +19,7 @@ function setup(
   {
     isGuest = false,
     aiDisabled = false,
+    aiDisabledSyncError = null as string | null,
     flagOn = true,
     hasPassword = false,
     background = {} as object,
@@ -45,7 +46,7 @@ function setup(
   const props = {
     bridge,
     vault: { vaultName: "Dalespire", isGuest },
-    policy: { aiDisabled },
+    policy: { aiDisabled, aiDisabledSyncError },
     clipboard: { writeText },
     flags: { isEnabled: () => flagOn },
   };
@@ -179,5 +180,20 @@ describe("ChatBridgeSettings", () => {
     );
     expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
     expect(bridge.disconnect).toHaveBeenCalled();
+  });
+
+  it("shows an alert when AI Disabled could not be persisted to background storage", () => {
+    setup(
+      {},
+      {
+        aiDisabled: true,
+        aiDisabledSyncError:
+          "Could not save AI Disabled to background storage.",
+      },
+    );
+    expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Could not save AI Disabled to background storage.",
+    );
   });
 });
