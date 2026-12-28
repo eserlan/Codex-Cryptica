@@ -57,6 +57,37 @@ data and only enable this on a vault you intend to change.
    only GM lore, check the description and links, then reload CC and verify
    persistence. Confirm that a read-only connection cannot discover the tool.
 
+## Publishing vault label acceptance runbook (#6567)
+
+Automated CI validates the full label workflow solely against the synthetic
+`fixtures/mcp/publishing-vault.json` fixture. After deploying to staging, run
+this manual check once against the user's authorised publishing vault:
+
+1. **Prerequisites & deploy order**: deploy the `apps/web` staging build
+   (WS01–WS03 Slices 1–2) first, then deploy `apps/workers/mcp-relay` staging
+   (including PR `#6573` for `update_entity_labels`). Refresh the connector
+   schema in ChatGPT and confirm 7 tools appear for read-write grants (3 for
+   read-only grants: `search_entities`, `get_entity`, `list_labels`).
+2. **Scope discipline**: operate only on the user-authorised publishing vault.
+   Never run automated global migrations or strip/rewrite unrelated legacy
+   labels.
+3. **Bounded inventory**: page through `list_labels` (`limit` + `cursor`) and
+   `search_entities` (`limit` + `cursor`); record initial label counts, total
+   entries checked, and any ambiguous overlap candidates before making edits.
+4. **Safe additive classification**: classify publishing operations entries with
+   `publishing`, fictional worldbuilding entries with `worldbuilding`, and
+   dual-purpose deliverables (`"The Crooked Copper"`, `"Crooked Copper Scenario"`)
+   with both via `update_entity_labels`, using a fresh `get_entity` `revision`
+   and unique `requestId` per call.
+5. **Verification**: re-read every changed entry with `get_entity` (confirming
+   legacy labels, `text`, `gmOnlyLore`, `hiddenFromPlayers`, and `connections`
+   are intact), verify `search_entities` (`labelMatch: "all"`,
+   `labelMatch: "any"`, and combined `query` + `labels` + `type`), and confirm
+   `list_labels` totals (`count` and `hiddenCount`).
+6. **Report on #6567**: record redacted coverage (classified vs skipped vs
+   remaining), ambiguous cases deferred to the user, and any pending background
+   `stored` changes awaiting app-open reconciliation.
+
 ## Pairing
 
 1. The browser gets a session from POST /pair (the CC app, form field `secret`)

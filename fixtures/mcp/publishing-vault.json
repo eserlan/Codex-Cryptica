@@ -1,0 +1,198 @@
+{
+  "vaultId": "pub-vault",
+  "defaultVisibility": "visible",
+  "otherVaultId": "other-vault",
+  "entities": [
+    {
+      "id": "etsy-listing-checklist",
+      "title": "Etsy Listing Checklist",
+      "type": "note",
+      "labels": ["Draft-Copy", "Storefront", "Operations"],
+      "visibility": "visible",
+      "content": "Listing photos, PDF proof, shipping tiers, and tax settings for the Etsy storefront.",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "gumroad-release-plan",
+      "title": "Gumroad Release Plan",
+      "type": "note",
+      "labels": ["Launch"],
+      "visibility": "visible",
+      "content": "Launch bundle pricing, discount code schedule, and subscriber announcement timing.",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "agatha-whitcombe",
+      "title": "Agatha Whitcombe",
+      "type": "character",
+      "labels": ["NPC", "Innkeeper"],
+      "visibility": "visible",
+      "content": "Proprietor of The Crooked Copper who keeps the harbour watch informed.",
+      "lore": "Former quartermaster of the Lantern Guild who still owes them one favour.",
+      "connections": []
+    },
+    {
+      "id": "lantern-guild",
+      "title": "Lantern Guild",
+      "type": "faction",
+      "labels": ["Faction", "Street"],
+      "visibility": "visible",
+      "content": "Dockside lamplighters union maintaining signal beacons along the lower piers.",
+      "lore": "Uses beacon timings to coordinate midnight cargo transfers.",
+      "connections": [
+        {
+          "target": "agatha-whitcombe",
+          "type": "friendly",
+          "label": "former quartermaster"
+        }
+      ]
+    },
+    {
+      "id": "the-crooked-copper",
+      "title": "The Crooked Copper",
+      "type": "location",
+      "labels": ["Tavern", "Zine-Issue-1"],
+      "visibility": "visible",
+      "content": "A crooked timber tavern overlooking the lower harbour with salt-stained rafters.",
+      "lore": "A loose floorboard behind the hearth conceals a tide-flooded escape tunnel.",
+      "connections": [
+        {
+          "target": "agatha-whitcombe",
+          "type": "related_to",
+          "label": "owned by"
+        }
+      ]
+    },
+    {
+      "id": "crooked-copper-scenario",
+      "title": "Crooked Copper Scenario",
+      "type": "note",
+      "labels": ["Draft-Copy", "Adventure"],
+      "visibility": "visible",
+      "content": "One-shot dockside investigation set during the autumn fog festival.",
+      "lore": "The smuggler courier arrives at low tide with sealed Admiralty tallies.",
+      "connections": []
+    },
+    {
+      "id": "harbour-ledger-broker",
+      "title": "Harbour Ledger Broker",
+      "type": "character",
+      "labels": ["hidden", "NPC", "Plot-Twist"],
+      "visibility": "hidden",
+      "content": "A quiet dockside clerk keeping double books in the customs annex.",
+      "lore": "Sells forged customs clearances to rival syndicates under cover of fog.",
+      "connections": []
+    },
+    {
+      "id": "style-sheet-notes",
+      "title": "Style Sheet Notes",
+      "type": "note",
+      "labels": ["Draft-Copy", "draft-copy", "Reference"],
+      "visibility": "visible",
+      "content": "Typography scale, British English spelling rules, and callout box spacing.",
+      "lore": "",
+      "connections": []
+    }
+  ],
+  "otherVaultEntities": [
+    {
+      "id": "private-other-entry",
+      "title": "Private Other Entry",
+      "type": "note",
+      "labels": ["other-vault-only", "publishing"],
+      "visibility": "visible",
+      "content": "Confidential publishing notes from a separate vault.",
+      "lore": "Never accessible from pub-vault.",
+      "connections": []
+    }
+  ],
+  "plan": {
+    "classifyOps": {
+      "targets": ["etsy-listing-checklist", "gumroad-release-plan"],
+      "add": ["Publishing"]
+    },
+    "classifyWorldbuilding": {
+      "targets": ["agatha-whitcombe", "lantern-guild"],
+      "add": ["Worldbuilding"]
+    },
+    "classifyDual": {
+      "targets": ["the-crooked-copper", "crooked-copper-scenario"],
+      "add": ["Publishing", "Worldbuilding"]
+    },
+    "newDeliverable": {
+      "requestId": "create-handout-map-1",
+      "title": "Crooked Copper Handout Map",
+      "type": "note",
+      "labels": ["Publishing", "Worldbuilding"],
+      "content": "Player handout map tracing the dockside alleys around The Crooked Copper.",
+      "gmOnlyLore": "Marks the concealed cellar entrance beneath the east pier."
+    },
+    "expected": {
+      "initialLabels": [
+        { "label": "draft-copy", "count": 3 },
+        { "label": "npc", "count": 2, "hiddenCount": 1 },
+        { "label": "adventure", "count": 1 },
+        { "label": "faction", "count": 1 },
+        { "label": "hidden", "count": 1, "hiddenCount": 1 },
+        { "label": "innkeeper", "count": 1 },
+        { "label": "launch", "count": 1 },
+        { "label": "operations", "count": 1 },
+        { "label": "plot-twist", "count": 1, "hiddenCount": 1 },
+        { "label": "reference", "count": 1 },
+        { "label": "storefront", "count": 1 },
+        { "label": "street", "count": 1 },
+        { "label": "tavern", "count": 1 },
+        { "label": "zine-issue-1", "count": 1 }
+      ],
+      "initialDraftCopyIds": [
+        "crooked-copper-scenario",
+        "etsy-listing-checklist",
+        "style-sheet-notes"
+      ],
+      "initialNoteIds": [
+        "crooked-copper-scenario",
+        "etsy-listing-checklist",
+        "gumroad-release-plan",
+        "style-sheet-notes"
+      ],
+      "dualBeforeCreationIds": [
+        "crooked-copper-scenario",
+        "the-crooked-copper"
+      ],
+      "dualAllIds": [
+        "crooked-copper-handout-map",
+        "crooked-copper-scenario",
+        "the-crooked-copper"
+      ],
+      "dualAnyIds": [
+        "agatha-whitcombe",
+        "crooked-copper-handout-map",
+        "crooked-copper-scenario",
+        "etsy-listing-checklist",
+        "gumroad-release-plan",
+        "lantern-guild",
+        "the-crooked-copper"
+      ],
+      "finalLabels": [
+        { "label": "publishing", "count": 5 },
+        { "label": "worldbuilding", "count": 5 },
+        { "label": "draft-copy", "count": 3 },
+        { "label": "npc", "count": 2, "hiddenCount": 1 },
+        { "label": "adventure", "count": 1 },
+        { "label": "faction", "count": 1 },
+        { "label": "hidden", "count": 1, "hiddenCount": 1 },
+        { "label": "innkeeper", "count": 1 },
+        { "label": "launch", "count": 1 },
+        { "label": "operations", "count": 1 },
+        { "label": "plot-twist", "count": 1, "hiddenCount": 1 },
+        { "label": "reference", "count": 1 },
+        { "label": "storefront", "count": 1 },
+        { "label": "street", "count": 1 },
+        { "label": "tavern", "count": 1 },
+        { "label": "zine-issue-1", "count": 1 }
+      ]
+    }
+  }
+}
