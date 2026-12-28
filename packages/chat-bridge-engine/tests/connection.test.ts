@@ -201,6 +201,87 @@ describe("ChatBridgeConnection", () => {
     expect(revoked()).toBe(0);
   });
 
+  describe("on a line that went dead without closing", () => {
+    const greeting = { type: "state", client: "ChatGPT", pings: true };
+    /** Time for the bridge's own clock and its timers alike. */
+    const live = async (pings = true) => {
+      const all = setup(async () => json({ ...session, expiresAt: 3_600_000 }));
+      await all.bridge.start("password");
+      await all.receive({ ...greeting, pings });
+      vi.useFakeTimers();
+      let at = 0;
+      const pass = (ms: number, steps = ms / 500) => {
+        for (let i = 0; i < steps; i++) {
+          all.advanceTo((at += ms / steps));
+          vi.advanceTimersByTime(ms / steps);
+        }
+      };
+      const say = (data: string, socket = 0) =>
+        all.sockets[socket].onmessage?.({ data });
+      // The greeting came in before the timers were faked.
+      say(JSON.stringify({ ...greeting, pings }));
+      const { sockets } = all;
+      return { ...all, pass, say, sent: (n = 0) => sockets[n].sent };
+    };
+
+    it("asks for a sign of life, and connects again without one", async () => {
+      const { sockets, pass, say, sent, revoked, bridge } = await live();
+      pass(15_000);
+      expect(sent()).toEqual(["ping"]);
+      say("pong");
+      pass(14_000);
+      expect(sent()).toHaveLength(1);
+      pass(5500);
+      expect(sent()).toHaveLength(2);
+      expect(sockets).toHaveLength(2);
+      expect(sockets[0].closed).toBe(true);
+      expect([revoked(), bridge.state.status]).toEqual([0, "paired"]);
+    });
+
+    it("asks at once when the page wakes", async () => {
+      const { bridge, sockets, pass, say, sent } = await live();
+      bridge.reconnect();
+      expect(sent()).toEqual(["ping"]);
+      say("pong");
+      pass(5000);
+      expect(sockets).toHaveLength(1);
+      bridge.reconnect();
+      pass(2500);
+      expect(sockets).toHaveLength(2);
+      // The new line is dead too, so this one waits before the next try.
+      pass(10_500);
+      expect(sockets).toHaveLength(3);
+      expect(sockets[1].closed).toBe(true);
+    });
+
+    it("asks again after a freeze, as the answer may be waiting", async () => {
+      const { bridge, sockets, sent, say, advanceTo } = await live();
+      bridge.reconnect();
+      advanceTo(600_000);
+      vi.advanceTimersByTime(2500);
+      expect(sockets).toHaveLength(1);
+      expect(sent()).toHaveLength(2);
+      say("pong");
+      expect(sockets).toHaveLength(1);
+    });
+
+    it("leaves a relay alone that does not answer pings", async () => {
+      const { bridge, sockets, pass, sent } = await live(false);
+      bridge.reconnect();
+      pass(120_000);
+      expect(sent()).toEqual([]);
+      expect(sockets).toHaveLength(1);
+    });
+
+    it("stops asking once the user disconnects", async () => {
+      const { bridge, sockets, pass, sent } = await live();
+      bridge.disconnect();
+      pass(120_000);
+      expect(sent()).toEqual([]);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
   it("retries at once when the page wakes, and only if it dropped", async () => {
     const { bridge, pair, sockets } = setup();
     bridge.reconnect();
@@ -210,6 +291,8 @@ describe("ChatBridgeConnection", () => {
     vi.useFakeTimers();
     sockets[0].onclose?.();
     bridge.reconnect();
+    const greeting = JSON.stringify({ type: "state", client: "ChatGPT" });
+    sockets[1].onmessage?.({ data: greeting });
     vi.advanceTimersByTime(60_000);
     expect(sockets).toHaveLength(2);
   });

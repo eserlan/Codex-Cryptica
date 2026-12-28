@@ -27,13 +27,17 @@ const tools = ["search_entities", "get_entity"].map((name, i) => {
 });
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
-  "The Codex Cryptica tab is not answering. It reconnects by itself once it is open and in front. Ask the user to open it, then try again.";
+  "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
+const TOO_MANY =
+  "Too many requests are waiting. Codex Cryptica is connected, so send this again once the others are done.";
 const unavailable = (status) => ({
   isError: true,
   ...text(
     status === 404
       ? "No entry with that ID, or it could not be read."
-      : NOT_ANSWERING,
+      : status === 429
+        ? TOO_MANY
+        : NOT_ANSWERING,
   ),
 });
 
@@ -67,6 +71,11 @@ const ended = () => ({
   ...text("This connection has ended. Pair again from Codex Cryptica."),
 });
 
+const WHY = {
+  403: "This connection may not make changes.",
+  404: "Codex Cryptica could not make this change. Read or search again before trying once more.",
+  429: TOO_MANY,
+};
 /** What to say when the tab did not report on a write. */
 function unconfirmed(status) {
   if (status === 410) return ended();
@@ -80,7 +89,7 @@ function unconfirmed(status) {
         }
       : {
           status: "unavailable",
-          message: "Nothing was changed. " + NOT_ANSWERING,
+          message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
         };
   return { isError: true, ...text(JSON.stringify(answer)) };
 }
