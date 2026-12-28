@@ -66,7 +66,11 @@ export {
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   parseImageTransferCommand,
   parseImageTransferRequest,
+  parseImageTransferRequestWithFile,
   parseImageTransferStatusQuery,
+  parseRelayImageTransferPayload,
+  RELAY_TRANSFER_ID_RE,
+  RELAY_TRANSFER_TOKEN_RE,
   type AcceptedImageTransferMimeType,
   type ImageTransferCommand,
   type ImageTransferErrorCode,
@@ -75,5 +79,8 @@ export {
   type ImageTransferRole,
   type ImageTransferState,
   type ImageTransferStatusQueryInput,
+  type OpenAiFileParam,
+  type ParsedImageTransferRequestWithFile,
+  type RelayImageTransferPayload,
 } from "./chat-bridge-images";
 export * from "./labels";

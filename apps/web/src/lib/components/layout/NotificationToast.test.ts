@@ -69,4 +69,19 @@ describe("NotificationToast info contrast", () => {
       toast.querySelector(".icon-\\[lucide--alert-circle\\]")?.className,
     ).toContain("text-red-500");
   });
+
+  it("uses readable theme text for success toasts while keeping accent on the icon", () => {
+    notificationStore.notify(
+      "Image received from ChatGPT for The Crooked Copper.",
+      "success",
+    );
+    render(NotificationToast);
+
+    const toast = screen.getByTestId("toast-success");
+    expect(toast.className).toContain("text-theme-text");
+    expect(toast.className).not.toContain("text-theme-primary");
+    expect(
+      toast.querySelector(".icon-\\[lucide--check-circle\\]")?.className,
+    ).toContain("text-theme-primary");
+  });
 });
