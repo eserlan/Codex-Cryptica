@@ -64,6 +64,7 @@ export interface ChatBridgeStoreDependencies {
     | "turnOff"
     | "save"
     | "load"
+    | "refreshAddress"
     | "forget"
     | "findAbandoned"
     | "hold"
@@ -370,11 +371,20 @@ export class ChatBridgeStore {
     if (this.share?.key !== share.key || this.backgroundState.isBusy) return;
     if (saved?.key === share.key) {
       this.backgroundState = { isOn: true, isBusy: false, failure: null };
-      return;
+      return this.refreshAddress();
     }
     const wanted = deviceStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
     // Without a click the browser would refuse to ask, so do not try.
     if (wanted && background.isAllowed) await this.setBackground(true);
+  }
+
+  /** Without it the relay cannot wake this device, and nobody would notice. */
+  private async refreshAddress(): Promise<void> {
+    if (!this.share || !this.backgroundState.isOn) return;
+    // Offline, most likely. The next time the page wakes, it tries again.
+    await this.deps.background
+      .refreshAddress(this.share.key)
+      .catch(() => undefined);
   }
 
   /** The service worker reads this copy, so keep it as the page last was. */
@@ -404,7 +414,10 @@ export class ChatBridgeStore {
     this.deps.changes.start();
     const stops = [
       this.deps.onVaultOpening((vaultId) => this.bridge.checkVault(vaultId)),
-      this.deps.onWake(() => this.bridge.reconnect()),
+      this.deps.onWake(() => {
+        this.bridge.reconnect();
+        void this.refreshAddress();
+      }),
       this.deps.onHide(() => this.refreshBackground()),
       this.deps.background.hold(),
     ];

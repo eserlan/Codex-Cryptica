@@ -343,6 +343,34 @@ describe("waking a phone", () => {
     expect(off.pushes).toHaveLength(0);
   });
 
+  it("logs which step failed, without the entry or the address", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const outcome = async (options, use = async () => {}) => {
+      const phone = await setup(options);
+      const held = phone.request("get_entity");
+      await tick();
+      await pushed(phone.pushes, 1);
+      await use(phone);
+      await tick(25_000);
+      await held;
+      return log.mock.lastCall[0];
+    };
+    expect(await outcome()).toEqual({
+      request: expect.any(String),
+      kind: "read",
+      status: 503,
+      ms: expect.any(Number),
+      hadPage: false,
+      neededWorker: true,
+      push: 201,
+      workerCame: false,
+    });
+    expect(await outcome({ pushStatus: 410 })).toMatchObject({ push: 410 });
+    const came = await outcome({}, ({ take }) => take());
+    expect(came).toMatchObject({ status: 503, workerCame: true });
+    log.mockRestore();
+  });
+
   it("works as before without a push key", async () => {
     const { env, pushes, request } = await setup({ PUSH_KEY: "" });
     expect(await publicPushKey(env)).toBeNull();

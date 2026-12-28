@@ -15,7 +15,12 @@ import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 // A browser stops a service worker that runs for five minutes. Whatever comes
 // after this gets a new wake-up.
 const MAX_RUN_MS = 4 * 60 * 1000;
-const MAX_POSTS = 3;
+// The time limit of each try. An awake relay answers at once.
+const QUICK_MS = [5000, 10_000, 10_000];
+// It holds a call for up to 20 seconds when there is nothing to do.
+const WAITING_MS = [25_000, 25_000, 25_000];
+// After a wake-up there should be work. If not, the next try can wait for it.
+const FIRST_MS = [5000, 25_000, 25_000];
 const RETRY_MS = 500;
 
 /** What a service worker needs to answer without the page. */
@@ -46,6 +51,8 @@ export interface BackgroundDependencies {
   onWaitingWrite(): Promise<void>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
+  /** A signal that aborts after this long. */
+  timeLimit?: (ms: number) => AbortSignal;
 }
 
 /** The stored vault, and which of its entries players cannot see. */
@@ -117,18 +124,27 @@ type Request = { id: string } & BridgeCommand;
 class BackgroundRun {
   private readonly send: NonNullable<BackgroundDependencies["fetch"]>;
   private readonly now: () => number;
+  private readonly timeLimit: (ms: number) => AbortSignal;
+  /**
+   * The relay uses no cookies. This only picks which of the browser's two sets
+   * of open connections to use, see `post`.
+   */
+  private credentials: "omit" | "include" = "omit";
 
   constructor(private readonly deps: BackgroundDependencies) {
     this.send = deps.fetch ?? ((url, init) => fetch(url, init));
     this.now = deps.now ?? (() => Date.now());
+    this.timeLimit = deps.timeLimit ?? ((ms) => AbortSignal.timeout(ms));
   }
 
   async run(): Promise<void> {
     const stopAt = this.now() + MAX_RUN_MS;
+    let limits = FIRST_MS;
     while (this.now() < stopAt) {
       const share = await this.deps.loadShare();
-      const work = share && (await this.take(share));
+      const work = share && (await this.take(share, limits));
       if (!work) return;
+      limits = work.again ? QUICK_MS : WAITING_MS;
       // In order and first, so that a read after a change shows it.
       for (const change of work.changes ?? []) await this.store(share, change);
       await this.handle(share, work);
@@ -136,11 +152,19 @@ class BackgroundRun {
   }
 
   /** What is waiting. Null when there is nothing, or the share has ended. */
-  private async take(share: BackgroundShare): Promise<Work | null> {
+  private async take(
+    share: BackgroundShare,
+    limits: number[],
+  ): Promise<Work | null> {
     const expired = this.now() >= share.grant.expiresAt;
     const response = expired
       ? null
-      : await this.post(share, "/take", { changes: "true", asksAgain: "true" });
+      : await this.post(
+          share,
+          "/take",
+          { changes: "true", asksAgain: "true" },
+          limits,
+        );
     if (!response || response.status === 410 || response.status === 403) {
       await this.deps.forgetShare(share.key);
       return null;
@@ -202,21 +226,35 @@ class BackgroundRun {
   }
 
   /**
-   * After a network change, the browser may first try a connection that is
-   * dead. The relay ignores a repeated answer, so trying again is safe.
+   * After a network change, the browser can keep using a connection that is
+   * dead. It may take minutes to notice, and a plain retry goes to the same one.
+   * Calls with and without credentials never share a connection, so switching
+   * gets a fresh one (#6588). The relay ignores a repeated answer, so trying
+   * again is safe.
    */
-  private async post(share: BackgroundShare, path: string, fields = {}) {
-    for (let tries = 1; ; tries++)
+  private async post(
+    share: BackgroundShare,
+    path: string,
+    fields = {},
+    limits = QUICK_MS,
+  ) {
+    for (let tries = 0; ; tries++) {
+      const { credentials } = this;
       try {
         return await this.send(share.relayUrl + path, {
           method: "POST",
           body: new URLSearchParams({ key: share.key, ...fields }),
-          credentials: "omit",
+          credentials,
+          signal: this.timeLimit(limits[tries]),
         });
       } catch (error) {
-        if (tries === MAX_POSTS) throw error;
+        // Several answers can fail together, and only the first may switch.
+        if (this.credentials === credentials)
+          this.credentials = credentials === "omit" ? "include" : "omit";
+        if (tries === limits.length - 1) throw error;
         await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
       }
+    }
   }
 }
 

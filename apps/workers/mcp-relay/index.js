@@ -79,6 +79,9 @@ function shareWithApp(r, env, response) {
   if (!fromApp(r, env)) return response;
   const shared = new Response(response.body, response);
   shared.headers.set("Access-Control-Allow-Origin", env.APP_ORIGIN);
+  // Nothing here uses cookies. The app's service worker switches this on to get
+  // away from a dead connection, see `post` in packages/chat-bridge-engine.
+  shared.headers.set("Access-Control-Allow-Credentials", "true");
   shared.headers.set("Vary", "Origin");
   return shared;
 }

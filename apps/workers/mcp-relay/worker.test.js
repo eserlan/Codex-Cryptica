@@ -1011,6 +1011,7 @@ describe("the browser tab", () => {
 
     const taken = await submit("/take", { key }, app);
     expect(taken.headers.get("access-control-allow-origin")).toBe(app);
+    expect(taken.headers.get("access-control-allow-credentials")).toBe("true");
     expect(taken.headers.get("cache-control")).toBe("no-store");
     const { reads, writes } = await taken.json();
     expect(writes).toBe(0);
@@ -1024,8 +1025,13 @@ describe("the browser tab", () => {
       [{ key: paired.browserKey, ...answer }, app, 404],
       [{ key, ...answer }, "https://example.org", 403],
       [{ key: pairingCode, ...answer }, app, 403],
-    ])
-      expect((await submit("/answer", fields, origin)).status).toBe(status);
+    ]) {
+      const response = await submit("/answer", fields, origin);
+      expect(response.status).toBe(status);
+      expect(response.headers.has("access-control-allow-credentials")).toBe(
+        origin === app,
+      );
+    }
 
     expect((await submit("/answer", { key, ...answer }, app)).status).toBe(204);
     expect(textOf({ result: await reading })).toBe("From the worker");

@@ -55,6 +55,7 @@ function setup({
     save: vi.fn(async () => {}),
     load: vi.fn(async () => null),
     forget: vi.fn(async () => {}),
+    refreshAddress: vi.fn(async () => {}),
     findAbandoned: vi.fn(async () => null),
     hold: vi.fn(() => unsubscribe),
     ...answers,
@@ -335,6 +336,23 @@ describe("background answers", () => {
     });
     expect(revoked.background.turnOn).not.toHaveBeenCalled();
     expect(revoked.store.background.isOn).toBe(false);
+  });
+
+  it("registers for wake-ups again on load and on waking, only while on", async () => {
+    const off = await running();
+    off.wake();
+    expect(off.background.refreshAddress).not.toHaveBeenCalled();
+
+    const refreshAddress = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const on = await running({
+      background: { load: async () => share, refreshAddress },
+    });
+    expect(refreshAddress).toHaveBeenCalledExactlyOnceWith("k");
+    on.wake();
+    expect(refreshAddress).toHaveBeenCalledTimes(2);
+    expect(on.store.background.isOn).toBe(true);
   });
 
   it("stores the share again when the page is hidden, only while on", async () => {

@@ -162,6 +162,81 @@ describe("answerInBackground", () => {
     expect(gone.calls).toHaveLength(0);
   });
 
+  it("leaves a dead connection for a fresh one, and stays there", async () => {
+    const used: string[] = [];
+    const limits: number[] = [];
+    let work: object | null = {
+      reads: [read("1", "get_entity", "king")],
+      writes: 0,
+    };
+    await answerInBackground({
+      loadShare: async () => share,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({ entries, texts, isSecret, changes: [] }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => 0,
+      timeLimit: (ms) => {
+        limits.push(ms);
+        return AbortSignal.timeout(5);
+      },
+      fetch: async (url, { credentials, signal }) => {
+        used.push(`${url.replace("https://relay", "")} ${credentials}`);
+        // The browser sends every call without credentials to a dead line.
+        if (credentials === "omit")
+          return new Promise((_, reject) =>
+            signal!.addEventListener("abort", () => reject(signal!.reason)),
+          );
+        if (url.endsWith("/answer")) return new Response(null, { status: 204 });
+        const next = work ?? { reads: [], writes: 0 };
+        work = null;
+        return Response.json(next);
+      },
+    });
+    expect(used).toEqual([
+      "/take omit",
+      "/take include",
+      "/answer include",
+      "/take include",
+    ]);
+    // Well within the 25 seconds of the relay, but never too short to wait.
+    expect(limits).toEqual([5000, 25_000, 5000, 25_000]);
+  });
+
+  it("moves a whole batch of answers off a line that died", async () => {
+    const answered: string[] = [];
+    let taken = false;
+    await answerInBackground({
+      loadShare: async () => share,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({ entries, texts, isSecret, changes: [] }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => 0,
+      timeLimit: () => AbortSignal.timeout(5),
+      fetch: async (url, { body, credentials, signal }) => {
+        if (url.endsWith("/take")) {
+          const reads = taken
+            ? []
+            : ["1", "2"].map((id) => read(id, "get_entity", "king"));
+          taken = true;
+          return Response.json({ reads, writes: 0 });
+        }
+        if (credentials === "omit")
+          return new Promise((_, reject) =>
+            signal!.addEventListener("abort", () => reject(signal!.reason)),
+          );
+        answered.push((body as URLSearchParams).get("id")!);
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(answered.sort()).toEqual(["1", "2"]);
+  });
+
   it("reports a waiting change without opening the vault", async () => {
     const { calls, run, writes } = setup([{ reads: [], writes: 1 }]);
     await run(async () => {
