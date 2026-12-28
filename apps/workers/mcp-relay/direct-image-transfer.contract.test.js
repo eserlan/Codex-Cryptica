@@ -767,7 +767,7 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
       ORIGIN: "https://relay.codexcryptica.com",
       IMAGE_FETCH_TEST_ORIGIN: mockOrigin,
       OPENAI_EXTRA_FILE_HOSTS:
-        "regional.files.oaiusercontent.com, evil.example.com, 127.0.0.1",
+        "regional.files.oaiusercontent.com, evil.example.com, 127.0.0.1, evil.blob.core.windows.net, *.blob.core.windows.net, oaisdmntpr.blob.core.windows.net",
     };
     expect(
       validateFileDownloadUrl(`${mockOrigin}/valid.png`, prodEnv),
@@ -781,9 +781,17 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
         prodEnv,
       ).ok,
     ).toBe(true);
-    expect(
-      validateFileDownloadUrl("https://evil.example.com/file-1", prodEnv),
-    ).toMatchObject({ ok: false, errorCode: "disallowed_host" });
+    // A bad entry in the setting is ignored, whatever it says.
+    for (const host of [
+      "evil.example.com",
+      "evil.blob.core.windows.net",
+      "oaisdmntpr.blob.core.windows.net",
+      "oaisdmntprdenmarkeast.blob.core.windows.net",
+    ]) {
+      expect(
+        validateFileDownloadUrl(`https://${host}/file-1`, prodEnv),
+      ).toMatchObject({ ok: false, errorCode: "disallowed_host", host });
+    }
 
     // apiHandler with https ORIGIN rejects mockOrigin even if IMAGE_FETCH_TEST_ORIGIN is set
     const rpcRes = await apiHandler.fetch(

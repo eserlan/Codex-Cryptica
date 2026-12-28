@@ -2,6 +2,11 @@ const MAX_IMAGE_TRANSFER_INPUT_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
 const DNS_NAME_RE = /^(?:[a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/;
 const EXTRA_OAI_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.oaiusercontent\.com$/;
+// ChatGPT also serves files from regional Azure accounts. This only limits what
+// may be configured: anyone can register an account with this prefix, so each
+// one must be listed by its full name, never matched by pattern at run time.
+const EXTRA_AZURE_HOST_RE =
+  /^oaisdmntpr[a-z0-9]{1,14}\.blob\.core\.windows\.net$/;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const UNSUPPORTED_MAGIC_PREFIXES = [
@@ -33,7 +38,8 @@ function allowedFileHosts(env) {
   if (typeof env?.OPENAI_EXTRA_FILE_HOSTS !== "string") return hosts;
   for (const raw of env.OPENAI_EXTRA_FILE_HOSTS.split(",")) {
     const host = raw.trim();
-    if (EXTRA_OAI_HOST_RE.test(host)) hosts.add(host);
+    if (EXTRA_OAI_HOST_RE.test(host) || EXTRA_AZURE_HOST_RE.test(host))
+      hosts.add(host);
   }
   return hosts;
 }
