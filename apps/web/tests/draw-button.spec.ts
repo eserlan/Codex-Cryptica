@@ -21,7 +21,7 @@ test.describe("Advanced Draw Button", () => {
     await page.getByTestId("search-modal-input").fill("Ancient Dragon");
     await page.getByTestId("search-result").first().click();
 
-    await expect(page.getByText("Auto-Inferred Silhouette")).toBeVisible();
+    await expect(page.getByText("Automatic artwork")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "DRAW VISUAL", exact: true }),
     ).not.toBeVisible();
