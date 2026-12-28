@@ -18,6 +18,7 @@ async function setup() {
     type: "note",
     title: "Voice",
     aliases: [],
+    labels: [] as string[],
     content: "Intro",
     lore: "Secret",
     hidden: false,
@@ -72,7 +73,7 @@ it("gives no revision to an answer that is not an entry", async () => {
   const missing = JSON.stringify({ error: "No such entry" });
   expect(await addRevision(missing)).toBe(missing);
 });
-it("fails closed on revocation, extra fields, mismatched IDs and truncated reads", async () => {
+it("fails closed on revocation, extra fields, mismatched IDs, truncated reads, and omitted labels", async () => {
   const { commit, edits, request } = await setup();
   for (const patch of [
     { id: "other" },
@@ -86,6 +87,9 @@ it("fails closed on revocation, extra fields, mismatched IDs and truncated reads
   }
   expect(
     await addRevision(JSON.stringify({ ...note, truncated: true })),
+  ).not.toContain("revision");
+  expect(
+    await addRevision(JSON.stringify({ ...note, labelsOmitted: 1 })),
   ).not.toContain("revision");
   expect(await edits.apply(JSON.stringify(request), () => false)).not.toContain(
     "saved",
@@ -108,12 +112,41 @@ it("accepts a one-line title, and refuses any other", async () => {
   expect(commit).toHaveBeenCalledOnce();
 });
 
-it("refuses a revision once the entry has changed", async () => {
+it("refuses a revision once the entry or its labels have changed, while canonicalising legacy duplicates", async () => {
   const { commit, edits, request, live } = await setup();
   live.content = "The user's own words";
   const send = () => edits.apply(JSON.stringify(request), () => true);
   expect(await send()).toContain("conflict");
   expect(commit).not.toHaveBeenCalled();
+
+  const tagged = await setup();
+  tagged.live.labels = ["Publishing", "publishing"];
+  const { revision: taggedRevision } = JSON.parse(
+    await addRevision(JSON.stringify({ ...note, labels: ["publishing"] })),
+  );
+  expect(
+    await tagged.edits.apply(
+      JSON.stringify({ ...tagged.request, revision: taggedRevision }),
+      () => true,
+    ),
+  ).toBe('{"status":"saved"}');
+  expect(tagged.commit).toHaveBeenCalledWith(
+    expect.objectContaining({ labels: ["publishing"] }),
+    expect.objectContaining({ id: "voice" }),
+    expect.any(Function),
+  );
+
+  tagged.live.labels = ["publishing", "canon"];
+  expect(
+    await tagged.edits.apply(
+      JSON.stringify({
+        ...tagged.request,
+        requestId: "req-2",
+        revision: taggedRevision,
+      }),
+      () => true,
+    ),
+  ).toContain("conflict");
 });
 
 it("lets the same request be tried again only when it changed nothing", async () => {

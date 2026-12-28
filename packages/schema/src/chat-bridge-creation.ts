@@ -1,3 +1,9 @@
+import {
+  MAX_ENTITY_LABEL_CHARS,
+  normalizeEntityLabel,
+  normalizeEntityLabels,
+} from "./labels";
+
 const types = [
   "note",
   "character",
@@ -18,9 +24,17 @@ const relations = [
   "part_of",
   "secret_advisor",
 ];
+const MAX_CREATION_LABELS = 64;
 const key = { type: "string", minLength: 1, maxLength: 300 };
 const titleRule = { ...key, maxLength: 180 };
 const markdown = { ...key, maxLength: 24000 };
+const labelsRule = {
+  type: "array",
+  maxItems: MAX_CREATION_LABELS,
+  items: { type: "string", minLength: 1, maxLength: MAX_ENTITY_LABEL_CHARS },
+  description:
+    "Optional labels (up to 64, normalised to lowercase). Note: 'hidden' and 'revealed' labels affect player visibility unless hidden: true or draft status already hides the entry.",
+};
 const hidden = {
   type: "boolean",
   description:
@@ -38,7 +52,7 @@ export const creationTools = [
   {
     name: "create_entity",
     description:
-      "Create a vault entity. Supply a title, optional type (default note), Markdown content, private gmOnlyLore and optional existing parentId for containment. Returns the new id." +
+      "Create a vault entity. Supply a title, optional type (default note), Markdown content, private gmOnlyLore, optional labels and optional existing parentId for containment. Returns the new id." +
       guidance,
     annotations: hints,
     inputSchema: {
@@ -52,6 +66,7 @@ export const creationTools = [
         content: markdown,
         gmOnlyLore: markdown,
         parentId: key,
+        labels: labelsRule,
       },
     },
   },
@@ -85,6 +100,7 @@ export type Creation = Common &
         content?: string;
         gmOnlyLore?: string;
         parentId?: string;
+        labels?: string[];
       }
     | {
         name: "create_relationship";
@@ -94,9 +110,22 @@ export type Creation = Common &
         label?: string;
       }
   );
-type Rule = { type: string; maxLength?: number; enum?: string[] };
+type Rule = {
+  type: string;
+  maxLength?: number;
+  maxItems?: number;
+  enum?: string[];
+};
+function acceptsLabels(value: unknown, maxItems = Infinity) {
+  if (!Array.isArray(value) || value.length > maxItems) return false;
+  for (let i = 0; i < value.length; i++) {
+    if (normalizeEntityLabel(value[i]) === null) return false;
+  }
+  return true;
+}
 function accepts(rule: Rule, value: unknown, field: string) {
   if (rule.type === "boolean") return typeof value === "boolean";
+  if (rule.type === "array") return acceptsLabels(value, rule.maxItems);
   if (typeof value !== "string" || !value.trim()) return false;
   if (rule.enum) return rule.enum.includes(value);
   if (value.length > rule.maxLength!) return false;
@@ -120,6 +149,9 @@ export function parseCreation(name: string, args: unknown): Creation | null {
     if (!Object.hasOwn(fields, k) || !accepts(fields[k], v, k)) return null;
   }
   const command = { ...args, name } as Creation;
+  if (command.name === "create_entity" && command.labels !== undefined) {
+    command.labels = normalizeEntityLabels(command.labels);
+  }
   if (
     command.name === "create_relationship" &&
     command.sourceId === command.targetId

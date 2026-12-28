@@ -1,4 +1,4 @@
-import { isEntryTitle } from "schema";
+import { isEntryTitle, normalizeEntityLabels } from "schema";
 import type { NoteSource, SharedNote } from "./types";
 
 export interface Snapshot {
@@ -6,6 +6,7 @@ export interface Snapshot {
   title: string;
   content: string;
   gmOnlyLore?: string;
+  labels: string[];
 }
 export interface Edit {
   id: string;
@@ -46,25 +47,31 @@ export function parseEdit(value: string): Edit | null {
 const status = (status: string) => JSON.stringify({ status });
 /** Entries of every type can be edited. An answer that is not one cannot. */
 const isEditable = (
-  note: { id?: unknown; text?: unknown; truncated?: boolean },
+  note: {
+    id?: unknown;
+    text?: unknown;
+    truncated?: boolean;
+    labelsOmitted?: number;
+  },
   answer: string,
 ) =>
   typeof note.id === "string" &&
   typeof note.text === "string" &&
   !note.truncated &&
+  !(typeof note.labelsOmitted === "number" && note.labelsOmitted > 0) &&
   JSON.stringify(answer).length <= 63000;
 
 /**
- * Identifies an entry's exact text. The page may answer a read and the service
- * worker the edit, or the page may have reconnected in between, so this has to
- * be the same wherever and whenever it is worked out.
+ * Identifies an entry's exact text and labels. The page may answer a read and
+ * the service worker the edit, or the page may have reconnected in between, so
+ * this has to be the same wherever and whenever it is worked out.
  */
 export async function revisionOf(
-  note: Pick<SharedNote, "id" | "title" | "content" | "lore">,
+  note: Pick<SharedNote, "id" | "title" | "content" | "lore" | "labels">,
 ): Promise<string> {
-  const { id, title, content, lore } = note;
+  const { id, title, content, lore, labels } = note;
   const bytes = new TextEncoder().encode(
-    JSON.stringify([id, title, content, lore]),
+    JSON.stringify([id, title, content, lore, normalizeEntityLabels(labels)]),
   );
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
@@ -77,8 +84,14 @@ export async function addRevision(text: string): Promise<string> {
   const answer = JSON.parse(text);
   if (!isEditable(answer, text)) return text;
   // From what the client was sent, so it can only replace text it has seen.
-  const { id, title, text: content, gmOnlyLore: lore = "" } = answer;
-  const revision = await revisionOf({ id, title, content, lore });
+  const {
+    id,
+    title,
+    text: content,
+    gmOnlyLore: lore = "",
+    labels = [],
+  } = answer;
+  const revision = await revisionOf({ id, title, content, lore, labels });
   return JSON.stringify({ ...answer, revision });
 }
 
@@ -133,8 +146,18 @@ export class NoteEdits {
   private async save(edit: Edit, current: () => boolean) {
     const note = await this.source.readNote(edit.id);
     if (!note || (await revisionOf(note)) !== edit.revision) return "conflict";
-    const { id, title, content, lore } = note;
+    const { id, title, content, lore, labels } = note;
     // This checks the entry against `before` again, just before it saves.
-    return this.commit({ id, title, content, gmOnlyLore: lore }, edit, current);
+    return this.commit(
+      {
+        id,
+        title,
+        content,
+        gmOnlyLore: lore,
+        labels: normalizeEntityLabels(labels),
+      },
+      edit,
+      current,
+    );
   }
 }

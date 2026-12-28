@@ -6,6 +6,7 @@ const before = {
   content: "Intro",
   gmOnlyLore: "Secret",
   title: "Voice",
+  labels: ["guide"],
 };
 const edit = {
   id: "voice",
@@ -60,6 +61,16 @@ it("saves an entry that is not a note", async () => {
   live.type = "character";
   expect(await write(before, edit, () => true)).toBe("saved");
   expect(updateEntity).toHaveBeenCalledWith("voice", { lore: "Canon" });
+});
+it("detects label drift as conflict while canonicalising legacy mixed-case duplicates", async () => {
+  const { write, live, updateEntity } = setup();
+  live.labels = ["  Guide ", "guide"];
+  expect(await write(before, edit, () => true)).toBe("saved");
+  expect(updateEntity).toHaveBeenCalledTimes(1);
+
+  live.labels = ["guide", "canon"];
+  expect(await write(before, edit, () => true)).toBe("conflict");
+  expect(updateEntity).toHaveBeenCalledTimes(1);
 });
 it("checks the live editor, vault and note again after loading", async () => {
   const { write, live, notes, editing, updateEntity } = setup();

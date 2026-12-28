@@ -1,4 +1,9 @@
-import { parseCreation, sanitizeId, type Creation } from "schema";
+import {
+  normalizeEntityLabels,
+  parseCreation,
+  sanitizeId,
+  type Creation,
+} from "schema";
 import { parseEdit, revisionOf, type Edit, type Snapshot } from "./edits";
 import { toSharedNote, type VaultEntry } from "./entries";
 import type { BridgeCommand } from "./types";
@@ -94,12 +99,14 @@ function applyEntry(
   // The page may have saved it a moment ago.
   if (byId.has(id)) return;
   const { title, type = "note", parentId: parent, hidden } = command;
+  const labels = normalizeEntityLabels(command.labels);
   const visibility = hidden ? "hidden" : "visible";
   byId.set(id, {
     id,
     title,
     type,
     parent,
+    ...(labels.length > 0 ? { labels } : {}),
     ...(hidden === undefined ? {} : { visibility }),
   });
   const { content = "", gmOnlyLore: lore = "" } = command;
@@ -166,7 +173,13 @@ async function planEdit(
     kind: "edit",
     ...common(edit),
     title,
-    before: { id, title, content: note.content, gmOnlyLore: note.lore },
+    before: {
+      id,
+      title,
+      content: note.content,
+      gmOnlyLore: note.lore,
+      labels: note.labels,
+    },
     edit,
   };
 }
@@ -271,10 +284,10 @@ export async function storeChange(
 /** The answer to a request ID that is already waiting. */
 function repeat(known: StoredChange, { name, value }: BridgeCommand) {
   const sent = parseJson(value) as object;
-  const payload = sortedJson(
-    name === "update_entity" ? sent : { ...sent, name },
-  );
-  if (payload === known.payload && !known.problem)
+  const normalized =
+    name === "update_entity" ? sent : parseCreation(name, sent);
+  const payload = normalized ? sortedJson(normalized) : null;
+  if (payload !== null && payload === known.payload && !known.problem)
     return { text: stored(known) };
   return {
     text: JSON.stringify(

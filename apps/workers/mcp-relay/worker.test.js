@@ -457,9 +457,17 @@ describe("the browser tab", () => {
       createRecord: async (cmd, current) => {
         if (!current()) return { status: "unavailable" };
         created.push(cmd);
-        if (cmd.name === "create_entity")
-          notes.market = entry("market", cmd.content, cmd.gmOnlyLore);
-        return { status: "saved", id: "market" };
+        if (cmd.name === "create_entity") {
+          const id = cmd.title.toLowerCase();
+          notes[id] = entry(
+            id,
+            cmd.content ?? "",
+            cmd.gmOnlyLore ?? "",
+            cmd.labels,
+          );
+          return { status: "saved", id };
+        }
+        return { status: "saved", id: cmd.sourceId };
       },
       commitNote: async (before, edit, current) => {
         if (!current() || before.id !== "king") return "conflict";
@@ -766,6 +774,51 @@ describe("the browser tab", () => {
     await expect
       .poll(() => bridge.state.status, { timeout: 4000 })
       .toBe("paired");
+
+    for (const badLabels of [
+      "publishing",
+      [123],
+      [""],
+      ["  "],
+      ["bad\nlabel"],
+      ["x".repeat(65)],
+      Array.from({ length: 65 }, (_, i) => `l-${i}`),
+    ]) {
+      expect(
+        (
+          await call(
+            "create_entity",
+            {
+              title: "Invalid",
+              requestId: "bad-labels",
+              labels: badLabels,
+            },
+            bearer,
+          )
+        ).error.code,
+      ).toBe(-32602);
+    }
+    const taggedCreate = await call(
+      "create_entity",
+      {
+        title: "Cove",
+        requestId: "tagged",
+        labels: ["  Publishing ", "publishing", "World-Building"],
+      },
+      bearer,
+    );
+    expect(JSON.parse(textOf(taggedCreate))).toEqual({
+      status: "saved",
+      id: "cove",
+    });
+    expect(created.at(-1)).toMatchObject({
+      name: "create_entity",
+      title: "Cove",
+      labels: ["publishing", "world-building"],
+    });
+    expect(
+      JSON.parse(textOf(await call("get_entity", { id: "cove" }, bearer))),
+    ).toMatchObject({ labels: ["publishing", "world-building"] });
 
     // A reloaded tab takes over from the socket it left behind.
     const reloaded = new ChatBridgeConnection(bridge.deps);

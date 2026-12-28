@@ -80,6 +80,49 @@ it("uses vault IDs, preserves visibility defaults and keeps lore separate", asyn
     (await create({ ...entry, parentId: "missing" }, current)).status,
   ).toBe("invalid");
   expect(notes.entityStore.createEntity).toHaveBeenCalledTimes(1);
+  expect(notes.entityStore.createEntity.mock.calls[0][2]).not.toHaveProperty(
+    "labels",
+  );
+});
+
+it("normalises initial labels when non-empty and omits them when empty", async () => {
+  const { create, notes } = setup();
+  expect(
+    await create(
+      {
+        name: "create_entity",
+        requestId: "lbl-1",
+        title: "Salt Harbour",
+        labels: ["  Publishing ", "publishing", "World-Building"],
+      },
+      current,
+    ),
+  ).toEqual({ status: "saved", id: "salt-harbour" });
+  expect(notes.entities["salt-harbour"].labels).toEqual([
+    "publishing",
+    "world-building",
+  ]);
+  expect(notes.entityStore.createEntity).toHaveBeenLastCalledWith(
+    "note",
+    "Salt Harbour",
+    expect.objectContaining({ labels: ["publishing", "world-building"] }),
+  );
+
+  expect(
+    await create(
+      {
+        name: "create_entity",
+        requestId: "lbl-2",
+        title: "Empty Cove",
+        labels: [],
+      },
+      current,
+    ),
+  ).toEqual({ status: "saved", id: "empty-cove" });
+  expect(notes.entities["empty-cove"].labels).toEqual([]);
+  expect(
+    notes.entityStore.createEntity.mock.calls.at(-1)?.[2],
+  ).not.toHaveProperty("labels");
 });
 it("adds a visible directed link once and preserves existing text", async () => {
   const { create, notes } = setup();
