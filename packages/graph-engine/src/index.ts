@@ -39,6 +39,8 @@ export interface GraphOptions {
   minZoom?: number;
   maxZoom?: number;
   wheelSensitivity?: number;
+  /** A renderer registered with Cytoscape, to draw instead of its own. */
+  renderer?: { name: string };
 }
 
 /**
@@ -184,6 +186,7 @@ export const initGraph = async (options: GraphOptions) => {
     minZoom: options.minZoom ?? Math.max(0.01, 0.3 - nodeCount * 0.0005),
     maxZoom: options.maxZoom ?? 9.0,
     wheelSensitivity: options.wheelSensitivity ?? 1.0,
+    ...(options.renderer && { renderer: options.renderer }),
   });
   if (!options.layout && !options.headless && cy.nodes().length > 0) {
     cy.fit(nodeFitBounds(cy), 30);

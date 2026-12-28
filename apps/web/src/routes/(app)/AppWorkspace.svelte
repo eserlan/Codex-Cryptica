@@ -12,11 +12,14 @@
     isGuestMode,
     isShowingAppSurface,
     isPickerOpen,
+    showWorldPage = true,
   }: {
     components: PageComponents;
     isGuestMode: boolean;
     isShowingAppSurface: boolean;
     isPickerOpen: boolean;
+    /** Off on pages that are only about the graph. */
+    showWorldPage?: boolean;
   } = $props();
   const selectedEntity = $derived(
     vault.selectedEntityId ? vault.entities[vault.selectedEntityId] : null,
@@ -49,6 +52,7 @@
 
       // 3. If the front page is visible, dismiss it
       if (
+        showWorldPage &&
         !onboardingStore.isLandingPageVisible &&
         !onboardingStore.dismissedWorldPage &&
         !selectedEntity
@@ -83,7 +87,8 @@
 <!-- Vault Front Page Overlay -->
 <FrontPageOverlay
   FrontPage={components.FrontPage}
-  visible={!!components.FrontPage &&
+  visible={showWorldPage &&
+    !!components.FrontPage &&
     vault.isInitialized &&
     onboardingStore.skipWelcomeScreen &&
     !onboardingStore.dismissedWorldPage &&

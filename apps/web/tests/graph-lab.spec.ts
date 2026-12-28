@@ -18,10 +18,14 @@ async function openLab(page: Page) {
     link.click();
   });
   const experiment = page.getByRole("button", { name: "Experiment" });
-  await expect(experiment).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByLabel("Drawing")).toBeHidden();
-  await expect(page.getByTestId("graph-lab-summary")).toHaveCount(0);
-  await experiment.click();
+  await expect(experiment).toHaveAttribute("aria-pressed", "false");
+}
+
+/** Opens the page that compares ways to draw and lay out a graph. */
+async function openExperiment(page: Page) {
+  await openLab(page);
+  await expect(page.getByLabel("Drawing")).toHaveCount(0);
+  await page.getByRole("button", { name: "Experiment" }).click();
   await expect(page.getByLabel("Drawing")).toBeVisible();
   await expect(page.getByTestId("graph-lab-summary")).toHaveText(
     "7 entities, 7 connections",
@@ -61,15 +65,128 @@ async function centreOf(page: Page, node: { x: number; y: number }) {
   return centre;
 }
 
-test.describe("Graph lab", () => {
-  test("shows the vault with the graph's hover card and menu", async ({
+/** Waits for the demo's graph and returns where a node is on the page. */
+async function placeOf(page: Page, title: string) {
+  await page.waitForFunction(() => (window as any).cy?.nodes().length === 7);
+  await expect(page.getByTestId("graph-canvas")).toHaveClass(/opacity-100/);
+  // Selecting moves the camera a moment later, so wait until it rests.
+  await page.waitForFunction(async () => {
+    const cy = (window as any).cy;
+    const place = () => JSON.stringify([cy.zoom(), cy.pan()]);
+    const before = place();
+    await new Promise((done) => setTimeout(done, 400));
+    return !cy.animated() && place() === before;
+  });
+  const box = (await page.getByTestId("graph-canvas").boundingBox())!;
+  const at = await page.evaluate((title) => {
+    const node = (window as any).cy
+      .nodes()
+      .filter((node: any) => node.data("label") === title);
+    return { ...node.renderedPosition(), id: node.id() };
+  }, title);
+  return { x: box.x + at.x, y: box.y + at.y, id: at.id as string };
+}
+
+const firstTitle = (page: Page) =>
+  page
+    .waitForFunction(() => (window as any).cy?.nodes().length === 7)
+    .then(() =>
+      page.evaluate(
+        () => (window as any).cy.nodes().first().data("label") as string,
+      ),
+    );
+
+test.describe("The main graph drawn with Three.js", () => {
+  test("selects, opens the menu and drags like the main graph", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const errors: string[] = [];
+    page.on("console", (message) => {
+      if (/THREE|Graph Init/.test(message.text())) errors.push(message.text());
+    });
+    await openLab(page);
+    await expect(page.locator("[data-graph-drawing=three]")).toBeVisible();
+    await expect(page.getByTestId("graph-a11y-summary")).toContainText("7");
+    const title = await firstTitle(page);
+
+    const before = await placeOf(page, title);
+    await page.mouse.move(before.x, before.y);
+    await page.mouse.down();
+    await page.mouse.move(before.x + 30, before.y + 20, { steps: 4 });
+    await page.mouse.move(before.x + 60, before.y + 40, { steps: 4 });
+    await page.mouse.up();
+    const after = await placeOf(page, title);
+    expect(after.x - before.x).toBeCloseTo(60, 0);
+    expect(after.y - before.y).toBeCloseTo(40, 0);
+
+    await page.mouse.click(after.x, after.y);
+    await expect(page.getByTestId("graph-a11y-announcer")).toContainText(title);
+
+    const selected = await placeOf(page, title);
+    await page.mouse.click(selected.x, selected.y, { button: "right" });
+    const menu = page.getByRole("menu", { name: "Node actions" });
+    await expect(menu.getByText("Set as Central Node")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("draws the graph again after the graphics card drops it", async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await openLab(page);
+    const node = await placeOf(page, await firstTitle(page));
+    const pixels = () =>
+      page.screenshot({
+        clip: { x: node.x - 4, y: node.y - 4, width: 8, height: 8 },
+      });
+    const drawn = page.locator("[data-graph-drawing=three] canvas").first();
+    await drawn.evaluate(async (canvas: HTMLCanvasElement) => {
+      const lose = canvas
+        .getContext("webgl2")!
+        .getExtension("WEBGL_lose_context")!;
+      const lost = new Promise((done) =>
+        canvas.addEventListener("webglcontextlost", done, { once: true }),
+      );
+      lose.loseContext();
+      await lost;
+      (canvas as any).restore = () => lose.restoreContext();
+    });
+    const empty = await pixels();
+    await drawn.evaluate((canvas) => (canvas as any).restore());
+    await expect.poll(async () => (await pixels()).equals(empty)).toBe(false);
+  });
+
+  test("falls back to Cytoscape's drawing without WebGL", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        type: string,
+        ...rest: unknown[]
+      ) {
+        return /webgl/.test(type)
+          ? null
+          : (real as any).call(this, type, ...rest);
+      } as typeof real;
+    });
+    await openLab(page);
+    await placeOf(page, await firstTitle(page));
+    await expect(page.locator("[data-graph-drawing=three]")).toHaveCount(0);
+    await expect(
+      page.getByTestId("graph-canvas").locator("[data-id=layer2-node]"),
+    ).toBeVisible();
+  });
+});
+
+test.describe("Graph lab experiment", () => {
+  test("shows the vault with the graph's hover card and menu", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await openExperiment(page);
     await page.getByRole("button", { name: "Pause layout" }).click();
-    await page.getByRole("button", { name: "Experiment" }).click();
-    await expect(page.getByTestId("graph-lab-summary")).toHaveCount(0);
     const node = await findNode(page);
 
     await page.mouse.click(node.x, node.y, { button: "right" });
@@ -86,7 +203,7 @@ test.describe("Graph lab", () => {
     page,
   }) => {
     test.setTimeout(60_000);
-    await openLab(page);
+    await openExperiment(page);
     await page.getByRole("button", { name: "Pause layout" }).click();
     for (const drawing of ["cytoscape", "three"])
       await page.getByLabel("Drawing").selectOption(drawing);
@@ -94,9 +211,12 @@ test.describe("Graph lab", () => {
     const box = (await page.getByTestId("graph-lab-canvas").boundingBox())!;
     await page.mouse.move(box.x + 5, box.y + 5);
     await expect(page.getByTestId("graph-tooltip-type")).toHaveCount(0);
+    // Hover cards trail the pointer, so the middle may be some pixels off.
     const pixels = ({ x, y }: { x: number; y: number }) =>
-      page.screenshot({ clip: { x, y, width: 4, height: 4 } });
-    const empty = await pixels({ x: box.x + 5, y: box.y + 5 });
+      page.screenshot({
+        clip: { x: x - 16, y: y - 16, width: 32, height: 32 },
+      });
+    const empty = await pixels({ x: box.x + 24, y: box.y + 24 });
     await expect
       .poll(async () => (await pixels(node)).equals(empty))
       .toBe(false);
@@ -108,7 +228,7 @@ test.describe("Graph lab", () => {
     page.on("console", (message) => {
       if (/GraphLab|THREE/.test(message.text())) errors.push(message.text());
     });
-    await openLab(page);
+    await openExperiment(page);
     for (const drawing of ["three", "cytoscape"]) {
       await page.getByLabel("Drawing").selectOption(drawing);
       await expect(page.getByTestId("graph-lab-stats")).toBeVisible();
