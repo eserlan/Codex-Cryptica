@@ -6,7 +6,7 @@
 import { hasControlChars } from "./admin-artwork";
 import type { ShotSize } from "./art-direction-optics";
 import type { StatureId } from "./art-direction-stature";
-import { collectNameTokens } from "./art-direction-subject";
+import { collectNameTokens, mentionsName } from "./art-direction-subject";
 import {
   FILLER_PHRASE_RE,
   PUNCTUATION_ARTEFACT_RE,
@@ -29,6 +29,10 @@ export interface VaultImagePromptValidationInput {
    * Never persisted or included in validation issue messages sent to LLMs.
    */
   forbiddenTerms?: readonly string[];
+  /** Public notes, used to tell ordinary words in titles from names. */
+  publicText?: string;
+  /** Leave out uncovered anchors instead of failing on them (default false). */
+  dropUncoveredAnchors?: boolean;
   /** Target shotSize for framing/crop contradiction checks. */
   shotSize?: ShotSize;
   /** Whether at least one anchor is required (default true). */
@@ -102,32 +106,19 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function matchesWholeToken(text: string, token: string): boolean {
-  const trimmed = token.trim();
-  if (!trimmed) return false;
-  if (/^[\p{L}\p{N}]/u.test(trimmed) && /[\p{L}\p{N}]$/u.test(trimmed)) {
-    const pattern = new RegExp(
-      `(?<![\\p{L}\\p{N}])${escapeRegExp(trimmed)}(?![\\p{L}\\p{N}])`,
-      "iu",
-    );
-    return pattern.test(text);
-  }
-  return text.toLowerCase().includes(trimmed.toLowerCase());
+/** Whole-word, case-sensitive: a secret `Two Buyers` is not `two buyers`. */
+function containsExactly(text: string, term: string): boolean {
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`,
+    "u",
+  ).test(text);
 }
 
-/**
- * One-word tokens often come from longer titles, where they are ordinary words
- * (`Iron Merchants`, `Coaching House`). They only count as a name when written
- * like one, so `iron-grey hair` passes and `Iron's hammer` does not.
- */
-function leaksName(text: string, token: string): boolean {
-  if (/\s/.test(token.trim())) return matchesWholeToken(text, token);
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}])${escapeRegExp(token)}(?![\\p{L}\\p{N}])`,
-    "giu",
-  );
-  return Array.from(text.matchAll(pattern)).some(([match]) =>
-    /^[^\p{Ll}]/u.test(match),
+/** A title word that the public notes also use in lowercase is not a name. */
+function isOrdinaryWord(token: string, publicText = ""): boolean {
+  const lower = token.toLowerCase();
+  return (
+    !/\s/.test(token) && lower !== token && containsExactly(publicText, lower)
   );
 }
 
@@ -171,7 +162,7 @@ function checkForbiddenSecrets(
     const term = rawTerm.trim();
     if (term.length < 4) continue;
     for (const text of texts) {
-      if (text && leaksName(text, term)) return true;
+      if (text && containsExactly(text, term)) return true;
     }
   }
   return false;
@@ -242,10 +233,12 @@ function checkAnchorsAndNames(
     }
   }
 
-  const nameTokens = collectNameTokens([...(input.forbiddenNames || [])]);
+  const nameTokens = collectNameTokens([
+    ...(input.forbiddenNames || []),
+  ]).filter((token) => !isOrdinaryWord(token, input.publicText));
   const surfaces = [prompt, resolvedStyle || "", ...anchors];
   for (const token of nameTokens) {
-    if (surfaces.some((surface) => leaksName(surface, token))) {
+    if (surfaces.some((surface) => mentionsName(surface, token))) {
       issues.push(`Prompt leaks proper name (${token})`);
     }
   }
@@ -347,7 +340,10 @@ export function validateAuthoredVaultPrompt(
     checkPromptText(rawPrompt, input, issues);
   }
 
-  const anchors = parseAnchorList(record.anchors, issues);
+  const anchors = parseAnchorList(record.anchors, issues).filter(
+    (anchor) =>
+      !input.dropUncoveredAnchors || isAnchorCovered(rawPrompt, anchor),
+  );
   const stature = normalizeStature(record.stature, issues);
   const resolvedStyle = normalizeResolvedStyle(record.resolvedStyle, issues);
 

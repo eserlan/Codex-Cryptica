@@ -10,7 +10,8 @@ import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import { hydrateEntityContent } from "./context-retrieval-hydration";
 import {
   prepareSubject,
-  resolveCategoryId,
+  isEditorialSentence,
+  resolveEntityArtCategory,
   sanitizePlayerSafeEntity,
   stripGmOnlySections,
   stripGmOnlySectionsWithSecrets,
@@ -25,6 +26,8 @@ export { stripGmOnlySections };
 const DEFAULT_MAX_LINKED_CHARS = 4000;
 const MAX_HYDRATED_NEIGHBORS = 8;
 const MAX_GM_BACKGROUND_CHARS = 2000;
+/** An encounter's people, place, and stakes usually live in its GM notes. */
+const MAX_ENCOUNTER_GM_CHARS = 4000;
 const MAX_TITLE_WORDS = 6;
 
 const SYSTEM_VISIBILITY_LABELS = new Set([
@@ -56,6 +59,16 @@ const VISUAL_CUE_RE =
 
 const VISUAL_SECTION_HEADING_RE =
   /^#{1,6}\s+.*(?:appearance|physical|visual|description|attire|gear|equipment|bearing|look|portrait|architecture|exterior|interior)/i;
+
+/** For an encounter, who is there matters more than who runs the region. */
+const ENCOUNTER_PRIORITY: Record<string, number> = {
+  character: 0,
+  npc: 0,
+  creature: 0,
+  location: 1,
+  place: 1,
+  item: 2,
+};
 
 export interface BuildEntityImageContextDeps {
   retrieveStyle?: (
@@ -113,6 +126,17 @@ function pickOrderedVisualSentences(ordered: readonly string[]): string {
   return chosen.join(" ");
 }
 
+/** What can be seen first, then the rest; notes about running the game last. */
+function orderByVisualDetail(markdown: string): string[] {
+  const all = splitSentences(cleanMarkdownToPlain(markdown));
+  const scene = all.filter((sentence) => !isEditorialSentence(sentence));
+  return [
+    ...extractVisualSectionSentences(markdown),
+    ...scene.filter((sentence) => VISUAL_CUE_RE.test(sentence)),
+    ...(scene.length > 0 ? scene : all),
+  ];
+}
+
 /** Extracts a concise, name-free descriptive subject for deterministic fallback. */
 export function extractGroundedFallbackSubject(params: {
   entityType?: string;
@@ -138,12 +162,9 @@ export function extractGroundedFallbackSubject(params: {
     }).subject;
   }
 
-  const allSentences = splitSentences(plain);
-  const combined = pickOrderedVisualSentences([
-    ...extractVisualSectionSentences(params.publicMarkdown),
-    ...allSentences.filter((s) => VISUAL_CUE_RE.test(s)),
-    ...allSentences,
-  ]);
+  const combined = pickOrderedVisualSentences(
+    orderByVisualDetail(params.publicMarkdown),
+  );
   return (
     prepareSubject(combined, { names: [...params.forbiddenNames], descriptor })
       .subject ||
@@ -209,17 +230,27 @@ function extractSecretTokens(
   const publicLower = publicText.toLowerCase();
   const tokens = new Set<string>();
   for (const block of secretBlocks) {
-    const plain = cleanMarkdownToPlain(block);
-    if (!plain) continue;
-    collectSecretPhrases(plain, publicLower, tokens);
-    collectSecretNames(plain, publicLower, tokens);
+    // Line by line, so a heading or list item never runs into the next one.
+    for (const line of block.split(/\r?\n/)) {
+      const plain = cleanMarkdownToPlain(line);
+      if (!plain) continue;
+      collectSecretPhrases(plain, publicLower, tokens);
+      // Headings are title case, so their lone words are not evidence of names.
+      if (!/^\s*#{1,6}\s/.test(line)) {
+        collectSecretNames(plain, publicLower, tokens);
+      }
+    }
   }
   return Array.from(tokens).slice(0, 64);
 }
 
-function neighborPriority(type?: string): number {
+function neighborPriority(
+  type: string | undefined,
+  isEncounter: boolean,
+): number {
   const key = (type || "").toLowerCase();
-  return LOOK_DEFINING_PRIORITY[key] ?? 10;
+  const priorities = isEncounter ? ENCOUNTER_PRIORITY : LOOK_DEFINING_PRIORITY;
+  return priorities[key] ?? 10;
 }
 
 interface NeighborCandidate {
@@ -233,6 +264,7 @@ function collectPublicNeighbors(
   entity: Entity,
   vault: VaultMinimal,
   secretSources: string[],
+  isEncounter: boolean,
 ): NeighborCandidate[] {
   const seen = new Set<string>([entityId]);
   const candidates: NeighborCandidate[] = [];
@@ -248,7 +280,7 @@ function collectPublicNeighbors(
     candidates.push({
       id: targetId,
       relation,
-      priority: neighborPriority(target.type),
+      priority: neighborPriority(target.type, isEncounter),
     });
   };
   for (const conn of entity.connections || []) {
@@ -334,13 +366,14 @@ function formatPrimarySubject(
 function buildGmBackground(
   vault: VaultMinimal,
   secretSources: readonly string[],
+  maxChars: number,
 ): Pick<ImageEntityContext, "gmBackgroundText"> {
   if (vault.isGuest) return {};
   const text = secretSources
     .map(cleanMarkdownToPlain)
     .filter(Boolean)
     .join("\n")
-    .slice(0, MAX_GM_BACKGROUND_CHARS);
+    .slice(0, maxChars);
   return text ? { gmBackgroundText: text } : {};
 }
 
@@ -378,6 +411,13 @@ async function appendStyleSnippet(
   return styleResult.title;
 }
 
+/** An encounter gets short looks, so one long entry can't crowd out the cast. */
+function linkedBody(publicBody: string, isEncounter: boolean): string {
+  return isEncounter
+    ? pickOrderedVisualSentences(orderByVisualDetail(publicBody))
+    : publicBody.trim();
+}
+
 async function assembleLinkedContext(
   entityId: string,
   rawEntity: Entity,
@@ -386,12 +426,14 @@ async function assembleLinkedContext(
   guestIds: GuestIds,
   secretSources: string[],
   deps: BuildEntityImageContextDeps,
+  isEncounter: boolean,
 ) {
   const neighbors = collectPublicNeighbors(
     entityId,
     rawEntity,
     vault,
     secretSources,
+    isEncounter,
   );
   if (neighbors.length > 0) {
     await Promise.all(neighbors.map((n) => hydrateEntityContent(vault, n.id)));
@@ -415,7 +457,7 @@ async function assembleLinkedContext(
     neighborTitles.push(safeNeighbor.title);
     const relationLabel = neighbor.relation ? ` (${neighbor.relation})` : "";
     const header = `--- Related ${safeNeighbor.type || "note"}: ${safeNeighbor.title}${relationLabel} ---\n`;
-    const body = publicBody.trim();
+    const body = linkedBody(publicBody, isEncounter);
     const snippet = body ? `${header}${body}` : header.trimEnd();
     if (linkedChars + snippet.length + 2 > maxLinkedChars) {
       const remaining = maxLinkedChars - linkedChars - header.length - 4;
@@ -489,7 +531,21 @@ export async function buildEntityImageContext(
   );
 
   // Taken before linked entries add their own secrets, which stay excluded.
-  const gmBackground = buildGmBackground(vault, secretSources);
+  const categoryId = resolveEntityArtCategory({
+    type: safePrimary.type,
+    categoryId: (safePrimary as { categoryId?: string }).categoryId,
+    kind: safePrimary.kind,
+    labels: safePrimary.labels,
+    text: vault.isGuest
+      ? publicBody
+      : [publicBody, ...secretSources].join("\n"),
+  });
+  const isEncounter = categoryId === "encounter";
+  const gmBackground = buildGmBackground(
+    vault,
+    secretSources,
+    isEncounter ? MAX_ENCOUNTER_GM_CHARS : MAX_GM_BACKGROUND_CHARS,
+  );
 
   const publicLabels = (safePrimary.labels || [])
     .map((l) => l.trim())
@@ -503,6 +559,7 @@ export async function buildEntityImageContext(
     guestIds,
     secretSources,
     deps,
+    isEncounter,
   );
 
   const forbiddenNames = Array.from(
@@ -522,13 +579,12 @@ export async function buildEntityImageContext(
     publicBody,
     linked.linkedContextText,
   ].join("\n");
-  const rawCategoryId = (safePrimary as { categoryId?: string }).categoryId;
 
   return {
     entityId,
     title: safePrimary.title,
     entityType: safePrimary.type || "note",
-    categoryId: resolveCategoryId(rawCategoryId || safePrimary.type),
+    categoryId,
     labels: publicLabels,
     aliases: safePrimary.aliases || [],
     primarySubjectText: formatPrimarySubject(

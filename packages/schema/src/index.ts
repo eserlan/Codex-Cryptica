@@ -16,6 +16,7 @@ export * from "./art-direction-brief";
 export * from "./art-direction-catalogue";
 export * from "./art-direction-composer";
 export * from "./vault-image-prompt-validation";
+export * from "./art-direction-encounter";
 export * from "./art-direction-negatives";
 export * from "./art-direction-optics";
 export * from "./art-direction-override";

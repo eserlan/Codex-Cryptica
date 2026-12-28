@@ -103,6 +103,15 @@ const GOLDEN_CASES: Array<{ name: string; input: ComposeImagePromptInput }> = [
     },
   },
   {
+    name: "encounter / fantasy",
+    input: {
+      subject:
+        "two grain buyers confronting an uneasy carter beside a loaded wagon, each holding out a handwritten receipt",
+      category: "encounter",
+      theme: "fantasy",
+    },
+  },
+  {
     name: "note / mythic",
     input: {
       subject:

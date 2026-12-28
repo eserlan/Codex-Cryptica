@@ -45,6 +45,15 @@ NON-NEGOTIABLE RULES:
    - It must never become the subject, the focal point, or the main action, and must never contradict PRIMARY SUBJECT.
    - Never state, name, or plainly reveal a secret in "prompt", "anchors", or "resolvedStyle". When unsure, leave it out.`;
 
+const ENCOUNTER_STRATEGY = `ENCOUNTER STRATEGY (this picture tells a story, it is not a portrait or a symbol):
+- Choose the single most dramatic visible moment and show it mid-action. Do not summarise the whole encounter.
+- Show two or three central figures. Give each a different ancestry, age, build, and working clothes. When LINKED CONTEXT describes someone who is present, use that established look.
+- Put them on opposing sides, reacting to each other: who confronts, who avoids a gaze, what the hands do. Keep the object of the dispute in plain view.
+- Turn the stakes into things that can be seen: weather, damage, repairs, cargo, light, watching bystanders. Match the intensity to the notes; not everyone is a villain and not every scene is a fight.
+- Set it in the linked or described place. Use a theme material only where it belongs in this scene; leave out ruins, runes, or ornament the notes do not call for.
+- GM BACKGROUND may tell you who is present, where they are, and how they feel. Keep any twist, hidden motive, or secret identity out of the picture.
+- Leave out game and editorial language: system-neutral, optional, encounter, players, outcomes, rules, difficulty.`;
+
 function formatThemeBriefLine(brief: ArtDirectionBrief): string {
   if (brief.styleOverridden && brief.themeLayer) {
     return `Authoritative style override (${brief.styleOverrideMode || "replace"}): ${brief.themeLayer}`;
@@ -99,6 +108,8 @@ function formatBriefBlock(request: ImagePromptAuthorRequest): string {
     lines.push(`Camera & optics: ${brief.cameraFormatted}`);
   }
   lines.push(...formatStatureAndStyleRefLines(brief));
+
+  if (brief.categoryId === "encounter") lines.push(ENCOUNTER_STRATEGY);
 
   const forbiddenNames = request.entityContext?.forbiddenNames || [];
   if (forbiddenNames.length > 0) {
