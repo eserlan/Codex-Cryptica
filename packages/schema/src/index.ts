@@ -51,4 +51,28 @@ export {
   parseCreation,
   type Creation,
 } from "./chat-bridge-creation";
+export {
+  ACCEPTED_IMAGE_TRANSFER_MIME_TYPES,
+  IMAGE_TRANSFER_ERROR_CODES,
+  IMAGE_TRANSFER_INTENTS,
+  IMAGE_TRANSFER_ROLES,
+  IMAGE_TRANSFER_STATES,
+  IMAGE_TRANSFER_TTL_MS,
+  MAX_CONCURRENT_IMAGE_TRANSFERS,
+  MAX_IMAGE_TRANSFER_EDGE_PX,
+  MAX_IMAGE_TRANSFER_INPUT_BYTES,
+  MAX_IMAGE_TRANSFER_PIXELS,
+  MAX_IMAGE_TRANSFER_STORED_BYTES,
+  parseImageTransferCommand,
+  parseImageTransferRequest,
+  parseImageTransferStatusQuery,
+  type AcceptedImageTransferMimeType,
+  type ImageTransferCommand,
+  type ImageTransferErrorCode,
+  type ImageTransferIntent,
+  type ImageTransferRequestInput,
+  type ImageTransferRole,
+  type ImageTransferState,
+  type ImageTransferStatusQueryInput,
+} from "./chat-bridge-images";
 export * from "./labels";

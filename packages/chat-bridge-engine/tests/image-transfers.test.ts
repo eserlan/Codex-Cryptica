@@ -1,0 +1,615 @@
+import { describe, expect, it, vi } from "bun:test";
+import {
+  IMAGE_TRANSFER_TTL_MS,
+  MAX_CONCURRENT_IMAGE_TRANSFERS,
+  MAX_IMAGE_TRANSFER_INPUT_BYTES,
+} from "schema";
+import { answerInBackground } from "../src/background";
+import { storeChange, type StoredChange } from "../src/changes";
+import { ChatBridgeConnection } from "../src/connection";
+import {
+  ImageTransfers,
+  InMemoryTransferSessionStore,
+  submitTransferBytes,
+} from "../src/image-transfers";
+import {
+  computeSha256Hex,
+  sniffImageMagicBytes,
+  validateImageIntakeBytes,
+} from "../src/image-validation";
+import type { BridgeSocket, NoteSource, SavedShare } from "../src/types";
+
+function makePng(width: number, height: number, extra = 16): Uint8Array {
+  const buf = new Uint8Array(24 + extra);
+  buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  const view = new DataView(buf.buffer);
+  view.setUint32(8, 13, false); // IHDR length
+  buf.set([0x49, 0x48, 0x44, 0x52], 12); // "IHDR"
+  view.setUint32(16, width, false);
+  view.setUint32(20, height, false);
+  return buf;
+}
+
+function makeJpeg(width: number, height: number, sofMarker = 0xc0): Uint8Array {
+  // SOI + APP0 (length 16) + SOF (length 11) + EOI
+  const buf = new Uint8Array(2 + 2 + 16 + 2 + 11 + 2);
+  const view = new DataView(buf.buffer);
+  let p = 0;
+  buf[p++] = 0xff;
+  buf[p++] = 0xd8; // SOI
+  buf[p++] = 0xff;
+  buf[p++] = 0xe0; // APP0
+  view.setUint16(p, 16, false);
+  p += 16;
+  buf[p++] = 0xff;
+  buf[p++] = sofMarker;
+  view.setUint16(p, 11, false);
+  buf[p + 2] = 8; // precision
+  view.setUint16(p + 3, height, false);
+  view.setUint16(p + 5, width, false);
+  p += 11;
+  buf[p++] = 0xff;
+  buf[p] = 0xd9; // EOI
+  return buf;
+}
+
+function makeWebpVp8(width: number, height: number): Uint8Array {
+  const buf = new Uint8Array(30);
+  const view = new DataView(buf.buffer);
+  buf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  view.setUint32(4, 22, true);
+  buf.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  buf.set([0x56, 0x50, 0x38, 0x20], 12); // "VP8 "
+  view.setUint32(16, 10, true);
+  buf[20] = 0x00; // keyframe
+  buf[23] = 0x9d;
+  buf[24] = 0x01;
+  buf[25] = 0x2a;
+  view.setUint16(26, width & 0x3fff, true);
+  view.setUint16(28, height & 0x3fff, true);
+  return buf;
+}
+
+function makeWebpVp8l(width: number, height: number): Uint8Array {
+  const buf = new Uint8Array(25);
+  const view = new DataView(buf.buffer);
+  buf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  view.setUint32(4, 17, true);
+  buf.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  buf.set([0x56, 0x50, 0x38, 0x4c], 12); // "VP8L"
+  view.setUint32(16, 5, true);
+  buf[20] = 0x2f; // signature
+  const packed = ((width - 1) & 0x3fff) | (((height - 1) & 0x3fff) << 14);
+  view.setUint32(21, packed >>> 0, true);
+  return buf;
+}
+
+function makeWebpVp8x(width: number, height: number): Uint8Array {
+  const buf = new Uint8Array(30);
+  const view = new DataView(buf.buffer);
+  buf.set([0x52, 0x49, 0x46, 0x46], 0);
+  view.setUint32(4, 22, true);
+  buf.set([0x57, 0x45, 0x42, 0x50], 8);
+  buf.set([0x56, 0x50, 0x38, 0x58], 12); // "VP8X"
+  view.setUint32(16, 10, true);
+  const w = width - 1;
+  const h = height - 1;
+  buf[24] = w & 0xff;
+  buf[25] = (w >> 8) & 0xff;
+  buf[26] = (w >> 16) & 0xff;
+  buf[27] = h & 0xff;
+  buf[28] = (h >> 8) & 0xff;
+  buf[29] = (h >> 16) & 0xff;
+  return buf;
+}
+
+function makeNoteSource(
+  vaultId = "vault-1",
+  notes: Record<string, string> = { "crooked-copper": "The Crooked Copper" },
+): NoteSource {
+  return {
+    activeVaultId: () => vaultId,
+    findNotes: async () => [],
+    connectionsOf: () => [],
+    readNote: async (id) =>
+      notes[id]
+        ? {
+            id,
+            title: notes[id],
+            type: "location",
+            aliases: [],
+            labels: [],
+            content: "Body",
+            lore: "",
+            hidden: false,
+          }
+        : null,
+  };
+}
+
+describe("image-validation (#6593)", () => {
+  it("accepts valid PNG, JPEG, and WebP headers and computes sourceSha256", async () => {
+    const png = makePng(1600, 1000);
+    const pngRes = await validateImageIntakeBytes(png);
+    expect(pngRes).toEqual({
+      ok: true,
+      mimeType: "image/png",
+      bytes: png.byteLength,
+      width: 1600,
+      height: 1000,
+      sourceSha256: await computeSha256Hex(png),
+    });
+
+    const jpg = makeJpeg(2048, 1536, 0xc2);
+    expect(await validateImageIntakeBytes(jpg)).toMatchObject({
+      ok: true,
+      mimeType: "image/jpeg",
+      width: 2048,
+      height: 1536,
+    });
+
+    for (const [label, bytes] of [
+      ["VP8", makeWebpVp8(1024, 768)],
+      ["VP8L", makeWebpVp8l(800, 600)],
+      ["VP8X", makeWebpVp8x(4096, 2048)],
+    ] as const) {
+      const res = await validateImageIntakeBytes(bytes);
+      expect(res.ok, label).toBe(true);
+      if (res.ok) expect(res.mimeType).toBe("image/webp");
+    }
+  });
+
+  it("rejects SVG, HTML, GIF, BMP, TIFF, PDF, and spoofed bytes", async () => {
+    const enc = new TextEncoder();
+    for (const sample of [
+      enc.encode('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'),
+      enc.encode('<?xml version="1.0"?><svg></svg>'),
+      enc.encode("<!doctype html><html></html>"),
+      enc.encode("GIF89a\x01\x00\x01\x00"),
+      enc.encode("BM\x00\x00"),
+      enc.encode("%PDF-1.7"),
+    ]) {
+      expect(sniffImageMagicBytes(sample)).toBeNull();
+      const res = await validateImageIntakeBytes(sample);
+      expect(res).toMatchObject({ ok: false, errorCode: "unsupported_mime" });
+    }
+
+    expect(await validateImageIntakeBytes(new Uint8Array(0))).toMatchObject({
+      ok: false,
+      errorCode: "invalid_magic_bytes",
+    });
+    expect(
+      await validateImageIntakeBytes(enc.encode("not an image")),
+    ).toMatchObject({
+      ok: false,
+      errorCode: "invalid_magic_bytes",
+    });
+  });
+
+  it("rejects oversized raw payloads, decompression bombs (>25 MP or >8192 px), and corrupt headers", async () => {
+    const tooBig = new Uint8Array(MAX_IMAGE_TRANSFER_INPUT_BYTES + 1);
+    tooBig.set(makePng(100, 100), 0);
+    expect(await validateImageIntakeBytes(tooBig)).toMatchObject({
+      ok: false,
+      errorCode: "too_large",
+    });
+
+    // 6000 x 5000 = 30 MP (> 25 MP)
+    expect(await validateImageIntakeBytes(makePng(6000, 5000))).toMatchObject({
+      ok: false,
+      errorCode: "too_many_pixels",
+    });
+
+    // 9000 x 100 > 8192 edge cap
+    expect(await validateImageIntakeBytes(makeJpeg(9000, 100))).toMatchObject({
+      ok: false,
+      errorCode: "too_many_pixels",
+    });
+
+    // Truncated PNG header
+    expect(
+      await validateImageIntakeBytes(
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      ),
+    ).toMatchObject({
+      ok: false,
+      errorCode: "decode_failed",
+    });
+  });
+});
+
+describe("TransferSessionStore & ImageTransfers (#6593)", () => {
+  it("enforces TTL, max 8 concurrent transfers, scope binding, single-use consumption, and byte purging", async () => {
+    let clock = 1_000_000;
+    const store = new InMemoryTransferSessionStore();
+
+    // Fill 8 concurrent transfers for session-1
+    const createdIds: string[] = [];
+    for (let i = 0; i < MAX_CONCURRENT_IMAGE_TRANSFERS; i++) {
+      const rec = store.create(
+        {
+          sessionKey: "session-1",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        clock,
+      );
+      expect(rec).not.toBeNull();
+      createdIds.push(rec!.transferId);
+    }
+    // 9th concurrent transfer is refused
+    expect(
+      store.create(
+        {
+          sessionKey: "session-1",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        },
+        clock,
+      ),
+    ).toBeNull();
+
+    // Submit valid PNG to first transfer
+    const png = makePng(640, 480);
+    const submitRes = await submitTransferBytes(store, createdIds[0], png, {
+      now: clock,
+    });
+    expect(submitRes.ok).toBe(true);
+    expect(store.get(createdIds[0], clock)?.hasStagedBytes).toBe(true);
+
+    // Wrong vault / wrong entity / wrong session cannot consume
+    expect(
+      store.consume(
+        createdIds[0],
+        {
+          sessionKey: "session-1",
+          vaultId: "vault-2",
+          entityId: "crooked-copper",
+        },
+        clock,
+      ),
+    ).toEqual({ ok: false, reason: "scope_mismatch", state: "ready" });
+    expect(
+      store.consume(
+        createdIds[0],
+        {
+          sessionKey: "session-1",
+          vaultId: "vault-1",
+          entityId: "other-entity",
+        },
+        clock,
+      ),
+    ).toEqual({ ok: false, reason: "scope_mismatch", state: "ready" });
+
+    // Single-use consume succeeds once and purges bytes
+    const consumed = store.consume(
+      createdIds[0],
+      {
+        sessionKey: "session-1",
+        vaultId: "vault-1",
+        entityId: "crooked-copper",
+      },
+      clock,
+    );
+    expect(consumed.ok).toBe(true);
+    if (consumed.ok) {
+      expect(consumed.payload.bytes).toEqual(png);
+      expect(consumed.payload.asset.width).toBe(640);
+    }
+    expect(store.get(createdIds[0], clock)?.state).toBe("consumed");
+    expect(store.get(createdIds[0], clock)?.hasStagedBytes).toBe(false);
+    expect(
+      store.consume(
+        createdIds[0],
+        {
+          sessionKey: "session-1",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+        },
+        clock,
+      ),
+    ).toEqual({ ok: false, reason: "not_ready", state: "consumed" });
+
+    // Cancel purges staged bytes on second transfer
+    await submitTransferBytes(store, createdIds[1], png, { now: clock });
+    expect(store.cancel(createdIds[1], clock)?.state).toBe("cancelled");
+    expect(store.get(createdIds[1], clock)?.hasStagedBytes).toBe(false);
+
+    // Advance past 10-min TTL -> remaining active transfers expire
+    clock += IMAGE_TRANSFER_TTL_MS + 1;
+    expect(store.get(createdIds[2], clock)?.state).toBe("expired");
+    expect(
+      store.consume(
+        createdIds[2],
+        {
+          sessionKey: "session-1",
+          vaultId: "vault-1",
+          entityId: "crooked-copper",
+        },
+        clock,
+      ),
+    ).toEqual({ ok: false, reason: "expired", state: "expired" });
+  });
+
+  it("replays requestId idempotently, rejects mismatched reuse, and isolates cross-vault status", async () => {
+    let vaultId = "vault-1";
+    const store = new InMemoryTransferSessionStore();
+    const requested: string[] = [];
+    const manager = new ImageTransfers({
+      store,
+      source: {
+        ...makeNoteSource("vault-1"),
+        activeVaultId: () => vaultId,
+      },
+      grant: { vaultId: "vault-1", expiresAt: 9_999_999 },
+      sessionKey: "session-a",
+      appOrigin: "https://staging.codexcryptica.com",
+      now: () => 1_000,
+      onTransferRequested: (t) => requested.push(t.transferId),
+    });
+
+    const first = JSON.parse(
+      await manager.request(
+        JSON.stringify({
+          requestId: "req-1",
+          entityId: "crooked-copper",
+          intent: "add",
+          roleHint: "floorplan",
+        }),
+        () => true,
+      ),
+    );
+    expect(first.status).toBe("saved");
+    expect(first.transferState).toBe("awaiting_upload");
+    expect(first.handoffUrl).toBe(
+      `https://staging.codexcryptica.com/?imageTransfer=${first.transferId}`,
+    );
+    expect(first.content).toBeUndefined();
+    expect(requested).toEqual([first.transferId]);
+
+    // Same requestId + same payload replays without opening a second transfer
+    const replay = JSON.parse(
+      await manager.request(
+        JSON.stringify({
+          intent: "add",
+          entityId: "crooked-copper",
+          requestId: "req-1",
+          roleHint: "floorplan",
+        }),
+        () => true,
+      ),
+    );
+    expect(replay.transferId).toBe(first.transferId);
+    expect(requested).toHaveLength(1);
+
+    // Same requestId + different payload returns conflict
+    const conflict = JSON.parse(
+      await manager.request(
+        JSON.stringify({
+          requestId: "req-1",
+          entityId: "crooked-copper",
+          intent: "replace",
+          targetImageId: "img_1",
+        }),
+        () => true,
+      ),
+    );
+    expect(conflict.status).toBe("conflict");
+
+    // Submit valid image -> status is ready with metadata and zero base64
+    await submitTransferBytes(store, first.transferId, makePng(1200, 900), {
+      now: 1_500,
+    });
+    const readyStatus = JSON.parse(
+      manager.status(JSON.stringify({ transferId: first.transferId }))!,
+    );
+    expect(readyStatus).toEqual({
+      transferId: first.transferId,
+      transferState: "ready",
+      entityId: "crooked-copper",
+      intent: "add",
+      expiresAt: 1_000 + IMAGE_TRANSFER_TTL_MS,
+      asset: {
+        mimeType: "image/png",
+        bytes: 40,
+        width: 1200,
+        height: 900,
+        sourceSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+    });
+    expect(JSON.stringify(readyStatus)).not.toContain("content");
+
+    // Vault switch refuses status reads
+    vaultId = "vault-2";
+    expect(
+      manager.status(JSON.stringify({ transferId: first.transferId })),
+    ).toBeNull();
+  });
+
+  it("wires request_image_transfer & get_image_transfer_status through ChatBridgeConnection and cleans up on vault switch", async () => {
+    let activeVault = "vault-1";
+    const store = new InMemoryTransferSessionStore();
+    const sockets: BridgeSocket[] = [];
+    const share: SavedShare = {
+      key: "session-key-1",
+      grant: { vaultId: "vault-1", expiresAt: 10_000_000 },
+      pairingCode: "code-1",
+      codeExpiresAt: 10_000,
+    };
+
+    const sentMessages: string[] = [];
+    const bridge = new ChatBridgeConnection({
+      relayUrl: "https://relay.example",
+      source: {
+        ...makeNoteSource("vault-1"),
+        activeVaultId: () => activeVault,
+      },
+      transfers: store,
+      appOrigin: "https://staging.codexcryptica.com",
+      now: () => 5_000,
+      createSocket: () => {
+        const ws: BridgeSocket = {
+          onmessage: null,
+          onclose: null,
+          send: (data) => sentMessages.push(data),
+          close: vi.fn(),
+        };
+        sockets.push(ws);
+        return ws;
+      },
+      fetch: async () => new Response(null, { status: 204 }),
+    });
+
+    bridge.resume(share);
+    const ws = sockets[0];
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: "state",
+        client: "ChatGPT",
+        canWrite: true,
+        expiresAt: 10_000_000,
+      }),
+    });
+
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: "read",
+        id: "msg-1",
+        name: "request_image_transfer",
+        value: JSON.stringify({
+          requestId: "req-ws-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        }),
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const reqReply = JSON.parse(JSON.parse(sentMessages[0]).text);
+    expect(reqReply.status).toBe("saved");
+    expect(reqReply.transferState).toBe("awaiting_upload");
+
+    await submitTransferBytes(store, reqReply.transferId, makePng(800, 600), {
+      now: 5_100,
+    });
+
+    ws.onmessage?.({
+      data: JSON.stringify({
+        type: "read",
+        id: "msg-2",
+        name: "get_image_transfer_status",
+        value: JSON.stringify({ transferId: reqReply.transferId }),
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const statusReply = JSON.parse(JSON.parse(sentMessages[1]).text);
+    expect(statusReply.transferState).toBe("ready");
+    expect(statusReply.asset.width).toBe(800);
+
+    // Vault switch ends the share and purges staged bytes
+    activeVault = "vault-2";
+    bridge.checkVault("vault-2");
+    const afterSwitch = store.get(reqReply.transferId, 5_200);
+    expect(afterSwitch?.state).toBe("cancelled");
+    expect(afterSwitch?.hasStagedBytes).toBe(false);
+  });
+
+  it("handles request_image_transfer and get_image_transfer_status when the tab is asleep", async () => {
+    const changes: StoredChange[] = [];
+    const noteSource = makeNoteSource("vault-1");
+    const share = {
+      key: "bg-key",
+      relayUrl: "https://relay.example",
+      grant: { vaultId: "vault-1", expiresAt: 10_000_000 },
+    };
+
+    const stored = await storeChange(
+      {
+        name: "request_image_transfer",
+        value: JSON.stringify({
+          requestId: "bg-req-1",
+          entityId: "crooked-copper",
+          intent: "add",
+        }),
+      },
+      {
+        open: async () => ({
+          entries: [
+            {
+              id: "crooked-copper",
+              title: "The Crooked Copper",
+              type: "location",
+            },
+          ],
+          texts: new Map([["crooked-copper", { content: "Body", lore: "" }]]),
+          changes,
+        }),
+        add: async (change) => {
+          changes.push(change);
+          return "added";
+        },
+      },
+      { now: () => 2_000, appOrigin: "https://staging.codexcryptica.com" },
+    );
+
+    expect(stored).not.toBeNull();
+    const parsedStored = JSON.parse(stored!.text);
+    expect(parsedStored.status).toBe("stored");
+    expect(parsedStored.transferState).toBe("awaiting_upload");
+    expect(changes).toHaveLength(1);
+
+    // Polling status while still asleep returns awaiting_upload for the pending intent
+    const sent: Record<string, string>[] = [];
+    let polled = false;
+    await answerInBackground({
+      loadShare: async () => share,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({
+        entries: [
+          {
+            id: "crooked-copper",
+            title: "The Crooked Copper",
+            type: "location",
+          },
+        ],
+        texts: new Map([["crooked-copper", { content: "Body", lore: "" }]]),
+        changes,
+        isSecret: () => false,
+      }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => 3_000,
+      fetch: async (url, init) => {
+        if (url.endsWith("/take")) {
+          const reads = polled
+            ? []
+            : [
+                {
+                  id: "r1",
+                  name: "get_image_transfer_status",
+                  value: JSON.stringify({
+                    transferId: parsedStored.transferId,
+                  }),
+                },
+              ];
+          polled = true;
+          return Response.json({ reads, writes: 0, changes: [] });
+        }
+        sent.push(Object.fromEntries(init.body as URLSearchParams));
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0].text)).toMatchObject({
+      transferId: parsedStored.transferId,
+      transferState: "awaiting_upload",
+      entityId: "crooked-copper",
+      intent: "add",
+    });
+    expect(noteSource.activeVaultId()).toBe("vault-1");
+  });
+});

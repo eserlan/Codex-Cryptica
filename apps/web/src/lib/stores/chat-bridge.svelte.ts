@@ -1,4 +1,7 @@
-import { chatBridgeChanges } from "./chat-bridge-changes.svelte";
+import {
+  chatBridgeChanges,
+  registerChatBridgeImageTransferHandler,
+} from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
 import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
@@ -7,14 +10,27 @@ import {
   aggregateLabels,
   ChatBridgeConnection,
   connectionsOf,
+  InMemoryTransferSessionStore,
+  submitTransferBytes,
   toSharedNote,
   type BridgeDependencies,
   type BridgeEndReason,
   type BridgeState,
   type NoteSource,
   type SavedShare,
+  type StoredChange,
+  type SubmitTransferBytesResult,
+  type TransferSessionRecord,
+  type TransferSessionStore,
+  type ValidatedImageMeta,
 } from "chat-bridge-engine";
-import { isPlayerSafeEntity, normalizeEntityLabels, type Entity } from "schema";
+import {
+  isPlayerSafeEntity,
+  MAX_IMAGE_TRANSFER_STORED_BYTES,
+  normalizeEntityLabels,
+  type Entity,
+  type ImageTransferErrorCode,
+} from "schema";
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import {
@@ -29,9 +45,11 @@ import {
 } from "#lib/services/chat-bridge-background.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { convertToWebP } from "#lib/utils/image-processing.js";
 import {
   browserSessionStorage,
   browserStorage,
@@ -76,9 +94,28 @@ export interface ChatBridgeStoreDependencies {
   whenVaultReady: (listener: () => void) => () => void;
   /** Whether sharing may run at all: the trial is on and AI is not turned off. */
   isAllowed: () => boolean;
-  notify: (message: string, type: "info" | "error") => void;
+  notify: (
+    message: string,
+    type: "success" | "info" | "error",
+    action?: { label: string; run: () => void },
+  ) => void;
   /** Says that ChatGPT changed something. Dismissing one quietens the run. */
   notifyEdit: (message: string) => void;
+  /** Scoped Path B image transfer session store. */
+  transfers?: TransferSessionStore;
+  /** Current app origin used to build `?imageTransfer=<id>` handoff URLs. */
+  appOrigin?: string;
+  /** Opens/closes the in-app image transfer handoff prompt. */
+  openTransferDialog: (transferId: string) => void;
+  closeTransferDialog: () => void;
+  /** Optional browser decode + 5 MiB converted WebP cap check. */
+  verifyPreparedImage?: (
+    bytes: Uint8Array,
+    meta: ValidatedImageMeta,
+  ) => Promise<
+    | { ok: true }
+    | { ok: false; errorCode: ImageTransferErrorCode; message: string }
+  >;
   /** Lasts as long as the tab. Holds the running share. */
   tabStorage: StorageLike;
   /** Lasts on this device. Holds the trial password. */
@@ -184,11 +221,54 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   whenVaultReady,
   isAllowed: () =>
     featureFlags.isEnabled("chatBridge") && !discoveryPolicyStore.aiDisabled,
-  notify: (message, type) => notificationStore.notify(message, type),
+  notify: (message, type, action) =>
+    notificationStore.notify(message, type, false, action),
   notifyEdit: (message) => notificationStore.notifySeries("chatgpt", message),
+  appOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+  openTransferDialog: (transferId) =>
+    modalUIStore.openImageTransfer(transferId),
+  closeTransferDialog: () => modalUIStore.closeImageTransfer(),
+  verifyPreparedImage: defaultVerifyPreparedImage,
   tabStorage: browserSessionStorage,
   deviceStorage: browserStorage,
 });
+
+async function defaultVerifyPreparedImage(
+  bytes: Uint8Array,
+  meta: ValidatedImageMeta,
+): Promise<
+  | { ok: true }
+  | { ok: false; errorCode: ImageTransferErrorCode; message: string }
+> {
+  if (
+    typeof Image === "undefined" ||
+    typeof document === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return { ok: true };
+  }
+  try {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const converted = await convertToWebP(
+      new Blob([copy], { type: meta.mimeType }),
+    );
+    if (converted.size > MAX_IMAGE_TRANSFER_STORED_BYTES) {
+      return {
+        ok: false,
+        errorCode: "converted_exceeds_backup_limit",
+        message: "Converted image exceeds the 5 MiB vault backup limit.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      errorCode: "decode_failed",
+      message: "Could not decode this image file in the browser.",
+    };
+  }
+}
 
 function onWake(listener: () => void): () => void {
   const onVisible = () => {
@@ -240,6 +320,8 @@ function parseShare(raw: string | null): SavedShare | null {
  */
 export class ChatBridgeStore {
   state = $state.raw<BridgeState>() as BridgeState;
+  readonly transfers: TransferSessionStore;
+  pendingImageTransfers = $state.raw<TransferSessionRecord[]>([]);
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
   hasPassword = $state(false);
@@ -256,9 +338,18 @@ export class ChatBridgeStore {
 
   constructor(deps: Partial<ChatBridgeStoreDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+    this.transfers = this.deps.transfers ?? new InMemoryTransferSessionStore();
+    if (!deps.changes) {
+      registerChatBridgeImageTransferHandler((change) =>
+        this.adoptPendingTransfer(change),
+      );
+    }
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
+      transfers: this.transfers,
+      appOrigin: this.deps.appOrigin,
+      onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
       createRecord: async (cmd, current) => {
         const result = await this.deps.create(
           cmd,
@@ -409,7 +500,133 @@ export class ChatBridgeStore {
   }
 
   disconnect(): void {
+    this.purgeActiveTransfers("cancelled");
     this.bridge.disconnect();
+  }
+
+  getImageTransfer(transferId: string): TransferSessionRecord | null {
+    const record = this.transfers.get(transferId, Date.now());
+    this.syncPendingTransfers();
+    return record;
+  }
+
+  openImageTransfer(transferId: string): void {
+    this.syncPendingTransfers();
+    this.deps.openTransferDialog(transferId);
+  }
+
+  dismissImageTransferDialog(transferId?: string): void {
+    this.deps.closeTransferDialog();
+    if (!transferId) return;
+    const record = this.getImageTransfer(transferId);
+    if (record?.state === "awaiting_upload") {
+      const target = record.entityTitle || record.entityId;
+      this.deps.notify(
+        `ChatGPT is waiting for an image for ${target}.`,
+        "info",
+        {
+          label: "Choose image",
+          run: () => this.openImageTransfer(transferId),
+        },
+      );
+    }
+  }
+
+  handleHandoffParam(transferId: string): void {
+    const clean = transferId.trim();
+    if (!clean) return;
+    this.openImageTransfer(clean);
+  }
+
+  async submitImageTransferFile(
+    transferId: string,
+    file: Blob,
+  ): Promise<SubmitTransferBytesResult> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const result = await submitTransferBytes(
+      this.transfers,
+      transferId,
+      bytes,
+      {
+        now: Date.now(),
+        verifyPrepared: this.deps.verifyPreparedImage,
+      },
+    );
+    this.syncPendingTransfers();
+    if (result.ok) {
+      this.deps.notify("Image validated and ready for ChatGPT.", "success");
+    }
+    return result;
+  }
+
+  cancelImageTransfer(transferId: string): void {
+    this.transfers.cancel(transferId, Date.now());
+    this.syncPendingTransfers();
+    this.deps.closeTransferDialog();
+  }
+
+  adoptPendingTransfer(
+    change: Extract<StoredChange, { kind: "image-transfer" }>,
+  ): void {
+    if (!this.share) return;
+    const activeVaultId = this.deps.source.activeVaultId();
+    if (!activeVaultId || this.share.grant.vaultId !== activeVaultId) return;
+    const adopted = this.transfers.adopt(
+      {
+        transferId: change.transferId,
+        sessionKey: this.share.key,
+        vaultId: activeVaultId,
+        entityId: change.command.entityId,
+        entityTitle: change.title,
+        intent: change.command.intent,
+        ...(change.command.targetImageId !== undefined
+          ? { targetImageId: change.command.targetImageId }
+          : {}),
+        ...(change.command.roleHint !== undefined
+          ? { roleHint: change.command.roleHint }
+          : {}),
+        ...(change.command.labelHint !== undefined
+          ? { labelHint: change.command.labelHint }
+          : {}),
+        state: "awaiting_upload",
+        createdAt: change.expiresAt - 10 * 60 * 1000,
+        expiresAt: change.expiresAt,
+      },
+      Date.now(),
+    );
+    if (adopted) this.handleTransferRequested(adopted);
+  }
+
+  private handleTransferRequested(transfer: TransferSessionRecord): void {
+    this.syncPendingTransfers();
+    const target = transfer.entityTitle || transfer.entityId;
+    this.deps.notify(`ChatGPT wants an image for ${target}.`, "info", {
+      label: "Choose image",
+      run: () => this.openImageTransfer(transfer.transferId),
+    });
+    this.deps.openTransferDialog(transfer.transferId);
+  }
+
+  private syncPendingTransfers(): void {
+    const scope = this.share
+      ? {
+          sessionKey: this.share.key,
+          vaultId: this.share.grant.vaultId,
+        }
+      : undefined;
+    this.pendingImageTransfers = scope
+      ? this.transfers.listActive(Date.now(), scope)
+      : [];
+  }
+
+  private purgeActiveTransfers(reason: "cancelled" | "expired"): void {
+    this.transfers.purgeScope(
+      this.share ? { sessionKey: this.share.key } : undefined,
+      reason,
+      Date.now(),
+    );
+    this.pendingImageTransfers = [];
+    this.deps.closeTransferDialog();
   }
 
   private savedPassword(): string {
@@ -421,8 +638,15 @@ export class ChatBridgeStore {
     // It keeps running after the share ends, as something may still wait.
     this.deps.changes.start();
     const stops = [
-      this.deps.onVaultOpening((vaultId) => this.bridge.checkVault(vaultId)),
+      this.deps.onVaultOpening((vaultId) => {
+        if (this.share && this.share.grant.vaultId !== vaultId) {
+          this.purgeActiveTransfers("cancelled");
+        }
+        this.bridge.checkVault(vaultId);
+      }),
       this.deps.onWake(() => {
+        this.transfers.sweepExpired(Date.now());
+        this.syncPendingTransfers();
         this.bridge.reconnect();
         void this.refreshAddress();
       }),
@@ -452,14 +676,23 @@ export class ChatBridgeStore {
   private handleChange(next: BridgeState): void {
     const before = this.state;
     this.state = next;
-    if (next.client && !before.client)
+    if (next.client && !before.client) {
       this.deps.notify(
         next.canWrite
           ? `${next.client} can now read and edit this vault.`
           : `${next.client} can now read this vault.`,
         "info",
       );
-    if (next.status !== "ended") return;
+    }
+    if (next.status === "ended") {
+      this.handleEnded(before, next);
+    }
+  }
+
+  private handleEnded(before: BridgeState, next: BridgeState): void {
+    this.purgeActiveTransfers(
+      next.endReason === "expired" ? "expired" : "cancelled",
+    );
     this.tried = null;
     if (next.endReason === "refused") this.forgetPassword();
     this.stopListening?.();
@@ -468,12 +701,17 @@ export class ChatBridgeStore {
     this.share = null;
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
     // The tab that took over uses the same share, so leave that one alone.
-    if (ended && next.endReason !== "opened-elsewhere")
+    if (ended && next.endReason !== "opened-elsewhere") {
       void this.deps.background.forget(ended.key).catch(() => undefined);
+    }
     // Ending it yourself, or failing to start, is already on screen.
-    const wasSharing = before.grant !== null;
-    if (wasSharing && next.endReason && next.endReason !== "disconnected")
+    if (
+      before.grant !== null &&
+      next.endReason &&
+      next.endReason !== "disconnected"
+    ) {
       this.deps.notify(END_MESSAGES[next.endReason], "error");
+    }
   }
 }
 

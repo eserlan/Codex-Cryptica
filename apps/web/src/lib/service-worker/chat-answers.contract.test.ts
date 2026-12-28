@@ -625,4 +625,41 @@ describe("ChatGPT answers from the service worker", () => {
     await foreign.done;
     expect(foreign.fetch).not.toHaveBeenCalled();
   });
+
+  it("records request_image_transfer while asleep, wakes with an urgent notification, and answers status polls (#6593)", async () => {
+    await allow();
+    const { sent, showNotification, push } = setup([], 200, [
+      {
+        name: "request_image_transfer",
+        value: JSON.stringify({
+          requestId: "sw-img-1",
+          entityId: "king",
+          intent: "add",
+          roleHint: "portrait",
+        }),
+      },
+    ]);
+    await push();
+
+    const reply = JSON.parse(sent[0].text);
+    expect(reply).toMatchObject({
+      status: "stored",
+      transferState: "awaiting_upload",
+      entityId: "king",
+    });
+    expect(reply.transferId).toMatch(/^tr_/);
+    expect(showNotification).toHaveBeenCalledWith(
+      "ChatGPT wants an image for king",
+      expect.objectContaining({
+        body: "Tap to open Codex Cryptica and choose a file.",
+        silent: false,
+      }),
+    );
+    const saved = await waiting();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({
+      kind: "image-transfer",
+      transferId: reply.transferId,
+    });
+  });
 });

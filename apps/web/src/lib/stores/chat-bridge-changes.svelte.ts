@@ -43,6 +43,7 @@ export interface ChatBridgeChangesDependencies {
   /** Reports each moment that may bring something to save. */
   listen: (listener: () => void) => () => void;
   notify: (message: string, type: "info" | "error") => void;
+  onImageTransfer?: (change: Kind<"image-transfer">) => Promise<void> | void;
 }
 
 // Not only "idle", because each save turns that into "saving" for a moment.
@@ -98,6 +99,18 @@ function listen(listener: () => void): () => void {
  * through the ordinary save path, one by one and in order. One that clashes
  * with the user's own work stays in the list until the user decides.
  */
+type ImageTransferHandler = (
+  change: Kind<"image-transfer">,
+) => Promise<void> | void;
+
+let registeredImageTransferHandler: ImageTransferHandler | null = null;
+
+export function registerChatBridgeImageTransferHandler(
+  handler: ImageTransferHandler,
+): void {
+  registeredImageTransferHandler = handler;
+}
+
 export class ChatBridgeChanges {
   /** Changes of the open vault that need the user. */
   problems = $state.raw<StoredChange[]>([]);
@@ -241,11 +254,17 @@ export class ChatBridgeChanges {
 
   private report(saved: StoredChange[], clashed: StoredChange[]): void {
     const { notify } = this.deps;
-    if (saved.length === 1)
-      notify(`Added ChatGPT's change to ${saved[0].title}.`, "info");
-    else if (saved.length > 1)
+    const savedVaultChanges = saved.filter(
+      (change) => change.kind !== "image-transfer",
+    );
+    if (savedVaultChanges.length === 1)
       notify(
-        `Added ${saved.length} changes from ChatGPT to your vault.`,
+        `Added ChatGPT's change to ${savedVaultChanges[0].title}.`,
+        "info",
+      );
+    else if (savedVaultChanges.length > 1)
+      notify(
+        `Added ${savedVaultChanges.length} changes from ChatGPT to your vault.`,
         "info",
       );
     if (clashed.length > 0)
@@ -260,7 +279,17 @@ export class ChatBridgeChanges {
     if (change.kind === "edit") return this.saveEdit(change, current);
     if (change.kind === "labels") return this.saveLabels(change, current);
     if (change.kind === "entry") return this.saveEntry(change, current);
+    if (change.kind === "image-transfer")
+      return this.adoptImageTransfer(change);
     return this.saveLink(change, current);
+  }
+
+  private async adoptImageTransfer(
+    change: Kind<"image-transfer">,
+  ): Promise<Outcome> {
+    const handler = this.deps.onImageTransfer ?? registeredImageTransferHandler;
+    await handler?.(change);
+    return "done";
   }
 
   private async saveEdit(

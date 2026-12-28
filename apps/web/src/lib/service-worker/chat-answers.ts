@@ -162,11 +162,15 @@ const DONE = {
   entry: "created",
   link: "linked",
   labels: "updated labels on",
+  "image-transfer": "requested an image for",
 };
-const describe = (change: StoredChange) =>
-  change.kind === "edit" && change.edit.field === "title"
-    ? `ChatGPT renamed ${change.title} to ${change.edit.body}`
-    : `ChatGPT ${DONE[change.kind]} ${change.title}`;
+const describe = (change: StoredChange) => {
+  if (change.kind === "edit" && change.edit.field === "title")
+    return `ChatGPT renamed ${change.title} to ${change.edit.body}`;
+  if (change.kind === "image-transfer")
+    return `ChatGPT wants an image for ${change.title}`;
+  return `ChatGPT ${DONE[change.kind]} ${change.title}`;
+};
 
 /** Answers ChatGPT after a wake-up from the relay. */
 export async function handleChatPush({
@@ -208,6 +212,13 @@ export async function handleChatPush({
       const channel = new BroadcastChannel(CHAT_BRIDGE_CHANNEL);
       channel.postMessage(CHAT_BRIDGE_NEW_CHANGES);
       channel.close();
+      if (change.kind === "image-transfer") {
+        return notify(
+          describe(change),
+          "Tap to open Codex Cryptica and choose a file.",
+          true,
+        );
+      }
       return notify(
         describe(change),
         waiting === 1
