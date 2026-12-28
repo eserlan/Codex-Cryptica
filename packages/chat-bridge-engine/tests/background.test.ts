@@ -274,6 +274,99 @@ describe("answerInBackground", () => {
     await run();
     expect([calls, forgotten]).toEqual([[], []]);
   });
+
+  it("refuses list_entity_images and all reads when AI is disabled", async () => {
+    const imgEntries = [
+      {
+        id: "tavern",
+        title: "Tavern",
+        type: "place",
+        image: "images/tavern.webp",
+      },
+    ];
+    const imgTexts = new Map([["tavern", { content: "A tavern.", lore: "" }]]);
+    const listRead = read(
+      "img-1",
+      "list_entity_images",
+      JSON.stringify({ id: "tavern" }),
+    );
+
+    const beforeTake = { called: false };
+    const callsBefore: string[] = [];
+    await answerInBackground({
+      loadShare: async () => share,
+      isAiDisabled: async () => true,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({
+        entries: imgEntries,
+        texts: imgTexts,
+        isSecret: () => false,
+        changes: [],
+      }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      fetch: async (url) => {
+        beforeTake.called = true;
+        callsBefore.push(url);
+        return Response.json({ reads: [listRead], writes: 0 });
+      },
+    });
+    expect(beforeTake.called).toBe(false);
+    expect(callsBefore).toEqual([]);
+
+    const midFlight = { disabled: false, sent: [] as string[] };
+    await answerInBackground({
+      loadShare: async () => share,
+      isAiDisabled: async () => midFlight.disabled,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => {
+        midFlight.disabled = true;
+        return {
+          entries: imgEntries,
+          texts: imgTexts,
+          isSecret: () => false,
+          changes: [],
+        };
+      },
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      fetch: async (url) => {
+        if (url.endsWith("/take"))
+          return Response.json({ reads: [listRead], writes: 0 });
+        midFlight.sent.push(url);
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(midFlight.sent).toEqual([]);
+
+    const fromVaultFlag: string[] = [];
+    await answerInBackground({
+      loadShare: async () => share,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({
+        entries: imgEntries,
+        texts: imgTexts,
+        isSecret: () => false,
+        changes: [],
+        aiDisabled: true,
+      }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      fetch: async (url) => {
+        if (url.endsWith("/take"))
+          return Response.json({ reads: [listRead], writes: 0 });
+        fromVaultFlag.push(url);
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(fromVaultFlag).toEqual([]);
+  });
 });
 
 const send = (id: string, name: string, args: object) =>
@@ -974,5 +1067,24 @@ describe("storedVault", () => {
         hidden: false,
       },
     ]);
+  });
+
+  it("refuses readEntityImages and note reads when aiDisabled is true", async () => {
+    const imgEntries = [
+      {
+        id: "king",
+        title: "The King",
+        type: "character",
+        labels: ["Royalty"],
+        image: "images/king.webp",
+      },
+    ];
+    const disabled = storedVault("v", imgEntries, texts, isSecret, true);
+    expect(await disabled.readNote("king")).toBeNull();
+    expect(await disabled.findNotes("king", 10)).toEqual([]);
+    expect(disabled.connectionsOf("king")).toEqual([]);
+    expect(await disabled.listLabels?.()).toEqual([]);
+    expect(await disabled.listNotes?.()).toEqual([]);
+    expect(await disabled.readEntityImages?.("king")).toBeNull();
   });
 });

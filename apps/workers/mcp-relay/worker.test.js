@@ -284,6 +284,7 @@ describe("/mcp", () => {
       "search_entities",
       "get_entity",
       "list_labels",
+      "list_entity_images",
       "get_image_transfer_status",
     ]);
     const denied = await legacy("tools/call", {
@@ -325,12 +326,28 @@ describe("/mcp", () => {
       "search_entities",
       "get_entity",
       "list_labels",
+      "list_entity_images",
       "get_image_transfer_status",
       "update_entity",
       "update_entity_labels",
       "create_entity",
       "create_relationship",
       "request_image_transfer",
+    ]);
+    const listImagesTool = result.tools.find(
+      (tool) => tool.name === "list_entity_images",
+    );
+    expect(listImagesTool.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    });
+    expect(listImagesTool.inputSchema.additionalProperties).toBe(false);
+    expect(listImagesTool.inputSchema.required).toEqual(["id"]);
+    expect(Object.keys(listImagesTool.inputSchema.properties)).toEqual([
+      "id",
+      "limit",
+      "cursor",
     ]);
     const listLabelsTool = result.tools.find(
       (tool) => tool.name === "list_labels",
@@ -395,6 +412,23 @@ describe("/mcp", () => {
       undefined,
     ])
       expect((await call("get_entity", args)).error.code).toBe(-32602);
+
+    for (const args of [
+      {},
+      undefined,
+      null,
+      [],
+      { id: " " },
+      { id: "x".repeat(301) },
+      { id: "voice", vault: "other" },
+      { id: "voice", limit: 0 },
+      { id: "voice", limit: 51 },
+      { id: "voice", limit: 1.5 },
+      { id: "voice", limit: "10" },
+      { id: "voice", cursor: "01" },
+      { id: "voice", cursor: "-1" },
+    ])
+      expect((await call("list_entity_images", args)).error.code).toBe(-32602);
 
     for (const args of [
       { vault: "other" },
@@ -610,22 +644,70 @@ describe("the browser tab", () => {
     let vault = "vault-a";
     let live;
     let saved;
-    const entry = (id, content, lore = "", labels = undefined) => ({
-      id,
-      title: id,
+    const entry = (id, content, lore = "", labels = undefined, extra = {}) =>
+      engine.toSharedNote(
+        {
+          id,
+          title: id,
+          type: "note",
+          aliases: [],
+          ...(labels ? { labels } : {}),
+          ...extra,
+        },
+        { content, lore },
+        false,
+      );
+    const kingExtra = {
       type: "note",
-      aliases: [],
-      ...(labels ? { labels } : {}),
-      content,
-      lore,
-      hidden: false,
-    });
+      image: "images/king_ext.webp",
+      images: [
+        {
+          id: "img_ext",
+          image: "images/king_ext.webp",
+          role: "exterior",
+          label: "Keep exterior",
+          visibility: "visible",
+          createdAt: 10,
+          updatedAt: 20,
+        },
+        {
+          id: "img_fp1",
+          image: "images/king_fp1.webp",
+          role: "floorplan",
+          label: "Ground floor",
+          visibility: "visible",
+          createdAt: 11,
+          updatedAt: 21,
+        },
+        {
+          id: "img_handout",
+          image: "images/king_handout.webp",
+          role: "handout",
+          label: "Secret Ledger",
+          visibility: "hidden",
+          provenance: {
+            kind: "generated",
+            generator: "gemini",
+            internalNotes: "Secret prompt",
+          },
+          createdAt: 12,
+          updatedAt: 22,
+        },
+      ],
+    };
+    const rawEntries = {
+      guide: { id: "guide", title: "guide", type: "note" },
+      king: { id: "king", title: "king", ...kingExtra },
+    };
     const notes = {
       guide: entry("guide", "Tone. ".repeat(6000)),
-      king: entry("king", "Nothing to see.", "He poisoned his brother.", [
-        "Royalty",
-        "royalty",
-      ]),
+      king: entry(
+        "king",
+        "Nothing to see.",
+        "He poisoned his brother.",
+        ["Royalty", "royalty"],
+        kingExtra,
+      ),
     };
     const created = [];
     const transfers = new engine.InMemoryTransferSessionStore();
@@ -635,6 +717,7 @@ describe("the browser tab", () => {
         created.push(cmd);
         if (cmd.name === "create_entity") {
           const id = cmd.title.toLowerCase();
+          rawEntries[id] = { id, title: id, type: "note" };
           notes[id] = entry(
             id,
             cmd.content ?? "",
@@ -655,6 +738,10 @@ describe("the browser tab", () => {
         activeVaultId: () => vault,
         findNotes: async () => Object.keys(notes),
         readNote: async (id) => notes[id] ?? null,
+        readEntityImages: async (id) =>
+          rawEntries[id]
+            ? engine.toEntityImageDiscoverySource(rawEntries[id], false)
+            : null,
         connectionsOf: (id) =>
           id === "king"
             ? [
@@ -775,16 +862,62 @@ describe("the browser tab", () => {
     expect(JSON.parse(textOf(guide))).toMatchObject({
       truncated: true,
       labels: [],
+      hasImage: false,
+      imageCount: 0,
     });
     const king = await call("get_entity", { id: "king" }, bearer);
     expect(JSON.parse(textOf(king))).toMatchObject({
       text: "Nothing to see.",
       gmOnlyLore: "He poisoned his brother.",
       labels: ["royalty"],
+      hasImage: true,
+      imageCount: 3,
+      hiddenImageCount: 1,
       connections: [
         { id: "guide", relation: "neutral", hiddenFromPlayers: true },
       ],
     });
+    const imgPage1Raw = textOf(
+      await call("list_entity_images", { id: "king", limit: 2 }, bearer),
+    );
+    const imgPage1 = JSON.parse(imgPage1Raw);
+    expect(imgPage1).toMatchObject({
+      entityId: "king",
+      total: 3,
+      truncated: true,
+      nextCursor: "2",
+      primaryImageId: "img_ext",
+    });
+    expect(imgPage1.images.map((i) => i.id)).toEqual(["img_ext", "img_fp1"]);
+    const imgPage2Raw = textOf(
+      await call(
+        "list_entity_images",
+        { id: "king", limit: 2, cursor: imgPage1.nextCursor },
+        bearer,
+      ),
+    );
+    const imgPage2 = JSON.parse(imgPage2Raw);
+    expect(imgPage2).toMatchObject({
+      entityId: "king",
+      imageRevision: imgPage1.imageRevision,
+      total: 3,
+      truncated: false,
+    });
+    expect(imgPage2.images).toEqual([
+      expect.objectContaining({
+        id: "img_handout",
+        role: "handout",
+        visibility: "hidden",
+        hiddenFromPlayers: true,
+        provenance: { kind: "generated", generator: "gemini" },
+      }),
+    ]);
+    expect(imgPage1Raw + imgPage2Raw).not.toContain("images/king_");
+    expect(imgPage2Raw).not.toContain("Secret prompt");
+    expect(
+      (await call("list_entity_images", { id: "missing" }, bearer)).result
+        .isError,
+    ).toBe(true);
     // ChatGPT shows an answer with a field of this name as {} (#6516).
     expect(JSON.parse(textOf(king))).not.toHaveProperty("content");
     const listedLabels = await call("list_labels", {}, bearer);
@@ -1376,6 +1509,10 @@ describe("the browser tab", () => {
       title: "Writing Voice",
       type: "note",
       labels: ["Publishing", "publishing"],
+      image: "images/voice_cover.webp",
+      imageArtDirection: { prompt: "Secret cover prompt", provider: "gemini" },
+      createdAt: 50,
+      updatedAt: 60,
     };
     const text = { content: "Humour is dry.", lore: "Secret." };
     let entries = [entry];
@@ -1405,13 +1542,36 @@ describe("the browser tab", () => {
       JSON.parse(textOf({ result: await readNote(bearer) }));
     const searching = call("search_entities", { query: "humour" }, bearer);
     const listing = call("list_labels", {}, bearer);
+    const listingImages = call("list_entity_images", { id: "voice" }, bearer);
     const before = await read();
     expect(before).toMatchObject({
       text: "Humour is dry.",
       gmOnlyLore: "Secret.",
       labels: ["publishing"],
       hiddenFromPlayers: true,
+      hasImage: true,
+      imageCount: 1,
     });
+    const bgImagesRaw = textOf(await listingImages);
+    const bgImages = JSON.parse(bgImagesRaw);
+    expect(bgImages).toMatchObject({
+      entityId: "voice",
+      total: 1,
+      truncated: false,
+      primaryImageId: "legacy-primary",
+      images: [
+        {
+          id: "legacy-primary",
+          role: "other",
+          isPrimary: true,
+          visibility: "visible",
+          hiddenFromPlayers: true,
+          provenance: { kind: "generated", generator: "gemini" },
+        },
+      ],
+    });
+    expect(bgImagesRaw).not.toContain("images/voice_cover.webp");
+    expect(bgImagesRaw).not.toContain("Secret cover prompt");
     expect(JSON.parse(textOf(await searching))).toMatchObject([
       { id: "voice", labels: ["publishing"] },
     ]);
@@ -1555,7 +1715,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(9);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(10);
   });
 
   it("limits the password and pairing pages as well", async () => {

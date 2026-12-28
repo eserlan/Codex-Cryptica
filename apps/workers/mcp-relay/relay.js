@@ -19,6 +19,7 @@ const READS = new Set([
   "get_entity",
   "search_entities",
   "list_labels",
+  "list_entity_images",
   "get_image_transfer_status",
 ]);
 // No tab knows this name, so an awake one refuses it and changes nothing.

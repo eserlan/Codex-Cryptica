@@ -8,7 +8,12 @@ import {
   type StoredVault,
 } from "./changes";
 import { addRevision } from "./edits";
-import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
+import {
+  connectionsOf,
+  toEntityImageDiscoverySource,
+  toSharedNote,
+  type VaultEntry,
+} from "./entries";
 import { formatTransferStatusReply } from "./image-transfers";
 import { aggregateLabels } from "./labels";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
@@ -34,6 +39,8 @@ export interface BackgroundShare {
 export interface BackgroundDependencies {
   /** The share as it is right now, or null once the user has ended it. */
   loadShare(): Promise<BackgroundShare | null>;
+  /** Whether AI features are currently disabled on this device. */
+  isAiDisabled?: () => Promise<boolean>;
   /** Forgets this share, unless another one has replaced it. */
   forgetShare(key: string): Promise<void>;
   /** Stores a new end for this share, unless the user has ended it. */
@@ -60,6 +67,8 @@ export interface BackgroundDependencies {
 /** The stored vault, and which of its entries players cannot see. */
 export interface OpenedVault extends StoredVault {
   isSecret: (entry: VaultEntry) => boolean;
+  /** True when AI features were disabled on this device as the vault opened. */
+  aiDisabled?: boolean;
 }
 
 /** A vault as stored on this device: entries, and their text by entry ID. */
@@ -68,9 +77,11 @@ export function storedVault<Entry extends VaultEntry>(
   entries: Entry[],
   texts: Map<string, { content: string; lore: string }>,
   isSecret: (entry: Entry) => boolean,
+  aiDisabled = false,
 ): NoteSource {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const read = (id: string) => {
+    if (aiDisabled) return null;
     const entry = byId.get(id);
     const text = texts.get(id);
     // Without its text, an entry would look empty, so say nothing instead.
@@ -80,33 +91,48 @@ export function storedVault<Entry extends VaultEntry>(
     activeVaultId: () => vaultId,
     readNote: async (id) => read(id),
     findNotes: async (query, limit) =>
-      rankNotes(
-        entries.map(({ id }) => read(id)).filter((note) => note !== null),
-        query,
-        limit,
-      ),
+      aiDisabled
+        ? []
+        : rankNotes(
+            entries.map(({ id }) => read(id)).filter((note) => note !== null),
+            query,
+            limit,
+          ),
     connectionsOf: (id) =>
-      connectionsOf(id, (other) => byId.get(other), entries, isSecret),
+      aiDisabled
+        ? []
+        : connectionsOf(id, (other) => byId.get(other), entries, isSecret),
     listLabels: async () =>
-      aggregateLabels(
-        (function* () {
-          for (const entry of entries) {
-            if (texts.has(entry.id)) {
-              yield { labels: entry.labels, hidden: isSecret(entry) };
-            }
-          }
-        })(),
-      ),
+      aiDisabled
+        ? []
+        : aggregateLabels(
+            (function* () {
+              for (const entry of entries) {
+                if (texts.has(entry.id)) {
+                  yield { labels: entry.labels, hidden: isSecret(entry) };
+                }
+              }
+            })(),
+          ),
     listNotes: async () =>
-      entries
-        .filter((entry) => texts.has(entry.id))
-        .map((entry) => ({
-          id: entry.id,
-          title: entry.title,
-          type: entry.type,
-          labels: normalizeEntityLabels(entry.labels),
-          hidden: isSecret(entry),
-        })),
+      aiDisabled
+        ? []
+        : entries
+            .filter((entry) => texts.has(entry.id))
+            .map((entry) => ({
+              id: entry.id,
+              title: entry.title,
+              type: entry.type,
+              labels: normalizeEntityLabels(entry.labels),
+              hidden: isSecret(entry),
+            })),
+    readEntityImages: async (id) => {
+      if (aiDisabled) return null;
+      const entry = byId.get(id);
+      return entry && texts.has(id)
+        ? toEntityImageDiscoverySource(entry, isSecret(entry))
+        : null;
+    },
   };
 }
 
@@ -139,18 +165,36 @@ class BackgroundRun {
     this.timeLimit = deps.timeLimit ?? ((ms) => AbortSignal.timeout(ms));
   }
 
+  private isDisabled(): Promise<boolean> {
+    return this.deps.isAiDisabled
+      ? this.deps.isAiDisabled()
+      : Promise.resolve(false);
+  }
+
   async run(): Promise<void> {
     const stopAt = this.now() + MAX_RUN_MS;
     let limits = FIRST_MS;
     while (this.now() < stopAt) {
+      if (await this.isDisabled()) return;
       const share = await this.deps.loadShare();
       const work = share && (await this.take(share, limits));
       if (!work) return;
       limits = work.again ? QUICK_MS : WAITING_MS;
       // In order and first, so that a read after a change shows it.
-      for (const change of work.changes ?? []) await this.store(share, change);
+      if (!(await this.storeChanges(share, work.changes ?? []))) return;
       await this.handle(share, work);
     }
+  }
+
+  private async storeChanges(
+    share: BackgroundShare,
+    changes: Request[],
+  ): Promise<boolean> {
+    for (const change of changes) {
+      if (await this.isDisabled()) return false;
+      await this.store(share, change);
+    }
+    return !(await this.isDisabled());
   }
 
   /** What is waiting. Null when there is nothing, or the share has ended. */
@@ -182,15 +226,18 @@ class BackgroundRun {
   }
 
   private async handle(share: BackgroundShare, { reads, writes }: Work) {
+    if (await this.isDisabled()) return;
     if (writes > 0) await this.deps.onWaitingWrite();
     if (reads.length === 0) return;
     const vault = await this.deps.openVault(share);
+    if (vault.aiDisabled || (await this.isDisabled())) return;
     const { byId, texts } = withChanges(vault);
     const source = storedVault(
       share.grant.vaultId,
       [...byId.values()],
       texts,
       vault.isSecret,
+      vault.aiDisabled,
     );
     await Promise.all(
       reads.map((read) => this.answer(share, source, vault.changes, read)),
@@ -213,7 +260,8 @@ class BackgroundRun {
         )
         .catch(() => null);
     }
-    // The user can end the share while the vault loads.
+    // The user can end the share or disable AI while the vault loads.
+    if (await this.isDisabled()) return;
     if ((await this.deps.loadShare())?.key !== share.key) return;
     await this.reply(share, id, text);
   }
@@ -255,11 +303,16 @@ class BackgroundRun {
     const answer = await storeChange(
       command,
       {
-        open: () => openVault(share),
+        open: async () => {
+          const vault = await openVault(share);
+          if (vault.aiDisabled) throw new Error("AI disabled");
+          return vault;
+        },
         add: (change, seen) => addChange(share, change, seen),
       },
       { now: this.now, appOrigin },
     ).catch(() => null);
+    if (await this.isDisabled()) return;
     await this.reply(share, id, answer?.text ?? null);
     if (answer?.added)
       await onStored(answer.added.change, answer.added.waiting);

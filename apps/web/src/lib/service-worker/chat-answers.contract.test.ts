@@ -1,11 +1,14 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { computeImageRevision } from "schema";
 import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
 } from "../config/chat-bridge";
 import { cacheService } from "../services/cache.svelte";
 import { ChatBridgeBackground } from "../services/chat-bridge-background";
+import { discoveryPolicyStore } from "../stores/ui/discovery-policy.svelte";
 import type { LocalEntity } from "../stores/vault/types";
 import { entityDb } from "../utils/entity-db";
 import {
@@ -626,6 +629,108 @@ describe("ChatGPT answers from the service worker", () => {
     expect(foreign.fetch).not.toHaveBeenCalled();
   });
 
+  it("answers get_entity image hints and list_entity_images from IndexedDB graphEntities without leaking paths or crossing vaults", async () => {
+    const tavernImages = [
+      {
+        id: "img_ext",
+        image: "images/tavern_ext.webp",
+        role: "exterior",
+        label: "Exterior",
+        visibility: "visible",
+        createdAt: 100,
+        updatedAt: 200,
+      },
+      {
+        id: "img_cellar",
+        image: "images/tavern_cellar.webp",
+        role: "floorplan",
+        label: "Secret Cellar",
+        visibility: "hidden",
+        provenance: {
+          kind: "generated",
+          generator: "gemini",
+          internalNotes: "Secret prompt",
+        },
+        createdAt: 101,
+        updatedAt: 201,
+      },
+    ];
+    await cacheService.set(
+      "vault-a:tavern.md",
+      1,
+      entity("tavern", {
+        type: "place",
+        content: "Dockside tavern.",
+        image: "images/tavern_ext.webp",
+        images: tavernImages,
+      }),
+    );
+    await cacheService.set(
+      "vault-b:foreign-img.md",
+      1,
+      entity("foreign-img", {
+        content: "Other vault.",
+        image: "images/other.webp",
+      }),
+    );
+    await allow();
+
+    const { sent, push } = setup([
+      { name: "get_entity", value: "tavern" },
+      { name: "list_entity_images", value: JSON.stringify({ id: "tavern" }) },
+      {
+        name: "list_entity_images",
+        value: JSON.stringify({ id: "foreign-img" }),
+      },
+    ]);
+    await push();
+
+    const getReply = JSON.parse(sent.find((answer) => answer.id === "0")!.text);
+    expect(getReply).toMatchObject({
+      id: "tavern",
+      hasImage: true,
+      imageCount: 2,
+      hiddenImageCount: 1,
+    });
+
+    const listRaw = sent.find((answer) => answer.id === "1")!.text;
+    const listReply = JSON.parse(listRaw);
+    expect(listReply).toMatchObject({
+      entityId: "tavern",
+      total: 2,
+      truncated: false,
+      primaryImageId: "img_ext",
+      imageRevision: await computeImageRevision({
+        id: "tavern",
+        image: "images/tavern_ext.webp",
+        images: tavernImages as never,
+      }),
+    });
+    expect(listReply.images).toEqual([
+      expect.objectContaining({
+        id: "img_ext",
+        role: "exterior",
+        isPrimary: true,
+        visibility: "visible",
+        hiddenFromPlayers: false,
+      }),
+      expect.objectContaining({
+        id: "img_cellar",
+        role: "floorplan",
+        isPrimary: false,
+        visibility: "hidden",
+        hiddenFromPlayers: true,
+        provenance: { kind: "generated", generator: "gemini" },
+      }),
+    ]);
+    expect(listRaw).not.toContain("images/tavern_");
+    expect(listRaw).not.toContain("Secret prompt");
+
+    expect(sent.find((answer) => answer.id === "2")).toMatchObject({
+      refused: "true",
+    });
+  });
+
   it("records request_image_transfer while asleep, wakes with an urgent notification, and answers status polls (#6593)", async () => {
     await allow();
     const { sent, showNotification, push } = setup([], 200, [
@@ -709,6 +814,116 @@ describe("ChatGPT answers from the service worker", () => {
       );
     } finally {
       (globalThis as { registration?: unknown }).registration = prevReg;
+    }
+  });
+
+  it("refuses background list_entity_images and get_entity once AI Disabled is turned on", async () => {
+    await cacheService.set(
+      "vault-a:tavern.md",
+      1,
+      entity("tavern", {
+        type: "place",
+        content: "Dockside tavern.",
+        image: "images/tavern_ext.webp",
+        images: [
+          {
+            id: "img_ext",
+            image: "images/tavern_ext.webp",
+            role: "exterior",
+            label: "Exterior",
+            visibility: "visible",
+            createdAt: 100,
+            updatedAt: 200,
+          },
+        ],
+      }),
+    );
+    const background = new ChatBridgeBackground({
+      fetch: async () => new Response("key"),
+      notifications: {
+        permission: "granted",
+        requestPermission: async () => "granted",
+      },
+      worker: async () =>
+        ({
+          pushManager: {
+            subscribe: async () => ({ endpoint: "https://push/1" }),
+            getSubscription: async () => null,
+          },
+        }) as never,
+    });
+    const reads = [
+      { name: "list_entity_images", value: JSON.stringify({ id: "tavern" }) },
+      { name: "get_entity", value: "tavern" },
+    ];
+    try {
+      expect(await background.turnOn(share, "hidden", () => true)).toBeNull();
+      expect(await allowed()).toBeDefined();
+
+      // Turning AI Disabled on persists the flag to IndexedDB and clears the share.
+      await discoveryPolicyStore.toggleAiDisabled(true);
+      expect(
+        (await entityDb.appSettings.get(CHAT_BRIDGE_AI_DISABLED_KEY))?.value,
+      ).toBe(true);
+      expect(await allowed()).toBeUndefined();
+
+      const afterToggle = setup(reads);
+      await handleChatPush({
+        showNotification: afterToggle.showNotification,
+        fetch: (url, init) =>
+          afterToggle.fetch("https://relay" + new URL(url).pathname, init),
+      });
+      expect(afterToggle.fetch).not.toHaveBeenCalled();
+      expect(afterToggle.sent).toEqual([]);
+      expect(afterToggle.showNotification.mock.calls[0][0]).toMatch(/paused/);
+
+      // Even if a stale share row remained, the persisted AI Disabled flag blocks it.
+      await allow();
+      expect(await background.findAbandoned()).toBeNull();
+      expect(await allowed()).toBeUndefined();
+
+      await allow();
+      const stale = setup(reads);
+      await stale.push();
+      expect(stale.fetch).not.toHaveBeenCalled();
+      expect(stale.sent).toEqual([]);
+
+      // New background shares cannot be enabled while AI is disabled.
+      await entityDb.appSettings.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      expect(await background.turnOn(share, "hidden", () => true)).toBe(
+        "unavailable",
+      );
+      expect(await allowed()).toBeUndefined();
+
+      // If AI is disabled mid-flight right after /take returns list_entity_images, send nothing.
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_AI_DISABLED_KEY,
+        value: false,
+        updatedAt: Date.now(),
+      });
+      await allow();
+      const race = setup(reads);
+      const baseFetch = race.fetch.getMockImplementation()!;
+      await handleChatPush({
+        showNotification: race.showNotification,
+        fetch: async (url, init) => {
+          const response = await baseFetch(url, init);
+          if (url.endsWith("/take")) {
+            await entityDb.appSettings.put({
+              key: CHAT_BRIDGE_AI_DISABLED_KEY,
+              value: true,
+              updatedAt: Date.now(),
+            });
+          }
+          return response;
+        },
+      });
+      expect(race.sent).toEqual([]);
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem("codex_ai_disabled");
+      }
     }
   });
 });

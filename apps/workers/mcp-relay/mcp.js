@@ -82,7 +82,7 @@ const searchEntitiesTool = {
 const getEntityTool = {
   name: "get_entity",
   description:
-    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
+    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
   annotations: {
     readOnlyHint: true,
     openWorldHint: false,
@@ -130,10 +130,49 @@ const listLabelsTool = {
     additionalProperties: false,
   },
 };
+const listEntityImagesTool = {
+  name: "list_entity_images",
+  description:
+    "List safe image attachment metadata and imageRevision for one entry in the connected Codex Cryptica vault, by its ID. Returns roles, labels, captions, alt text, dimensions, MIME types, visibility, hiddenFromPlayers, and safe provenance without image bytes, base64, raw storage paths, or internal prompt notes. Supports pagination with limit and cursor.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+        description: "Entity ID from search_entities or get_entity.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description:
+          "Maximum number of image attachments to return per page (1-50, default 20).",
+      },
+      cursor: {
+        type: "string",
+        minLength: 1,
+        maxLength: 6,
+        pattern: "^(0|[1-9]\\d{0,5})$",
+        description:
+          "Pagination cursor from a previous list_entity_images response.",
+      },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+};
 const tools = [
   searchEntitiesTool,
   getEntityTool,
   listLabelsTool,
+  listEntityImagesTool,
   ...imageTransferReadTools,
 ];
 const text = (value) => ({ content: [{ type: "text", text: value }] });

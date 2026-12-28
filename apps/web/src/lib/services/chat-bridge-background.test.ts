@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+} from "../config/chat-bridge";
 import { ChatBridgeBackground } from "./chat-bridge-background";
 
 const share = { key: "k1", grant: { vaultId: "a", expiresAt: 1000 } };
@@ -319,5 +322,29 @@ describe("ChatBridgeBackground", () => {
       grant,
       defaultVisibility: "hidden",
     });
+  });
+
+  it("refuses turnOn, save, renew, refreshAddress, and findAbandoned when AI is disabled", async () => {
+    const { background, rows, posts } = setup();
+    await background.save(share, "visible");
+    rows.set(CHAT_BRIDGE_AI_DISABLED_KEY, {
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: true,
+      updatedAt: 500,
+    });
+
+    expect(await background.turnOn(share, "hidden", () => true)).toBe(
+      "unavailable",
+    );
+    expect(await background.save(next, "visible")).toBe(false);
+    await background.renew(
+      { ...share, grant: { vaultId: "a", expiresAt: 9 } },
+      "hidden",
+    );
+    expect((await background.load())?.grant.expiresAt).toBe(1000);
+    await background.refreshAddress(share.key);
+    expect(posts).toEqual([]);
+    expect(await background.findAbandoned()).toBeNull();
+    expect(await background.load()).toBeNull();
   });
 });
