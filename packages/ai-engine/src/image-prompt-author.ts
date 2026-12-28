@@ -282,6 +282,11 @@ function validateAttempt(
   });
 }
 
+/** Issues quote names and model text, which must not reach the console. */
+function redactIssue(issue: string): string {
+  return issue.replace(/".*"|\(.*\)/gs, "[hidden]");
+}
+
 function hasUsableAuthorContext(request: ImagePromptAuthorRequest): boolean {
   if (request.entityContext) {
     return request.entityContext.hasUsableContext;
@@ -430,7 +435,7 @@ export async function authorVaultImagePrompt(
 
     console.warn(
       "[image-prompt] AI prompt rejected twice:",
-      secondValidation.issues.join("; "),
+      secondValidation.issues.map(redactIssue).join("; "),
     );
     return buildDeterministicFallback({
       request,

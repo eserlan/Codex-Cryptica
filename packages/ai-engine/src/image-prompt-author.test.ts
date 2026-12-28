@@ -129,6 +129,27 @@ describe("authorVaultImagePrompt", () => {
     expect(result.attempts).toBe(2);
   });
 
+  it("logs why a prompt was rejected without names or model text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const leaky = JSON.stringify({
+      ...JSON.parse(VALID_JSON),
+      stature: "Midnight oath",
+      prompt: JSON.parse(VALID_JSON).prompt.replace(
+        "Woman",
+        "Matilda, a woman",
+      ),
+    });
+    generateContent.mockResolvedValue({ response: { text: () => leaky } });
+
+    await authorVaultImagePrompt(makeRequest(), aiClientManager);
+
+    const logged = warn.mock.calls.flat().join(" ");
+    expect(logged).toContain("Prompt leaks proper name [hidden]");
+    expect(logged).not.toContain("Matilda");
+    expect(logged).not.toContain("Midnight oath");
+    warn.mockRestore();
+  });
+
   it("sends the encounter strategy for encounters only", async () => {
     generateContent.mockResolvedValue({ response: { text: () => VALID_JSON } });
     const sentPrompt = () =>
