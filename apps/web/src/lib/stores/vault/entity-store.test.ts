@@ -24,6 +24,7 @@ vi.mock("./entities", () => ({
   updateEntity: vi.fn(),
   deleteEntity: vi.fn(),
   deleteEntityFiles: vi.fn(),
+  collectSurvivingMediaPaths: vi.fn(() => new Set()),
   applyBatchDelete: vi.fn(),
   addConnection: vi.fn(),
   updateConnection: vi.fn(),

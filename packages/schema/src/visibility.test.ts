@@ -472,4 +472,72 @@ describe("sanitizePlayerSafeEntity multi-image filtering (#6598)", () => {
     );
     expect("images" in allHidden).toBe(false);
   });
+
+  it("clears or safely rebinds legacy image and thumbnail when they alias a hidden attachment", () => {
+    const hiddenCover: Entity = {
+      id: "tavern",
+      type: "place",
+      title: "Tavern",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Public",
+      status: "active",
+      image: "images/cellar.webp",
+      thumbnail: "images/cellar_thumb.webp",
+      imageFocus: "top",
+      images: [
+        {
+          id: "img_gm",
+          image: "images/cellar.webp",
+          role: "floorplan",
+          visibility: "hidden",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: "img_pub",
+          image: "images/pub.webp",
+          thumbnail: "images/pub_thumb.webp",
+          imageFocus: "center",
+          role: "exterior",
+          visibility: "visible",
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+    };
+
+    const rebound = sanitizePlayerSafeEntity(
+      hiddenCover,
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect(rebound.image).toBe("images/pub.webp");
+    expect(rebound.thumbnail).toBe("images/pub_thumb.webp");
+    expect(rebound.imageFocus).toBe("center");
+    expect(JSON.stringify(rebound)).not.toContain("cellar");
+
+    const cleared = sanitizePlayerSafeEntity(
+      { ...hiddenCover, images: [hiddenCover.images![0]] },
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect(cleared.image).toBeUndefined();
+    expect(cleared.thumbnail).toBeUndefined();
+    expect(cleared.images).toBeUndefined();
+    expect(JSON.stringify(cleared)).not.toContain("cellar");
+
+    const hiddenThumbOnly = sanitizePlayerSafeEntity(
+      {
+        ...hiddenCover,
+        image: "images/pub.webp",
+        thumbnail: "images/cellar_thumb.webp",
+      },
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect(hiddenThumbOnly.image).toBe("images/pub.webp");
+    expect(hiddenThumbOnly.thumbnail).toBeUndefined();
+  });
 });

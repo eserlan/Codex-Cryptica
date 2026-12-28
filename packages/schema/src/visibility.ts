@@ -1,6 +1,8 @@
 import { isPrivateArtworkSnapshotPath } from "./adventure-artwork";
 import type { Entity } from "./entity";
 import {
+  collectHiddenEntityImagePaths,
+  isHiddenEntityImagePath,
   sanitizePlayerSafeEntityImages,
   type EntityImageAttachment,
 } from "./entity-image";
@@ -563,6 +565,43 @@ function sanitizeEntityMetadata(
     : undefined;
 }
 
+function sanitizeLegacyEntityMedia(
+  sanitized: Entity,
+  safeImages: readonly EntityImageAttachment[] | undefined,
+  hiddenImagePaths: ReadonlySet<string>,
+): void {
+  const legacyImageHidden =
+    isPrivateArtworkSnapshotPath(sanitized.image) ||
+    isHiddenEntityImagePath(sanitized.image, hiddenImagePaths);
+  if (legacyImageHidden) {
+    const fallbackPrimary = safeImages?.[0];
+    if (!fallbackPrimary) {
+      delete sanitized.image;
+      delete sanitized.thumbnail;
+      return;
+    }
+    sanitized.image = fallbackPrimary.image;
+    if (fallbackPrimary.thumbnail) {
+      sanitized.thumbnail = fallbackPrimary.thumbnail;
+    } else {
+      delete sanitized.thumbnail;
+    }
+    if (fallbackPrimary.imageFocus) {
+      sanitized.imageFocus = fallbackPrimary.imageFocus;
+    } else {
+      delete sanitized.imageFocus;
+    }
+    return;
+  }
+
+  if (
+    isPrivateArtworkSnapshotPath(sanitized.thumbnail) ||
+    isHiddenEntityImagePath(sanitized.thumbnail, hiddenImagePaths)
+  ) {
+    delete sanitized.thumbnail;
+  }
+}
+
 /**
  * Canonical player-safe entity projection shared by Guest export and
  * player-visible vault tools: strips GM-only fields (`lore`, `artDirection`,
@@ -586,16 +625,14 @@ export function sanitizePlayerSafeEntity(
   } else {
     sanitized.metadata = safeMetadata;
   }
-  if (isPrivateArtworkSnapshotPath(sanitized.image)) delete sanitized.image;
-  if (isPrivateArtworkSnapshotPath(sanitized.thumbnail)) {
-    delete sanitized.thumbnail;
-  }
+  const hiddenImagePaths = collectHiddenEntityImagePaths(sanitized.images);
   const safeImages = sanitizePlayerSafeEntityImages(sanitized.images);
   if (safeImages === undefined) {
     delete sanitized.images;
   } else {
     sanitized.images = safeImages;
   }
+  sanitizeLegacyEntityMedia(sanitized, safeImages, hiddenImagePaths);
   delete (sanitized as { _path?: unknown })._path;
 
   const isTargetExcluded =

@@ -1,4 +1,9 @@
-import { isPlayerSafeEntity, isPrivateArtworkSnapshotPath } from "schema";
+import {
+  collectHiddenEntityImagePaths,
+  isHiddenEntityImagePath,
+  isPlayerSafeEntity,
+  isPrivateArtworkSnapshotPath,
+} from "schema";
 
 export interface FileAccessPolicyEntity {
   id?: string;
@@ -167,9 +172,21 @@ function collectEntityAssets(
 ): void {
   for (const entity of Object.values(entities)) {
     if (!entity || !isPlayerSafeEntity(entity, defaultVisibility)) continue;
-    addAllowlistedAsset(allowlist, entity.image);
-    addDerivedEntityThumbnail(allowlist, entity.image);
-    addAllowlistedAsset(allowlist, entity.thumbnail);
+    const hiddenImagePaths = collectHiddenEntityImagePaths(entity.images);
+    const isLegacyImageHidden = isHiddenEntityImagePath(
+      entity.image,
+      hiddenImagePaths,
+    );
+    if (!isLegacyImageHidden) {
+      addAllowlistedAsset(allowlist, entity.image);
+      addDerivedEntityThumbnail(allowlist, entity.image);
+    }
+    if (
+      !isLegacyImageHidden &&
+      !isHiddenEntityImagePath(entity.thumbnail, hiddenImagePaths)
+    ) {
+      addAllowlistedAsset(allowlist, entity.thumbnail);
+    }
     collectEntityImageAttachments(allowlist, entity.images);
     addAllowlistedAsset(allowlist, entity.soundBite?.audioFile);
   }

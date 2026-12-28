@@ -363,5 +363,41 @@ describe("file-access-policy", () => {
       );
       expect(isGuestFileAllowed("images/artwork_snap.webp", ctx)).toBe(false);
     });
+
+    it("refuses legacy image/thumbnail paths when they alias a hidden attachment (#6598)", () => {
+      const ctx = makeContext({
+        vault: {
+          defaultVisibility: "visible",
+          entities: {
+            tavern: {
+              id: "tavern",
+              labels: [],
+              image: "images/secret_cellar.webp",
+              thumbnail: "images/secret_cellar_thumb.webp",
+              images: [
+                {
+                  image: "images/secret_cellar.webp",
+                  visibility: "hidden",
+                },
+                {
+                  image: "images/public_hall.webp",
+                  thumbnail: "images/public_hall_thumb.webp",
+                  visibility: "visible",
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect(isGuestFileAllowed("images/secret_cellar.webp", ctx)).toBe(false);
+      expect(isGuestFileAllowed("images/secret_cellar_thumb.webp", ctx)).toBe(
+        false,
+      );
+      expect(isGuestFileAllowed("images/public_hall.webp", ctx)).toBe(true);
+      expect(isGuestFileAllowed("images/public_hall_thumb.webp", ctx)).toBe(
+        true,
+      );
+    });
   });
 });

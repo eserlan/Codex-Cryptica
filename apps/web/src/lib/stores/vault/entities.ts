@@ -211,17 +211,19 @@ function collectEntityMediaPaths(
   return [...paths];
 }
 
-function collectSharedMediaPaths(
-  deletedEntityId: string,
-  otherEntities?: Record<string, LocalEntity> | readonly LocalEntity[],
+/**
+ * Collects all vault-relative media paths referenced by entities NOT in `excludedIds`.
+ * Build once before a single or bulk deletion so shared-file checks are O(E + D)
+ * instead of O(D * E) and files shared only among deleted entities are cleaned up.
+ */
+export function collectSurvivingMediaPaths(
+  entities: Record<string, LocalEntity> | readonly LocalEntity[],
+  excludedIds: ReadonlySet<string> = new Set(),
 ): Set<string> {
   const shared = new Set<string>();
-  if (!otherEntities) return shared;
-  const list = Array.isArray(otherEntities)
-    ? otherEntities
-    : Object.values(otherEntities);
+  const list = Array.isArray(entities) ? entities : Object.values(entities);
   for (const other of list) {
-    if (!other || other.id === deletedEntityId) continue;
+    if (!other || excludedIds.has(other.id)) continue;
     for (const mediaPath of collectEntityMediaPaths(other)) {
       shared.add(mediaPath);
     }
@@ -229,15 +231,30 @@ function collectSharedMediaPaths(
   return shared;
 }
 
+function isReadonlySet(value: unknown): value is ReadonlySet<string> {
+  return value instanceof Set;
+}
+
 export async function deleteEntityFiles(
   vaultDir: FileSystemDirectoryHandle,
   entity: LocalEntity,
-  otherEntities?: Record<string, LocalEntity> | readonly LocalEntity[],
+  sharedMediaPathsOrEntities?:
+    | ReadonlySet<string>
+    | Record<string, LocalEntity>
+    | readonly LocalEntity[],
 ): Promise<void> {
   const path = entity._path || [`${entity.id}.md`];
   await deleteOpfsEntry(vaultDir, path, vaultDir.name);
 
-  const sharedPaths = collectSharedMediaPaths(entity.id, otherEntities);
+  const sharedPaths = isReadonlySet(sharedMediaPathsOrEntities)
+    ? sharedMediaPathsOrEntities
+    : sharedMediaPathsOrEntities
+      ? collectSurvivingMediaPaths(
+          sharedMediaPathsOrEntities,
+          new Set([entity.id]),
+        )
+      : new Set<string>();
+
   for (const mediaPath of collectEntityMediaPaths(entity)) {
     if (sharedPaths.has(mediaPath)) continue;
     try {

@@ -255,4 +255,34 @@ describe("EntityDeletionMutations", () => {
     expect(deps.onEntityDelete).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
   });
+
+  it("precomputes surviving media once excluding all deleted ids so shared-only-in-batch media is cleaned up", async () => {
+    const { context, recorder } = mutationTestContext();
+    context.entities.hero = makeMutationEntity("hero", {
+      images: [
+        { id: "i1", image: "images/batch_shared.webp" },
+        { id: "i2", image: "images/survivor_shared.webp" },
+      ] as any,
+    });
+    context.entities.place = makeMutationEntity("place", {
+      images: [{ id: "i1", image: "images/batch_shared.webp" }] as any,
+    });
+    context.entities.survivor = makeMutationEntity("survivor", {
+      images: [{ id: "i2", image: "images/survivor_shared.webp" }] as any,
+    });
+    const collectSpy = vi.spyOn(vaultEntities, "collectSurvivingMediaPaths");
+
+    const result = await new EntityDeletionMutations(
+      context,
+      recorder,
+    ).bulkDelete(["hero", "place"]);
+
+    expect(result.succeededIds).toEqual(["hero", "place"]);
+    expect(collectSpy).toHaveBeenCalledTimes(1);
+    const passedSet = vi.mocked(vaultEntities.deleteEntityFiles).mock
+      .calls[0][2] as ReadonlySet<string>;
+    expect(passedSet).toBeInstanceOf(Set);
+    expect(passedSet.has("images/survivor_shared.webp")).toBe(true);
+    expect(passedSet.has("images/batch_shared.webp")).toBe(false);
+  });
 });

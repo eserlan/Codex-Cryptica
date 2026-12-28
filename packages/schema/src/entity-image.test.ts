@@ -198,6 +198,34 @@ describe("resolveEntityImages & legacy compatibility", () => {
     expect(next[0].provenance?.internalNotes).toContain("Rainy tavern");
     expect((legacy as { images?: unknown }).images).toBeUndefined();
   });
+
+  it("rejects overflow when materialising legacy entity.image would exceed MAX_ENTITY_IMAGES", () => {
+    const fullImages = Array.from({ length: MAX_ENTITY_IMAGES }, (_, i) =>
+      makeAttachment({
+        id: `img_${i}`,
+        image: `images/img_${i}.webp`,
+        thumbnail: `images/img_${i}_thumb.webp`,
+      }),
+    );
+
+    expect(
+      normalizeEntityImagesForWrite(
+        { id: "tavern", image: "images/img_0.webp", images: fullImages },
+        500,
+      ),
+    ).toHaveLength(MAX_ENTITY_IMAGES);
+
+    expect(() =>
+      normalizeEntityImagesForWrite(
+        {
+          id: "tavern",
+          image: "images/unmaterialised.webp",
+          images: fullImages,
+        },
+        500,
+      ),
+    ).toThrow(/maximum 32/i);
+  });
 });
 
 describe("safe metadata projection & sanitization", () => {

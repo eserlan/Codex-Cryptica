@@ -350,8 +350,44 @@ describe("VaultFolderSync", () => {
     expect(vaultEntities.deleteEntityFiles).toHaveBeenCalledWith(
       handle,
       expect.objectContaining({ id: "ent-1", _path: ["notes", "ent-1.md"] }),
+      expect.any(Set),
     );
     expect(cacheService.remove).toHaveBeenCalledWith("vault-1:notes/ent-1.md");
+  });
+
+  it("preserves media paths shared with surviving entities when replaying deletions", async () => {
+    const { folder, deps, repository, coordinator, handle } = fixture();
+    deps.getActiveFolderHandle.mockResolvedValue({
+      queryPermission: vi.fn().mockResolvedValue("granted"),
+    });
+    let lastInternalChange = 100;
+    deps.activeVaultRecord = () =>
+      ({ id: "vault-1", lastInternalChange, lastSavedToFolder: 100 }) as any;
+    repository.entities = {
+      "ent-deleted": {
+        id: "ent-deleted",
+        name: "Deleted",
+        updatedAt: 100,
+        images: [{ id: "img1", image: "images/shared.webp" }],
+      } as any,
+      "ent-survivor": {
+        id: "ent-survivor",
+        name: "Survivor",
+        updatedAt: 100,
+        images: [{ id: "img2", image: "images/shared.webp" }],
+      } as any,
+    };
+    coordinator.syncWithLocalFolder.mockImplementationOnce(async () => {
+      delete repository.entities["ent-deleted"];
+      lastInternalChange = 200;
+    });
+
+    await folder.runDeferred("vault-1", handle, new AbortController().signal);
+
+    const passedSet = vi.mocked(vaultEntities.deleteEntityFiles).mock
+      .calls[0][2] as ReadonlySet<string>;
+    expect(passedSet).toBeInstanceOf(Set);
+    expect(passedSet.has("images/shared.webp")).toBe(true);
   });
 
   it("degrades deferred sync when replaying a deletion to OPFS fails", async () => {

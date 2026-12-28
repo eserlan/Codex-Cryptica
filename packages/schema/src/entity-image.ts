@@ -278,7 +278,16 @@ export function normalizeEntityImagesForWrite(
       ? entity.image
       : undefined;
   if (legacyImage && !existing.some((item) => item.image === legacyImage)) {
+    if (existing.length >= MAX_ENTITY_IMAGES) {
+      throw new Error(
+        `Cannot materialise legacy primary image: entity already has ${existing.length} image attachments (maximum ${MAX_ENTITY_IMAGES})`,
+      );
+    }
     existing.unshift(buildLegacyVirtualAttachment(entity, legacyImage, now));
+  } else if (existing.length > MAX_ENTITY_IMAGES) {
+    throw new Error(
+      `Entity image attachments (${existing.length}) exceed maximum of ${MAX_ENTITY_IMAGES}`,
+    );
   }
   return existing;
 }
@@ -379,6 +388,101 @@ export function projectSafeEntityImageMetadata(
     createdAt: attachment.createdAt,
     updatedAt: attachment.updatedAt,
   };
+}
+
+const DERIVED_THUMB_SOURCE_EXT_RE = /\.(webp|png|jpg|jpeg)$/i;
+const THUMB_SUFFIX_RE = /_thumb\.(?:webp|png|jpg|jpeg)$/i;
+
+function normalizeImagePathKey(rawPath: unknown): string | undefined {
+  if (typeof rawPath !== "string") return undefined;
+  const trimmed = rawPath.trim().replace(/^(?:\.\/)+/, "");
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function deriveThumbPathKey(pathKey: string): string | undefined {
+  if (
+    !DERIVED_THUMB_SOURCE_EXT_RE.test(pathKey) ||
+    THUMB_SUFFIX_RE.test(pathKey)
+  ) {
+    return undefined;
+  }
+  return pathKey.replace(DERIVED_THUMB_SOURCE_EXT_RE, "_thumb.webp");
+}
+
+export interface EntityImagePathVisibilityItem {
+  image?: string;
+  thumbnail?: string;
+  visibility?: EntityImageVisibility;
+}
+
+function collectVisibleImagePathKeys(
+  images: readonly EntityImagePathVisibilityItem[],
+): Set<string> {
+  const visible = new Set<string>();
+  for (const img of images) {
+    if (!img || img.visibility === "hidden") continue;
+    const imageKey = normalizeImagePathKey(img.image);
+    if (!imageKey || isPrivateArtworkSnapshotPath(imageKey)) continue;
+    visible.add(imageKey);
+    const derived = deriveThumbPathKey(imageKey);
+    if (derived) visible.add(derived);
+    const thumbKey = normalizeImagePathKey(img.thumbnail);
+    if (thumbKey && !isPrivateArtworkSnapshotPath(thumbKey)) {
+      visible.add(thumbKey);
+    }
+  }
+  return visible;
+}
+
+function addHiddenCandidatePath(
+  hidden: Set<string>,
+  visible: ReadonlySet<string>,
+  rawPath: unknown,
+  includeDerivedThumb: boolean,
+): void {
+  const key = normalizeImagePathKey(rawPath);
+  if (!key) return;
+  if (!visible.has(key)) hidden.add(key);
+  if (!includeDerivedThumb) return;
+  const derived = deriveThumbPathKey(key);
+  if (derived && !visible.has(derived)) hidden.add(derived);
+}
+
+/**
+ * Returns normalized vault-relative paths (including derived `_thumb.webp`
+ * candidates) that belong to hidden or private-snapshot attachments and are
+ * not simultaneously referenced by any player-visible attachment.
+ */
+export function collectHiddenEntityImagePaths(
+  images: readonly EntityImagePathVisibilityItem[] | undefined,
+): Set<string> {
+  const hidden = new Set<string>();
+  if (!Array.isArray(images) || images.length === 0) return hidden;
+
+  const visible = collectVisibleImagePathKeys(images);
+  for (const img of images) {
+    if (!img) continue;
+    const imageKey = normalizeImagePathKey(img.image);
+    const isHiddenImage =
+      img.visibility === "hidden" ||
+      (imageKey !== undefined && isPrivateArtworkSnapshotPath(imageKey));
+    if (isHiddenImage) {
+      addHiddenCandidatePath(hidden, visible, img.image, true);
+      addHiddenCandidatePath(hidden, visible, img.thumbnail, false);
+    } else if (isPrivateArtworkSnapshotPath(img.thumbnail)) {
+      addHiddenCandidatePath(hidden, visible, img.thumbnail, false);
+    }
+  }
+
+  return hidden;
+}
+
+export function isHiddenEntityImagePath(
+  rawPath: unknown,
+  hiddenPaths: ReadonlySet<string>,
+): boolean {
+  const key = normalizeImagePathKey(rawPath);
+  return key !== undefined && hiddenPaths.has(key);
 }
 
 /**

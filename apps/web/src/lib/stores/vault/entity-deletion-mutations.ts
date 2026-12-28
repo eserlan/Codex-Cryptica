@@ -146,11 +146,16 @@ export class EntityDeletionMutations {
         this.context.entities[id]._path || [`${id}.md`],
       ]),
     );
+    const survivingMediaPaths = vaultEntities.collectSurvivingMediaPaths(
+      this.context.entities,
+      new Set(validIds),
+    );
     const items: BulkMutationItemResult[] = requestedIds
       .filter((id) => !this.context.entities[id])
       .map((id) => ({ id, status: "skipped" }));
     const tasks = validIds.map(
-      (id) => () => this.deleteEntityFiles(id, vaultHandle, vaultId),
+      (id) => () =>
+        this.deleteEntityFiles(id, vaultHandle, vaultId, survivingMediaPaths),
     );
     const deletedResults = await runWithConcurrency(tasks, 4);
     if (vaultId !== this.context.deps.activeVaultId()) {
@@ -212,6 +217,7 @@ export class EntityDeletionMutations {
     id: string,
     vaultHandle: FileSystemDirectoryHandle,
     vaultId: string,
+    survivingMediaPaths: ReadonlySet<string>,
   ): Promise<FileDeletionResult> {
     const entity = this.context.entities[id];
     if (!entity || this.context.deps.activeVaultId() !== vaultId)
@@ -221,7 +227,7 @@ export class EntityDeletionMutations {
         vaultEntities.deleteEntityFiles(
           vaultHandle,
           entity,
-          this.context.entities,
+          survivingMediaPaths,
         ),
       );
       return { id, ok: true, cancelled: false };
