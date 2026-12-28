@@ -488,6 +488,7 @@ export class ChatBridgeStore {
       this.backgroundState = { isOn: false, isBusy: false, failure: null };
       return background.turnOff(share.key);
     }
+    if (!this.deps.isAllowed()) return;
     const isCurrent = () => this.share?.key === share.key;
     this.backgroundState = { isOn: false, isBusy: true, failure: null };
     const failure = await background
@@ -499,15 +500,24 @@ export class ChatBridgeStore {
       deviceStorage.setItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY, "on");
   }
 
+  private canRestoreBackground(share: SavedShare): boolean {
+    return (
+      this.deps.isAllowed() &&
+      this.share?.key === share.key &&
+      !this.backgroundState.isBusy
+    );
+  }
+
   /** Shows a running share's real state, or repeats the user's last choice. */
   private async restoreBackground(
     share: SavedShare,
     isNew: boolean,
   ): Promise<void> {
+    if (!this.deps.isAllowed()) return;
     const { background, deviceStorage } = this.deps;
     // Undefined when it cannot be read, so who holds the slot is unknown.
     const saved = await background.load().catch(() => undefined);
-    if (this.share?.key !== share.key || this.backgroundState.isBusy) return;
+    if (!this.canRestoreBackground(share)) return;
     if (saved?.key === share.key) {
       this.backgroundState = { isOn: true, isBusy: false, failure: null };
       return this.refreshAddress();
@@ -521,7 +531,8 @@ export class ChatBridgeStore {
 
   /** Without it the relay cannot wake this device, and nobody would notice. */
   private async refreshAddress(): Promise<void> {
-    if (!this.share || !this.backgroundState.isOn) return;
+    if (!this.share || !this.backgroundState.isOn || !this.deps.isAllowed())
+      return;
     // Offline, most likely. The next time the page wakes, it tries again.
     await this.deps.background
       .refreshAddress(this.share.key)
@@ -530,7 +541,8 @@ export class ChatBridgeStore {
 
   /** The service worker reads this copy, so keep it as the page last was. */
   private refreshBackground(): void {
-    if (!this.share || !this.backgroundState.isOn) return;
+    if (!this.share || !this.backgroundState.isOn || !this.deps.isAllowed())
+      return;
     void this.deps.background
       .renew(this.share, this.deps.defaultVisibility())
       .catch(() => undefined);

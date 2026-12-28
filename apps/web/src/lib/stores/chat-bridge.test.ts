@@ -513,6 +513,20 @@ describe("background answers", () => {
     await settled();
     expect(left.bridge.resume).not.toHaveBeenCalled();
   });
+
+  it("does not enable or renew background answers when sharing is not allowed", async () => {
+    const off = await running({
+      allowed: false,
+      deviceStorage: memory({ [CHOICE]: "on" }),
+      background: { load: async () => share },
+    });
+    expect(off.background.turnOn).not.toHaveBeenCalled();
+    expect(off.background.refreshAddress).not.toHaveBeenCalled();
+    await off.store.setBackground(true);
+    expect(off.background.turnOn).not.toHaveBeenCalled();
+    off.hide();
+    expect(off.background.renew).not.toHaveBeenCalled();
+  });
 });
 
 describe("createVaultNoteSource", () => {

@@ -127,4 +127,34 @@ describe("DiscoveryPolicyStore", () => {
       "suggest",
     );
   });
+
+  it("syncs aiDisabled changes and migrated values to the injected persistence hook", async () => {
+    const sync = vi.fn(async () => {});
+    const emptyStorage = {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    };
+    const store = new DiscoveryPolicyStore(
+      new UIPersistence({ storage: emptyStorage }),
+      sync,
+    );
+    expect(sync).not.toHaveBeenCalled();
+
+    await store.toggleAiDisabled(true);
+    await store.toggleAiDisabled(false);
+    expect(sync.mock.calls).toEqual([[true], [false]]);
+
+    const migratedSync = vi.fn(async () => {});
+    const liteStorage = {
+      getItem: vi.fn((key) => (key === "codex_lite_mode" ? "true" : null)),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    };
+    new DiscoveryPolicyStore(
+      new UIPersistence({ storage: liteStorage }),
+      migratedSync,
+    );
+    expect(migratedSync).toHaveBeenCalledWith(true);
+  });
 });

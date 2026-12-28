@@ -3,12 +3,35 @@ import type {
   EntityDiscoveryMode,
   OracleAutomationPolicy,
 } from "@codex/oracle-engine";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+} from "#lib/config/chat-bridge.js";
 import type { ActivityEvent } from "#lib/types/activity.js";
+import { entityDb } from "#lib/utils/entity-db.js";
 import type { UIPersistence } from "./persistence";
 import {
   UIPersistence as DefaultPersistence,
   UI_STORAGE_KEYS,
 } from "./persistence";
+
+async function syncAiDisabledToIndexedDb(enabled: boolean): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  try {
+    await entityDb.transaction("rw", entityDb.appSettings, async () => {
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_AI_DISABLED_KEY,
+        value: enabled,
+        updatedAt: Date.now(),
+      });
+      if (enabled) {
+        await entityDb.appSettings.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      }
+    });
+  } catch {
+    // IndexedDB may be unavailable or restricted; localStorage remains authoritative in the page.
+  }
+}
 
 function isEntityDiscoveryMode(
   value: string | null,
@@ -24,6 +47,7 @@ function isConnectionDiscoveryMode(
 
 export class DiscoveryPolicyStore {
   private persistence: UIPersistence;
+  private syncAiDisabled: (enabled: boolean) => Promise<void>;
 
   aiDisabled = $state(false);
   autoArchive = $state(false);
@@ -31,8 +55,14 @@ export class DiscoveryPolicyStore {
   connectionDiscoveryMode = $state<ConnectionDiscoveryMode>("suggest");
   archiveActivityLog = $state<ActivityEvent[]>([]);
 
-  constructor(persistence: UIPersistence = new DefaultPersistence()) {
-    this.persistence = persistence;
+  constructor(
+    persistence?: UIPersistence,
+    syncAiDisabled?: (enabled: boolean) => Promise<void>,
+  ) {
+    this.persistence = persistence ?? new DefaultPersistence();
+    this.syncAiDisabled =
+      syncAiDisabled ??
+      (persistence ? async () => {} : syncAiDisabledToIndexedDb);
     this.loadFromPersistence();
   }
 
@@ -44,6 +74,7 @@ export class DiscoveryPolicyStore {
     );
     if (aiDisabled !== null) {
       this.aiDisabled = aiDisabled;
+      void this.syncAiDisabled(aiDisabled);
     } else {
       const lite = this.persistence.read(
         UI_STORAGE_KEYS.LITE_MODE,
@@ -54,6 +85,7 @@ export class DiscoveryPolicyStore {
         this.aiDisabled = lite;
         this.persistence.write(UI_STORAGE_KEYS.AI_DISABLED, lite, String);
         this.persistence.remove(UI_STORAGE_KEYS.LITE_MODE);
+        void this.syncAiDisabled(lite);
       }
     }
 
@@ -100,6 +132,7 @@ export class DiscoveryPolicyStore {
     }
   }
 
+  // fallow-ignore-next-line unused-class-member -- Read dynamically via oracle context-manager store reference.
   get oracleAutomationPolicy(): OracleAutomationPolicy {
     return {
       entityDiscovery: this.entityDiscoveryMode,
@@ -107,11 +140,13 @@ export class DiscoveryPolicyStore {
     };
   }
 
-  toggleAiDisabled(enabled: boolean) {
+  toggleAiDisabled(enabled: boolean): Promise<void> {
     this.aiDisabled = enabled;
     this.persistence.write(UI_STORAGE_KEYS.AI_DISABLED, enabled, String);
+    return this.syncAiDisabled(enabled);
   }
 
+  // fallow-ignore-next-line unused-class-member -- Pre-existing legacy helper retained on DiscoveryPolicyStore.
   toggleAutoArchive(enabled: boolean) {
     this.setEntityDiscoveryMode(enabled ? "suggest" : "off");
   }

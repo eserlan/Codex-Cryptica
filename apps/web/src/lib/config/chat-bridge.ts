@@ -16,6 +16,8 @@ export const CHAT_BRIDGE_PASSWORD_KEY = "codex-chat-bridge-password";
 export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
 /** In the entry database, for the service worker, which cannot see a tab. */
 export const CHAT_BRIDGE_BACKGROUND_KEY = "chat-bridge-background";
+/** In the entry database, for the service worker, mirroring `codex_ai_disabled`. */
+export const CHAT_BRIDGE_AI_DISABLED_KEY = "chat-bridge-ai-disabled";
 /** In the entry database, per vault: changes that wait for the page. */
 export const CHAT_BRIDGE_CHANGES_PREFIX = "chat-bridge-changes:";
 /** Between tabs and the service worker. */
