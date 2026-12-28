@@ -138,6 +138,48 @@ describe("SearchIndexPersistence", () => {
       );
     });
 
+    it("logs the worker-compressed save duration from the injected measurement clock", async () => {
+      mockApi.exportIndexCompressed = vi.fn().mockResolvedValue({
+        format: "fflate-json-v1",
+        data: new Uint8Array([1, 2, 3]),
+        keyCount: 5,
+      });
+      const now = vi.fn().mockReturnValueOnce(100).mockReturnValueOnce(145);
+      persistence = new SearchIndexPersistence({
+        db: mockDb,
+        debug: mockDebug,
+        coordinator: mockCoordinator,
+        getApi: async () => mockApi,
+        measureClock: { now },
+      });
+
+      await persistence.saveIndex("vault-1");
+
+      expect(now).toHaveBeenCalledTimes(2);
+      expect(mockDebug.log).toHaveBeenCalledWith(
+        "[SearchIndexPersistence] Save finished: Persisted worker-compressed index for vault-1 (5 keys) in 45.00ms",
+      );
+    });
+
+    it("logs the legacy save duration from the injected measurement clock", async () => {
+      mockApi.exportIndex = vi.fn().mockResolvedValue({ first: 1, second: 2 });
+      const now = vi.fn().mockReturnValueOnce(200).mockReturnValueOnce(275);
+      persistence = new SearchIndexPersistence({
+        db: mockDb,
+        debug: mockDebug,
+        coordinator: mockCoordinator,
+        getApi: async () => mockApi,
+        measureClock: { now },
+      });
+
+      await persistence.saveIndex("vault-1");
+
+      expect(now).toHaveBeenCalledTimes(2);
+      expect(mockDebug.log).toHaveBeenCalledWith(
+        "[SearchIndexPersistence] Save finished: Persisted index for vault-1 (2 keys) in 75.00ms",
+      );
+    });
+
     it("coalesces idle saves so newer input supersedes pending persistence", async () => {
       const callbacks: Array<() => void> = [];
       const originalRequestIdleCallback = globalThis.requestIdleCallback;
