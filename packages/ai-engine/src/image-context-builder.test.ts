@@ -297,6 +297,33 @@ describe("buildEntityImageContext", () => {
     }
   });
 
+  it("reads structured GM notes and phrase titles without mistaking them for names", async () => {
+    const vault = makeVault({
+      entities: {
+        "ent-load": {
+          id: "ent-load",
+          type: "event",
+          title: "One Load, Two Receipts",
+          labels: [],
+          aliases: [],
+          connections: [],
+          content: "Two buyers arrive to collect the same load of oats.",
+          lore: "## What Happened\n- The first receipt is genuine.\n- Wagon driver was paid by Vexatra.",
+          status: "active",
+        },
+      },
+    });
+
+    const ctx = await buildEntityImageContext("ent-load", vault);
+
+    expect(ctx.groundedFallbackSubject).toContain(
+      "Two buyers arrive to collect the same load of oats",
+    );
+    expect(ctx.omittedSecretTokens).toContain("Vexatra");
+    expect(ctx.omittedSecretTokens).not.toContain("Wagon");
+    expect(ctx.omittedSecretTokens).not.toContain("Happened");
+  });
+
   it("marks empty or GM-only-content entities as hasUsableContext=false", async () => {
     const vault = makeVault({
       entities: {

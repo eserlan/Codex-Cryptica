@@ -209,10 +209,16 @@ function extractSecretTokens(
   const publicLower = publicText.toLowerCase();
   const tokens = new Set<string>();
   for (const block of secretBlocks) {
-    const plain = cleanMarkdownToPlain(block);
-    if (!plain) continue;
-    collectSecretPhrases(plain, publicLower, tokens);
-    collectSecretNames(plain, publicLower, tokens);
+    // Line by line, so a heading or list item never runs into the next one.
+    for (const line of block.split(/\r?\n/)) {
+      const plain = cleanMarkdownToPlain(line);
+      if (!plain) continue;
+      collectSecretPhrases(plain, publicLower, tokens);
+      // Headings are title case, so their lone words are not evidence of names.
+      if (!/^\s*#{1,6}\s/.test(line)) {
+        collectSecretNames(plain, publicLower, tokens);
+      }
+    }
   }
   return Array.from(tokens).slice(0, 64);
 }

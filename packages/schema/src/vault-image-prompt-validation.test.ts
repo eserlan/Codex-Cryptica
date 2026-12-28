@@ -86,6 +86,39 @@ describe("validateAuthoredVaultPrompt", () => {
     expect(named.issues).toEqual(["Prompt leaks proper name (Ashford)"]);
   });
 
+  it("accepts a prompt that opens with an ordinary word from the title", () => {
+    const prompt =
+      "Two buyers face each other across a wagon of oat sacks in a muddy inn yard, each holding out a folded paper receipt. Receipts flutter while the driver looks on, overcast light.";
+    const input = {
+      response: { prompt, anchors: ["two buyers", "paper receipt"] },
+      forbiddenNames: ["One Load, Two Receipts"],
+      forbiddenTerms: ["Two Buyers"],
+    };
+
+    expect(
+      validateAuthoredVaultPrompt({
+        ...input,
+        publicText: "Two buyers want the same load. Both receipts look real.",
+      }).issues,
+    ).toEqual([]);
+    expect(validateAuthoredVaultPrompt(input).issues).toEqual([
+      "Prompt leaks proper name (Receipts)",
+    ]);
+  });
+
+  it("drops uncovered anchors only when asked, and still needs one", () => {
+    const check = (anchors: string[]) =>
+      validateAuthoredVaultPrompt({
+        response: { prompt: VALID_MATILDA_PROMPT, anchors },
+        dropUncoveredAnchors: true,
+      });
+
+    expect(
+      check(["dark curls", "brass pocket telescope"]).normalized?.anchors,
+    ).toEqual(["dark curls"]);
+    expect(check(["brass pocket telescope"]).valid).toBe(false);
+  });
+
   it("rejects tight-crop contradictions with full-body or boots/feet", () => {
     const result = validateAuthoredVaultPrompt({
       response: {

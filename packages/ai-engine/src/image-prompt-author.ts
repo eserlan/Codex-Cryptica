@@ -262,9 +262,18 @@ async function invokeModelAttempt(
   return { rawText, parsed, usage };
 }
 
-function validateAttempt(request: ImagePromptAuthorRequest, parsed: unknown) {
+function validateAttempt(
+  request: ImagePromptAuthorRequest,
+  parsed: unknown,
+  isLastAttempt = false,
+) {
   return validateAuthoredVaultPrompt({
     response: parsed,
+    publicText: [
+      request.entityContext?.primarySubjectText,
+      request.entityContext?.linkedContextText,
+    ].join("\n"),
+    dropUncoveredAnchors: isLastAttempt,
     forbiddenNames: request.entityContext?.forbiddenNames,
     forbiddenTerms: request.entityContext?.omittedSecretTokens,
     shotSize: request.brief.camera?.shotSize,
@@ -399,7 +408,7 @@ export async function authorVaultImagePrompt(
     );
     totalUsage = mergeUsage(totalUsage, second.usage);
 
-    const secondValidation = validateAttempt(request, second.parsed);
+    const secondValidation = validateAttempt(request, second.parsed, true);
     if (secondValidation.valid && secondValidation.normalized) {
       const stature = resolveFinalStature(request, secondValidation.normalized);
       return {
@@ -419,6 +428,10 @@ export async function authorVaultImagePrompt(
       };
     }
 
+    console.warn(
+      "[image-prompt] AI prompt rejected twice:",
+      secondValidation.issues.join("; "),
+    );
     return buildDeterministicFallback({
       request,
       fallbackReason: "validation-failed",
