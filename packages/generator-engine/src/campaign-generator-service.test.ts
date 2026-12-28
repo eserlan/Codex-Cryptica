@@ -2790,9 +2790,14 @@ describe("staged adventure generation", () => {
   const item = (title: string) => ({
     title,
     text: `${title} by the tide.`,
-    involves: ["Mara Venn"],
+    involves: ["Agatha Whitcombe"],
   });
-  const CAST_NAMES = ["Iko Brand", "Mara Venn", "Ada Quill", "Tobin Reed"];
+  const CAST_NAMES = [
+    "Iko Brand",
+    "Agatha Whitcombe",
+    "Ada Quill",
+    "Tobin Reed",
+  ];
   const CAST_AGENDAS = [
     "Burn the ledger before the audit",
     "Sell the ledger to the highest bidder",
@@ -2829,7 +2834,7 @@ describe("staged adventure generation", () => {
         initialSituation: "The ledger is at the Copper Market.",
         primaryObjective: "Recover the ledger before sunset.",
         hiddenTruth:
-          "Iko Brand hired Mara Venn to fake the theft before the audit.",
+          "Iko Brand hired Agatha Whitcombe to fake the theft before the audit.",
         midpointTurn:
           "The harbour watch seals Salt Stair, forcing a race before sunset.",
         villain: "",
@@ -2853,7 +2858,10 @@ describe("staged adventure generation", () => {
           [1, 2, 3, 4, 5, 6].map((i) => [`n${i}`, `a harbour place ${i}`]),
         ),
         conclusions: Object.fromEntries(
-          [1, 2, 3].map((i) => [`k${i}`, `Mara Venn hid ledger page ${i}`]),
+          [1, 2, 3].map((i) => [
+            `k${i}`,
+            `Agatha Whitcombe hid ledger page ${i}`,
+          ]),
         ),
         factions: {
           f1: "the dock gang",
@@ -2916,8 +2924,8 @@ describe("staged adventure generation", () => {
         {
           phase: "Act I",
           trigger: "Harbour bell tolls",
-          consequence: "Mara Venn shifts the ledger to Salt Stair.",
-          involves: ["Mara Venn", "Salt Stair"],
+          consequence: "Agatha Whitcombe shifts the ledger to Salt Stair.",
+          involves: ["Agatha Whitcombe", "Salt Stair"],
         },
         {
           phase: "Act II",
@@ -2929,8 +2937,8 @@ describe("staged adventure generation", () => {
         {
           phase: "Act III",
           trigger: "Ledger changes hands",
-          consequence: "Mara Venn and Iko Brand meet on Salt Stair.",
-          involves: ["Mara Venn", "Salt Stair"],
+          consequence: "Agatha Whitcombe and Iko Brand meet on Salt Stair.",
+          involves: ["Agatha Whitcombe", "Salt Stair"],
         },
       ],
       climaxSetPieces: [
@@ -2948,12 +2956,12 @@ describe("staged adventure generation", () => {
         {
           title: "Favour",
           text: "The magistrate owes you.",
-          involves: ["Mara Venn"],
+          involves: ["Agatha Whitcombe"],
         },
       ],
       outcomes: [item("Ledger Exposed"), item("Ledger Burned")],
       hooks: [
-        { title: "Plea", text: "Mara begs.", involves: ["Mara Venn"] },
+        { title: "Plea", text: "Agatha begs.", involves: ["Agatha Whitcombe"] },
         {
           title: "Bounty",
           text: "A reward is posted.",
