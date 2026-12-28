@@ -211,7 +211,7 @@ describe("ImagePromptReviewModal status banner, controls, copy & provenance", ()
     modalUIStore.closeImagePromptReview();
   });
 
-  it("renders AI-enriched banner with context-inferred theme note", () => {
+  it("shows no banner for a fresh AI-written prompt", () => {
     modalUIStore.openImagePromptReview(
       { kind: "entity", id: "entity-1", title: "Matilda" },
       "Coach driver in patched waterproof coat",
@@ -223,11 +223,9 @@ describe("ImagePromptReviewModal status banner, controls, copy & provenance", ()
       },
     );
 
-    const { getByTestId } = render(ImagePromptReviewModal);
-    const banner = getByTestId("image-prompt-status-banner");
-    expect(banner.getAttribute("data-status-kind")).toBe("enriched");
-    expect(banner.textContent).toContain("AI-enriched prompt");
-    expect(banner.textContent).toContain("genre and setting");
+    const { queryByTestId, getByLabelText } = render(ImagePromptReviewModal);
+    expect(getByLabelText("Prompt")).toBeTruthy();
+    expect(queryByTestId("image-prompt-status-banner")).toBeNull();
   });
 
   it("renders deterministic fallback banner with readable reason", () => {
@@ -250,20 +248,19 @@ describe("ImagePromptReviewModal status banner, controls, copy & provenance", ()
     expect(banner.textContent).toContain("AI is off in settings");
   });
 
-  it("renders neutral saved prompt banner for legacy records without claiming AI enrichment", () => {
+  it("says when an earlier prompt is being reused", () => {
     modalUIStore.openImagePromptReview(
       { kind: "entity", id: "entity-1", title: "Matilda" },
       "Legacy saved prompt",
       ["watermark"],
       "3:2",
-      { isSavedPrompt: true },
+      { isSavedPrompt: true, enrichmentMode: "llm-authored" },
     );
 
     const { getByTestId } = render(ImagePromptReviewModal);
     const banner = getByTestId("image-prompt-status-banner");
     expect(banner.getAttribute("data-status-kind")).toBe("saved");
     expect(banner.textContent).toContain("Saved prompt");
-    expect(banner.textContent).not.toContain("AI-enriched");
   });
 
   it("copies edited prompt and negative terms for manual workflows", async () => {
@@ -316,7 +313,9 @@ describe("ImagePromptReviewModal status banner, controls, copy & provenance", ()
       { isSavedPrompt: true },
     );
 
-    const { getByTestId, getByText } = render(ImagePromptReviewModal);
+    const { getByTestId, getByText, queryByTestId } = render(
+      ImagePromptReviewModal,
+    );
     expect(
       getByTestId("image-prompt-status-banner").getAttribute(
         "data-status-kind",
@@ -341,11 +340,7 @@ describe("ImagePromptReviewModal status banner, controls, copy & provenance", ()
         stature: "renowned",
         styleReferenceMode: "name-free",
       });
-      expect(
-        getByTestId("image-prompt-status-banner").getAttribute(
-          "data-status-kind",
-        ),
-      ).toBe("enriched");
+      expect(queryByTestId("image-prompt-status-banner")).toBeNull();
     });
 
     await fireEvent.click(getByText("Generate").closest("button")!);
