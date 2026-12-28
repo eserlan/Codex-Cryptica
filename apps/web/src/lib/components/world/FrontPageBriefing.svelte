@@ -101,9 +101,15 @@
 {:else if showBriefingCard}
   <section
     data-testid="briefing-content-section"
-    class="flex flex-col overflow-hidden rounded-3xl border border-theme-border bg-theme-surface/80"
+    class="flex flex-col overflow-hidden rounded-3xl border border-theme-border bg-theme-surface/80 max-md:panel-flat"
   >
-    <div class="relative overflow-hidden bg-theme-bg/80">
+    <div
+      class={[
+        "relative overflow-hidden md:bg-theme-bg/80",
+        isEditingBriefing &&
+          "max-md:rounded-2xl max-md:border max-md:border-theme-border max-md:bg-theme-bg/80",
+      ]}
+    >
       {#if isEditingBriefing}
         <textarea
           bind:this={briefingTextarea}
@@ -113,12 +119,12 @@
           class="min-h-[12rem] w-full resize-none border-0 bg-transparent px-5 py-5 pb-16 text-sm leading-relaxed text-theme-text placeholder:text-theme-muted/60 focus:outline-none sm:px-6 sm:py-6 sm:text-base overflow-hidden"
           placeholder="Write a short world briefing…"></textarea>
       {:else}
-        <div class="relative w-full px-5 py-5 sm:px-6 sm:py-6">
+        <div class="relative w-full md:px-6 md:py-6">
           <div
             data-testid="briefing-preview"
             role="region"
             aria-label="World briefing preview"
-            class={`relative flex-1 overflow-hidden prose prose-invert max-w-none prose-p:my-0 prose-p:leading-relaxed prose-ul:my-4 prose-ul:list-disc prose-ul:pl-5 prose-li:my-1 prose-li:marker:text-theme-primary prose-strong:text-theme-primary prose-a:text-theme-primary transition-[max-height] duration-300 ease-out ${previewMaxHeightClass}`}
+            class={`relative flex-1 overflow-hidden prose prose-invert max-w-none prose-p:my-0 prose-p:leading-relaxed prose-ul:my-4 prose-ul:list-disc prose-ul:pl-5 prose-li:my-1 prose-li:marker:text-theme-primary prose-strong:text-theme-primary prose-a:text-theme-primary transition-[max-height] duration-300 ease-out ${previewMaxHeightClass} ${showGradientFade ? "max-md:[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)] max-md:pb-6" : ""}`}
             onmouseenter={beginBriefingPreviewHover}
             onmouseleave={endBriefingPreviewHover}
             onfocusin={beginBriefingPreviewHover}
@@ -127,13 +133,13 @@
             <ArticleRenderer content={draftDescription} />
             {#if showGradientFade}
               <div
-                class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-theme-bg/95"
+                class="pointer-events-none max-md:hidden absolute inset-x-0 bottom-0 h-20 bg-gradient-to-b from-transparent to-theme-bg/95"
               ></div>
             {/if}
           </div>
           {#if !isReadOnly}
             <div
-              class="absolute right-3 top-3 z-20 flex flex-wrap justify-end gap-1"
+              class="flex flex-wrap gap-2 max-md:mt-2 md:absolute md:right-3 md:top-3 md:z-20 md:justify-end md:gap-1"
             >
               <button
                 type="button"
@@ -167,7 +173,7 @@
 
     {#if showEditFooter}
       <div
-        class="flex flex-wrap gap-2 border-t border-theme-border/60 px-5 py-4 sm:px-6"
+        class="flex flex-wrap gap-2 py-4 md:border-t md:border-theme-border/60 md:px-6"
       >
         <button
           type="button"
