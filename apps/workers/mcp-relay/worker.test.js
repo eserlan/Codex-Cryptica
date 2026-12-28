@@ -1,6 +1,7 @@
 import { apiHandler } from "./mcp.js";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 // Test only: proves the app's half and this Worker agree on the messages.
 // fallow-ignore-next-line boundary-violation
@@ -10,7 +11,7 @@ import { unstable_dev } from "wrangler";
 
 const { answerInBackground, ChatBridgeConnection } = engine;
 // The Worker accepts plain HTTP on this one loopback origin only.
-const base = "http://127.0.0.1:8791";
+let base;
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const password = randomBytes(32).toString("hex");
 const file = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -35,12 +36,32 @@ const pushKey = JSON.stringify(
   }),
 );
 
+async function availablePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  await new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+  if (!address || typeof address === "string") {
+    throw new Error(
+      "Could not find an available loopback port for the worker test",
+    );
+  }
+  return address.port;
+}
+
 beforeAll(async () => {
+  const port = await availablePort();
+  base = `http://127.0.0.1:${port}`;
   worker = await unstable_dev(file("index.js"), {
     config: file("wrangler.toml"),
     env: "staging",
     ip: "127.0.0.1",
-    port: 8791,
+    port,
     local: true,
     persist: false,
     logLevel: "error",
@@ -70,6 +91,14 @@ const post = (path, body, headers = {}) =>
   fetch(base + path, { method: "POST", body, headers, redirect: "manual" });
 const submit = (path, fields, origin = base) =>
   post(path, new URLSearchParams(fields), { origin });
+const responseJson = async (response) => {
+  if (!response.ok) {
+    throw new Error(
+      `${response.url} returned ${response.status}: ${await response.text()}`,
+    );
+  }
+  return response.json();
+};
 const register = (redirect, name = "Test") =>
   post(
     "/register",
@@ -81,9 +110,9 @@ const register = (redirect, name = "Test") =>
     { "content-type": "application/json" },
   );
 const newClient = async (name) =>
-  (await (await register(callback, name)).json()).client_id;
+  (await responseJson(await register(callback, name))).client_id;
 const openPair = async () =>
-  (await submit("/pair", { secret: password }, app)).json();
+  responseJson(await submit("/pair", { secret: password }, app));
 
 function authorizePath(overrides = {}) {
   const verifier = randomBytes(32).toString("base64url");
@@ -119,7 +148,7 @@ async function signIn(
       resource: base + "/mcp",
     }),
   );
-  const { access_token, refresh_token } = await response.json();
+  const { access_token, refresh_token } = await responseJson(response);
   refreshTokens.set(access_token, refresh_token);
   return access_token;
 }

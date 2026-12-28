@@ -19,6 +19,14 @@ const ACCESS_TOKEN_S = 900;
 const GRANT_S = IDLE_MS / 1000 + ACCESS_TOKEN_S;
 
 const deny = () => new Response("Access denied", { status: 403 });
+const isLocalHttpOrigin = (origin) => {
+  try {
+    const url = new URL(origin);
+    return url.protocol === "http:" && url.hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+};
 // One shared count per path: the pilot has a single operator, and a count per
 // address would not stop many addresses filling the client store.
 const LIMITED = new Set(["/register", "/authorize", "/fixture", "/pair"]);
@@ -250,7 +258,7 @@ export default {
         env.CALLBACK,
       ) ||
       new URL(r.url).origin !== origin ||
-      (!origin.startsWith("https://") && origin !== "http://127.0.0.1:8791")
+      (!origin.startsWith("https://") && !isLocalHttpOrigin(origin))
     )
       return deny();
     if (
