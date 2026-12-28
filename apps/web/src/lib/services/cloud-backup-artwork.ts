@@ -1,7 +1,7 @@
 import {
   ArtworkAssociationSchema,
   artworkDataUnchanged,
-  isPrivateArtworkSnapshotPath,
+  isPrivateImagePath,
   readAdventureArtworkState,
 } from "schema";
 
@@ -25,15 +25,14 @@ function hasPrivateAttachment(
     Array.isArray(images) &&
     images.some(
       (img) =>
-        isPrivateArtworkSnapshotPath(img?.image) ||
-        isPrivateArtworkSnapshotPath(img?.thumbnail),
+        isPrivateImagePath(img?.image) || isPrivateImagePath(img?.thumbnail),
     )
   );
 }
 
 export function omitArtworkForBackup<T extends OwnerEntity>(entity: T): T {
-  const hasPrivateImage = isPrivateArtworkSnapshotPath(entity.image);
-  const hasPrivateThumb = isPrivateArtworkSnapshotPath(entity.thumbnail);
+  const hasPrivateImage = isPrivateImagePath(entity.image);
+  const hasPrivateThumb = isPrivateImagePath(entity.thumbnail);
   const hasPrivateImages = hasPrivateAttachment(entity.images);
   if (
     !Object.hasOwn(entity, "adventureArtwork") &&
@@ -49,8 +48,7 @@ export function omitArtworkForBackup<T extends OwnerEntity>(entity: T): T {
   if (hasPrivateImages && Array.isArray(copy.images)) {
     const safeImages = copy.images.filter(
       (img) =>
-        !isPrivateArtworkSnapshotPath(img?.image) &&
-        !isPrivateArtworkSnapshotPath(img?.thumbnail),
+        !isPrivateImagePath(img?.image) && !isPrivateImagePath(img?.thumbnail),
     );
     if (safeImages.length > 0) {
       copy.images = safeImages;
@@ -67,7 +65,7 @@ export function omitPrivateMapArtwork(map: unknown): unknown {
   const original = map as Record<string, unknown>;
   if (
     typeof original.assetPath === "string" &&
-    isPrivateArtworkSnapshotPath(original.assetPath)
+    isPrivateImagePath(original.assetPath)
   )
     throw new Error(
       "Map references private adventure artwork; backup needs attention",
@@ -77,7 +75,7 @@ export function omitPrivateMapArtwork(map: unknown): unknown {
     const value = fog as Record<string, unknown>;
     if (
       typeof value.maskPath === "string" &&
-      isPrivateArtworkSnapshotPath(value.maskPath)
+      isPrivateImagePath(value.maskPath)
     ) {
       throw new Error(
         "Map mask references private adventure artwork; backup needs attention",

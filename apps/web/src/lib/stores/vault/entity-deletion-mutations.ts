@@ -11,6 +11,7 @@ import {
 } from "./bulk-results";
 import { finishBulkMutation } from "./entity-mutation-effects";
 import type { EntityMutationContext } from "./entity-mutation-context";
+import type { LocalEntity } from "./types";
 import type { PerformanceRecorder } from "@codex/performance-observability";
 
 interface FileDeletionResult {
@@ -140,22 +141,21 @@ export class EntityDeletionMutations {
     }
     const { vaultHandle, vaultId } = capturedVault;
     const validIds = requestedIds.filter((id) => this.context.entities[id]);
+    const deletedEntitiesById = new Map(
+      validIds.map((id) => [id, this.context.entities[id]]),
+    );
     const deletedPaths = new Map(
       validIds.map((id) => [
         id,
         this.context.entities[id]._path || [`${id}.md`],
       ]),
     );
-    const survivingMediaPaths = vaultEntities.collectSurvivingMediaPaths(
-      this.context.entities,
-      new Set(validIds),
-    );
     const items: BulkMutationItemResult[] = requestedIds
       .filter((id) => !this.context.entities[id])
       .map((id) => ({ id, status: "skipped" }));
+    // Phase 1: delete entity `.md` files first so failed deletes remain survivors.
     const tasks = validIds.map(
-      (id) => () =>
-        this.deleteEntityFiles(id, vaultHandle, vaultId, survivingMediaPaths),
+      (id) => () => this.deleteEntityDocument(id, vaultHandle, vaultId),
     );
     const deletedResults = await runWithConcurrency(tasks, 4);
     if (vaultId !== this.context.deps.activeVaultId()) {
@@ -192,6 +192,12 @@ export class EntityDeletionMutations {
           items.map((item) => ({ ...item, status: "cancelled" })),
         );
       }
+      // Phase 2: clean up media unreferenced by surviving (including failed) entities.
+      await this.cleanupDeletedMedia(
+        vaultHandle,
+        deletedIds,
+        deletedEntitiesById,
+      );
       await this.publishBulkDeletion(deletedIds, vaultId, deletedPaths);
     }
     return finishBulkMutation(span, summarizeBulkMutation(requestedIds, items));
@@ -213,27 +219,41 @@ export class EntityDeletionMutations {
     return summarizeBulkMutation(ids, items);
   }
 
-  private async deleteEntityFiles(
+  private async deleteEntityDocument(
     id: string,
     vaultHandle: FileSystemDirectoryHandle,
     vaultId: string,
-    survivingMediaPaths: ReadonlySet<string>,
   ): Promise<FileDeletionResult> {
     const entity = this.context.entities[id];
     if (!entity || this.context.deps.activeVaultId() !== vaultId)
       return { id, ok: false, cancelled: true };
     try {
       await this.context.deps.repository.enqueueSave(id, () =>
-        vaultEntities.deleteEntityFiles(
-          vaultHandle,
-          entity,
-          survivingMediaPaths,
-        ),
+        vaultEntities.deleteEntityDocument(vaultHandle, entity),
       );
       return { id, ok: true, cancelled: false };
     } catch (error) {
       return { id, ok: false, cancelled: false, error };
     }
+  }
+
+  private async cleanupDeletedMedia(
+    vaultHandle: FileSystemDirectoryHandle,
+    deletedIds: string[],
+    deletedEntitiesById: ReadonlyMap<string, LocalEntity>,
+  ): Promise<void> {
+    const deletedEntities = deletedIds
+      .map((id) => deletedEntitiesById.get(id))
+      .filter((entity): entity is LocalEntity => Boolean(entity));
+    const survivingMediaPaths = vaultEntities.collectSurvivingMediaPaths(
+      this.context.entities,
+      new Set(deletedIds),
+    );
+    await vaultEntities.deleteUnreferencedEntityMedia(
+      vaultHandle,
+      deletedEntities,
+      survivingMediaPaths,
+    );
   }
 
   private fileDeletionItem(result: FileDeletionResult): BulkMutationItemResult {

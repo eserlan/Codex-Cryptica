@@ -392,11 +392,29 @@ export function projectSafeEntityImageMetadata(
 
 const DERIVED_THUMB_SOURCE_EXT_RE = /\.(webp|png|jpg|jpeg)$/i;
 const THUMB_SUFFIX_RE = /_thumb\.(?:webp|png|jpg|jpeg)$/i;
+const IMAGE_URI_SCHEME_RE = /^(?:https?:|data:|blob:|file:)/i;
 
-function normalizeImagePathKey(rawPath: unknown): string | undefined {
+/**
+ * Normalizes a vault-relative image path for consistent cross-layer comparison
+ * (hidden-path checks, legacy aliases, P2P allowlists, backup, and publishing).
+ */
+export function normalizeImagePathKey(rawPath: unknown): string | undefined {
   if (typeof rawPath !== "string") return undefined;
-  const trimmed = rawPath.trim().replace(/^(?:\.\/)+/, "");
-  return trimmed.length > 0 ? trimmed : undefined;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return undefined;
+  if (IMAGE_URI_SCHEME_RE.test(trimmed)) return trimmed;
+  const normalized = trimmed
+    .replace(/\\/g, "/")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\/(?:\.\/)+/g, "/");
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+/** Checks whether a path (after canonical normalization) points at a private artwork snapshot. */
+export function isPrivateImagePath(rawPath: unknown): boolean {
+  const key = normalizeImagePathKey(rawPath);
+  return key !== undefined && isPrivateArtworkSnapshotPath(key);
 }
 
 function deriveThumbPathKey(pathKey: string): string | undefined {
@@ -469,7 +487,7 @@ export function collectHiddenEntityImagePaths(
     if (isHiddenImage) {
       addHiddenCandidatePath(hidden, visible, img.image, true);
       addHiddenCandidatePath(hidden, visible, img.thumbnail, false);
-    } else if (isPrivateArtworkSnapshotPath(img.thumbnail)) {
+    } else if (isPrivateImagePath(img.thumbnail)) {
       addHiddenCandidatePath(hidden, visible, img.thumbnail, false);
     }
   }
@@ -496,10 +514,10 @@ export function sanitizePlayerSafeEntityImages(
   const safe: EntityImageAttachment[] = [];
   for (const img of images) {
     if (!img || img.visibility === "hidden") continue;
-    if (isPrivateArtworkSnapshotPath(img.image)) continue;
+    if (isPrivateImagePath(img.image)) continue;
 
     const copy: EntityImageAttachment = { ...img };
-    if (isPrivateArtworkSnapshotPath(copy.thumbnail)) {
+    if (isPrivateImagePath(copy.thumbnail)) {
       delete copy.thumbnail;
     }
     if (copy.provenance) {

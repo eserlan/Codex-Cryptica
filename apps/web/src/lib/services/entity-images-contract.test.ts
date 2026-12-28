@@ -194,4 +194,61 @@ describe("entity multi-image cross-layer contract (#6598)", () => {
     const restoredBundle = restored.value.bundle as { entities: Entity[] };
     expect(restoredBundle.entities).toEqual([unconsentedEntity]);
   });
+
+  it("strips leading-slash legacy aliases of hidden attachments across projection, GuestExporter, and P2P allowlist", () => {
+    const aliasedTavern: Entity = EntitySchema.parse({
+      id: "aliased-copper",
+      type: "place",
+      title: "Aliased Copper",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Public tavern.",
+      image: "/images/tavern_cellar.webp",
+      thumbnail: "/images/tavern_cellar_thumb.webp",
+      images: [
+        {
+          id: "img_cellar",
+          image: "images/tavern_cellar.webp",
+          role: "floorplan",
+          visibility: "hidden",
+          createdAt: 1700000001000,
+          updatedAt: 1700000001000,
+        },
+        {
+          id: "img_exterior",
+          image: "images/tavern_exterior.webp",
+          role: "exterior",
+          visibility: "visible",
+          createdAt: 1700000002000,
+          updatedAt: 1700000002000,
+        },
+      ],
+    });
+
+    const known = new Set([aliasedTavern.id]);
+    const sanitized = sanitizePlayerSafeEntity(aliasedTavern, known, known);
+    expect(sanitized.image).toBe("images/tavern_exterior.webp");
+    expect(sanitized.thumbnail).toBeUndefined();
+    expect(JSON.stringify(sanitized)).not.toContain("tavern_cellar");
+
+    const guestBundle = GuestExporter.export({
+      entities: [aliasedTavern],
+      defaultVisibility: "visible",
+      publishId: "pub-alias",
+      vaultTitle: "Harbor",
+      publisherVersion: "1.0.0",
+    });
+    expect(JSON.stringify(guestBundle)).not.toContain("tavern_cellar");
+
+    const allowlist = buildGuestFileAllowlist({
+      vault: {
+        defaultVisibility: "visible",
+        entities: { [aliasedTavern.id]: aliasedTavern },
+      },
+    });
+    expect(allowlist.has("images/tavern_cellar.webp")).toBe(false);
+    expect(allowlist.has("images/tavern_cellar_thumb.webp")).toBe(false);
+    expect(allowlist.has("images/tavern_exterior.webp")).toBe(true);
+  });
 });

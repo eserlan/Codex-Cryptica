@@ -6,8 +6,12 @@ import {
   MAX_ENTITY_IMAGES,
   LEGACY_PRIMARY_IMAGE_ID,
   computeImageRevision,
+  collectHiddenEntityImagePaths,
   defaultRoleForEntityType,
+  isHiddenEntityImagePath,
+  isPrivateImagePath,
   normalizeEntityImagesForWrite,
+  normalizeImagePathKey,
   projectPlayerSafeImageProvenance,
   projectSafeEntityImageMetadata,
   provenanceFromArtDirection,
@@ -340,5 +344,46 @@ describe("computeImageRevision", () => {
     expect(rev1).toMatch(/^[a-f0-9]{64}$/);
     expect(rev1).toBe(rev2);
     expect(rev1).not.toBe(rev3);
+  });
+});
+
+describe("normalizeImagePathKey & hidden path aliasing", () => {
+  it("normalizes whitespace, leading ./ or /, backslashes, and repeated separators while keeping URI schemes intact", () => {
+    expect(normalizeImagePathKey("  /images/secret.webp  ")).toBe(
+      "images/secret.webp",
+    );
+    expect(normalizeImagePathKey(".//.//images//./secret.webp")).toBe(
+      "images/secret.webp",
+    );
+    expect(normalizeImagePathKey(".\\images\\secret.webp")).toBe(
+      "images/secret.webp",
+    );
+    expect(normalizeImagePathKey("https://example.com/a.webp")).toBe(
+      "https://example.com/a.webp",
+    );
+    expect(normalizeImagePathKey("   /./   ")).toBeUndefined();
+    expect(isPrivateImagePath(" /images//artwork_snap.webp ")).toBe(true);
+    expect(isPrivateImagePath("images\\artwork_snap.webp")).toBe(true);
+    expect(isPrivateImagePath("images/public.webp")).toBe(false);
+  });
+
+  it("matches leading-slash and backslash aliases against hidden attachments in both directions", () => {
+    const hidden = collectHiddenEntityImagePaths([
+      { image: "images/secret.webp", visibility: "hidden" },
+      { image: "/images/alt_secret.webp", visibility: "hidden" },
+    ]);
+    expect(isHiddenEntityImagePath("/images/secret.webp", hidden)).toBe(true);
+    expect(isHiddenEntityImagePath(" ./images\\secret.webp ", hidden)).toBe(
+      true,
+    );
+    expect(isHiddenEntityImagePath("/images/secret_thumb.webp", hidden)).toBe(
+      true,
+    );
+    expect(isHiddenEntityImagePath("images/alt_secret.webp", hidden)).toBe(
+      true,
+    );
+    expect(
+      isHiddenEntityImagePath("images/alt_secret_thumb.webp", hidden),
+    ).toBe(true);
   });
 });

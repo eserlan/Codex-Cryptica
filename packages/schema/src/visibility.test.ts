@@ -540,4 +540,52 @@ describe("sanitizePlayerSafeEntity multi-image filtering (#6598)", () => {
     expect(hiddenThumbOnly.image).toBe("images/pub.webp");
     expect(hiddenThumbOnly.thumbnail).toBeUndefined();
   });
+
+  it("strips leading-slash and backslash legacy aliases of hidden attachments", () => {
+    const aliased: Entity = {
+      id: "tavern",
+      type: "place",
+      title: "Tavern",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Public",
+      status: "active",
+      image: "/images/cellar.webp",
+      thumbnail: "/images/cellar_thumb.webp",
+      images: [
+        {
+          id: "img_gm",
+          image: "images/cellar.webp",
+          role: "floorplan",
+          visibility: "hidden",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    };
+
+    const clearedLeadingSlash = sanitizePlayerSafeEntity(
+      aliased,
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect(clearedLeadingSlash.image).toBeUndefined();
+    expect(clearedLeadingSlash.thumbnail).toBeUndefined();
+    expect(JSON.stringify(clearedLeadingSlash)).not.toContain("cellar");
+
+    const clearedReverse = sanitizePlayerSafeEntity(
+      {
+        ...aliased,
+        image: "images/cellar.webp",
+        thumbnail: " ./images\\cellar_thumb.webp ",
+        images: [{ ...aliased.images![0], image: "/images/cellar.webp" }],
+      },
+      new Set(["tavern"]),
+      new Set(["tavern"]),
+    );
+    expect(clearedReverse.image).toBeUndefined();
+    expect(clearedReverse.thumbnail).toBeUndefined();
+    expect(JSON.stringify(clearedReverse)).not.toContain("cellar");
+  });
 });

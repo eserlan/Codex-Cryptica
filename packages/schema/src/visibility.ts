@@ -1,8 +1,8 @@
-import { isPrivateArtworkSnapshotPath } from "./adventure-artwork";
 import type { Entity } from "./entity";
 import {
   collectHiddenEntityImagePaths,
   isHiddenEntityImagePath,
+  isPrivateImagePath,
   sanitizePlayerSafeEntityImages,
   type EntityImageAttachment,
 } from "./entity-image";
@@ -571,7 +571,7 @@ function sanitizeLegacyEntityMedia(
   hiddenImagePaths: ReadonlySet<string>,
 ): void {
   const legacyImageHidden =
-    isPrivateArtworkSnapshotPath(sanitized.image) ||
+    isPrivateImagePath(sanitized.image) ||
     isHiddenEntityImagePath(sanitized.image, hiddenImagePaths);
   if (legacyImageHidden) {
     const fallbackPrimary = safeImages?.[0];
@@ -595,7 +595,7 @@ function sanitizeLegacyEntityMedia(
   }
 
   if (
-    isPrivateArtworkSnapshotPath(sanitized.thumbnail) ||
+    isPrivateImagePath(sanitized.thumbnail) ||
     isHiddenEntityImagePath(sanitized.thumbnail, hiddenImagePaths)
   ) {
     delete sanitized.thumbnail;
@@ -681,6 +681,6 @@ export function isImageVisibleToPlayers(
   return (
     isPlayerSafeEntity(entity, defaultVisibility) &&
     attachment.visibility !== "hidden" &&
-    !isPrivateArtworkSnapshotPath(attachment.image)
+    !isPrivateImagePath(attachment.image)
   );
 }

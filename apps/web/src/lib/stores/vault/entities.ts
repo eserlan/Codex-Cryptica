@@ -1,4 +1,4 @@
-import type { Entity, Connection } from "schema";
+import { normalizeImagePathKey, type Entity, type Connection } from "schema";
 import { sanitizeId } from "../../utils/markdown";
 import type { LocalEntity, BatchCreateInput } from "./types";
 import { deleteOpfsEntry } from "../../utils/opfs";
@@ -197,7 +197,8 @@ function collectEntityMediaPaths(
       value.length > 0 &&
       !/^(?:https?:|data:|blob:)/i.test(value.trim())
     ) {
-      paths.add(value);
+      const normalized = normalizeImagePathKey(value);
+      if (normalized) paths.add(normalized);
     }
   };
   add(entity.image);
@@ -235,6 +236,40 @@ function isReadonlySet(value: unknown): value is ReadonlySet<string> {
   return value instanceof Set;
 }
 
+export async function deleteEntityDocument(
+  vaultDir: FileSystemDirectoryHandle,
+  entity: LocalEntity,
+): Promise<void> {
+  const path = entity._path || [`${entity.id}.md`];
+  await deleteOpfsEntry(vaultDir, path, vaultDir.name);
+}
+
+/**
+ * Deletes deduplicated vault-relative media files referenced by `entities`
+ * that are absent from `survivingMediaPaths`.
+ */
+export async function deleteUnreferencedEntityMedia(
+  vaultDir: FileSystemDirectoryHandle,
+  entities: readonly LocalEntity[],
+  survivingMediaPaths: ReadonlySet<string>,
+): Promise<void> {
+  const candidatePaths = new Set<string>();
+  for (const entity of entities) {
+    for (const mediaPath of collectEntityMediaPaths(entity)) {
+      if (!survivingMediaPaths.has(mediaPath)) {
+        candidatePaths.add(mediaPath);
+      }
+    }
+  }
+  for (const mediaPath of candidatePaths) {
+    try {
+      await deleteOpfsEntry(vaultDir, mediaPath.split("/"), vaultDir.name);
+    } catch (e) {
+      console.warn("Failed to delete entity media file", e);
+    }
+  }
+}
+
 export async function deleteEntityFiles(
   vaultDir: FileSystemDirectoryHandle,
   entity: LocalEntity,
@@ -243,8 +278,7 @@ export async function deleteEntityFiles(
     | Record<string, LocalEntity>
     | readonly LocalEntity[],
 ): Promise<void> {
-  const path = entity._path || [`${entity.id}.md`];
-  await deleteOpfsEntry(vaultDir, path, vaultDir.name);
+  await deleteEntityDocument(vaultDir, entity);
 
   const sharedPaths = isReadonlySet(sharedMediaPathsOrEntities)
     ? sharedMediaPathsOrEntities
@@ -255,14 +289,7 @@ export async function deleteEntityFiles(
         )
       : new Set<string>();
 
-  for (const mediaPath of collectEntityMediaPaths(entity)) {
-    if (sharedPaths.has(mediaPath)) continue;
-    try {
-      await deleteOpfsEntry(vaultDir, mediaPath.split("/"), vaultDir.name);
-    } catch (e) {
-      console.warn("Failed to delete entity media file", e);
-    }
-  }
+  await deleteUnreferencedEntityMedia(vaultDir, [entity], sharedPaths);
 }
 
 export function applyBatchDelete(

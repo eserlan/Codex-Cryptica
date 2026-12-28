@@ -3,6 +3,8 @@ import {
   isHiddenEntityImagePath,
   isPlayerSafeEntity,
   isPrivateArtworkSnapshotPath,
+  isPrivateImagePath,
+  normalizeImagePathKey,
 } from "schema";
 
 export interface FileAccessPolicyEntity {
@@ -123,7 +125,8 @@ function normalizeAllowlistedAssetPath(rawPath: unknown): string | null {
   if (hasForbiddenCharactersOrScheme(trimmed)) return null;
 
   const withoutLeadingPrefix = trimmed.replace(/^(?:\.\/|\/)+/, "");
-  return validateAndJoinSegments(withoutLeadingPrefix);
+  const validated = validateAndJoinSegments(withoutLeadingPrefix);
+  return validated ? (normalizeImagePathKey(validated) ?? null) : null;
 }
 
 function addAllowlistedAsset(allowlist: Set<string>, rawPath: unknown): void {
@@ -156,10 +159,10 @@ function collectEntityImageAttachments(
   if (!Array.isArray(images)) return;
   for (const attachment of images) {
     if (!attachment || attachment.visibility === "hidden") continue;
-    if (isPrivateArtworkSnapshotPath(attachment.image)) continue;
+    if (isPrivateImagePath(attachment.image)) continue;
     addAllowlistedAsset(allowlist, attachment.image);
     addDerivedEntityThumbnail(allowlist, attachment.image);
-    if (!isPrivateArtworkSnapshotPath(attachment.thumbnail)) {
+    if (!isPrivateImagePath(attachment.thumbnail)) {
       addAllowlistedAsset(allowlist, attachment.thumbnail);
     }
   }
