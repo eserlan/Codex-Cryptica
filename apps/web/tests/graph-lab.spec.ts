@@ -17,6 +17,12 @@ async function openLab(page: Page) {
     document.body.append(link);
     link.click();
   });
+  const experiment = page.getByRole("button", { name: "Experiment" });
+  await expect(experiment).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByLabel("Drawing")).toBeHidden();
+  await expect(page.getByTestId("graph-lab-summary")).toHaveCount(0);
+  await experiment.click();
+  await expect(page.getByLabel("Drawing")).toBeVisible();
   await expect(page.getByTestId("graph-lab-summary")).toHaveText(
     "7 entities, 7 connections",
     { timeout: 30_000 },
@@ -46,6 +52,8 @@ test.describe("Graph lab", () => {
     test.setTimeout(60_000);
     await openLab(page);
     await page.getByRole("button", { name: "Pause layout" }).click();
+    await page.getByRole("button", { name: "Experiment" }).click();
+    await expect(page.getByTestId("graph-lab-summary")).toHaveCount(0);
     const node = await findNode(page);
 
     await page.mouse.click(node.x, node.y, { button: "right" });
