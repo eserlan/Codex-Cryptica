@@ -1,4 +1,4 @@
-import { AssetManager } from "@codex/vault-engine";
+import { AssetManager, type SaveImageOptions } from "@codex/vault-engine";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -71,13 +71,23 @@ export class AssetStore {
     blob: Blob | File,
     entityId: string,
     originalName?: string,
+    options?: SaveImageOptions,
   ) {
-    return this.deps.assetManager.saveImageToVault(
-      await this.deps.getActiveVaultHandle(),
-      blob,
-      entityId,
-      originalName,
-    );
+    const handle = await this.deps.getActiveVaultHandle();
+    return options !== undefined
+      ? this.deps.assetManager.saveImageToVault(
+          handle,
+          blob,
+          entityId,
+          originalName,
+          options,
+        )
+      : this.deps.assetManager.saveImageToVault(
+          handle,
+          blob,
+          entityId,
+          originalName,
+        );
   }
 
   async ensureAssetPersisted(

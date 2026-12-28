@@ -8,6 +8,7 @@ import {
   TraitSelectionsSchema,
 } from "./trait-package";
 import { IMAGE_FOCUS_VALUES } from "./image-focus";
+import { EntityImageAttachmentSchema, MAX_ENTITY_IMAGES } from "./entity-image";
 
 export const DEFAULT_ICON = "lucide:circle";
 
@@ -262,6 +263,11 @@ export const EntitySchema = z.object({
    * before Art Direction v2; those need no migration.
    */
   imageArtDirection: ImageArtDirectionRecordSchema.optional(),
+  /** Ordered native multi-image attachments with per-image roles, visibility, and provenance. */
+  images: z
+    .array(EntityImageAttachmentSchema)
+    .max(MAX_ENTITY_IMAGES)
+    .optional(),
   date: TemporalMetadataSchema.optional(),
   start_date: TemporalMetadataSchema.optional(),
   end_date: TemporalMetadataSchema.optional(),

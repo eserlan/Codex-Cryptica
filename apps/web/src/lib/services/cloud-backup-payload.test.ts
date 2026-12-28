@@ -118,6 +118,37 @@ describe("collectAssetPaths", () => {
     );
     expect(paths).toEqual(["maps/fens.jpg"]);
   });
+
+  it("collects local image and thumbnail paths from entity.images attachments (#6598)", () => {
+    const paths = collectAssetPaths([
+      {
+        id: "tavern",
+        image: "images/exterior.webp",
+        images: [
+          {
+            id: "img_ext",
+            image: "images/exterior.webp",
+            thumbnail: "images/exterior_thumb.webp",
+          },
+          {
+            id: "img_cellar",
+            image: "images/cellar.webp",
+            thumbnail: "images/cellar_thumb.webp",
+          },
+          {
+            id: "img_remote",
+            image: "https://example.test/remote.webp",
+          },
+        ],
+      } as never,
+    ]);
+    expect(paths.sort()).toEqual([
+      "images/cellar.webp",
+      "images/cellar_thumb.webp",
+      "images/exterior.webp",
+      "images/exterior_thumb.webp",
+    ]);
+  });
 });
 
 describe("buildCloudBackupPayload", () => {

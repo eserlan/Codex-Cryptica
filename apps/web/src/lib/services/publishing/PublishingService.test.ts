@@ -136,6 +136,111 @@ describe("PublishingService", () => {
     expect(JSON.stringify(publication)).not.toContain("artwork_secret");
   });
 
+  it("includes visible entity.images assets and excludes hidden ones during guest publishing (#6598)", async () => {
+    deps.vault.allEntities = [
+      {
+        id: "tavern",
+        type: "place",
+        title: "Crooked Copper",
+        status: "active",
+        images: [
+          {
+            id: "img_vis",
+            image: "images/exterior.webp",
+            thumbnail: "images/exterior_thumb.webp",
+            role: "exterior",
+            visibility: "visible",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          {
+            id: "img_hid",
+            image: "images/cellar.webp",
+            role: "floorplan",
+            visibility: "hidden",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      },
+    ] as never;
+    deps.mapRegistry.allMaps = [];
+    const service = new PublishingService(deps);
+    const preview = await service.getPublishPreview("vault-1");
+    expect(preview.included.assetCount).toBe(2);
+  });
+
+  it("excludes leading-slash legacy aliases of hidden attachments and private snapshots during guest publishing (#6598)", async () => {
+    deps.vault.allEntities = [
+      {
+        id: "tavern",
+        type: "place",
+        title: "Crooked Copper",
+        status: "active",
+        image: "/images/cellar.webp",
+        thumbnail: "/images/cellar_thumb.webp",
+        images: [
+          {
+            id: "img_hid",
+            image: "images/cellar.webp",
+            role: "floorplan",
+            visibility: "hidden",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          {
+            id: "img_priv",
+            image: " /images//artwork_snap.webp ",
+            role: "handout",
+            visibility: "visible",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          {
+            id: "img_vis",
+            image: "/images/exterior.webp",
+            role: "exterior",
+            visibility: "visible",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+      },
+    ] as never;
+    deps.mapRegistry.allMaps = [];
+    const mockBlob = new Blob(["image data"], { type: "image/webp" });
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.startsWith("blob:")) {
+        return { ok: true, blob: async () => mockBlob };
+      }
+      if (url.includes("/api/publish-vault")) {
+        return {
+          ok: true,
+          json: async () => ({
+            publishId: "snapshot-alias",
+            writeToken: "token-alias",
+            publishedAt: "2026-06-22T22:00:00Z",
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ success: true }) };
+    });
+
+    const service = new PublishingService(deps);
+    const preview = await service.getPublishPreview("vault-1");
+    expect(preview.included.assetCount).toBe(1);
+    await service.publish("vault-1");
+    expect(deps.vault.resolveImageUrl).toHaveBeenCalledTimes(1);
+    expect(deps.vault.resolveImageUrl).toHaveBeenCalledWith(
+      "images/exterior.webp",
+    );
+    const publication = mockFetch.mock.calls.find(([url]: [string]) =>
+      url.includes("/api/publish-vault"),
+    );
+    expect(JSON.stringify(publication)).not.toContain("cellar");
+    expect(JSON.stringify(publication)).not.toContain("artwork_snap");
+  });
+
   it("should publish a new campaign snapshot successfully", async () => {
     const mockBlob = new Blob(["image data"], { type: "image/webp" });
     mockFetch.mockImplementation(async (url: string) => {

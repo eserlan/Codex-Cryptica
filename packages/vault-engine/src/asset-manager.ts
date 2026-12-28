@@ -5,11 +5,15 @@ export type {
   IAssetIOAdapter,
   IImageProcessor,
   ImageProbe,
+  SavedVaultImageResult,
+  SaveImageOptions,
 } from "./asset-types";
 import type {
   IAssetIOAdapter,
   IImageProcessor,
   ImageProbe,
+  SavedVaultImageResult,
+  SaveImageOptions,
 } from "./asset-types";
 import { AssetStorage } from "./asset-storage";
 import { ExternalImageFiles } from "./external-image-files";
@@ -82,13 +86,22 @@ export class AssetManager {
     blob: Blob,
     entityId: string,
     originalName?: string,
-  ): Promise<{ image: string; thumbnail: string }> {
-    return this.storage.saveImageToVault(
-      vaultHandle,
-      blob,
-      entityId,
-      originalName,
-    );
+    options?: SaveImageOptions,
+  ): Promise<SavedVaultImageResult> {
+    return options !== undefined
+      ? this.storage.saveImageToVault(
+          vaultHandle,
+          blob,
+          entityId,
+          originalName,
+          options,
+        )
+      : this.storage.saveImageToVault(
+          vaultHandle,
+          blob,
+          entityId,
+          originalName,
+        );
   }
 
   resolveImageUrl(

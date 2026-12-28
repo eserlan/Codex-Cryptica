@@ -33,6 +33,7 @@ import {
   SyncCoordinator,
   AssetManager,
   FileManager,
+  type SaveImageOptions,
 } from "@codex/vault-engine";
 
 import {
@@ -434,8 +435,15 @@ export class VaultStore {
   releaseThumbnailUrl(path: string) {
     this.assetAccess.releaseThumbnailUrl(path);
   }
-  saveImageToVault(blob: Blob | File, entityId: string, name?: string) {
-    return this.assetStore.saveImageToVault(blob, entityId, name);
+  saveImageToVault(
+    blob: Blob | File,
+    entityId: string,
+    name?: string,
+    options?: SaveImageOptions,
+  ) {
+    return options !== undefined
+      ? this.assetStore.saveImageToVault(blob, entityId, name, options)
+      : this.assetStore.saveImageToVault(blob, entityId, name);
   }
   importFileToVault(file: File) {
     return this.fileStore.importFile(file);
