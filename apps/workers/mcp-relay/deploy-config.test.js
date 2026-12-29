@@ -17,21 +17,32 @@ describe("staging deploy configuration (#6622)", () => {
     });
   });
 
-  it("allows the file host real ChatGPT uses, and none that only look like it (#6623)", () => {
+  it("allows *.oaiusercontent.com and the verified Azure host, and none that only look like them (#6623)", () => {
     const check = (url) => validateFileDownloadUrl(url, staging.vars);
-    const host = "oaisdmntprdenmarkeast.blob.core.windows.net";
-    expect(check(`https://${host}/files/a/raw?se=1&sig=x`).ok).toBe(true);
+    const azureHost = "oaisdmntprdenmarkeast.blob.core.windows.net";
+    const oaiRegionalHost = "sdmntprnortheu.oaiusercontent.com";
+    expect(check(`https://${azureHost}/files/a/raw?se=1&sig=x`).ok).toBe(true);
+    expect(check(`https://${oaiRegionalHost}/files/a/raw?se=1&sig=x`).ok).toBe(
+      true,
+    );
     expect(check("https://files.oaiusercontent.com/a").ok).toBe(true);
     for (const [url, reason] of [
+      ["https://oaiusercontent.com/a", "unapproved_host"],
+      ["https://evil-oaiusercontent.com/a", "unapproved_host"],
+      [`https://${oaiRegionalHost}.evil.example/a`, "unapproved_host"],
+      [`http://${oaiRegionalHost}/a`, "scheme"],
+      [`https://${oaiRegionalHost}:8443/a`, "port"],
+      [`https://${oaiRegionalHost}./a`, "trailing_dot"],
+      [`https://user@${oaiRegionalHost}/a`, "userinfo"],
       ["https://oaisdmntprevil.blob.core.windows.net/a", "unapproved_host"],
       ["https://evil.blob.core.windows.net/a", "unapproved_host"],
-      [`https://x.${host}/a`, "unapproved_host"],
-      [`https://${host}.evil.example/a`, "unapproved_host"],
-      [`https://evil.example/${host}`, "unapproved_host"],
-      [`http://${host}/a`, "scheme"],
-      [`https://${host}:8443/a`, "port"],
-      [`https://${host}./a`, "trailing_dot"],
-      [`https://user@${host}/a`, "userinfo"],
+      [`https://x.${azureHost}/a`, "unapproved_host"],
+      [`https://${azureHost}.evil.example/a`, "unapproved_host"],
+      [`https://evil.example/${azureHost}`, "unapproved_host"],
+      [`http://${azureHost}/a`, "scheme"],
+      [`https://${azureHost}:8443/a`, "port"],
+      [`https://${azureHost}./a`, "trailing_dot"],
+      [`https://user@${azureHost}/a`, "userinfo"],
     ]) {
       expect([url, check(url)]).toMatchObject([url, { ok: false, reason }]);
     }
