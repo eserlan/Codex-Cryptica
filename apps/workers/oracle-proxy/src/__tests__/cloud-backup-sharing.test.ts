@@ -801,3 +801,19 @@ describe("erasing a shared backup", () => {
     expect(await fx.env.BUCKET.get(await sharingDevicesKey(fx))).not.toBe(null);
   });
 });
+
+describe("backup mutation lock", () => {
+  it("stores the lease deadline from the injected clock", async () => {
+    const fx = await createBackupFixture();
+    const release = await acquireBackupMutationLock(fx.env, fx.backupId, {
+      now: () => 150_000,
+    });
+
+    expect(release).not.toBe(null);
+    const lock = fx.env.BUCKET.store.get(
+      `cloud-backup/${fx.backupId}/locks/mutations.json`,
+    );
+    expect(lock?.customMetadata?.expiresAt).toBe("270000");
+    await release!();
+  });
+});
