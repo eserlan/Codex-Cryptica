@@ -27,7 +27,8 @@ Out of scope: sharing several vaults at once.
 3. The app says `paused` only when nothing was changed. A write that was already
    running gets no answer, and the relay reports its outcome as unknown.
 4. The service worker reads the pause from the stored share and refuses too. It
-   only ever reads the connected vault.
+   checks after waiting for work, before each change, and in the transaction that
+   stores one. It only ever reads the connected vault.
 5. Pausing drops staged images, on the device and at the relay.
 6. Stored changes keep waiting under their own vault's key.
 

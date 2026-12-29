@@ -222,6 +222,40 @@ describe("ChatGPT answers from the service worker", () => {
     expect((await read()).sent[0].text).toContain("Rules the north.");
   });
 
+  it("stores nothing when another vault opens while a change is checked", async () => {
+    await allow();
+    const first = setup([{ name: "get_entity", value: "king" }]);
+    await first.push();
+    const { revision } = JSON.parse(first.sent[0].text);
+    const { sent, push } = setup([], 200, [
+      {
+        name: "update_entity",
+        value: JSON.stringify({
+          id: "king",
+          revision,
+          requestId: "late",
+          field: "content",
+          body: "Too late.",
+        }),
+      },
+    ]);
+    // Comparing revisions comes after the worker's own check of the pause.
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const spy = vi
+      .spyOn(crypto.subtle, "digest")
+      .mockImplementationOnce(async (...args) => {
+        await allow({ ...share, paused: true });
+        return digest(...args);
+      });
+    await push();
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+    expect(sent).toEqual([
+      { key: "k1", id: "w0", refused: "true", paused: "true" },
+    ]);
+    expect(await waiting()).toBeUndefined();
+  });
+
   it("forgets and ends a share when its vault is deleted", async () => {
     const fetch = vi.fn(
       async (_url: string, _init?: RequestInit) => new Response(null),
