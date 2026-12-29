@@ -1,3 +1,4 @@
+import { ConnectRequest } from "./connect-request.js";
 import { fetchBoundedImage } from "./image-fetch.js";
 import {
   byteLengthBucket,
@@ -302,6 +303,7 @@ export class Relay {
       new WebSocketRequestResponsePair("ping", "pong"),
     );
     this.waker = new Waker(ctx.storage, env);
+    this.connectRequest = new ConnectRequest(ctx.storage);
   }
 
   fetchHttpBinaryRoute(request, path) {
@@ -344,6 +346,9 @@ export class Relay {
     if (path === "/open") return this.open(body);
     if (path === "/claim") return this.claim(body);
     if (path === "/revoke") return this.revoke(body);
+    if (path === "/request/open") return this.connectRequest.open(body);
+    if (path === "/request/show") return this.connectRequest.show(body);
+    if (path === "/request/take") return this.connectRequest.take(body);
     if (path === "/subscribe" || path === "/take" || path === "/answer")
       return this.serve(path, body);
     if (path === "/direct-transfer") return this.directTransfer(body);
