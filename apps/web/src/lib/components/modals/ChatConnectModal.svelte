@@ -18,7 +18,14 @@
   }: {
     connect?: Pick<
       ChatBridgeConnect,
-      "step" | "vaultName" | "obstacle" | "allow" | "decline" | "close"
+      | "step"
+      | "vaultName"
+      | "obstacle"
+      | "offersSample"
+      | "useSample"
+      | "allow"
+      | "decline"
+      | "close"
     >;
     bridge?: Pick<ChatBridgeStore, "state">;
     clipboard?: Pick<Clipboard, "writeText">;
@@ -26,11 +33,12 @@
 
   let heading: HTMLElement | undefined = $state();
   const step = $derived(connect.step);
-  const isWorking = $derived(step.name === "working");
+  const isPreparing = $derived(step.name === "preparing");
+  const isWorking = $derived(step.name === "working" || isPreparing);
   const problem = $derived.by(() => {
     if (step.name === "failed") return step.message;
     // Once it is allowed, only the result matters.
-    if (step.name === "done" || step.name === "working") return null;
+    if (step.name === "done" || isWorking) return null;
     return connect.obstacle;
   });
   const asking = $derived(
@@ -87,6 +95,9 @@
         {replaced}
         {error}
         {isWorking}
+        onUseSample={connect.offersSample
+          ? () => void connect.useSample()
+          : null}
         onAllow={() => void connect.allow()}
         onDecline={() => void connect.decline()}
       />
@@ -94,7 +105,9 @@
       <p>
         {step.name === "loading"
           ? "Checking the request…"
-          : "Opening your vault…"}
+          : isPreparing
+            ? "Making a sample world…"
+            : "Opening your vault…"}
       </p>
     {/if}
   </div>
@@ -103,8 +116,9 @@
     <div class="mt-4 flex justify-end">
       <button
         type="button"
+        disabled={isWorking}
         onclick={() => connect.close()}
-        class="min-h-11 rounded-lg border border-theme-text/75 bg-theme-surface px-4 py-2 text-sm font-semibold text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
+        class="min-h-11 rounded-lg border border-theme-text/75 bg-theme-surface px-4 py-2 text-sm font-semibold text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
       >
         Close
       </button>

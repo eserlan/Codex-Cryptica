@@ -30,7 +30,7 @@ What it reads goes through our Cloudflare relay to OpenAI. The vault itself stay
 3. Copy in the name, description and server URL from Codex Cryptica, and choose **OAuth** to sign in.
 4. Select **I understand and want to continue**, then **Create as a plugin**. Install or connect it when ChatGPT offers to.
 5. On the page that opens, choose **Open Codex Cryptica to allow this**.
-6. Check the vault name, then choose **Allow**. This covers everything ChatGPT can do with the vault, so there is nothing else to turn on.
+6. Check the vault name, then choose **Allow**. If the vault is empty, you can choose **Use a sample world** first, which makes a new vault with a few entries to try. This covers everything ChatGPT can do with the vault, so there is nothing else to turn on.
 7. If your browser asks about notifications, allow them. It needs them to wake Codex Cryptica when ChatGPT wants something. ChatGPT then continues by itself.
 
 To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask about your vault.

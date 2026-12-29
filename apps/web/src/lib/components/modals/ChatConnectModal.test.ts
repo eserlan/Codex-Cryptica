@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatConnectStep } from "#lib/stores/chat-bridge-connect.svelte.js";
 import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
@@ -18,12 +18,15 @@ function setup(
     obstacle = null as string | null,
     client = null as string | null,
     vaultName = "Dalespire" as string | null,
+    offersSample = false,
   } = {},
 ) {
   const connect = {
     step,
     vaultName,
     obstacle,
+    offersSample,
+    useSample: vi.fn(async () => {}),
     allow: vi.fn(async () => {}),
     decline: vi.fn(async () => {}),
     close: vi.fn(),
@@ -101,6 +104,26 @@ describe("ChatConnectModal", () => {
     setup(asking, { vaultName: null });
     expect(screen.getByText("Opening your vault…")).toBeTruthy();
     expect(button("Allow")).toBeNull();
+  });
+
+  it("offers a sample world only for an empty vault", async () => {
+    const connect = setup(asking, { offersSample: true });
+    expect(screen.getByText(/This vault is empty/)).toBeTruthy();
+    await fireEvent.click(button("Use a sample world")!);
+    expect(connect.useSample).toHaveBeenCalledOnce();
+    expect(connect.allow).not.toHaveBeenCalled();
+    cleanup();
+    setup();
+    expect(button("Use a sample world")).toBeNull();
+  });
+
+  it("cannot be closed or allowed while the sample is made", async () => {
+    const connect = setup({ name: "preparing", client: "ChatGPT" });
+    expect(screen.getByText("Making a sample world…")).toBeTruthy();
+    expect(button("Allow")).toBeNull();
+    expect(button("Close")!.disabled).toBe(true);
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(connect.close).not.toHaveBeenCalled();
   });
 
   it("cannot be closed or clicked again while it connects", async () => {
