@@ -117,9 +117,9 @@ An estimate for heavy use: every user connected 8 hours a day with 50 tool calls
 
 Each slice is its own PR to `staging`, with tests first.
 
-- [ ] **PR 1: Limits and Turnstile in the relay.** Password still accepted where configured. Contract tests: a missing, reused or wrong-site token is refused; one caller at the limit does not block another; the cap refuses new connections only.
-- [ ] **PR 2: ChatGPT identification and the production config.** Contract tests: a foreign client ID is refused without a fetch; `iss` is in both approved and declined answers; staging credentials fail in production.
-- [ ] **PR 3: App without the password.** Turnstile on Allow, relay per environment, help and privacy text. A cross-layer test runs the real engine against the real relay.
+- [x] **PR 1: Limits and Turnstile in the relay.** Password still accepted where configured. Contract tests: a missing, reused or wrong-site token is refused; one caller at the limit does not block another; the cap refuses new connections only.
+- [x] **PR 2: ChatGPT identification and the production config.** Contract tests: a foreign client ID is refused without a fetch; `iss` is in both approved and declined answers; staging credentials fail in production.
+- [x] **PR 3: App without the password.** Turnstile on Allow, relay per environment, help and privacy text. A cross-layer test runs the real engine against the real relay.
 - [ ] **PR 4: Runbook.** Deploy, rollback and live checks. Rollback means going back to the previous Worker version; `ACCEPT_NEW` is the quick stop.
 - [ ] **Staging check**: deploy, measure Durable Object time, and connect real ChatGPT. Includes the two-account test.
 - [ ] **Production deploy**: create the secrets and deploy to `mcp.codexcryptica.com`, then run the live checks. Every Worker deploy needs the maintainer's yes. The flag stays off.

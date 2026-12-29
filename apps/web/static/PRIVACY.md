@@ -27,6 +27,16 @@ If you use any AI feature (Lore Oracle chat, entity generation/revision, connect
 - **Data Usage:** According to Google's and OpenAI's standard API terms, data sent via their paid/tier-based APIs is typically not used to train their global models.
 - **Opt-out:** You can disable all AI features by enabling "AI Disabled" in the settings.
 
+### Connecting ChatGPT (Optional)
+
+If you connect ChatGPT to a vault, it can ask for any entry in that vault, including drafts, hidden entries and GM-only lore, and it can change entries.
+
+- **What passes through:** ChatGPT's requests and your browser's answers go through our Cloudflare relay to OpenAI. The relay holds them in memory while it passes them on, and does not store them. Image transfers are off until you turn them on. Those images stay in the relay's memory for up to two minutes.
+- **What we store:** hashed keys, the name and ID of the connected client, expiry times and, if you turn on background answers, the address your browser gives us for waking it. We delete this when you disconnect, or after 30 days without use. The sign-in record of the client can remain for up to 30 days after its last use, but gives no access once you disconnect.
+- **Limits:** We use Cloudflare Turnstile and your network address to prevent abuse when you connect. We count new connections per day, without saying whose they are.
+- **What OpenAI does with it:** OpenAI handles what ChatGPT reads under your own agreement with them, not under ours.
+- **Stopping:** You can disconnect at any time in Settings → AI. Turning AI off or deleting the vault also ends the connection.
+
 ## 4. Analytics and Telemetry
 
 **Nothing inside your vault is ever tracked.** Creating, editing, connecting, or deleting anything in your campaign — lore, chronicles, entities, maps — generates no analytics of any kind.

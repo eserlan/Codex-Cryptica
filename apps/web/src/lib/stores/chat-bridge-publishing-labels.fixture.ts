@@ -291,7 +291,7 @@ export function openForegroundBridge() {
     },
   });
   const pair = async (writable = true) => {
-    await bridge.start("secret");
+    await bridge.start(async () => ({ turnstile: "token" }));
     socket.emit({
       type: "state",
       pings: false,

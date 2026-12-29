@@ -1,12 +1,18 @@
-/**
- * Where the ChatGPT relay lives (`apps/workers/mcp-relay`). It is a staging
- * trial (#6472): the relay accepts calls from the staging site only, and the
- * panel that uses it is behind the `chatBridge` flag.
- */
+import { IS_STAGING } from "./index";
+
 const STAGING_RELAY_URL = "https://cc-mcp-staging.espen-erlandsen.workers.dev";
+const PRODUCTION_RELAY_URL = "https://mcp.codexcryptica.com";
+
+/**
+ * The ChatGPT relay (`apps/workers/mcp-relay`) of this site. Each relay accepts
+ * calls from its own site only. One build serves both sites.
+ */
+export const relayUrlFor = (isStaging: boolean): string =>
+  isStaging ? STAGING_RELAY_URL : PRODUCTION_RELAY_URL;
 
 export const CHAT_BRIDGE_RELAY_URL: string =
-  import.meta.env?.VITE_CHAT_BRIDGE_URL || STAGING_RELAY_URL;
+  import.meta.env?.VITE_CHAT_BRIDGE_URL ||
+  relayUrlFor(IS_STAGING || Boolean(import.meta.env?.DEV));
 
 export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
 /** OpenAI's own page on who can add a custom MCP server. */
@@ -15,8 +21,8 @@ export const CHATGPT_PLUGINS_HELP_URL =
 
 /** This tab's running share, so that a reload can pick it up again. */
 export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
-/** The trial password, kept on this device once the relay accepted it. */
-export const CHAT_BRIDGE_PASSWORD_KEY = "codex-chat-bridge-password";
+/** Held the trial password. Only removed now, as nothing asks for it. */
+export const CHAT_BRIDGE_OLD_PASSWORD_KEY = "codex-chat-bridge-password";
 /** Set on this device once the user turned background answers on. */
 export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
 /** Set on this device once the user explicitly opted into Cloudflare relay image fetches. */

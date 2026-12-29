@@ -102,7 +102,7 @@ async function shareVault() {
     createSocket: (url, protocols) =>
       new WebSocket(url, { protocols, headers: { origin: app } }),
   });
-  await bridge.start(password);
+  await bridge.start(async () => ({ secret: password }));
   return bridge;
 }
 

@@ -17,6 +17,8 @@ const session = {
   expiresAt: 1000,
 };
 
+const prove = async () => ({ turnstile: "token" });
+
 function setup(
   reply: () => Promise<Response> = async () => json(session),
   more: Partial<BridgeDependencies> = {},
@@ -75,7 +77,7 @@ function setup(
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
   const pair = async () => {
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: null });
     await receive({ type: "state", client: "ChatGPT" });
   };
@@ -97,7 +99,7 @@ const until = async (isDone: () => boolean) => {
   for (let i = 0; i < 100 && !isDone(); i++)
     await new Promise((resolve) => setTimeout(resolve, 1));
 };
-const json = (value: unknown) => Response.json(value);
+const json = (value: unknown, status = 200) => Response.json(value, { status });
 const read = { type: "read", id: "1", name: "get_entity", value: "voice" };
 
 describe("ChatBridgeConnection", () => {
@@ -105,7 +107,7 @@ describe("ChatBridgeConnection", () => {
 
   it("shows the code until a client pairs, then the client", async () => {
     const { bridge, receive, states } = setup();
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: null });
     expect(bridge.state).toMatchObject({
       status: "waiting-for-client",
@@ -211,7 +213,7 @@ describe("ChatBridgeConnection", () => {
     const { bridge, receive, openVault, sockets, readNote } = setup(undefined, {
       commitNote: commitNote as unknown as CommitNote,
     });
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: "ChatGPT", canWrite: true });
     await receive(read);
     await until(() => sentTo(sockets[0]).length === 1);
@@ -371,7 +373,7 @@ describe("ChatBridgeConnection", () => {
       bridge.reconnect();
       await receive(greeting, at + 1);
     };
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive(greeting);
     const { revision } = await ask("get_entity", "a", 0);
     await reconnect(0);
@@ -426,7 +428,7 @@ describe("ChatBridgeConnection", () => {
     };
 
     // Read-only grant refuses update_entity_labels.
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: "ChatGPT", canWrite: false });
     expect(
       await ask(
@@ -488,7 +490,7 @@ describe("ChatBridgeConnection", () => {
     /** Time for the bridge's own clock and its timers alike. */
     const live = async (pings = true) => {
       const all = setup(async () => json({ ...session, expiresAt: 3_600_000 }));
-      await all.bridge.start("password");
+      await all.bridge.start(prove);
       await all.receive({ ...greeting, pings });
       vi.useFakeTimers();
       let at = 0;
@@ -670,10 +672,13 @@ describe("ChatBridgeConnection", () => {
 
   it("revokes a session that arrives after the user cancelled", async () => {
     let finish = (_: Response) => {};
-    const { bridge, sockets, revoked } = setup(
+    const { bridge, posts, sockets, revoked } = setup(
       () => new Promise((resolve) => (finish = resolve)),
     );
-    const starting = bridge.start("password");
+    const starting = bridge.start(prove);
+    // The proof is ready, and the relay has been asked.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(posts).toHaveLength(1);
     bridge.disconnect();
     finish(json(session));
     await starting;
@@ -687,7 +692,7 @@ describe("ChatBridgeConnection", () => {
       openVault("vault-b");
       return json(session);
     });
-    await bridge.start("password");
+    await bridge.start(prove);
     expect(bridge.state.endReason).toBe("vault-changed");
     expect(sockets).toEqual([]);
     expect(revoked()).toBe(1);
@@ -699,10 +704,13 @@ describe("ChatBridgeConnection", () => {
     for (const [reply, reason] of [
       [status(403), "refused"],
       [status(429), "rate-limited"],
+      [async () => json({ reason: "full" }, 503), "full"],
+      [async () => json({ reason: "closed" }, 503), "closed"],
+      [status(503), "unreachable"],
       [() => Promise.reject(new Error("offline")), "unreachable"],
     ] as const) {
       const { bridge } = setup(reply);
-      await bridge.start("password");
+      await bridge.start(prove);
       expect(bridge.state).toMatchObject({
         status: "ended",
         endReason: reason,
@@ -710,10 +718,37 @@ describe("ChatBridgeConnection", () => {
     }
   });
 
+  it("sends its proof, and asks the relay for nothing without one", async () => {
+    const { bridge, posts } = setup();
+    await bridge.start(async () => ({ turnstile: "a token" }));
+    expect(posts[0]).toEqual({ path: "/pair", body: "turnstile=a+token" });
+
+    const blocked = setup();
+    await blocked.bridge.start(() => Promise.reject(new Error("blocked")));
+    expect(blocked.posts).toEqual([]);
+    expect(blocked.bridge.state).toMatchObject({
+      status: "ended",
+      endReason: "unverified",
+    });
+  });
+
+  it("stays off when the user cancels during the check", async () => {
+    let finish = (_: { turnstile: string }) => {};
+    const { bridge, posts } = setup();
+    const starting = bridge.start(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    bridge.disconnect();
+    finish({ turnstile: "token" });
+    await starting;
+    expect(posts).toEqual([]);
+    expect(bridge.state.endReason).toBe("disconnected");
+  });
+
   it("needs an open vault", async () => {
     const { bridge, openVault, posts } = setup();
     openVault(null);
-    await expect(bridge.start("p")).rejects.toThrow("Open a vault");
+    await expect(bridge.start(prove)).rejects.toThrow("Open a vault");
     expect(posts).toEqual([]);
   });
 
@@ -725,7 +760,7 @@ describe("ChatBridgeConnection", () => {
       isForeground: () => visible,
       allowDirectImageTransfer: () => consented,
     });
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: null });
     await receive({
       type: "state",
@@ -831,7 +866,7 @@ describe("ChatBridgeConnection", () => {
       },
     });
 
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: "ChatGPT", canWrite: true });
 
     const transferId = "tr_" + "c".repeat(32);
@@ -1025,7 +1060,7 @@ describe("ChatBridgeConnection", () => {
     };
 
     // Read-only refuses move_entity.
-    await bridge.start("password");
+    await bridge.start(prove);
     await receive({ type: "state", client: "ChatGPT", canWrite: false });
     expect(
       await ask(

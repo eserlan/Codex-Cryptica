@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
+
   let {
     client,
     vaultName,
     replaced,
     error,
-    needsPassword,
     isWorking,
     onAllow,
     onDecline,
@@ -15,20 +16,14 @@
     /** The client that loses its connection to this vault. */
     replaced: string | null;
     error: string | null;
-    needsPassword: boolean;
     isWorking: boolean;
-    onAllow: (password?: string) => void;
+    onAllow: () => void;
     onDecline: () => void;
   } = $props();
 
-  let password = $state("");
-
   function allow(event: SubmitEvent) {
     event.preventDefault();
-    const secret = password.trim();
-    if (needsPassword && !secret) return;
-    password = "";
-    onAllow(needsPassword ? secret : undefined);
+    onAllow();
   }
 </script>
 
@@ -61,18 +56,7 @@
   {#if error}
     <p role="alert" class="font-semibold">{error}</p>
   {/if}
-  {#if needsPassword}
-    <label class="block font-semibold">
-      Trial password
-      <input
-        type="password"
-        bind:value={password}
-        autocomplete="off"
-        disabled={isWorking}
-        class="mt-1 min-h-11 w-full rounded border border-theme-text/75 bg-theme-bg px-3 font-normal text-theme-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-      />
-    </label>
-  {/if}
+  <div id={CONNECT_CHALLENGE_ID} class="empty:hidden"></div>
   <div class="flex flex-wrap justify-end gap-2">
     <button
       type="button"
@@ -84,7 +68,7 @@
     </button>
     <button
       type="submit"
-      disabled={isWorking || (needsPassword && !password.trim())}
+      disabled={isWorking}
       class="min-h-11 rounded-lg bg-theme-primary px-4 py-2 text-sm font-bold text-theme-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
     >
       {isWorking ? "Connecting…" : "Allow"}

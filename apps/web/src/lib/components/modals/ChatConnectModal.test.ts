@@ -3,6 +3,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatConnectStep } from "#lib/stores/chat-bridge-connect.svelte.js";
+import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
 import ChatConnectModal from "./ChatConnectModal.svelte";
 
 const asking: ChatConnectStep = {
@@ -15,7 +16,6 @@ function setup(
   step: ChatConnectStep = asking,
   {
     obstacle = null as string | null,
-    hasPassword = true,
     client = null as string | null,
     vaultName = "Dalespire" as string | null,
   } = {},
@@ -24,12 +24,11 @@ function setup(
     step,
     vaultName,
     obstacle,
-    allow: vi.fn(async (_password?: string) => {}),
+    allow: vi.fn(async () => {}),
     decline: vi.fn(async () => {}),
     close: vi.fn(),
   };
   const bridge = {
-    hasPassword,
     state: {
       status: client ? ("paired" as const) : ("off" as const),
       grant: null,
@@ -53,23 +52,18 @@ describe("ChatConnectModal", () => {
     expect(screen.getByText("ChatGPT")).toBeTruthy();
     expect(screen.getByText(/GM-only lore/)).toBeTruthy();
     expect(screen.getByText(/change entries at once/)).toBeTruthy();
-    expect(screen.queryByLabelText("Trial password")).toBeNull();
+    // A check that needs a click must be reachable inside the dialog.
+    expect(
+      screen
+        .getByRole("dialog")
+        .contains(document.getElementById(CONNECT_CHALLENGE_ID)),
+    ).toBe(true);
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: "Connect ChatGPT" }),
     );
     await fireEvent.click(button("Allow")!);
-    expect(connect.allow).toHaveBeenCalledExactlyOnceWith(undefined);
-  });
-
-  it("asks for the trial password when none is saved", async () => {
-    const connect = setup(asking, { hasPassword: false });
-    expect(button("Allow")!.disabled).toBe(true);
-    await fireEvent.input(screen.getByLabelText("Trial password"), {
-      target: { value: " secret " },
-    });
-    await fireEvent.click(button("Allow")!);
-    expect(connect.allow).toHaveBeenCalledExactlyOnceWith("secret");
+    expect(connect.allow).toHaveBeenCalledOnce();
   });
 
   it("cancels, and warns before it replaces a connection", async () => {

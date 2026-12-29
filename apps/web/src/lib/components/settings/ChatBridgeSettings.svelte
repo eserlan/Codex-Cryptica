@@ -26,9 +26,7 @@
       ChatBridgeStore,
       | "state"
       | "isActive"
-      | "hasPassword"
       | "disconnect"
-      | "forgetPassword"
       | "background"
       | "setBackground"
       | "directImageTransfer"
@@ -114,12 +112,7 @@
           {END_MESSAGES[connection.endReason]}
         </p>
       {/if}
-      <ChatBridgeStart
-        vaultName={vault.vaultName}
-        hasPassword={bridge.hasPassword}
-        onForget={() => bridge.forgetPassword()}
-        {clipboard}
-      />
+      <ChatBridgeStart vaultName={vault.vaultName} {clipboard} />
     {/if}
   </section>
 {:else if showSyncError}

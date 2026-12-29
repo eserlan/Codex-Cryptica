@@ -21,7 +21,6 @@ function setup(
     aiDisabled = false,
     aiDisabledSyncError = null as string | null,
     flagOn = true,
-    hasPassword = false,
     background = {} as object,
   } = {},
 ) {
@@ -29,9 +28,7 @@ function setup(
   const bridge = {
     state: { ...OFF, ...state },
     isActive: status !== "off" && status !== "ended",
-    hasPassword,
     disconnect: vi.fn(),
-    forgetPassword: vi.fn(),
     background: {
       isSupported: true,
       isOn: false,
@@ -85,7 +82,7 @@ describe("ChatBridgeSettings", () => {
         .getAttribute("href"),
     ).toBe("https://chatgpt.com/plugins");
     expect(screen.getByText("Open Codex Cryptica to allow this")).toBeTruthy();
-    expect(screen.getByText(/trial password ready/)).toBeTruthy();
+    expect(screen.queryByText(/password/i)).toBeNull();
     for (const [name, value] of [
       ["Name", "Codex Cryptica"],
       ["Description", "Read and edit my Codex Cryptica vault."],
@@ -97,7 +94,6 @@ describe("ChatBridgeSettings", () => {
       expect(writeText).toHaveBeenLastCalledWith(value);
     }
     expect(await screen.findByText("Server URL copied.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Forget/ })).toBeNull();
   });
 
   it("says so when the address cannot be copied", async () => {
@@ -130,13 +126,6 @@ describe("ChatBridgeSettings", () => {
     await Promise.resolve();
     expect(screen.queryByText(/another Codex Cryptica/)).toBeNull();
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
-  });
-
-  it("can forget the saved password", async () => {
-    const { bridge } = setup({}, { hasPassword: true });
-    expect(screen.queryByText(/trial password ready/)).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: /Forget/ }));
-    expect(bridge.forgetPassword).toHaveBeenCalled();
   });
 
   it.each(["waiting-for-client", "reconnecting"] as const)(

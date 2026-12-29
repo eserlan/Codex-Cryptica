@@ -313,7 +313,7 @@ describe("move_entity cross-layer contract", () => {
     };
 
     try {
-      await bridge.start("secret");
+      await bridge.start(async () => ({ turnstile: "token" }));
       socket.emit({
         type: "state",
         pings: false,

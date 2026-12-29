@@ -54,6 +54,7 @@ export type {
   OutboundImageReaderResult,
   PreviewImageEncoder,
   PreviewImageEncoderResult,
+  RelayProof,
   SavedShare,
   SharedConnection,
   SharedNote,

@@ -40,6 +40,7 @@ import {
   type BridgeEndReason,
   type BridgeState,
   type NoteSource,
+  type RelayProof,
   type SavedShare,
   type StoredChange,
   type SubmitTransferBytesResult,
@@ -62,7 +63,7 @@ import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY,
   CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY,
-  CHAT_BRIDGE_PASSWORD_KEY,
+  CHAT_BRIDGE_OLD_PASSWORD_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
@@ -70,6 +71,7 @@ import {
   ChatBridgeBackground,
   type BackgroundFailure,
 } from "#lib/services/chat-bridge-background.js";
+import { getConnectTurnstileToken } from "#lib/services/publishing/turnstile.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -176,8 +178,10 @@ export interface ChatBridgeStoreDependencies {
   encodePreviewImage?: PreviewImageEncoder;
   /** Lasts as long as the tab. Holds the running share. */
   tabStorage: StorageLike;
-  /** Lasts on this device. Holds the trial password. */
+  /** Lasts on this device. Holds the user's choices. */
   deviceStorage: StorageLike;
+  /** Shows the relay that this is a real browser on our site. */
+  prove: () => Promise<RelayProof>;
 }
 
 export const END_MESSAGES: Record<BridgeEndReason, string> = {
@@ -190,7 +194,12 @@ export const END_MESSAGES: Record<BridgeEndReason, string> = {
   "opened-elsewhere": "Another tab took over the ChatGPT connection.",
   "ended-elsewhere":
     "ChatGPT was disconnected from another tab or a notification.",
-  refused: "The relay refused that password.",
+  refused:
+    "The relay could not confirm that this is a real browser. Try again, or reload the page first.",
+  unverified:
+    "The check that you are not a robot could not run. An ad or script blocker may stop it. Allow challenges.cloudflare.com, then try again.",
+  full: "No more new connections can be made today. Try again tomorrow.",
+  closed: "New connections are turned off for now. Try again later.",
   "rate-limited": "Too many attempts. Wait a minute, then try again.",
   unreachable: "The relay could not be reached. Check your connection.",
 };
@@ -268,6 +277,7 @@ export function createVaultNoteSource(
 }
 
 const defaults = (): ChatBridgeStoreDependencies => ({
+  prove: async () => ({ turnstile: await getConnectTurnstileToken() }),
   create: vaultCreator(vault, (id) => entityEditingRegistry.isEditing(id)),
   write: vaultWriter(vault, (id) => entityEditingRegistry.isEditing(id)),
   writeLabels: vaultLabelWriter(vault, (id) =>
@@ -466,7 +476,6 @@ export class ChatBridgeStore {
   pendingImageTransfers = $state.raw<TransferSessionRecord[]>([]);
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
-  hasPassword = $state(false);
   directImageTransfer = $state(false);
   outboundImageExport = $state(false);
   private backgroundState = $state.raw<{
@@ -478,8 +487,8 @@ export class ChatBridgeStore {
   private share: SavedShare | null = null;
   private stopListening: (() => void) | null = null;
   private stopWatching: (() => void) | null = null;
-  /** The password being tried, kept only until the relay answers. */
-  private tried: string | null = null;
+  /** Until the relay accepts a new share, unlike one that is picked up. */
+  private isStarting = false;
 
   constructor(deps: Partial<ChatBridgeStoreDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
@@ -619,7 +628,7 @@ export class ChatBridgeStore {
       remember: (share) => this.remember(share),
     });
     this.state = this.bridge.state;
-    this.hasPassword = !!this.savedPassword();
+    this.deps.deviceStorage.removeItem(CHAT_BRIDGE_OLD_PASSWORD_KEY);
     this.directImageTransfer =
       this.deps.deviceStorage.getItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY) ===
       "on";
@@ -661,12 +670,10 @@ export class ChatBridgeStore {
     return this.state.status !== "off" && this.state.status !== "ended";
   }
 
-  /** Starts with the given password, or with the one saved on this device. */
-  async start(password = this.savedPassword()): Promise<void> {
-    if (!password) return;
+  async start(): Promise<void> {
     this.listen();
-    this.tried = password;
-    await this.bridge.start(password);
+    this.isStarting = true;
+    await this.bridge.start(this.deps.prove);
   }
 
   /**
@@ -782,11 +789,6 @@ export class ChatBridgeStore {
     void this.deps.background
       .renew(this.shareNow(this.share), this.deps.defaultVisibility())
       .catch(() => undefined);
-  }
-
-  forgetPassword(): void {
-    this.deps.deviceStorage.removeItem(CHAT_BRIDGE_PASSWORD_KEY);
-    this.hasPassword = false;
   }
 
   disconnect(): void {
@@ -976,10 +978,6 @@ export class ChatBridgeStore {
     this.deps.closeTransferDialog();
   }
 
-  private savedPassword(): string {
-    return this.deps.deviceStorage.getItem(CHAT_BRIDGE_PASSWORD_KEY) ?? "";
-  }
-
   /** For good, as a share can live on in the service worker or another tab. */
   private watchDeletions(): void {
     this.stopWatching ??= this.deps.onVaultDeleted((vaultId) => {
@@ -1013,7 +1011,7 @@ export class ChatBridgeStore {
   }
 
   private remember(share: SavedShare | null): void {
-    const { tabStorage, deviceStorage } = this.deps;
+    const { tabStorage } = this.deps;
     if (!share) return tabStorage.removeItem(CHAT_BRIDGE_SHARE_KEY);
     tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
     const isRenewed = this.share?.key === share.key;
@@ -1021,13 +1019,8 @@ export class ChatBridgeStore {
     if (!isRenewed) void this.deps.changes.save?.();
     if (isRenewed) return this.refreshBackground();
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
-    // Only a share that was just started still has its password on trial.
-    void this.restoreBackground(share, this.tried !== null);
-    // A share can only start once the relay accepted the password.
-    if (!this.tried) return;
-    deviceStorage.setItem(CHAT_BRIDGE_PASSWORD_KEY, this.tried);
-    this.tried = null;
-    this.hasPassword = true;
+    void this.restoreBackground(share, this.isStarting);
+    this.isStarting = false;
   }
 
   private handleChange(next: BridgeState): void {
@@ -1064,8 +1057,7 @@ export class ChatBridgeStore {
     this.purgeActiveTransfers(
       next.endReason === "expired" ? "expired" : "cancelled",
     );
-    this.tried = null;
-    if (next.endReason === "refused") this.forgetPassword();
+    this.isStarting = false;
     this.stopListening?.();
     this.stopListening = null;
     const ended = this.share;
