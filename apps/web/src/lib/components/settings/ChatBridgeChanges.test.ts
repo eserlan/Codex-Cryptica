@@ -11,7 +11,13 @@ const edit: StoredChange = {
   payload: "",
   title: "King",
   problem: "conflict",
-  before: { id: "king", title: "King", content: "Old", labels: [] },
+  before: {
+    id: "king",
+    title: "King",
+    content: "Old",
+    labels: [],
+    parentId: null,
+  },
   edit: {
     id: "king",
     revision: "r",
@@ -41,7 +47,13 @@ const labelsChange: StoredChange = {
   payload: "",
   title: "King",
   problem: "conflict",
-  before: { id: "king", title: "King", content: "Old", labels: ["draft"] },
+  before: {
+    id: "king",
+    title: "King",
+    content: "Old",
+    labels: ["draft"],
+    parentId: null,
+  },
   edit: {
     id: "king",
     revision: "r",

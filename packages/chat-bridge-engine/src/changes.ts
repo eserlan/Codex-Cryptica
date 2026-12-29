@@ -204,6 +204,7 @@ async function readBefore(
     content: note.content,
     gmOnlyLore: note.lore,
     labels: note.labels,
+    parentId: note.parentId ?? null,
   };
 }
 

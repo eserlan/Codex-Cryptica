@@ -1,5 +1,10 @@
-import { isEntryTitle, normalizeEntityLabels } from "schema";
+import { isEntryTitle, normalizeEntityLabels, sanitizeId } from "schema";
 import type { NoteSource, SharedNote } from "./types";
+
+/** Normalises any stored or missing parent ID into a canonical ID or null. */
+export function normalizeParentId(parent?: string | null): string | null {
+  return typeof parent === "string" ? sanitizeId(parent) || null : null;
+}
 
 export interface Snapshot {
   id: string;
@@ -7,6 +12,7 @@ export interface Snapshot {
   content: string;
   gmOnlyLore?: string;
   labels: string[];
+  parentId: string | null;
 }
 export interface Edit {
   id: string;
@@ -67,11 +73,21 @@ const isEditable = (
  * this has to be the same wherever and whenever it is worked out.
  */
 export async function revisionOf(
-  note: Pick<SharedNote, "id" | "title" | "content" | "lore" | "labels">,
+  note: Pick<
+    SharedNote,
+    "id" | "title" | "content" | "lore" | "labels" | "parentId"
+  >,
 ): Promise<string> {
-  const { id, title, content, lore, labels } = note;
+  const { id, title, content, lore, labels, parentId } = note;
   const bytes = new TextEncoder().encode(
-    JSON.stringify([id, title, content, lore, normalizeEntityLabels(labels)]),
+    JSON.stringify([
+      id,
+      title,
+      content,
+      lore,
+      normalizeEntityLabels(labels),
+      normalizeParentId(parentId),
+    ]),
   );
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
@@ -90,8 +106,16 @@ export async function addRevision(text: string): Promise<string> {
     text: content,
     gmOnlyLore: lore = "",
     labels = [],
+    parentId = null,
   } = answer;
-  const revision = await revisionOf({ id, title, content, lore, labels });
+  const revision = await revisionOf({
+    id,
+    title,
+    content,
+    lore,
+    labels,
+    parentId,
+  });
   return JSON.stringify({ ...answer, revision });
 }
 
@@ -146,7 +170,7 @@ export class NoteEdits {
   private async save(edit: Edit, current: () => boolean) {
     const note = await this.source.readNote(edit.id);
     if (!note || (await revisionOf(note)) !== edit.revision) return "conflict";
-    const { id, title, content, lore, labels } = note;
+    const { id, title, content, lore, labels, parentId } = note;
     // This checks the entry against `before` again, just before it saves.
     return this.commit(
       {
@@ -155,6 +179,7 @@ export class NoteEdits {
         content,
         gmOnlyLore: lore,
         labels: normalizeEntityLabels(labels),
+        parentId: normalizeParentId(parentId),
       },
       edit,
       current,

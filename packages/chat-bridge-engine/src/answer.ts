@@ -1,4 +1,5 @@
 import { normalizeEntityLabels } from "schema";
+import { normalizeParentId } from "./edits";
 import {
   formatListEntityImagesPage,
   parseListEntityImagesArgs,
@@ -326,6 +327,7 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
         .slice(0, MAX_ALIASES)
         .map((alias) => alias.slice(0, EXCERPT_CHARS)),
       ...labels,
+      parentId: normalizeParentId(note.parentId),
       hasImage,
       imageCount,
       ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),

@@ -118,6 +118,7 @@ describe("ChatGPT answers from the service worker", () => {
       sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
     );
     expect(byId["0"]).toMatchObject({
+      parentId: null,
       text: "Rules the north.",
       gmOnlyLore: "Poisoned his brother.",
       hiddenFromPlayers: true,
@@ -287,6 +288,7 @@ describe("ChatGPT answers from the service worker", () => {
       later.sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
     );
     expect(laterById["0"]).toMatchObject({
+      parentId: "duke",
       hiddenFromPlayers: true,
       labels: [],
       connections: [{ id: "duke", relation: "is inside" }],
@@ -938,5 +940,53 @@ describe("ChatGPT answers from the service worker", () => {
         localStorage.removeItem("codex_ai_disabled");
       }
     }
+  });
+
+  it("returns canonical parentId on get_entity and invalidates revision when parent changes", async () => {
+    await cacheService.set(
+      "vault-a:tavern.md",
+      1,
+      entity("tavern", {
+        type: "location",
+        parent: "Ashford",
+        content: "Dockside tavern.",
+      }),
+    );
+    await allow();
+    const initial = setup([{ name: "get_entity", value: "tavern" }]);
+    await initial.push();
+    const firstNote = JSON.parse(initial.sent[0].text);
+    expect(firstNote.parentId).toBe("ashford");
+    expect(firstNote.revision).toMatch(/^[0-9a-f]{64}$/);
+
+    // Moving the entry in the vault changes its parent and invalidates the old revision.
+    await cacheService.set(
+      "vault-a:tavern.md",
+      1,
+      entity("tavern", {
+        type: "location",
+        parent: "winebridge",
+        content: "Dockside tavern.",
+      }),
+    );
+    const staleWrite = setup([{ name: "get_entity", value: "tavern" }], 200, [
+      {
+        name: "update_entity",
+        value: JSON.stringify({
+          id: "tavern",
+          revision: firstNote.revision,
+          requestId: "edit-after-move",
+          field: "content",
+          body: "Updated.",
+        }),
+      },
+    ]);
+    await staleWrite.push();
+    expect(JSON.parse(staleWrite.sent[0].text)).toMatchObject({
+      status: "conflict",
+    });
+    const refreshedNote = JSON.parse(staleWrite.sent[1].text);
+    expect(refreshedNote.parentId).toBe("winebridge");
+    expect(refreshedNote.revision).not.toBe(firstNote.revision);
   });
 });

@@ -24,6 +24,7 @@ export interface SharedNote {
   type: string;
   aliases: string[];
   labels: string[];
+  parentId?: string | null;
   content: string;
   /** GM secrets. Always sent apart from `content` and named as such. */
   lore: string;

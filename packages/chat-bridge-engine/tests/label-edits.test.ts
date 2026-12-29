@@ -25,6 +25,7 @@ async function setup(initialLabels: string[] = ["guide", "canon"]) {
     title: "Voice",
     aliases: [],
     labels: [...initialLabels],
+    parentId: null as string | null,
     content: "Intro",
     lore: "Secret",
     hidden: false,
@@ -284,5 +285,49 @@ describe("NoteLabelEdits", () => {
       ),
     ).toEqual({ status: "unknown" });
     expect(broken.commit).toHaveBeenCalledOnce();
+  });
+
+  it("conflicts when parentId drifts and canonicalises mixed-case legacy parentId", async () => {
+    const drifted = await setup();
+    drifted.live.parentId = "winebridge";
+    expect(
+      JSON.parse(
+        await drifted.edits.apply(JSON.stringify(drifted.request), () => true),
+      ),
+    ).toEqual({ status: "conflict" });
+    expect(drifted.commit).not.toHaveBeenCalled();
+
+    const legacy = await setup();
+    legacy.live.parentId = "Ashford";
+    const { revision: childRev } = JSON.parse(
+      await addRevision(
+        JSON.stringify({
+          ...note,
+          labels: ["guide", "canon"],
+          parentId: "ashford",
+        }),
+      ),
+    );
+    expect(
+      JSON.parse(
+        await legacy.edits.apply(
+          JSON.stringify({
+            ...legacy.request,
+            requestId: "lbl-child",
+            revision: childRev,
+          }),
+          () => true,
+        ),
+      ),
+    ).toEqual({
+      status: "saved",
+      id: "voice",
+      labels: ["guide", "publishing"],
+    });
+    expect(legacy.commit).toHaveBeenCalledWith(
+      expect.objectContaining({ parentId: "ashford" }),
+      expect.objectContaining({ id: "voice" }),
+      expect.any(Function),
+    );
   });
 });

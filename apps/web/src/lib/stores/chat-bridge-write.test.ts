@@ -7,6 +7,7 @@ const before = {
   gmOnlyLore: "Secret",
   title: "Voice",
   labels: ["guide"],
+  parentId: null as string | null,
 };
 const edit = {
   id: "voice",
@@ -23,9 +24,18 @@ function setup() {
     content: string;
     lore: string;
     labels: string[];
+    parent?: string;
     visibility?: string;
     end_date?: { year: number };
-  } = { ...before, type: "note", lore: "Secret", labels: ["guide"] };
+  } = {
+    id: before.id,
+    title: before.title,
+    content: before.content,
+    gmOnlyLore: before.gmOnlyLore,
+    type: "note",
+    lore: "Secret",
+    labels: ["guide"],
+  };
   const updateEntity = vi.fn(async () => true);
   const loadEntityContent = vi.fn(async () => {});
   const notes = {
@@ -83,6 +93,18 @@ it("detects label drift as conflict while canonicalising legacy mixed-case dupli
 
   live.labels = ["guide", "canon"];
   expect(await write(before, edit, () => true)).toBe("conflict");
+  expect(updateEntity).toHaveBeenCalledTimes(1);
+});
+it("detects parent drift as conflict and normalises mixed-case legacy parent", async () => {
+  const { write, live, updateEntity } = setup();
+  live.parent = "winebridge";
+  expect(await write(before, edit, () => true)).toBe("conflict");
+  expect(updateEntity).not.toHaveBeenCalled();
+
+  live.parent = "Ashford";
+  expect(
+    await write({ ...before, parentId: "ashford" }, edit, () => true),
+  ).toBe("saved");
   expect(updateEntity).toHaveBeenCalledTimes(1);
 });
 it("checks the live editor, vault and note again after loading", async () => {

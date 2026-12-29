@@ -16,7 +16,8 @@
     "./chat-bridge-images": "./src/chat-bridge-images.ts",
     "./src/chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
     "./chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
-    "./src/labels": "./src/labels.ts"
+    "./src/labels": "./src/labels.ts",
+    "./src/sanitize-id": "./src/sanitize-id.ts"
   },
   "scripts": {
     "test": "bun test",

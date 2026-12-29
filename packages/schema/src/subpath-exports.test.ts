@@ -25,6 +25,7 @@ describe("schema subpath exports (#6503 slice 2)", () => {
         "./src/chat-bridge-outbound-images.ts",
       "./chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
       "./src/labels": "./src/labels.ts",
+      "./src/sanitize-id": "./src/sanitize-id.ts",
     });
     expect(SCHEMA_PKG_JSON.exports?.["."]).toBe(SCHEMA_PKG_JSON.main);
 
@@ -52,6 +53,7 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     const bridgeOutboundMod =
       await import("schema/chat-bridge-outbound-images");
     const labelsMod = await import("schema/src/labels");
+    const sanitizeIdMod = await import("schema/src/sanitize-id");
 
     expect(themeMod.DEFAULT_JARGON.entity).toBe("Note");
     expect(themeMod.ThemeTokensSchema).toBeDefined();
@@ -79,6 +81,10 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     expect(typeof labelsMod.normalizeEntityLabel).toBe("function");
     expect(typeof labelsMod.normalizeEntityLabels).toBe("function");
     expect(labelsMod.MAX_ENTITY_LABEL_CHARS).toBe(64);
+    expect(typeof sanitizeIdMod.sanitizeId).toBe("function");
+    expect(sanitizeIdMod.sanitizeId("Winebridge District")).toBe(
+      "winebridge-district",
+    );
   });
 
   it("rejects unexported internal subpaths once exports map is active", async () => {
