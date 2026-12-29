@@ -16,6 +16,7 @@ import {
   sanitiseExportFilename,
   sha256Bytes,
 } from "./outbound-export.js";
+import { isPausedReply, PAUSED, PAUSED_MESSAGE, pausedJson } from "./paused.js";
 import { Waker } from "./wake.js";
 
 // Until a client pairs. Nothing is shared yet.
@@ -534,7 +535,7 @@ export class Relay {
   }
 
   /** An answer from the service worker, for something it was handed. */
-  accept(session, { id, text, refused }) {
+  accept(session, { id, text, refused, paused }) {
     const item = this.pending.get(id);
     const isTheirs = item?.taken || READS.has(item?.command.name);
     if (!item?.asleep || !isTheirs) return empty(404);
@@ -544,7 +545,7 @@ export class Relay {
     // For the log. A worker that was already waiting did not arrive since.
     item.answered = true;
     if (status) item.done(status);
-    else if (refused) item.done(404);
+    else if (refused) item.done(paused === "true" ? PAUSED : 404);
     else item.done(200, text);
     return empty(204);
   }
@@ -776,7 +777,9 @@ export class Relay {
         [flagName]: true,
         done: (status) => finish(false, status),
         onProbeAck: (message) => {
-          const ack = parseAck(message);
+          const ack = isPausedReply(message)
+            ? { ok: false, status: PAUSED, errorCode: "vault_paused" }
+            : parseAck(message);
           finish(ack.ok, ack.status, ack.errorCode);
         },
       };
@@ -910,6 +913,11 @@ export class Relay {
     );
     if (probe.ok) return { ok: true };
     if (probe.status === 410) return { ok: false, response: empty(410) };
+    if (probe.status === PAUSED)
+      return {
+        ok: false,
+        response: failJson(PAUSED, "vault_paused", PAUSED_MESSAGE, true, mode),
+      };
     return {
       ok: false,
       response:
@@ -1185,6 +1193,10 @@ export class Relay {
       logTelemetry(410, true, 0, mode);
       return empty(410);
     }
+    if (outcome.status === PAUSED) {
+      logTelemetry(PAUSED, true, 0, mode);
+      return pausedJson();
+    }
     if (outcome.status === 503 && outcome.text === null) {
       logTelemetry(503, !!this.socket(), 0, mode);
       return Response.json(
@@ -1338,6 +1350,11 @@ export class Relay {
       if (probe.status === 410) {
         return { ok: false, status: 410, hadPage: true };
       }
+      if (probe.status === PAUSED)
+        return {
+          ok: false,
+          response: failJson(PAUSED, "vault_paused", PAUSED_MESSAGE, true),
+        };
       return {
         ok: false,
         response:
@@ -1385,6 +1402,7 @@ export class Relay {
 
   formatDirectOutcome(outcome) {
     if (outcome.status === 410) return empty(410);
+    if (outcome.status === PAUSED) return pausedJson();
     if (outcome.status === 503 && outcome.text === null) {
       return Response.json(
         {
@@ -1545,6 +1563,8 @@ export class Relay {
   handlePendingReply(item, message) {
     if (item.isDirectProbe || item.isOutboundProbe)
       return item.onProbeAck(message);
+    // The app says this only when it is certain that nothing was changed.
+    if (isPausedReply(message)) return item.done(PAUSED);
     if (!item.sent && !READS.has(item.command.name))
       return this.sendWrite(item);
     if (typeof message.text === "string") item.done(200, message.text);

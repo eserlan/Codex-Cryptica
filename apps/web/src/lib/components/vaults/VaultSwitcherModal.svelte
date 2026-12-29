@@ -166,7 +166,7 @@
     if (confirmed) {
       isLoading = true;
       try {
-        await vaultRegistry.deleteVault(id);
+        await vault.deleteVault(id);
       } catch (e) {
         console.error(e);
       } finally {

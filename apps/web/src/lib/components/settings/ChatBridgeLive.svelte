@@ -72,7 +72,13 @@
   role="status"
   class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
 >
-  {#if connection.status === "paired"}
+  {#if connection.paused}
+    <strong>Paused.</strong> Another vault is open, and ChatGPT cannot use it.
+    Open <strong>{vaultName}</strong> to continue.
+    <span class="block text-xs text-chrome-muted">
+      You do not need a new code.
+    </span>
+  {:else if connection.status === "paired"}
     <strong>{connection.client}</strong> can read
     {connection.canWrite ? "and edit " : ""}<strong>{vaultName}</strong> until
     {dateOf(connection.grant?.expiresAt ?? 0)}. Each use moves that date
@@ -166,7 +172,7 @@
 </div>
 
 <p class="text-xs text-chrome-muted">
-  Opening another vault disconnects ChatGPT.
+  Opening another vault pauses ChatGPT until you open this one again.
 </p>
 <button
   type="button"

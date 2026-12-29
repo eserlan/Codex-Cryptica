@@ -108,6 +108,7 @@ export type BridgeStatus =
 export type BridgeEndReason =
   | "disconnected"
   | "vault-changed"
+  | "vault-deleted"
   | "expired"
   | "connection-lost"
   | "opened-elsewhere"
@@ -135,6 +136,8 @@ export interface BridgeState {
   /** The client's self-declared name: a label, not proof of identity. */
   client: string | null;
   canWrite?: boolean;
+  /** Another vault is open, so every request is refused. The share stands. */
+  paused?: boolean;
   endReason: BridgeEndReason | null;
 }
 

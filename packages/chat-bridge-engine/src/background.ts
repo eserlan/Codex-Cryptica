@@ -34,6 +34,8 @@ export interface BackgroundShare {
   key: string;
   relayUrl: string;
   grant: ShareGrant;
+  /** Another vault is open in the app, so refuse everything. */
+  paused?: boolean;
 }
 
 export interface BackgroundDependencies {
@@ -180,10 +182,27 @@ class BackgroundRun {
       const work = share && (await this.take(share, limits));
       if (!work) return;
       limits = work.again ? QUICK_MS : WAITING_MS;
+      if (share.paused) {
+        await this.refusePaused(share, work);
+        continue;
+      }
       // In order and first, so that a read after a change shows it.
       if (!(await this.storeChanges(share, work.changes ?? []))) return;
       await this.handle(share, work);
     }
+  }
+
+  private async refusePaused(
+    share: BackgroundShare,
+    { reads, changes = [] }: Work,
+  ): Promise<void> {
+    await Promise.all(
+      [...changes, ...reads].map(({ id }) => this.replyPaused(share, id)),
+    );
+  }
+
+  private replyPaused(share: BackgroundShare, id: string) {
+    return this.post(share, "/answer", { id, refused: "true", paused: "true" });
   }
 
   private async storeChanges(
@@ -262,8 +281,10 @@ class BackgroundRun {
     }
     // The user can end the share or disable AI while the vault loads.
     if (await this.isDisabled()) return;
-    if ((await this.deps.loadShare())?.key !== share.key) return;
-    await this.reply(share, id, text);
+    const latest = await this.deps.loadShare();
+    if (latest?.key !== share.key) return;
+    if (latest.paused) await this.replyPaused(share, id);
+    else await this.reply(share, id, text);
   }
 
   private answerTransferStatus(

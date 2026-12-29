@@ -23,6 +23,7 @@ import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
+import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import {
   updateTool,
   encodeEdit,
@@ -208,7 +209,9 @@ const unavailable = (status) => ({
       ? "No entry with that ID, or it could not be read."
       : status === 429
         ? TOO_MANY
-        : NOT_ANSWERING,
+        : status === PAUSED
+          ? PAUSED_MESSAGE
+          : NOT_ANSWERING,
   ),
 });
 
@@ -366,6 +369,7 @@ const ended = () => ({
 const WHY = {
   403: "This connection may not make changes.",
   404: "Codex Cryptica could not make this change. Read or search again before trying once more.",
+  [PAUSED]: PAUSED_MESSAGE,
   429: TOO_MANY,
 };
 const FOREGROUND_ONLY_WRITES = new Set([

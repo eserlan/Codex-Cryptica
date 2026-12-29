@@ -10,6 +10,7 @@
   import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import { vault as defaultVault } from "#lib/stores/vault.svelte.js";
+  import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 
   let {
     bridge = chatBridgeStore,
@@ -17,6 +18,7 @@
     policy = discoveryPolicyStore,
     clipboard = navigator.clipboard,
     flags = featureFlags,
+    vaults = vaultRegistry,
   }: {
     bridge?: Pick<
       ChatBridgeStore,
@@ -37,6 +39,7 @@
     policy?: { aiDisabled: boolean; aiDisabledSyncError?: string | null };
     clipboard?: Pick<Clipboard, "writeText">;
     flags?: Pick<typeof featureFlags, "isEnabled">;
+    vaults?: Pick<typeof vaultRegistry, "availableVaults">;
   } = $props();
 
   const available = $derived(
@@ -49,6 +52,14 @@
       Boolean(policy.aiDisabledSyncError),
   );
   const connection = $derived(bridge.state);
+  // While paused, the connected vault is not the one that is open.
+  const sharedVaultName = $derived(
+    connection.paused
+      ? (vaults.availableVaults.find(
+          ({ id }) => id === connection.grant?.vaultId,
+        )?.name ?? "the connected vault")
+      : vault.vaultName,
+  );
   // Turning AI off must also stop a share that is already running.
   $effect(() => {
     if (!available && bridge.isActive) bridge.disconnect();
@@ -71,7 +82,7 @@
     {#if bridge.isActive}
       <ChatBridgeLive
         {connection}
-        vaultName={vault.vaultName}
+        vaultName={sharedVaultName}
         {clipboard}
         background={bridge.background}
         directImageTransfer={bridge.directImageTransfer}

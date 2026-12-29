@@ -1325,6 +1325,10 @@ describe("the browser tab", () => {
 
     vault = "vault-b";
     reloaded.checkVault();
+    expect(textOf(await call("get_entity", { id: "guide" }, bearer))).toMatch(
+      /another vault is open/,
+    );
+    reloaded.disconnect();
     await expect
       .poll(async () =>
         textOf(await call("get_entity", { id: "guide" }, bearer)),

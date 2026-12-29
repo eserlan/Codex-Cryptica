@@ -8,14 +8,18 @@ import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
 const {
+  confirmMock,
   createVaultMock,
+  deleteVaultMock,
   importFromFolderMock,
   loadFilesMock,
   pickFolderFilesFallbackMock,
   writeFolderFilesToVaultMock,
   vaultRegistryMock,
 } = vi.hoisted(() => ({
+  confirmMock: vi.fn(async () => false),
   createVaultMock: vi.fn(async () => "vault-1"),
+  deleteVaultMock: vi.fn(async () => undefined),
   importFromFolderMock: vi.fn(async () => true),
   loadFilesMock: vi.fn(async () => undefined),
   pickFolderFilesFallbackMock: vi.fn<
@@ -42,6 +46,7 @@ const {
 vi.mock("#lib/stores/vault.svelte.js", () => ({
   vault: {
     createVault: createVaultMock,
+    deleteVault: deleteVaultMock,
     importFromFolder: importFromFolderMock,
     switchVault: vi.fn(async () => undefined),
     loadFiles: loadFilesMock,
@@ -81,7 +86,7 @@ vi.mock("#lib/stores/vault-registry.svelte.js", () => ({
 
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: {
-    confirm: vi.fn(async () => false),
+    confirm: confirmMock,
     notify: vi.fn(),
   },
 }));
@@ -276,6 +281,31 @@ describe("VaultSwitcherModal", () => {
     expect(
       screen.getByRole("button", { name: "Delete Old Vault" }),
     ).toBeTruthy();
+  });
+
+  it("deletes through the vault store, so that its text and ChatGPT go too", async () => {
+    vaultRegistry.availableVaults = [
+      {
+        id: "old-vault",
+        name: "Old Vault",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 0,
+      },
+    ];
+    vaultRegistry.activeVaultId = "active-vault";
+    renderModal();
+    const button = screen.getByRole("button", { name: "Delete Old Vault" });
+
+    await fireEvent.click(button);
+    expect(confirmMock).toHaveBeenCalledOnce();
+    expect(deleteVaultMock).not.toHaveBeenCalled();
+
+    confirmMock.mockResolvedValueOnce(true);
+    await fireEvent.click(button);
+    await waitFor(() =>
+      expect(deleteVaultMock).toHaveBeenCalledWith("old-vault"),
+    );
   });
 
   it("triggers Quick Start (mounted once, globally) via the shared modalUIStore flag instead of a local duplicate", async () => {

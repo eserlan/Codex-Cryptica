@@ -292,7 +292,7 @@ export async function paginateRpc(callTool, name, baseArgs, field, ctx) {
   throw new Error(`Exceeded pagination guard for ${name}`);
 }
 
-export async function startBackgroundRelay(h) {
+export async function startBackgroundRelay(h, more = {}) {
   const opened = await openSession(h.env);
   const session = await claimSession(h.env, opened.pairingCode, {
     id: "client-1",
@@ -310,6 +310,7 @@ export async function startBackgroundRelay(h) {
       vaultId: publishingFixture.vaultId,
       expiresAt: Date.now() + 60_000,
     },
+    ...more,
   };
   const texts = new Map(
     publishingFixture.entities.map((e) => [
@@ -357,5 +358,5 @@ export async function startBackgroundRelay(h) {
     onWaitingWrite: async () => {},
     fetch: (url, init) => abortableFetch(url, { ...init, signal: stop.signal }),
   });
-  return { ctx, stop, running };
+  return { ctx, stop, running, changes };
 }

@@ -64,6 +64,7 @@ function setup({
     refreshAddress: vi.fn(async () => {}),
     findAbandoned: vi.fn(async () => null),
     hold: vi.fn(() => unsubscribe),
+    vaultDeleted: vi.fn(async () => {}),
     ...answers,
   };
   // A real service is used as it is.
@@ -77,6 +78,8 @@ function setup({
   let ready = () => {};
   let change = (_: BridgeState) => {};
   let opening = (_: string) => {};
+  let loaded = () => {};
+  let deleted = (_: string) => {};
   const unsubscribe = vi.fn();
   const notify = vi.fn();
   const notifyEdit = vi.fn();
@@ -89,6 +92,8 @@ function setup({
     start: vi.fn(async () => {}),
     disconnect: vi.fn(),
     checkVault: vi.fn(),
+    vaultReady: vi.fn(),
+    vaultDeleted: vi.fn(),
     resume: vi.fn(),
     reconnect: vi.fn(),
     revokeDirectImageTransfer: vi.fn(),
@@ -110,6 +115,14 @@ function setup({
     onVaultOpening: (listener) => {
       opening = listener;
       return unsubscribe;
+    },
+    onVaultLoaded: (listener) => {
+      loaded = listener;
+      return unsubscribe;
+    },
+    onVaultDeleted: (listener) => {
+      deleted = listener;
+      return () => {};
     },
     onWake: (listener) => {
       wake = listener;
@@ -157,6 +170,8 @@ function setup({
     wake: () => wake(),
     vaultReady: () => ready(),
     open: (id: string) => opening(id),
+    loaded: () => loaded(),
+    deleted: (id: string) => deleted(id),
   };
 }
 
@@ -207,19 +222,65 @@ describe("ChatBridgeStore", () => {
     expect(changes.start).toHaveBeenCalledOnce();
   });
 
-  it("passes on vault changes while sharing, and warns when they end it", async () => {
-    const { store, bridge, become, open, notify, unsubscribe } = setup();
-    await store.start("password");
-    open("b");
-    expect(bridge.checkVault).toHaveBeenCalledWith("b");
-    become({ status: "waiting-for-client", grant });
-    become({ status: "ended", endReason: "vault-changed" });
-    expect(notify).toHaveBeenCalledWith(
-      expect.stringContaining("changed vault"),
-      "error",
+  it("passes on vault changes, and says when they pause ChatGPT", async () => {
+    const s = setup();
+    await s.store.start("password");
+    s.remember(share);
+    s.open("b");
+    expect(s.bridge.checkVault).toHaveBeenCalledWith("b");
+    const paired = { status: "paired", grant, client: "ChatGPT" } as const;
+    s.become(paired);
+    s.notify.mockClear();
+    s.become({ ...paired, paused: true });
+    s.become({ ...paired, paused: true });
+    expect(s.notify).toHaveBeenCalledOnce();
+    expect(s.notify.mock.calls[0][0]).toMatch(/paused while another vault/);
+    expect(s.store.isActive).toBe(true);
+    expect(s.unsubscribe).not.toHaveBeenCalled();
+
+    s.loaded();
+    expect(s.bridge.vaultReady).toHaveBeenCalledOnce();
+    s.become(paired);
+    expect(s.notify).toHaveBeenLastCalledWith(
+      "ChatGPT can use this vault again.",
+      "info",
     );
-    expect(unsubscribe).toHaveBeenCalledTimes(4);
-    expect(store.isActive).toBe(false);
+  });
+
+  it("does not say that ChatGPT can read a vault while paused", async () => {
+    const { store, become, notify } = setup();
+    await store.start("password");
+    // Nobody has connected yet, so a pause is no news either.
+    become({ status: "waiting-for-client", grant });
+    become({ status: "waiting-for-client", grant, paused: true });
+    // A reload in another vault: paused from the first moment.
+    become({ status: "reconnecting", grant, paused: true });
+    become({ status: "paired", grant, client: "ChatGPT", paused: true });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("tells the service worker about a pause", async () => {
+    const s = setup({ background: { load: vi.fn(async () => share) } });
+    await s.store.start("password");
+    s.remember(share);
+    await vi.waitFor(() => expect(s.store.background.isOn).toBe(true));
+    s.become({ status: "paired", grant, client: "ChatGPT" });
+    s.background.renew.mockClear();
+    s.become({ status: "paired", grant, client: "ChatGPT", paused: true });
+    expect(s.background.renew).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key: share.key, paused: true }),
+      "hidden",
+    );
+    s.become({ status: "paired", grant, client: "ChatGPT" });
+    expect(s.background.renew).toHaveBeenLastCalledWith(share, "hidden");
+  });
+
+  it("ends a share when its vault is deleted, even one this tab never held", () => {
+    const { store, bridge, background, deleted } = setup();
+    store.resume();
+    deleted("a");
+    expect(bridge.vaultDeleted).toHaveBeenCalledWith("a");
+    expect(background.vaultDeleted).toHaveBeenCalledWith("a");
   });
 
   it("does not announce the same client again after a drop", async () => {
@@ -862,6 +923,8 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
           reconnect: vi.fn(),
           disconnect: vi.fn(),
           checkVault: vi.fn(),
+          vaultReady: vi.fn(),
+          vaultDeleted: vi.fn(),
           revokeDirectImageTransfer: vi.fn(),
           revokeOutboundImageExport: vi.fn(),
         };
@@ -962,6 +1025,8 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         reconnect: vi.fn(),
         disconnect: vi.fn(),
         checkVault: vi.fn(),
+        vaultReady: vi.fn(),
+        vaultDeleted: vi.fn(),
         revokeDirectImageTransfer: vi.fn(),
         revokeOutboundImageExport: vi.fn(),
       }),
@@ -1048,6 +1113,8 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
           reconnect: vi.fn(),
           disconnect: vi.fn(),
           checkVault: vi.fn(),
+          vaultReady: vi.fn(),
+          vaultDeleted: vi.fn(),
           revokeDirectImageTransfer: vi.fn(),
           revokeOutboundImageExport: vi.fn(),
         };
@@ -1187,7 +1254,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     expect(restored.commits.isForeground?.()).toBe(false);
   });
 
-  it("persists outbound image consent separately (default OFF), gates on aiDisabled, and revokes on toggle-off, vault switch, and disconnect", () => {
+  it("persists outbound image consent separately (default OFF), gates on aiDisabled, and revokes on toggle-off, and disconnect", () => {
     const deviceStorage = memory();
     let allowed = true;
     const all = setup({ deviceStorage });
@@ -1200,6 +1267,8 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         start: vi.fn(async () => {}),
         disconnect: vi.fn(),
         checkVault: vi.fn(),
+        vaultReady: vi.fn(),
+        vaultDeleted: vi.fn(),
         resume: vi.fn(),
         reconnect: vi.fn(),
         revokeDirectImageTransfer: vi.fn(),
@@ -1286,19 +1355,17 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     );
     expect(allowStore.bridge.revokeDirectImageTransfer).not.toHaveBeenCalled();
 
-    // Vault switch revokes outbound export
+    // On a vault switch the bridge does this itself, as part of the pause
     allowStore.store.setOutboundImageExport(true);
     void allowStore.store.start("pw");
     allowStore.remember(share);
     allowStore.open("b");
-    expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
-      2,
-    );
+    expect(allowStore.bridge.checkVault).toHaveBeenCalledWith("b");
 
     // Disconnect revokes outbound export
     allowStore.store.disconnect();
     expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
-      3,
+      2,
     );
     expect(allowStore.bridge.disconnect).toHaveBeenCalledTimes(1);
 

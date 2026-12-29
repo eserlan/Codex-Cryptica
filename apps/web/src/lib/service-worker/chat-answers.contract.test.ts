@@ -193,6 +193,49 @@ describe("ChatGPT answers from the service worker", () => {
     );
   });
 
+  it("refuses while another vault is open, and answers again after", async () => {
+    const background = new ChatBridgeBackground({
+      fetch: async () => new Response(null),
+      notifications: null,
+      worker: async () => ({}) as never,
+    });
+    await allow();
+    const read = async () => {
+      const { sent, push, showNotification } = setup([
+        { name: "get_entity", value: "king" },
+      ]);
+      await push();
+      return { sent, title: showNotification.mock.calls[0][0] };
+    };
+    // The page stores the real relay's address, and this fake one is elsewhere.
+    const usePlainRelay = async () =>
+      allow({ ...(await allowed())!.value, relayUrl: share.relayUrl });
+    await background.renew({ ...share, paused: true }, "visible");
+    await usePlainRelay();
+    const whilePaused = await read();
+    expect(whilePaused.title).toBe("ChatGPT is paused");
+    expect(whilePaused.sent).toEqual([
+      { key: "k1", id: "0", refused: "true", paused: "true" },
+    ]);
+    await background.renew({ ...share, paused: false }, "visible");
+    await usePlainRelay();
+    expect((await read()).sent[0].text).toContain("Rules the north.");
+  });
+
+  it("forgets and ends a share when its vault is deleted", async () => {
+    const fetch = vi.fn(
+      async (_url: string, _init?: RequestInit) => new Response(null),
+    );
+    const background = new ChatBridgeBackground({ fetch, notifications: null });
+    await allow();
+    await background.vaultDeleted("vault-b");
+    expect(await allowed()).toBeDefined();
+    await background.vaultDeleted("vault-a");
+    expect(await allowed()).toBeUndefined();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][0]).toMatch(/\/revoke$/);
+  });
+
   it("follows the vault's default visibility", async () => {
     await allow({ ...share, defaultVisibility: "hidden" });
     const { sent, push } = setup([

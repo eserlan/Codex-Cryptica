@@ -94,6 +94,8 @@ type Bridge = Pick<
   | "reconnect"
   | "disconnect"
   | "checkVault"
+  | "vaultReady"
+  | "vaultDeleted"
   | "revokeDirectImageTransfer"
   | "revokeOutboundImageExport"
 >;
@@ -114,6 +116,9 @@ export interface ChatBridgeStoreDependencies {
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
+  /** Reports each vault whose entries have loaded after a switch. */
+  onVaultLoaded: (listener: () => void) => () => void;
+  onVaultDeleted: (listener: (vaultId: string) => void) => () => void;
   /** Reports that the page woke up or came online. Returns an unsubscribe. */
   onWake: (listener: () => void) => () => void;
   /** Reports that the page is no longer on screen. Returns an unsubscribe. */
@@ -131,6 +136,7 @@ export interface ChatBridgeStoreDependencies {
     | "forget"
     | "findAbandoned"
     | "hold"
+    | "vaultDeleted"
   >;
   defaultVisibility: () => "visible" | "hidden";
   /** Returns true when this browser tab is visible in the foreground. */
@@ -175,6 +181,7 @@ export interface ChatBridgeStoreDependencies {
 export const END_MESSAGES: Record<BridgeEndReason, string> = {
   disconnected: "ChatGPT is disconnected.",
   "vault-changed": "ChatGPT was disconnected because you changed vault.",
+  "vault-deleted": "ChatGPT was disconnected because its vault was deleted.",
   expired: "ChatGPT was disconnected because the connection was not used.",
   "connection-lost": "The ChatGPT connection has ended. Get a new code.",
   "opened-elsewhere": "Another tab took over the ChatGPT connection.",
@@ -296,6 +303,14 @@ const defaults = (): ChatBridgeStoreDependencies => ({
       if (event.type === "VAULT_OPENING" || event.type === "VAULT_SWITCHED")
         listener(event.vaultId);
     }, "chat-bridge-vault-switch"),
+  onVaultLoaded: (listener) =>
+    vaultEventBus.subscribe((event) => {
+      if (event.type === "VAULT_SWITCHED") listener();
+    }, "chat-bridge-vault-loaded"),
+  onVaultDeleted: (listener) =>
+    vaultEventBus.subscribe((event) => {
+      if (event.type === "VAULT_DELETED") listener(event.vaultId);
+    }, "chat-bridge-vault-deleted"),
   onWake,
   onHide,
   background: new ChatBridgeBackground(),
@@ -458,6 +473,7 @@ export class ChatBridgeStore {
   /** The share this tab holds, for as long as it runs. */
   private share: SavedShare | null = null;
   private stopListening: (() => void) | null = null;
+  private stopWatching: (() => void) | null = null;
   /** The password being tried, kept only until the relay answers. */
   private tried: string | null = null;
 
@@ -643,6 +659,7 @@ export class ChatBridgeStore {
    * running in the background after its page was closed.
    */
   resume(): () => void {
+    this.watchDeletions();
     const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
     const share = parseShare(saved);
     let cancelled = false;
@@ -661,7 +678,7 @@ export class ChatBridgeStore {
     };
   }
 
-  /** The bridge ends the share by itself when another vault is open. */
+  /** The bridge pauses the share by itself when another vault is open. */
   private pickUp(share: SavedShare): void {
     if (this.isActive) return;
     this.listen();
@@ -688,12 +705,14 @@ export class ChatBridgeStore {
     const isCurrent = () => this.share?.key === share.key;
     this.backgroundState = { isOn: false, isBusy: true, failure: null };
     const failure = await background
-      .turnOn(share, this.deps.defaultVisibility(), isCurrent)
+      .turnOn(this.shareNow(share), this.deps.defaultVisibility(), isCurrent)
       .catch((): BackgroundFailure => "unavailable");
     if (!isCurrent()) return;
     this.backgroundState = { isOn: !failure, isBusy: false, failure };
-    if (!failure)
-      deviceStorage.setItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY, "on");
+    if (failure) return;
+    deviceStorage.setItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY, "on");
+    // The vault can have changed while the browser asked for permission.
+    this.refreshBackground();
   }
 
   private canRestoreBackground(share: SavedShare): boolean {
@@ -716,6 +735,7 @@ export class ChatBridgeStore {
     if (!this.canRestoreBackground(share)) return;
     if (saved?.key === share.key) {
       this.backgroundState = { isOn: true, isBusy: false, failure: null };
+      this.refreshBackground();
       return this.refreshAddress();
     }
     // An older tab coming back may not take the slot from a newer share.
@@ -735,12 +755,17 @@ export class ChatBridgeStore {
       .catch(() => undefined);
   }
 
+  /** The share, and whether it is paused right now. */
+  private shareNow(share: SavedShare): SavedShare & { paused?: boolean } {
+    return this.state.paused ? { ...share, paused: true } : share;
+  }
+
   /** The service worker reads this copy, so keep it as the page last was. */
   private refreshBackground(): void {
     if (!this.share || !this.backgroundState.isOn || !this.deps.isAllowed())
       return;
     void this.deps.background
-      .renew(this.share, this.deps.defaultVisibility())
+      .renew(this.shareNow(this.share), this.deps.defaultVisibility())
       .catch(() => undefined);
   }
 
@@ -940,24 +965,26 @@ export class ChatBridgeStore {
     return this.deps.deviceStorage.getItem(CHAT_BRIDGE_PASSWORD_KEY) ?? "";
   }
 
+  /** For good, as a share can live on in the service worker or another tab. */
+  private watchDeletions(): void {
+    this.stopWatching ??= this.deps.onVaultDeleted((vaultId) => {
+      this.bridge.vaultDeleted(vaultId);
+      void this.deps.background.vaultDeleted(vaultId).catch(() => undefined);
+    });
+  }
+
   private listen(): void {
+    this.watchDeletions();
     if (this.stopListening) return;
     // It keeps running after the share ends, as something may still wait.
     this.deps.changes.start();
     const stops = [
       this.deps.onVaultOpening((vaultId) => {
-        if (this.share && this.share.grant.vaultId !== vaultId) {
+        if (this.share && this.share.grant.vaultId !== vaultId)
           this.purgeActiveTransfers("cancelled");
-          this.bridge.revokeOutboundImageExport();
-        } else if (
-          this.isActive &&
-          this.state.grant &&
-          this.state.grant.vaultId !== vaultId
-        ) {
-          this.bridge.revokeOutboundImageExport();
-        }
         this.bridge.checkVault(vaultId);
       }),
+      this.deps.onVaultLoaded(() => this.bridge.vaultReady()),
       this.deps.onWake(() => {
         this.transfers.sweepExpired(Date.now());
         this.syncPendingTransfers();
@@ -991,7 +1018,9 @@ export class ChatBridgeStore {
   private handleChange(next: BridgeState): void {
     const before = this.state;
     this.state = next;
-    if (next.client && !before.client) {
+    if (before.grant && next.grant && !before.paused !== !next.paused)
+      this.handlePause(next);
+    if (next.client && !before.client && !next.paused) {
       this.deps.notify(
         next.canWrite
           ? `${next.client} can now read and edit this vault.`
@@ -1002,6 +1031,18 @@ export class ChatBridgeStore {
     if (next.status === "ended") {
       this.handleEnded(before, next);
     }
+  }
+
+  private handlePause({ paused, client }: BridgeState): void {
+    this.refreshBackground();
+    // Nobody uses the vault yet, so there is nothing to tell.
+    if (!client) return;
+    this.deps.notify(
+      paused
+        ? "ChatGPT is paused while another vault is open. It continues when you open the connected vault again."
+        : "ChatGPT can use this vault again.",
+      "info",
+    );
   }
 
   private handleEnded(before: BridgeState, next: BridgeState): void {

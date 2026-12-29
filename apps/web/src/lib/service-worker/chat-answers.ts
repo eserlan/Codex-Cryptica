@@ -248,7 +248,16 @@ export async function handleChatPush({
       tag: NOTIFICATION_TAG,
       silent: true,
     });
-  await notify("ChatGPT is reading your vault", "Tap to open Codex Cryptica.");
+  if (state.share.paused)
+    await notify(
+      "ChatGPT is paused",
+      "Another vault is open. Open the connected one to continue.",
+    );
+  else
+    await notify(
+      "ChatGPT is reading your vault",
+      "Tap to open Codex Cryptica.",
+    );
   const sw = globalThis as {
     registration?: { scope?: string };
     location?: { origin?: string };

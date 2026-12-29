@@ -509,7 +509,7 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
     expect(statusReply.transferState).toBe("ready");
     expect(statusReply.asset.width).toBe(800);
 
-    // Vault switch ends the share and purges staged bytes
+    // A vault switch pauses the share and purges staged bytes
     activeVault = "vault-2";
     bridge.checkVault("vault-2");
     const afterSwitch = store.get(reqReply.transferId, 5_200);
