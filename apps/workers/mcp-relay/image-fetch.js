@@ -1,7 +1,8 @@
 const MAX_IMAGE_TRANSFER_INPUT_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
 const DNS_NAME_RE = /^(?:[a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/;
-const EXTRA_OAI_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.oaiusercontent\.com$/;
+const OAI_USER_CONTENT_HOST_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+oaiusercontent\.com$/;
 // ChatGPT also serves files from regional Azure accounts. This only limits what
 // may be configured: anyone can register an account with this prefix, so each
 // one must be listed by its full name, never matched by pattern at run time.
@@ -33,13 +34,19 @@ function isLocalHttpOrigin(origin) {
   }
 }
 
-function allowedFileHosts(env) {
-  const hosts = new Set(["files.oaiusercontent.com"]);
+function isAllowedFileHost(hostname, env) {
+  return (
+    (hostname.length <= 253 && OAI_USER_CONTENT_HOST_RE.test(hostname)) ||
+    allowedExtraHosts(env).has(hostname)
+  );
+}
+
+function allowedExtraHosts(env) {
+  const hosts = new Set();
   if (typeof env?.OPENAI_EXTRA_FILE_HOSTS !== "string") return hosts;
   for (const raw of env.OPENAI_EXTRA_FILE_HOSTS.split(",")) {
-    const host = raw.trim();
-    if (EXTRA_OAI_HOST_RE.test(host) || EXTRA_AZURE_HOST_RE.test(host))
-      hosts.add(host);
+    const host = raw.trim().toLowerCase();
+    if (EXTRA_AZURE_HOST_RE.test(host)) hosts.add(host);
   }
   return hosts;
 }
@@ -88,7 +95,7 @@ function urlFault(rawUrl, url, env) {
   if (url.port !== "") return "port";
   if (url.hostname.endsWith(".")) return "trailing_dot";
   if (isIpLiteralHostname(url.hostname)) return "ip_literal";
-  return allowedFileHosts(env).has(url.hostname) ? null : "unapproved_host";
+  return isAllowedFileHost(url.hostname, env) ? null : "unapproved_host";
 }
 
 function refusedUrl(reason, host) {

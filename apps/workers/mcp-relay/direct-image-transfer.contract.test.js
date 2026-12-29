@@ -761,13 +761,13 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
     }
   });
 
-  it("ignores IMAGE_FETCH_TEST_ORIGIN on HTTPS ORIGIN, honours OPENAI_EXTRA_FILE_HOSTS safely, and enforces fetch timeouts", async () => {
+  it("ignores IMAGE_FETCH_TEST_ORIGIN on HTTPS ORIGIN, allows *.oaiusercontent.com and exact Azure extras safely, and enforces size/timeout limits", async () => {
     // IMAGE_FETCH_TEST_ORIGIN is ignored whenever env.ORIGIN is https://...
     const prodEnv = {
       ORIGIN: "https://relay.codexcryptica.com",
       IMAGE_FETCH_TEST_ORIGIN: mockOrigin,
       OPENAI_EXTRA_FILE_HOSTS:
-        "regional.files.oaiusercontent.com, evil.example.com, 127.0.0.1, evil.blob.core.windows.net, *.blob.core.windows.net, oaisdmntpr.blob.core.windows.net",
+        "oaisdmntprdenmarkeast.blob.core.windows.net, evil.example.com, 127.0.0.1, evil.blob.core.windows.net, *.blob.core.windows.net, oaisdmntpr.blob.core.windows.net",
     };
     expect(
       validateFileDownloadUrl(`${mockOrigin}/valid.png`, prodEnv),
@@ -775,23 +775,88 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
       ok: false,
       errorCode: "disallowed_host",
     });
+    // Subdomains of oaiusercontent.com are allowed without extra config.
+    for (const url of [
+      "https://files.oaiusercontent.com/file-1",
+      "https://sdmntprnortheu.oaiusercontent.com/file-1",
+      "https://regional.files.oaiusercontent.com/file-1",
+    ]) {
+      expect(validateFileDownloadUrl(url, {}).ok).toBe(true);
+    }
+    // Configured exact regional Azure host is allowed.
     expect(
       validateFileDownloadUrl(
-        "https://regional.files.oaiusercontent.com/file-1",
+        "https://oaisdmntprdenmarkeast.blob.core.windows.net/file-1",
         prodEnv,
       ).ok,
     ).toBe(true);
-    // A bad entry in the setting is ignored, whatever it says.
+    // Unconfigured Azure hosts, bare apex, hyphen-edge labels, and bad entries are refused.
     for (const host of [
+      "oaiusercontent.com",
+      "evil-oaiusercontent.com",
+      "-bad.oaiusercontent.com",
+      "bad-.oaiusercontent.com",
       "evil.example.com",
       "evil.blob.core.windows.net",
       "oaisdmntpr.blob.core.windows.net",
-      "oaisdmntprdenmarkeast.blob.core.windows.net",
+      "oaisdmntprevil.blob.core.windows.net",
     ]) {
       expect(
         validateFileDownloadUrl(`https://${host}/file-1`, prodEnv),
       ).toMatchObject({ ok: false, errorCode: "disallowed_host", host });
     }
+    const overlongOaiHost = `${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.${"d".repeat(60)}.oaiusercontent.com`;
+    expect(
+      validateFileDownloadUrl(`https://${overlongOaiHost}/file-1`, prodEnv),
+    ).toMatchObject({
+      ok: false,
+      errorCode: "disallowed_host",
+      reason: "unapproved_host",
+    });
+    expect(
+      validateFileDownloadUrl(
+        "https://oaisdmntprdenmarkeast.blob.core.windows.net/file-1",
+        {},
+      ),
+    ).toMatchObject({
+      ok: false,
+      errorCode: "disallowed_host",
+      reason: "unapproved_host",
+      host: "oaisdmntprdenmarkeast.blob.core.windows.net",
+    });
+
+    // Oversized input on an approved regional oaiusercontent.com host returns too_large
+    // independently of host approval, while a valid WebP under 10 MiB succeeds.
+    const oversizeRes = await fetchBoundedImage(
+      "https://sdmntprnortheu.oaiusercontent.com/ashford-map.png",
+      {},
+      async () =>
+        new Response(new Uint8Array(16), {
+          status: 200,
+          headers: { "Content-Length": String(13_452_265) },
+        }),
+    );
+    expect(oversizeRes).toMatchObject({
+      ok: false,
+      errorCode: "too_large",
+    });
+
+    const validWebpBytes = new Uint8Array([
+      0x52, 0x49, 0x46, 0x46, 0x04, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+    ]);
+    const validWebpRes = await fetchBoundedImage(
+      "https://sdmntprnortheu.oaiusercontent.com/ashford-map.webp",
+      {},
+      async () =>
+        new Response(validWebpBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/webp" },
+        }),
+    );
+    expect(validWebpRes).toMatchObject({
+      ok: true,
+      mimeType: "image/webp",
+    });
 
     // apiHandler with https ORIGIN rejects mockOrigin even if IMAGE_FETCH_TEST_ORIGIN is set
     const rpcRes = await apiHandler.fetch(
