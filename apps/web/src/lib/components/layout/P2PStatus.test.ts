@@ -112,11 +112,15 @@ describe("P2PStatus", () => {
     mocks.p2pHost.isHosting = true;
     render(P2PStatus);
 
-    await fireEvent.click(
-      screen.getByRole("button", {
-        name: "Live session: show link or stop sharing",
-      }),
+    const statusPill = screen.getByRole("button", {
+      name: "Live session: show link or stop sharing",
+    });
+    const diagnostics = statusPill.querySelector(
+      "[class*='group-focus-within:opacity-100']",
     );
+    expect(diagnostics).not.toBeNull();
+
+    await fireEvent.click(statusPill);
 
     expect(mocks.soloPlayGuard.requestShare).toHaveBeenCalledTimes(1);
   });
@@ -125,6 +129,12 @@ describe("P2PStatus", () => {
     mocks.sessionModeStore.isGuestMode = true;
     render(P2PStatus);
 
+    const guestStatus = screen.getByRole("button", {
+      name: "P2P Status: idle: show diagnostics",
+    });
+    expect(
+      guestStatus.querySelector("[class*='group-focus-within:opacity-100']"),
+    ).not.toBeNull();
     expect(
       screen.queryByRole("button", {
         name: "Live session: show link or stop sharing",
