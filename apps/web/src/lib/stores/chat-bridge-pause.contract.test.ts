@@ -68,6 +68,7 @@ function setup(tabStorage = memory(), openVault = "a") {
       }),
     },
     background: {
+      askPermission: async () => {},
       isSupported: false,
       isAllowed: false,
       load: async () => null,

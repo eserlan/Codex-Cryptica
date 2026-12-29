@@ -200,7 +200,7 @@ describe("ChatGPT answers from the service worker", () => {
       labels: ["nobility", "royalty"],
       hiddenFromPlayers: true,
     });
-    await background.turnOff(share.key);
+    await background.forget(share.key);
     const off = setup(reads);
     await off.push();
     expect(off.fetch).not.toHaveBeenCalled();

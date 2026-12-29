@@ -33,8 +33,8 @@
 
 <p class="text-sm leading-relaxed text-chrome-text">
   ChatGPT will be able to read every entry in <strong>{vaultName}</strong>,
-  including drafts, entries hidden from players and GM-only lore. Its changes
-  are saved at once, without asking you here first.
+  including drafts, entries hidden from players and GM-only lore, and its
+  images. Its changes are saved at once, without asking you here first.
 </p>
 <details>
   <summary
@@ -52,10 +52,13 @@
       entries and GM-only lore.
     </li>
     <li>
-      Images you upload here stay in your browser. Two settings change that, and
-      both are off until you turn them on: direct image transfers from ChatGPT,
-      and outbound image previews or exports. Those images pass through the
-      relay's memory for up to 120 seconds.
+      ChatGPT can see and download your images and add new ones, but only while
+      Codex Cryptica is open in front. They pass through the relay's memory for
+      up to 120 seconds.
+    </li>
+    <li>
+      ChatGPT can also use the vault while Codex Cryptica is in the background
+      or closed, if you allow notifications. You get one each time.
     </li>
     <li>You can disconnect here at any time.</li>
   </ul>
@@ -152,8 +155,8 @@
     <div>
       <dt class="font-semibold">ChatGPT cannot reach the vault later</dt>
       <dd>
-        Keep the connected tab open, or turn on background answers here once you
-        are connected.
+        Keep the connected tab open, or allow notifications here once you are
+        connected.
       </dd>
     </div>
   </dl>

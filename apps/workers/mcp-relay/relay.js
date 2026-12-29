@@ -89,7 +89,7 @@ const DIRECT_IMAGE_PROBE = { name: "awake", value: "direct_image" };
 const TAB_OFFLINE_MESSAGE =
   "Codex Cryptica is not open in front, so the image could not be transferred directly. No bytes were stored. Ask the user to open Codex Cryptica and retry, or call request_image_transfer without file for a manual handoff.";
 const CONSENT_REQUIRED_MESSAGE =
-  "Direct ChatGPT image transfer is turned off in Codex Cryptica. Ask the user to enable Allow direct image transfers from ChatGPT in Settings -> AI (transfers temporarily pass through the Cloudflare relay in memory for up to 120 seconds), or call request_image_transfer without file for a browser-local handoff.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again, or call request_image_transfer without file for a browser-local handoff.";
 
 function parseDirectProbeAck(message) {
   if (typeof message?.text !== "string") {

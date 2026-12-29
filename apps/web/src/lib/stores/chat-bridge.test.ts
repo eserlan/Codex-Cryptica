@@ -57,7 +57,7 @@ function setup({
     isSupported: true,
     isAllowed: true,
     turnOn: vi.fn(async (): Promise<"blocked" | "unavailable" | null> => null),
-    turnOff: vi.fn(async () => {}),
+    askPermission: vi.fn(async () => {}),
     renew: vi.fn(async () => {}),
     load: vi.fn(async () => null),
     forget: vi.fn(async () => {}),
@@ -387,38 +387,69 @@ describe("background answers", () => {
     return all;
   };
 
-  it("turns on and off, and remembers the choice", async () => {
-    const { store, background, deviceStorage } = await running();
-    expect(store.background.isOn).toBe(false);
-    const turning = store.setBackground(true);
-    expect(store.background.isBusy).toBe(true);
-    await turning;
-    expect(background.turnOn).toHaveBeenCalledWith(
+  it("turns on by itself after Allow, once the user has answered", async () => {
+    let answer = () => {};
+    const askPermission = vi.fn(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    const { store, bridge, background, deviceStorage } = await running({
+      background: { askPermission },
+    });
+    // While the click still counts, so before anything else.
+    expect(askPermission.mock.invocationCallOrder[0]).toBeLessThan(
+      bridge.start.mock.invocationCallOrder[0],
+    );
+    expect(background.turnOn).not.toHaveBeenCalled();
+    answer();
+    await settled();
+    expect(background.turnOn).toHaveBeenCalledExactlyOnceWith(
       share,
       "hidden",
       expect.any(Function),
     );
     expect(store.background).toMatchObject({ isOn: true, isBusy: false });
     expect(deviceStorage.getItem(CHOICE)).toBe("on");
+  });
 
-    await store.setBackground(false);
-    expect(background.turnOff).toHaveBeenCalledWith("k");
-    expect(store.background.isOn).toBe(false);
-    expect(deviceStorage.getItem(CHOICE)).toBeNull();
+  it("does not turn on when the share ended while the browser asked", async () => {
+    let answer = () => {};
+    const { background, become } = await running({
+      background: {
+        askPermission: () => new Promise<void>((done) => (answer = done)),
+      },
+    });
+    become({ status: "ended", endReason: "disconnected" });
+    answer();
+    await settled();
+    expect(background.turnOn).not.toHaveBeenCalled();
+  });
+
+  it("connects without it when the user refuses notifications", async () => {
+    const { store, bridge, background } = await running({
+      background: {
+        isAllowed: false,
+        askPermission: async () => {
+          throw new Error("refused");
+        },
+      },
+    });
+    expect(bridge.start).toHaveBeenCalledOnce();
+    expect(background.turnOn).not.toHaveBeenCalled();
+    expect(store.background).toMatchObject({ isOn: false, isBusy: false });
   });
 
   it("says why it could not turn on, and stays off", async () => {
     const { store, deviceStorage } = await running({
       background: { turnOn: async () => "blocked" },
     });
-    await store.setBackground(true);
+    await store.turnOnBackground();
     expect(store.background).toMatchObject({ isOn: false, failure: "blocked" });
     expect(deviceStorage.getItem(CHOICE)).toBeNull();
   });
 
   it("does nothing without a running share", async () => {
     const { store, background } = setup();
-    await store.setBackground(true);
+    await store.turnOnBackground();
     expect(background.turnOn).not.toHaveBeenCalled();
   });
 
@@ -435,7 +466,9 @@ describe("background answers", () => {
   });
 
   it("registers for wake-ups again on load and on waking, only while on", async () => {
-    const off = await running();
+    const off = await running({
+      background: { isAllowed: false },
+    });
     off.wake();
     expect(off.background.refreshAddress).not.toHaveBeenCalled();
 
@@ -452,21 +485,25 @@ describe("background answers", () => {
   });
 
   it("stores the share again when the page is hidden, only while on", async () => {
-    const { store, background, hide } = await running();
+    const { store, background, hide } = await running({
+      background: { isAllowed: false },
+    });
     hide();
     expect(background.renew).not.toHaveBeenCalled();
-    await store.setBackground(true);
+    await store.turnOnBackground();
     hide();
     expect(background.renew).toHaveBeenCalledWith(share, "hidden");
   });
 
   it("keeps a renewed share, here and for the worker, without starting over", async () => {
     const renewed = { ...share, grant: { ...grant, expiresAt: 2 } };
-    const { store, background, remember, tabStorage } = await running();
+    const { store, background, remember, tabStorage } = await running({
+      background: { isAllowed: false },
+    });
     remember(renewed);
     expect(JSON.parse(tabStorage.getItem(SHARE)!)).toEqual(renewed);
     expect(background.renew).not.toHaveBeenCalled();
-    await store.setBackground(true);
+    await store.turnOnBackground();
     remember(renewed);
     expect(store.background.isOn).toBe(true);
     expect(background.renew).toHaveBeenCalledWith(renewed, "hidden");
@@ -504,7 +541,7 @@ describe("background answers", () => {
       const { store, background } = await resumed(async () => other);
       expect(background.turnOn).not.toHaveBeenCalled();
       expect(store.background.isOn).toBe(false);
-      await store.setBackground(true);
+      await store.turnOnBackground();
       expect(background.turnOn).toHaveBeenCalledOnce();
       expect(store.background.isOn).toBe(true);
     });
@@ -560,7 +597,7 @@ describe("background answers", () => {
         }),
       });
       const { store, hide, remember } = await running({ background: real });
-      await store.setBackground(true);
+      await store.turnOnBackground();
       await real.turnOn(other, "visible", () => true);
 
       hide();
@@ -610,7 +647,7 @@ describe("background answers", () => {
     });
     expect(off.background.turnOn).not.toHaveBeenCalled();
     expect(off.background.refreshAddress).not.toHaveBeenCalled();
-    await off.store.setBackground(true);
+    await off.store.turnOnBackground();
     expect(off.background.turnOn).not.toHaveBeenCalled();
     off.hide();
     expect(off.background.renew).not.toHaveBeenCalled();
@@ -961,7 +998,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         isSupported: false,
         isAllowed: false,
         turnOn: vi.fn(async () => null),
-        turnOff: vi.fn(async () => {}),
+        askPermission: vi.fn(async () => {}),
         renew: vi.fn(async () => {}),
         load: vi.fn(async () => null),
         refreshAddress: vi.fn(async () => {}),
@@ -1059,7 +1096,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         isSupported: false,
         isAllowed: false,
         turnOn: vi.fn(async () => null),
-        turnOff: vi.fn(async () => {}),
+        askPermission: vi.fn(async () => {}),
         renew: vi.fn(async () => {}),
         load: vi.fn(async () => null),
         refreshAddress: vi.fn(async () => {}),
@@ -1148,7 +1185,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         isSupported: false,
         isAllowed: false,
         turnOn: vi.fn(async () => null),
-        turnOff: vi.fn(async () => {}),
+        askPermission: vi.fn(async () => {}),
         renew: vi.fn(async () => {}),
         load: vi.fn(async () => null),
         refreshAddress: vi.fn(async () => {}),
@@ -1236,23 +1273,15 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     expect(maxConcurrentVerify).toBe(1);
   });
 
-  it("persists direct ChatGPT image consent (off by default) and forwards visibility & consent to the bridge", () => {
+  it("includes no images until the user agreed, and remembers that they did", () => {
     const deviceStorage = memory();
-    const { store, bridge, commits, notify } = setup({ deviceStorage });
-    expect(store.directImageTransfer).toBe(false);
-    expect(commits.allowDirectImageTransfer).toBeTypeOf("function");
-    expect((commits.allowDirectImageTransfer as () => boolean)()).toBe(false);
-
-    store.setDirectImageTransfer(true);
-    expect(store.directImageTransfer).toBe(true);
-    expect(deviceStorage.getItem(DIRECT_IMAGE_CHOICE)).toBe("on");
-    expect((commits.allowDirectImageTransfer as () => boolean)()).toBe(true);
-    expect(bridge.revokeDirectImageTransfer).not.toHaveBeenCalled();
-
-    store.setDirectImageTransfer(false);
-    expect(deviceStorage.getItem(DIRECT_IMAGE_CHOICE)).toBeNull();
-    expect(bridge.revokeDirectImageTransfer).toHaveBeenCalledTimes(1);
-
+    const { store, commits, notify } = setup({ deviceStorage });
+    const allowed = () => [
+      (commits.allowDirectImageTransfer as () => boolean)(),
+      (commits.allowOutboundImageExport as () => boolean)(),
+    ];
+    expect(store.includesImages).toBe(false);
+    expect(allowed()).toEqual([false, false]);
     commits.onTransferReady?.({
       transferId: "tr_late",
       sessionKey: "k",
@@ -1267,15 +1296,27 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     });
     expect(notify).not.toHaveBeenCalled();
 
+    store.acceptAll();
+    expect(store.includesImages).toBe(true);
+    expect(allowed()).toEqual([true, true]);
+    expect(setup({ deviceStorage }).store.includesImages).toBe(true);
+
+    // Somebody who had agreed to one way only has not agreed to the other.
     const restored = setup({
       deviceStorage: memory({ [DIRECT_IMAGE_CHOICE]: "on" }),
       tabVisible: false,
     });
-    expect(restored.store.directImageTransfer).toBe(true);
+    expect(restored.store.includesImages).toBe(false);
+    expect((restored.commits.allowDirectImageTransfer as () => boolean)()).toBe(
+      true,
+    );
+    expect((restored.commits.allowOutboundImageExport as () => boolean)()).toBe(
+      false,
+    );
     expect(restored.commits.isForeground?.()).toBe(false);
   });
 
-  it("persists outbound image consent separately (default OFF), gates on aiDisabled, and revokes on toggle-off, and disconnect", () => {
+  it("stops images while AI is off, and when the user disconnects", () => {
     const deviceStorage = memory();
     let allowed = true;
     const all = setup({ deviceStorage });
@@ -1337,22 +1378,9 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       };
     })();
 
-    // Default OFF & independent of directImageTransfer
-    expect(all.store.outboundImageExport).toBe(false);
-    expect(allowStore.store.outboundImageExport).toBe(false);
-    expect(
-      (allowStore.commits.allowOutboundImageExport as () => boolean)(),
-    ).toBe(false);
     expect(allowStore.commits.readEntityImageForExport).toBeTypeOf("function");
     expect(allowStore.commits.encodePreviewImage).toBeTypeOf("function");
-
-    allowStore.store.setDirectImageTransfer(true);
-    expect(allowStore.store.outboundImageExport).toBe(false);
-    expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBeNull();
-
-    // Toggle ON persists to separate key and gates on isAllowed (!aiDisabled)
-    allowStore.store.setOutboundImageExport(true);
-    expect(allowStore.store.outboundImageExport).toBe(true);
+    allowStore.store.acceptAll();
     expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBe("on");
     expect(
       (allowStore.commits.allowOutboundImageExport as () => boolean)(),
@@ -1367,17 +1395,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       (allowStore.commits.allowOutboundImageExport as () => boolean)(),
     ).toBe(true);
 
-    // Toggle OFF revokes outbound export without touching directImageTransfer
-    allowStore.store.setOutboundImageExport(false);
-    expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBeNull();
-    expect(allowStore.store.directImageTransfer).toBe(true);
-    expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(allowStore.bridge.revokeDirectImageTransfer).not.toHaveBeenCalled();
-
     // On a vault switch the bridge does this itself, as part of the pause
-    allowStore.store.setOutboundImageExport(true);
     void allowStore.store.start();
     allowStore.remember(share);
     allowStore.open("b");
@@ -1386,15 +1404,8 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     // Disconnect revokes outbound export
     allowStore.store.disconnect();
     expect(allowStore.bridge.revokeOutboundImageExport).toHaveBeenCalledTimes(
-      2,
+      1,
     );
     expect(allowStore.bridge.disconnect).toHaveBeenCalledTimes(1);
-
-    // Restores persisted choice on reload
-    const restored = setup({
-      deviceStorage: memory({ [OUTBOUND_IMAGE_CHOICE]: "on" }),
-    });
-    expect(restored.store.outboundImageExport).toBe(true);
-    expect(restored.store.directImageTransfer).toBe(false);
   });
 });

@@ -234,8 +234,7 @@ async function authorize(r, env) {
       "<h2>What this allows</h2><ul>" +
       "<li>It can read this vault, create entries and relationships, and rename or move entries and change their text and GM lore immediately without individual review.</li>" +
       "<li>This lasts until you disconnect it in Codex Cryptica or delete the vault, or until it goes unused for 30 days. It pauses while another vault is open there.</li>" +
-      "<li>If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds.</li>" +
-      "<li>If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client.</li></ul>",
+      "<li>It can see and download the images in this vault and add new ones, but only while Codex Cryptica is open in front. They pass through our Cloudflare relay, which keeps them in memory for up to 120 seconds.</li></ul>",
     env,
     nonce,
   );

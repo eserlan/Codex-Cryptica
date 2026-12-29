@@ -1701,7 +1701,7 @@ function toBaseRequest(
 }
 
 const CONSENT_REQUIRED_MESSAGE =
-  "Direct ChatGPT image transfer is turned off in Codex Cryptica. Enable it in Settings -> AI, or use browser-local handoff without file.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again, or use browser-local handoff without file.";
 
 function failedIngestReply(
   status: string,

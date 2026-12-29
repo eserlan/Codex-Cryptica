@@ -28,8 +28,8 @@
 
 <p>
   <strong class="break-words">{client}</strong> can now use
-  <strong class="break-words">{vaultName}</strong>. Keep this tab open, and go
-  back to ChatGPT.
+  <strong class="break-words">{vaultName}</strong>. Go back to ChatGPT to
+  continue.
 </p>
 <div>
   <p>
@@ -54,8 +54,8 @@
   <p class="mt-1 text-xs" role="status">{copied}</p>
 </div>
 <p>
-  To let ChatGPT use the vault while this page is in the background, turn that
-  on in Settings → AI.
+  If you allowed notifications, ChatGPT can also use the vault while Codex
+  Cryptica is in the background or closed.
 </p>
 <p>
   Did ChatGPT not continue by itself?

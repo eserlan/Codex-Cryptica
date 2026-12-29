@@ -23,12 +23,12 @@ export const CHATGPT_PLUGINS_HELP_URL =
 export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
 /** Held the trial password. Only removed now, as nothing asks for it. */
 export const CHAT_BRIDGE_OLD_PASSWORD_KEY = "codex-chat-bridge-password";
-/** Set on this device once the user turned background answers on. */
+/** Set on this device once the user agreed to background answers. */
 export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
-/** Set on this device once the user explicitly opted into Cloudflare relay image fetches. */
+/** Set on this device once the user agreed that ChatGPT can send images. */
 export const CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-direct-images";
-/** Set on this device once the user explicitly opted into outbound vault image previews and exports. */
+/** Set on this device once the user agreed that ChatGPT can see vault images. */
 export const CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-outbound-images";
 /** In the entry database, for the service worker, which cannot see a tab. */

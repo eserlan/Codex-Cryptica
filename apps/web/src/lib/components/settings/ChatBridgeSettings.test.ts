@@ -22,6 +22,7 @@ function setup(
     aiDisabledSyncError = null as string | null,
     flagOn = true,
     background = {} as object,
+    includesImages = true,
   } = {},
 ) {
   const status = state.status ?? "off";
@@ -36,11 +37,8 @@ function setup(
       failure: null,
       ...background,
     },
-    setBackground: vi.fn(async () => {}),
-    directImageTransfer: false,
-    setDirectImageTransfer: vi.fn(),
-    outboundImageExport: false,
-    setOutboundImageExport: vi.fn(),
+    turnOnBackground: vi.fn(async () => {}),
+    includesImages,
   };
   let connectElsewhere = () => {};
   const stopListening = vi.fn();
@@ -75,7 +73,7 @@ describe("ChatBridgeSettings", () => {
       screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
     expect(screen.getByText(/saved at once/)).toBeTruthy();
-    expect(screen.getByText(/outbound image previews or exports/)).toBeTruthy();
+    expect(screen.getByText(/see and download your images/)).toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: "Open ChatGPT plugins" })
@@ -165,72 +163,37 @@ describe("ChatBridgeSettings", () => {
 
   const paired = { status: "paired", grant, client: "ChatGPT" } as const;
 
-  it("offers background answers, and shows them on only once they are", async () => {
-    const { bridge } = setup(paired);
-    const box = screen.getByRole("checkbox", {
-      name: /Answer while this page is in the background/,
-    }) as HTMLInputElement;
-    expect(screen.getByText(/Keep this tab open/)).toBeTruthy();
-    await fireEvent.click(box);
-    expect(bridge.setBackground).toHaveBeenCalledWith(true);
-    expect(box.checked).toBe(false);
-  });
-
-  it("says that only one connection can answer in the background", () => {
-    setup(paired);
+  it("has no switches, as Allow covered everything", () => {
+    setup(paired, { background: { isOn: true } });
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(
-      screen.getByText(/Only one connection in this browser can do this/),
-    ).toBeTruthy();
-  });
-
-  it("can turn background answers off again", async () => {
-    const { bridge } = setup(paired, { background: { isOn: true } });
+      screen.getAllByRole("button").map((button) => button.textContent?.trim()),
+    ).toEqual(["Disconnect"]);
+    expect(screen.getByText(/in the background\s+or closed/)).toBeTruthy();
     expect(screen.queryByText(/Keep this tab open/)).toBeNull();
-    await fireEvent.click(
-      screen.getByRole("checkbox", {
-        name: /Answer while this page is in the background/,
-      }),
-    );
-    expect(bridge.setBackground).toHaveBeenCalledWith(false);
+    expect(screen.queryByText(/before images were included/)).toBeNull();
   });
 
-  it("keeps direct ChatGPT image transfers off by default with Cloudflare relay disclosure", async () => {
-    const { bridge } = setup(paired);
-    const box = screen.getByRole("checkbox", {
-      name: /Allow direct image transfers from ChatGPT/,
-    }) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    expect(screen.getByText(/Cloudflare relay.*120 seconds/)).toBeTruthy();
-    await fireEvent.click(box);
-    expect(bridge.setDirectImageTransfer).toHaveBeenCalledWith(true);
-  });
-
-  it("keeps outbound image previews and exports off by default with Cloudflare relay disclosure", async () => {
-    const { bridge } = setup(paired);
-    const box = screen.getByRole("checkbox", {
-      name: /Allow outbound image previews and exports/,
-    }) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    expect(
-      screen.getByText(
-        /Cloudflare in-memory relay buffers.*120 seconds.*Local-only browsing stays on your device/,
-      ),
-    ).toBeTruthy();
-    await fireEvent.click(box);
-    expect(bridge.setOutboundImageExport).toHaveBeenCalledWith(true);
-    expect(bridge.setDirectImageTransfer).not.toHaveBeenCalled();
-  });
-
-  it("explains blocked notifications, and hides what a browser lacks", () => {
-    const { unmount } = setup(paired, { background: { failure: "blocked" } });
-    expect(screen.getByText(/blocks notifications/)).toBeTruthy();
+  it("asks for notifications while the browser has not allowed them", async () => {
+    const { bridge, unmount } = setup(paired);
+    expect(screen.getByText(/Keep this tab open/)).toBeTruthy();
+    const name = "Allow notifications";
+    await fireEvent.click(screen.getByRole("button", { name }));
+    expect(bridge.turnOnBackground).toHaveBeenCalledOnce();
     unmount();
     setup(paired, { background: { isSupported: false } });
-    expect(
-      screen.queryByRole("checkbox", {
-        name: /Answer while this page is in the background/,
-      }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.getByText(/Keep this tab open/)).toBeTruthy();
+  });
+
+  it("explains blocked notifications", () => {
+    setup(paired, { background: { failure: "blocked" } });
+    expect(screen.getByText(/blocks notifications/)).toBeTruthy();
+  });
+
+  it("tells an older connection without images to connect again", () => {
+    setup(paired, { includesImages: false });
+    expect(screen.getByText(/before images were included/)).toBeTruthy();
   });
 
   it("shows a pause with the connected vault's name, and Disconnect", async () => {

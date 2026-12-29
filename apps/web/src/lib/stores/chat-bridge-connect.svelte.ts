@@ -33,7 +33,10 @@ export type ChatConnectStep =
 
 export interface ChatBridgeConnectDependencies {
   requests: Pick<ConnectRequests, "show" | "approve" | "decline">;
-  bridge: Pick<ChatBridgeStore, "state" | "isActive" | "start" | "disconnect">;
+  bridge: Pick<
+    ChatBridgeStore,
+    "state" | "isActive" | "start" | "disconnect" | "acceptAll"
+  >;
   /** Why this browser cannot share a vault right now, or null. */
   obstacle: () => string | null;
   /** The open vault. `id` is null until its entries can be read. */
@@ -144,6 +147,7 @@ export class ChatBridgeConnect {
       this.step = { name: "failed", message };
       return;
     }
+    this.deps.bridge.acceptAll();
     const address = approved.value;
     this.step = { name: "done", client, vaultName, address };
     this.deps.sendToSignInPage(address);

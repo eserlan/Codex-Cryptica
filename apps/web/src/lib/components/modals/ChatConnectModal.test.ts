@@ -52,6 +52,13 @@ describe("ChatConnectModal", () => {
     expect(screen.getByText("ChatGPT")).toBeTruthy();
     expect(screen.getByText(/GM-only lore/)).toBeTruthy();
     expect(screen.getByText(/change entries at once/)).toBeTruthy();
+    expect(
+      screen.getByText(/images in your vault, including ones hidden/),
+    ).toBeTruthy();
+    expect(screen.getByText(/in the background or closed/)).toBeTruthy();
+    expect(
+      screen.getByText(/relay's memory for up to 120 seconds/),
+    ).toBeTruthy();
     // A check that needs a click must be reachable inside the dialog.
     expect(
       screen
