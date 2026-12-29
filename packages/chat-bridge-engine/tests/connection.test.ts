@@ -93,6 +93,10 @@ function setup(
     revoked: () => posts.filter((post) => post.path === "/revoke").length,
   };
 }
+const until = async (isDone: () => boolean) => {
+  for (let i = 0; i < 100 && !isDone(); i++)
+    await new Promise((resolve) => setTimeout(resolve, 1));
+};
 const json = (value: unknown) => Response.json(value);
 const read = { type: "read", id: "1", name: "get_entity", value: "voice" };
 
@@ -128,40 +132,138 @@ describe("ChatBridgeConnection", () => {
     ]);
   });
 
-  it("ends and revokes when the vault changes", async () => {
-    const { bridge, pair, openVault, receive, sockets, revoked } = setup();
+  const paused = { id: "1", refused: true, paused: true };
+  const sentTo = (socket: { sent: string[] }) =>
+    socket.sent.map((data) => JSON.parse(data)).filter((data) => data.id);
+
+  it("pauses in another vault, and goes on once its own has loaded", async () => {
+    const { bridge, pair, openVault, receive, readNote, sockets, ...rest } =
+      setup();
     await pair();
-    bridge.checkVault();
     bridge.checkVault("vault-a");
-    expect(bridge.state.status).toBe("paired");
-    openVault("vault-b");
-    bridge.checkVault();
-    expect(bridge.state).toMatchObject({
-      status: "ended",
-      endReason: "vault-changed",
-      grant: null,
-    });
-    expect(sockets[0].closed).toBe(true);
-    expect(revoked()).toBe(1);
-    await receive(read);
-    expect(sockets[0].sent).toEqual([]);
-  });
+    expect(bridge.state.paused).toBeUndefined();
 
-  it("ends as another vault starts opening", async () => {
-    const { bridge, pair } = setup();
-    await pair();
+    // Reported before the vault itself changes.
     bridge.checkVault("vault-b");
-    expect(bridge.state.endReason).toBe("vault-changed");
+    await receive(read);
+    openVault("vault-b");
+    await receive(read);
+    bridge.vaultReady();
+    await receive({ ...read, name: "update_entity" });
+    expect(bridge.state).toMatchObject({ paused: true, status: "paired" });
+    expect(readNote).not.toHaveBeenCalled();
+    expect(sentTo(sockets[0])).toEqual([paused, paused, paused]);
+    // Nor may the relay keep an image of the shared vault.
+    expect(sockets[0].sent.slice(0, 2).map((data) => JSON.parse(data))).toEqual(
+      [
+        { type: "revoke_direct_image_transfer" },
+        { type: "revoke_outbound_image_export" },
+      ],
+    );
+
+    // Open again, but its entries are still loading.
+    openVault("vault-a");
+    bridge.checkVault("vault-a");
+    await receive(read);
+    expect(sentTo(sockets[0]).at(-1)).toEqual(paused);
+
+    bridge.vaultReady();
+    expect(bridge.state.paused).toBeUndefined();
+    await receive(read);
+    expect(sentTo(sockets[0]).at(-1).text).toContain("vault-a");
+    expect(sockets).toHaveLength(1);
+    expect(rest.revoked()).toBe(0);
+    expect(rest.saved).not.toContain(null);
   });
 
-  it("ends on a read after a vault change nobody reported", async () => {
+  it("notices a vault change that nobody reported", async () => {
     const { bridge, pair, openVault, receive, readNote, sockets } = setup();
     await pair();
     openVault("vault-b");
     await receive(read);
-    expect(bridge.state.endReason).toBe("vault-changed");
+    expect(bridge.state.paused).toBe(true);
     expect(readNote).not.toHaveBeenCalled();
-    expect(sockets[0].sent).toEqual([]);
+    expect(sentTo(sockets[0])).toEqual([paused]);
+  });
+
+  it("never sends what loaded across a switch away and back", async () => {
+    const { bridge, pair, openVault, receive, readNote, sockets } = setup();
+    await pair();
+    let finish = (_: unknown) => {};
+    readNote.mockReturnValueOnce(new Promise((r) => (finish = r)) as never);
+    await receive(read);
+    openVault("vault-b");
+    bridge.checkVault();
+    openVault("vault-a");
+    bridge.vaultReady();
+    finish({ id: "voice", title: "Other vault", aliases: [], content: "" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sentTo(sockets[0])).toEqual([paused]);
+  });
+
+  it("neither saves nor reports a write that a switch interrupted", async () => {
+    let isCurrent = () => true;
+    let finish = (_: string) => {};
+    const commitNote = vi.fn((_before, _edit, current: () => boolean) => {
+      isCurrent = current;
+      return new Promise<string>((resolve) => (finish = resolve));
+    });
+    const { bridge, receive, openVault, sockets, readNote } = setup(undefined, {
+      commitNote: commitNote as unknown as CommitNote,
+    });
+    await bridge.start("password");
+    await receive({ type: "state", client: "ChatGPT", canWrite: true });
+    await receive(read);
+    await until(() => sentTo(sockets[0]).length === 1);
+    const { revision } = JSON.parse(sentTo(sockets[0])[0].text);
+    await receive({
+      type: "read",
+      id: "2",
+      name: "update_entity",
+      value: JSON.stringify({
+        id: "voice",
+        field: "content",
+        body: "New",
+        revision,
+        requestId: "r1",
+      }),
+    });
+    await until(() => commitNote.mock.calls.length === 1);
+    expect(isCurrent()).toBe(true);
+    openVault("vault-b");
+    bridge.checkVault();
+    openVault("vault-a");
+    bridge.vaultReady();
+    expect(isCurrent()).toBe(false);
+    finish("unavailable");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sentTo(sockets[0])).toHaveLength(1);
+    expect(readNote).toHaveBeenCalled();
+  });
+
+  it("still ends while paused: by the user, a deletion or expiry", async () => {
+    for (const [end, endReason] of [
+      ["user", "disconnected"],
+      ["deletion", "vault-deleted"],
+      ["expiry", "expired"],
+    ]) {
+      const { bridge, pair, receive, sockets, saved, ...rest } = setup();
+      await pair();
+      bridge.checkVault("vault-b");
+      bridge.vaultDeleted("vault-b");
+      expect(bridge.state.paused).toBe(true);
+      if (end === "user") bridge.disconnect();
+      if (end === "deletion") bridge.vaultDeleted("vault-a");
+      if (end === "expiry") {
+        rest.advanceTo(1000);
+        await receive(read);
+      }
+      expect(bridge.state).toMatchObject({ status: "ended", endReason });
+      expect(bridge.state.paused).toBeUndefined();
+      expect(sentTo(sockets[0])).toEqual([]);
+      expect(saved.at(-1)).toBeNull();
+      expect(rest.revoked()).toBe(1);
+    }
   });
 
   it("sends nothing when disconnected while a note loads", async () => {
@@ -480,7 +582,6 @@ describe("ChatBridgeConnection", () => {
   it("stops retrying once the share must end", async () => {
     for (const [change, reason] of [
       ["expiry", "expired"],
-      ["vault", "vault-changed"],
       ["user", "disconnected"],
     ]) {
       const { bridge, pair, sockets, saved, revoked, ...set } = setup();
@@ -488,7 +589,6 @@ describe("ChatBridgeConnection", () => {
       vi.useFakeTimers();
       sockets[0].onclose?.();
       if (change === "expiry") set.advanceTo(1000);
-      if (change === "vault") set.openVault("vault-b");
       if (change === "user") bridge.disconnect();
       vi.advanceTimersByTime(60_000);
       vi.useRealTimers();
@@ -513,7 +613,7 @@ describe("ChatBridgeConnection", () => {
     bridge.disconnect();
   });
 
-  it("resumes a saved share after a reload, but not in another vault", async () => {
+  it("resumes a saved share after a reload, and paused in another vault", async () => {
     const first = setup();
     await first.pair();
     const share = first.saved[0]!;
@@ -530,9 +630,15 @@ describe("ChatBridgeConnection", () => {
     const elsewhere = setup();
     elsewhere.openVault("vault-b");
     elsewhere.bridge.resume(share);
-    expect(elsewhere.bridge.state.endReason).toBe("vault-changed");
-    expect(elsewhere.sockets).toEqual([]);
-    expect(elsewhere.revoked()).toBe(1);
+    await elsewhere.receive({ type: "state", client: "ChatGPT" });
+    expect(elsewhere.bridge.state).toMatchObject({
+      status: "paired",
+      paused: true,
+    });
+    elsewhere.openVault("vault-a");
+    elsewhere.bridge.vaultReady();
+    expect(elsewhere.bridge.state.paused).toBeUndefined();
+    expect(elsewhere.revoked()).toBe(0);
   });
 
   it("lets go without revoking when another tab takes over", async () => {

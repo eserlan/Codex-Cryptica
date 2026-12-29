@@ -181,6 +181,8 @@ async function addChange(
     ]);
     const waiting = changesIn(saved);
     if (disabled?.value === true || share?.value?.key !== key) return "ended";
+    // Another vault was opened while this change was being checked.
+    if (share.value.paused) return "ended";
     if (!sameChanges(waiting, seen)) return "changed";
     if (waiting.length >= MAX_STORED_CHANGES) return "full";
     await store.put({
@@ -249,7 +251,16 @@ export async function handleChatPush({
       tag: NOTIFICATION_TAG,
       silent: true,
     });
-  await notify("ChatGPT is reading your vault", "Tap to open Codex Cryptica.");
+  if (state.share.paused)
+    await notify(
+      "ChatGPT is paused",
+      "Another vault is open. Open the connected one to continue.",
+    );
+  else
+    await notify(
+      "ChatGPT is reading your vault",
+      "Tap to open Codex Cryptica.",
+    );
   const sw = globalThis as {
     registration?: { scope?: string };
     location?: { origin?: string };

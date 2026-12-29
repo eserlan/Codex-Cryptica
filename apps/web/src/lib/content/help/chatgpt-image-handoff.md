@@ -58,5 +58,5 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 - **Tab offline (`tab_offline`)**: Bring Codex Cryptica to the front and ask ChatGPT to retry (staged handoffs remain ready until their `10-minute` expiry), or ask ChatGPT to open a browser-local handoff instead of a direct transfer.
 - **Direct transfer turned off (`consent_required`)**: Enable **Allow direct image transfers from ChatGPT** in **Settings → AI**, or ask ChatGPT to retry `request_image_transfer` without `file` to start a browser-local handoff.
 - **Unconfirmed save (`unknown`)**: If the connection dropped mid-save, open Codex Cryptica and ask ChatGPT to inspect the entry's current images before retrying so you do not create duplicates.
-- **Switched vaults**: Opening a different vault immediately ends the active pairing and cancels pending handoffs; re-pair from the vault you intend to edit.
+- **Switched vaults**: Opening a different vault pauses ChatGPT and cancels pending handoffs. Open the connected vault again to continue; you do not need to pair again. To use ChatGPT with another vault, disconnect it in **Settings → AI** and connect it from that vault.
 - **Expired handoff**: After `10 minutes` (or `120 seconds` on a direct relay transfer), ask ChatGPT to start a fresh image transfer.

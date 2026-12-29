@@ -1046,17 +1046,10 @@ describe("MCP publishing image workflow & regressions (#6597)", () => {
     });
     expect(staleAdd.body.outcome).toBe("conflict");
 
-    // 4. Swapped vault mid-session ends session ("vault-changed"), revokes, and protects other-vault
-    const swapSock = s.getLastSocket();
-    const swapClose = new Promise((resolve) =>
-      swapSock.addEventListener("close", (ev) => resolve(ev.code), {
-        once: true,
-      }),
-    );
+    // 4. Another vault pauses the session and is never reached
     vault.setActiveVaultId(publishingFixture.otherVaultId);
     s.bridge.checkVault(publishingFixture.otherVaultId);
-    expect(s.bridge.state.endReason).toBe("vault-changed");
-    await swapClose;
+    expect(s.bridge.state.paused).toBe(true);
 
     await expect
       .poll(async () => {
@@ -1065,7 +1058,7 @@ describe("MCP publishing image workflow & regressions (#6597)", () => {
         });
         return res.rawText;
       })
-      .toContain("This connection has ended");
+      .toContain("another vault is open");
     expect(
       vault.otherEntries.get("private-other-entry").images,
     ).toBeUndefined();

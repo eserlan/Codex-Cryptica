@@ -32,6 +32,18 @@ const OFF: BridgeState = {
   endReason: null,
 };
 
+// These change nothing, so refusing one that was already running is the truth.
+const READS = new Set([
+  "get_entity",
+  "search_entities",
+  "list_labels",
+  "list_entity_images",
+  "get_image_transfer_status",
+]);
+
+/** What the relay is told while another vault is open. */
+const PAUSED = { refused: true, paused: true };
+
 // The last delay repeats until the share expires.
 const RETRY_MS = [500, 2000, 5000, 10_000, 20_000];
 
@@ -70,6 +82,10 @@ interface RelayMessage {
 /** One live share. A new object per attempt, so late replies find it closed. */
 interface Attempt {
   share: SavedShare;
+  /** Another vault is open. Only `vaultReady` lifts this. */
+  paused: boolean;
+  /** Counts pauses, so that work from before one is never sent after it. */
+  pauses: number;
   socket: BridgeSocket | null;
   transfersStore: TransferSessionStore;
   activeDirectIngests: Map<AbortController, string | null>;
@@ -102,8 +118,9 @@ function parseMessage(data: unknown): RelayMessage | null {
  * Shares one vault with one chat client. Editing requires a separate grant.
  *
  * A dropped connection is retried with the same key until the share expires, so
- * a locked phone or a reload does not need a new pairing. Disconnecting, another
- * vault or expiry ends the share for good.
+ * a locked phone or a reload does not need a new pairing. While another vault is
+ * open the share is paused: it stays connected and refuses everything.
+ * Disconnecting, deleting the vault or expiry ends it for good.
  */
 export class ChatBridgeConnection {
   private current: BridgeState = OFF;
@@ -270,10 +287,43 @@ export class ChatBridgeConnection {
     this.cancelIfActive(attempt, transferId);
   }
 
-  /** Call when a vault opens. Ends the share unless it is the shared one. */
+  /** Call when a vault starts to open. Pauses unless it is the shared one. */
   checkVault(openVaultId = this.deps.source.activeVaultId()): void {
-    const grant = this.attempt?.share.grant;
-    if (grant && openVaultId !== grant.vaultId) this.stop("vault-changed");
+    const { attempt } = this;
+    if (attempt && openVaultId !== attempt.share.grant.vaultId)
+      this.pause(attempt);
+  }
+
+  /** Call once a vault has loaded. Goes on if it is the shared one. */
+  vaultReady(): void {
+    const { attempt } = this;
+    if (!attempt?.paused || !this.isSharedVaultOpen(attempt)) return;
+    attempt.paused = false;
+    this.update(this.current);
+  }
+
+  /** Call when a vault is deleted. Ends the share if it was the shared one. */
+  vaultDeleted(vaultId: string): void {
+    if (this.attempt?.share.grant.vaultId === vaultId)
+      this.stop("vault-deleted");
+  }
+
+  private isSharedVaultOpen({ share: { grant } }: Attempt): boolean {
+    return this.deps.source.activeVaultId() === grant.vaultId;
+  }
+
+  private pause(attempt: Attempt): void {
+    if (attempt.paused) return;
+    attempt.paused = true;
+    attempt.pauses++;
+    // No image of the shared vault may stay behind, here or at the relay.
+    this.revokeDirectImageTransfer();
+    this.revokeOutboundImageExport();
+    attempt.transfersStore.purgeScope(
+      { sessionKey: attempt.share.key },
+      "cancelled",
+    );
+    this.update(this.current);
   }
 
   private async open(password: string): Promise<Session | BridgeEndReason> {
@@ -290,6 +340,8 @@ export class ChatBridgeConnection {
   private share(share: SavedShare, status: "connecting" | "reconnecting") {
     const attempt: Attempt = {
       share,
+      paused: this.deps.source.activeVaultId() !== share.grant.vaultId,
+      pauses: 0,
       socket: null,
       transfersStore: this.deps.transfers ?? new InMemoryTransferSessionStore(),
       activeDirectIngests: new Map(),
@@ -314,7 +366,7 @@ export class ChatBridgeConnection {
     if (attempt.retry) clearTimeout(attempt.retry);
     attempt.retry = null;
     attempt.heartbeat?.stop();
-    if (!this.stillShared(attempt)) return;
+    if (this.hasExpired(attempt)) return;
     const url = this.deps.relayUrl.replace(/^http/, "ws") + "/connect";
     const socket = this.createSocket(url, ["cc-relay", attempt.share.key]);
     attempt.socket = socket;
@@ -350,18 +402,25 @@ export class ChatBridgeConnection {
   private retryLater(attempt: Attempt): void {
     attempt.heartbeat?.stop();
     attempt.socket = null;
-    if (!this.stillShared(attempt)) return;
+    if (this.hasExpired(attempt)) return;
     const delay = RETRY_MS[Math.min(attempt.drops++, RETRY_MS.length - 1)];
     attempt.retry = setTimeout(() => this.connect(attempt), delay);
     if (this.current.status !== "reconnecting")
       this.update({ ...this.current, status: "reconnecting" });
   }
 
-  /** Ends the share, and says why, once its vault or time no longer fits. */
-  private stillShared({ share: { grant } }: Attempt): boolean {
-    if (isGrantCurrent(grant, this.deps.source, this.now())) return true;
-    this.stop(this.now() < grant.expiresAt ? "vault-changed" : "expired");
-    return false;
+  /** Ends the share once its time is up. */
+  private hasExpired({ share: { grant } }: Attempt): boolean {
+    if (this.now() < grant.expiresAt) return false;
+    this.stop("expired");
+    return true;
+  }
+
+  /** Whether the shared vault may be used now. Notices a switch by itself. */
+  private canUseVault(attempt: Attempt): boolean {
+    if (this.hasExpired(attempt)) return false;
+    if (!this.isSharedVaultOpen(attempt)) this.pause(attempt);
+    return !attempt.paused;
   }
 
   private async receive(
@@ -616,63 +675,78 @@ export class ChatBridgeConnection {
     });
   }
 
+  /** Whether an image could be handed over now, for a probe that asks. */
+  private imageReadiness(kind: string): object | null {
+    if (kind === "direct_image")
+      return {
+        visible: this.isForeground(),
+        directTransferConsented: this.isDirectImageTransferAllowed(),
+      };
+    if (kind === "outbound_image")
+      return {
+        visible: this.isForeground(),
+        outboundImageConsented: this.isOutboundImageExportAllowed(),
+      };
+    return null;
+  }
+
+  private isLive(attempt: Attempt, socket: BridgeSocket): boolean {
+    return this.attempt === attempt && attempt.socket === socket;
+  }
+
   private async answer(
     attempt: Attempt,
     socket: BridgeSocket,
     { id, name = "", value = "" }: RelayMessage,
   ): Promise<void> {
-    if (
-      name === "awake" &&
-      (value === "direct_image" || value === "outbound_image")
-    ) {
-      if (
-        this.attempt !== attempt ||
-        !this.stillShared(attempt) ||
-        attempt.socket !== socket
-      ) {
-        return;
-      }
-      const ack =
-        value === "direct_image"
-          ? {
-              visible: this.isForeground(),
-              directTransferConsented: this.isDirectImageTransferAllowed(),
-            }
-          : {
-              visible: this.isForeground(),
-              outboundImageConsented: this.isOutboundImageExportAllowed(),
-            };
-      socket.send(
-        JSON.stringify({
-          id,
-          text: JSON.stringify(ack),
-        }),
-      );
-      return;
-    }
-    const command: BridgeCommand = { name, value };
-    const edits = attempt.edits;
-    const labelEdits = attempt.labelEdits;
-    const moves = attempt.moves;
-    const imageMutations = attempt.imageMutations;
+    if (!this.isLive(attempt, socket)) return;
+    // What is known at once goes out at once, as a probe does not wait long.
+    const reply =
+      this.replyAtOnce(attempt, name, value) ??
+      (await this.replyTo(attempt, socket, { name, value }));
+    // The share may have ended, or the socket changed, while the note loaded.
+    if (reply && this.isLive(attempt, socket))
+      socket.send(JSON.stringify({ id, ...reply }));
+  }
+
+  private replyAtOnce(
+    attempt: Attempt,
+    name: string,
+    value: string,
+  ): object | null {
+    if (!this.canUseVault(attempt)) return PAUSED;
+    const ack = name === "awake" ? this.imageReadiness(value) : null;
+    return ack && { text: JSON.stringify(ack) };
+  }
+
+  /** Null when nothing certain can be said. */
+  private async replyTo(
+    attempt: Attempt,
+    socket: BridgeSocket,
+    command: BridgeCommand,
+  ): Promise<object | null> {
+    const { name } = command;
+    const { edits, labelEdits, moves, imageMutations, pauses } = attempt;
+    // Also false after switching away and back, when part of what was loaded
+    // meanwhile can come from the other vault.
+    const neverPaused = () =>
+      this.canUseVault(attempt) && attempt.pauses === pauses;
     const current = () =>
-      this.attempt === attempt &&
-      attempt.socket === socket &&
+      this.isLive(attempt, socket) &&
       attempt.edits === edits &&
       attempt.labelEdits === labelEdits &&
       attempt.moves === moves &&
       attempt.imageMutations === imageMutations &&
       this.current.status === "paired" &&
-      this.stillShared(attempt);
+      neverPaused();
     let text = await this.dispatch(attempt, command, current);
     if (name === "get_entity" && text && (edits || labelEdits || moves))
       text = await addRevision(text);
-    // The share may have ended, or the socket changed, while the note loaded.
-    if (this.attempt !== attempt || !this.stillShared(attempt)) return;
-    if (attempt.socket !== socket) return;
-    socket.send(
-      JSON.stringify(text === null ? { id, refused: true } : { id, text }),
-    );
+    if (!this.isLive(attempt, socket)) return null;
+    // A write may have been saved just before the pause, so claim nothing. The
+    // relay then reports the outcome as unknown.
+    if (!neverPaused()) return READS.has(name) ? PAUSED : null;
+    return text === null ? { refused: true } : { text };
   }
 
   private stop(reason: BridgeEndReason): void {
@@ -717,8 +791,8 @@ export class ChatBridgeConnection {
     });
   }
 
-  private update(state: BridgeState): void {
-    this.current = state;
-    this.deps.onChange?.(state);
+  private update({ paused: _, ...state }: BridgeState): void {
+    this.current = this.attempt?.paused ? { ...state, paused: true } : state;
+    this.deps.onChange?.(this.current);
   }
 }

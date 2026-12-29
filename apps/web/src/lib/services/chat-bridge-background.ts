@@ -14,7 +14,7 @@ const WORKER_MS = 5000;
 
 export type BackgroundFailure = "blocked" | "unavailable";
 type Visibility = StoredBackgroundShare["defaultVisibility"];
-type Key = Pick<SavedShare, "key" | "grant">;
+type Key = Pick<SavedShare, "key" | "grant"> & { paused?: boolean };
 
 export interface ChatBridgeBackgroundDependencies {
   table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete" | "update">;
@@ -153,6 +153,14 @@ export class ChatBridgeBackground {
       await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
   }
 
+  /** Ends a share of this vault, also when another tab or no tab holds it. */
+  async vaultDeleted(vaultId: string): Promise<void> {
+    const saved = await this.load();
+    if (saved?.grant.vaultId !== vaultId) return;
+    await this.forget(saved.key);
+    this.revoke(saved.key);
+  }
+
   private async isAiDisabled(): Promise<boolean> {
     const row = await this.deps.table.get(CHAT_BRIDGE_AI_DISABLED_KEY);
     return row?.value === true;
@@ -245,7 +253,7 @@ export class ChatBridgeBackground {
   }
 
   private row(
-    { key, grant }: Key,
+    { key, grant, paused }: Key,
     defaultVisibility: Visibility,
   ): AppSettingRecord {
     const value: StoredBackgroundShare = {
@@ -253,6 +261,7 @@ export class ChatBridgeBackground {
       grant: { ...grant },
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       defaultVisibility,
+      ...(paused ? { paused } : {}),
     };
     return {
       key: CHAT_BRIDGE_BACKGROUND_KEY,

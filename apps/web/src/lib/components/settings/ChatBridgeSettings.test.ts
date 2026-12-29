@@ -53,6 +53,7 @@ function setup(
     policy: { aiDisabled, aiDisabledSyncError },
     clipboard: { writeText },
     flags: { isEnabled: () => flagOn },
+    vaults: { availableVaults: [{ id: "a", name: "Saltmarsh" }] as never },
   };
   const view = render(ChatBridgeSettings, { props });
   return { bridge, writeText, props, ...view };
@@ -199,6 +200,22 @@ describe("ChatBridgeSettings", () => {
         name: /Answer while this page is in the background/,
       }),
     ).toBeNull();
+  });
+
+  it("shows a pause with the connected vault's name, and Disconnect", async () => {
+    const { bridge } = setup({
+      status: "paired",
+      grant,
+      client: "ChatGPT",
+      canWrite: true,
+      paused: true,
+    });
+    const status = screen.getAllByRole("status")[0].textContent;
+    expect(status).toMatch(/Paused/);
+    expect(status).toMatch(/Saltmarsh/);
+    expect(status).not.toMatch(/Dalespire|can read/);
+    await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(bridge.disconnect).toHaveBeenCalledOnce();
   });
 
   it("explains why sharing ended", () => {

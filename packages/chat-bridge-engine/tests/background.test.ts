@@ -96,6 +96,51 @@ function setup(batches: (object | number)[], start = 0) {
   };
 }
 
+const create = (id: string) =>
+  read(
+    id,
+    "create_entity",
+    JSON.stringify({ title: "Queen " + id, requestId: "r" + id }),
+  );
+const paused = { refused: "true", paused: "true" };
+
+describe("answerInBackground while another vault opens", () => {
+  it("refuses what the relay hands over after the pause", async () => {
+    const s = setup([
+      {
+        reads: [read("1", "get_entity", "king")],
+        writes: 0,
+        changes: [create("2")],
+      },
+    ]);
+    // The switch happens while the worker waits for work.
+    let loads = 0;
+    Object.defineProperty(s.state, "saved", {
+      get: () => (loads++ === 0 ? share : { ...share, paused: true }),
+    });
+    await s.run();
+    expect(s.calls.map(({ fields }) => fields)).toEqual([
+      { id: "2", ...paused },
+      { id: "1", ...paused },
+    ]);
+    expect(s.changes).toEqual([]);
+  });
+
+  it("stops between changes, and says truthfully which one was stored", async () => {
+    const s = setup([
+      { reads: [], writes: 0, changes: [create("1"), create("2")] },
+    ]);
+    await s.run(undefined, async (_share, change) => {
+      s.changes.push(change);
+      s.state.saved = { ...share, paused: true };
+      return "added";
+    });
+    expect(s.changes).toHaveLength(1);
+    expect(JSON.parse(s.calls[0].fields.text).status).toBe("stored");
+    expect(s.calls[1].fields).toEqual({ id: "2", ...paused });
+  });
+});
+
 describe("answerInBackground", () => {
   it("answers each batch until nothing is waiting", async () => {
     const { calls, run } = setup([

@@ -34,6 +34,8 @@ export interface BackgroundShare {
   key: string;
   relayUrl: string;
   grant: ShareGrant;
+  /** Another vault is open in the app, so refuse everything. */
+  paused?: boolean;
 }
 
 export interface BackgroundDependencies {
@@ -180,10 +182,33 @@ class BackgroundRun {
       const work = share && (await this.take(share, limits));
       if (!work) return;
       limits = work.again ? QUICK_MS : WAITING_MS;
+      // Asked again, because the relay can take a while to hand over work.
+      if (await this.isPaused(share)) {
+        await this.refusePaused(share, work);
+        continue;
+      }
       // In order and first, so that a read after a change shows it.
       if (!(await this.storeChanges(share, work.changes ?? []))) return;
       await this.handle(share, work);
     }
+  }
+
+  private async isPaused({ key }: BackgroundShare): Promise<boolean> {
+    const saved = await this.deps.loadShare();
+    return saved?.key === key && saved.paused === true;
+  }
+
+  private async refusePaused(
+    share: BackgroundShare,
+    { reads, changes = [] }: Work,
+  ): Promise<void> {
+    await Promise.all(
+      [...changes, ...reads].map(({ id }) => this.replyPaused(share, id)),
+    );
+  }
+
+  private replyPaused(share: BackgroundShare, id: string) {
+    return this.post(share, "/answer", { id, refused: "true", paused: "true" });
   }
 
   private async storeChanges(
@@ -262,8 +287,10 @@ class BackgroundRun {
     }
     // The user can end the share or disable AI while the vault loads.
     if (await this.isDisabled()) return;
-    if ((await this.deps.loadShare())?.key !== share.key) return;
-    await this.reply(share, id, text);
+    const latest = await this.deps.loadShare();
+    if (latest?.key !== share.key) return;
+    if (latest.paused) await this.replyPaused(share, id);
+    else await this.reply(share, id, text);
   }
 
   private answerTransferStatus(
@@ -306,6 +333,7 @@ class BackgroundRun {
         open: async () => {
           const vault = await openVault(share);
           if (vault.aiDisabled) throw new Error("AI disabled");
+          if (await this.isPaused(share)) throw new Error("Paused");
           return vault;
         },
         add: (change, seen) => addChange(share, change, seen),
@@ -313,6 +341,9 @@ class BackgroundRun {
       { now: this.now, appOrigin },
     ).catch(() => null);
     if (await this.isDisabled()) return;
+    if (!answer && (await this.isPaused(share)))
+      return this.replyPaused(share, id);
+    // One that was stored just before a pause still waits for its own vault.
     await this.reply(share, id, answer?.text ?? null);
     if (answer?.added)
       await onStored(answer.added.change, answer.added.waiting);

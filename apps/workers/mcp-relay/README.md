@@ -202,7 +202,7 @@ Unlinks the attachment without deleting vault files and clears primary cover fie
   - `disallowed_host`: the relay refused ChatGPT's file link and fetched nothing. `reason` is `malformed`, `scheme`, `userinfo`, `port`, `trailing_dot`, `ip_literal` or `unapproved_host`; `host` is the bare hostname when there is one. Call `request_image_transfer` without `file` for Path B handoff. Valid subdomains of `oaiusercontent.com` (such as `files.oaiusercontent.com` and `sdmntprnortheu.oaiusercontent.com`) are allowed directly; for an `unapproved_host` on a regional `oaisdmntpr<region>.blob.core.windows.net` account, add the exact host to `OPENAI_EXTRA_FILE_HOSTS` in `wrangler.toml` only after seeing it in a real ChatGPT transfer. Any other host needs a reviewed code change. ChatGPT may use another Azure region for another user, and OpenAI does not document these hosts. Never allow the `oaisdmntpr` prefix as a pattern: anyone can register such an Azure account.
   - `unknown` (`504`): write reached the tab before timeout; re-read with `list_entity_images` before retrying with a fresh `requestId` (never blindly re-run).
   - `conflict`: stale `expectedImageRevision` or reused `requestId` with different arguments; re-read `list_entity_images` first.
-  - `vault-changed` (`410`): active vault switched; pairing ended—re-pair from the intended vault.
+  - `vault_paused` (`409`): another vault is open, so nothing was read or changed. Open the connected vault and retry; no new pairing is needed.
   - **Undo toast**: each add, update, replace, or detach shows a 12-second **Undo** toast in Codex Cryptica (non-destructive; retained OPFS files restore cleanly).
 
 ### Staging Live-Client Verification Checklist (5 minutes, before closing Epic #6590)
@@ -210,7 +210,7 @@ Unlinks the attachment without deleting vault files and clears primary cover fie
 1. Deploy the staging Worker and `apps/web` build together; open a disposable staging vault with `chatBridge` enabled, pair ChatGPT with `vault:read` + `vault:write`, and confirm the consent screen says **Allow reading and editing**.
 2. Enable **Allow direct image transfers from ChatGPT** in **Settings → AI**; verify `tools/list` exposes `list_entity_images`, `request_image_transfer`, `get_image_transfer_status`, `add_entity_image`, `update_entity_image`, and `detach_entity_image`.
 3. On a throwaway tavern entity, upload/generate an exterior image via direct `fileParams` transfer, attach 2 floorplans via Path B handoff (testing one across tab sleep/wake), edit a caption, replace 1 floorplan (confirm `provenanceReset: true` and unchanged prose/other floors), and detach 1 attachment (confirm the 12-second **Undo** toast and reload persistence).
-4. Turn direct transfer off (verify `consent_required` and Path B fallback), switch vaults (verify pairing ends immediately), and confirm a read-only connector sees zero image write tools.
+4. Turn direct transfer off (verify `consent_required` and Path B fallback), switch vaults (verify every tool reports the pause, and works again after switching back), and confirm a read-only connector sees zero image write tools.
 5. Check the native gallery UI, confirm `wrangler tail --env staging` logs only `byteLengthBucket`, timing, status and, for a refused file link, `refused` and `host` (never entity names, full URLs, or bytes), record redacted observations on `#6597` / `#6590`, and disconnect the throwaway pairing.
 
 ## Outbound image retrieval & file export spike (#6626)
@@ -256,7 +256,10 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
    once, within ten minutes, and binds the session to that OAuth client.
 4. The browser receives `{type:"state", client, expiresAt}` when it connects and
    when a client pairs. Reads arrive as `{type:"read", id, name, value}`. It
-   answers `{id, text}`, or `{id, refused:true}` for a note it will not share.
+   answers `{id, text}`, or `{id, refused:true}` for a note it will not share. It adds
+   `paused:true` while another vault is open (#6645), only when it is certain
+   that nothing was changed. `/answer` takes the same as `paused=true`. ChatGPT
+   is then asked to have the connected vault opened. The vault is not named.
 5. POST /revoke with the form field `key` ends the session at once, including
    reads in progress. Otherwise it ends after 30 days without a
    request from its client, or four hours after step 1 if no client pairs.
