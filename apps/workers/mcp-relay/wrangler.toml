@@ -1,8 +1,6 @@
 name = "cc-mcp-local"
 main = "index.js"
 compatibility_date = "2026-03-01"
-# The OAuth library needs this to read ChatGPT's client document.
-compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = false
 preview_urls = false
 
@@ -19,7 +17,7 @@ preview_urls = false
 ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 APP_ORIGIN = "https://staging.codexcryptica.com"
-# Allows PILOT_SECRET, /fixture and /register. Never set this in production.
+# Allows PILOT_SECRET and /fixture. Never set this in production.
 TRIAL = "true"
 # New connections a day, for everybody together. Existing ones are not affected.
 MAX_NEW_PER_DAY = "200"

@@ -1,5 +1,4 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
-import { isForeignClient } from "./client.js";
 import {
   approveRequest,
   declineRequest,
@@ -409,44 +408,6 @@ const defaultHandler = {
   },
 };
 
-const providers = new WeakMap();
-/** Kept between requests, because it remembers ChatGPT's signing keys. */
-function providerFor(env) {
-  const known = providers.get(env);
-  if (known) return known;
-  const provider = new OAuthProvider({
-    // ChatGPT names itself with a document. See isForeignClient.
-    clientIdMetadataDocumentEnabled: true,
-    apiRoute: "/mcp",
-    apiHandler,
-    defaultHandler,
-    authorizeEndpoint: "/authorize",
-    tokenEndpoint: "/token",
-    // Strangers could fill the client store, so only the trial registers.
-    ...(isTrial(env) && { clientRegistrationEndpoint: "/register" }),
-    clientRegistrationCallback: ({ clientMetadata: m }) =>
-      Array.isArray(m.redirect_uris) &&
-      m.redirect_uris.length === 1 &&
-      m.redirect_uris[0] === env.CALLBACK
-        ? undefined
-        : { description: "Unexpected pilot callback" },
-    accessTokenTTL: ACCESS_TOKEN_S,
-    refreshTokenTTL: GRANT_S,
-    // Each refresh starts the full time again.
-    refreshTokenIdleTTL: GRANT_S,
-    // The provider renews this too, once half of it has passed.
-    clientRegistrationTTL: 2 * GRANT_S,
-    scopesSupported: pairingScopes,
-    requiredScopes: pairingScopes,
-    resourceMetadata: {
-      resource: env.ORIGIN + "/mcp",
-      authorization_servers: [env.ORIGIN],
-    },
-  });
-  providers.set(env, provider);
-  return provider;
-}
-
 /** Turnstile, a long password, or both. A short password is a mistake. */
 const hasWayIn = (env) =>
   hasPassword(env)
@@ -482,7 +443,34 @@ export default {
           headers: { "Retry-After": "60" },
         }),
       );
-    if (await isForeignClient(r)) return deny();
-    return providerFor(env).fetch(r, env, ctx);
+    return new OAuthProvider({
+      // Keep this off. It makes the relay read ChatGPT's client document, and
+      // chatgpt.com answers 403 to every Worker. ChatGPT registers instead.
+      clientIdMetadataDocumentEnabled: false,
+      apiRoute: "/mcp",
+      apiHandler,
+      defaultHandler,
+      authorizeEndpoint: "/authorize",
+      tokenEndpoint: "/token",
+      clientRegistrationEndpoint: "/register",
+      clientRegistrationCallback: ({ clientMetadata: m }) =>
+        Array.isArray(m.redirect_uris) &&
+        m.redirect_uris.length === 1 &&
+        m.redirect_uris[0] === env.CALLBACK
+          ? undefined
+          : { description: "Unexpected callback" },
+      accessTokenTTL: ACCESS_TOKEN_S,
+      refreshTokenTTL: GRANT_S,
+      // Each refresh starts the full time again.
+      refreshTokenIdleTTL: GRANT_S,
+      // The provider renews this too, once half of it has passed.
+      clientRegistrationTTL: 2 * GRANT_S,
+      scopesSupported: pairingScopes,
+      requiredScopes: pairingScopes,
+      resourceMetadata: {
+        resource: origin + "/mcp",
+        authorization_servers: [origin],
+      },
+    }).fetch(r, env, ctx);
   },
 };
