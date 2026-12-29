@@ -1,4 +1,4 @@
-import type { EntityDraft, EntityDraftDate } from "./package";
+import type { DraftVisibility, EntityDraft, EntityDraftDate } from "./package";
 
 export interface MappingRule {
   when: { sourceType?: string; pathPrefix?: string };
@@ -63,6 +63,7 @@ export function mapDraftToFields(
   parent?: string;
   startDate?: EntityDraftDate;
   endDate?: EntityDraftDate;
+  visibility?: DraftVisibility;
   discoverySource: string;
 } {
   return {
@@ -82,6 +83,7 @@ export function mapDraftToFields(
     parent: draft.parentRef,
     startDate: draft.startDate,
     endDate: draft.endDate,
+    ...(draft.visibility ? { visibility: draft.visibility } : {}),
     discoverySource,
   };
 }

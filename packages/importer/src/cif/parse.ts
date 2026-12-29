@@ -1,8 +1,10 @@
 import {
   CifManifestSchema,
+  CifManifestV1_1Schema,
   CIF_FORMAT,
   SUPPORTED_CIF_VERSIONS,
   type CifManifest,
+  type CifVersion,
 } from "./package";
 import type { CifValidationError } from "./package";
 import { findPrivateFieldErrors } from "./private-fields";
@@ -19,6 +21,8 @@ export interface CifFileInput {
 export interface CifParseOptions {
   /** Manifest size guard (FR-005). Default 20 MB. */
   maxManifestBytes?: number;
+  /** CIF versions to accept. Default {@link SUPPORTED_CIF_VERSIONS}. */
+  versions?: readonly CifVersion[];
 }
 
 export type CifParseResult =
@@ -90,7 +94,7 @@ export async function parseCifFile(
     };
   }
 
-  return parseManifestText(text);
+  return parseManifestText(text, options.versions);
 }
 
 /**
@@ -158,7 +162,10 @@ export async function parseCifPackage(
     };
   }
 
-  const manifestResult = parseManifestText(zipResult.contents.manifestText);
+  const manifestResult = parseManifestText(
+    zipResult.contents.manifestText,
+    options.versions,
+  );
   if (!manifestResult.ok) {
     return manifestResult;
   }
@@ -173,8 +180,31 @@ export async function parseCifPackage(
   };
 }
 
+/** Names the record and field that broke a rule, never the value it held. */
+function structureError(
+  issue: { path: PropertyKey[]; message: string },
+  raw: unknown,
+): CifValidationError {
+  const [list, index] = issue.path;
+  const records = (raw as Record<PropertyKey, unknown>)[list];
+  const key =
+    Array.isArray(records) && typeof index === "number"
+      ? (records[index] as { key?: unknown } | null)?.key
+      : undefined;
+  const recordKey = typeof key === "string" ? key : undefined;
+  const where = issue.path.map(String).join(".") || "(root)";
+  return {
+    code: "invalid-structure",
+    message: `${where}${recordKey ? ` ("${recordKey}")` : ""}: ${issue.message}`,
+    recordKey,
+  };
+}
+
 /** Shared manifest-text validation for both package forms. */
-function parseManifestText(text: string): CifParseResult {
+function parseManifestText(
+  text: string,
+  versions: readonly CifVersion[] = SUPPORTED_CIF_VERSIONS,
+): CifParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -206,38 +236,37 @@ function parseManifestText(text: string): CifParseResult {
     };
   }
 
-  const result = CifManifestSchema.safeParse(parsed);
-  if (!result.success) {
-    const versionIssue = result.error.issues.find(
-      (i) => i.path[0] === "version",
-    );
-    if (versionIssue) {
-      const declaredVersion = String(
-        (parsed as Record<string, unknown>).version ?? "unknown",
-      );
-      return {
-        ok: false,
-        errors: [
-          {
-            code: "unsupported-version",
-            message: `This package declares CIF version "${declaredVersion}", but this app only supports version ${SUPPORTED_CIF_VERSIONS.join(", ")}.`,
-          },
-        ],
-      };
-    }
+  const { version } = parsed as Record<string, unknown>;
+  if (!(versions as readonly unknown[]).includes(version)) {
     return {
       ok: false,
-      errors: result.error.issues.map((issue) => ({
-        code: "invalid-structure",
-        message: `${issue.path.join(".") || "(root)"}: ${issue.message}`,
-      })),
+      errors: [
+        {
+          code: "unsupported-version",
+          message: `This package declares CIF version "${String(version ?? "unknown")}", but this app only supports version ${versions.join(", ")}.`,
+        },
+      ],
     };
   }
 
-  const privateFieldErrors = findPrivateFieldErrors(parsed, result.data);
-  if (privateFieldErrors.length > 0) {
-    return { ok: false, errors: privateFieldErrors };
+  const result =
+    version === "1.1"
+      ? CifManifestV1_1Schema.safeParse(parsed)
+      : CifManifestSchema.safeParse(parsed);
+  if (!result.success) {
+    return {
+      ok: false,
+      errors: result.error.issues.map((issue) => structureError(issue, parsed)),
+    };
   }
 
-  return { ok: true, manifest: result.data };
+  const manifest: CifManifest = result.data;
+  if (manifest.version === "1.0") {
+    const privateFieldErrors = findPrivateFieldErrors(parsed, manifest);
+    if (privateFieldErrors.length > 0) {
+      return { ok: false, errors: privateFieldErrors };
+    }
+  }
+
+  return { ok: true, manifest };
 }

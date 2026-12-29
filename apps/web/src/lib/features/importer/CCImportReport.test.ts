@@ -14,6 +14,7 @@ function baseReport(overrides: Partial<ImportReport> = {}): ImportReport {
     entitiesUpdated: 0,
     itemsSkipped: 0,
     relationshipsCreated: 0,
+    relationshipsUpdated: 0,
     unresolvedReferences: [],
     assetsImported: 0,
     assetsSkipped: [],

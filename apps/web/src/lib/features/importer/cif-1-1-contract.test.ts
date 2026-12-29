@@ -1,0 +1,285 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import Ajv2020 from "ajv/dist/2020";
+import { GuestExporter } from "@codex/vault-engine";
+import {
+  CIF_MAPPING_RULES,
+  CifManifestV1_1Schema,
+  ImportEngine,
+  cifSourceRefBuilder,
+  normalizeCifPackage,
+  parseCifFile,
+  setMatchDecision,
+} from "@codex/importer";
+import { isEntityVisible, type Entity } from "schema";
+import { describe, expect, it } from "vitest";
+import * as vaultEntities from "#lib/stores/vault/entities.js";
+import { createWebVaultWriter } from "./web-vault-writer";
+
+const ROOT = resolve(import.meta.dirname, "../../../../../../schemas/cif/1.1");
+const read = (path: string) =>
+  JSON.parse(readFileSync(resolve(ROOT, path), "utf-8"));
+const example = () => read("examples/valid-gm-only.cif.json");
+
+/** A vault in memory, on top of the real entity functions. */
+class MemoryVault {
+  entities: Record<string, any> = {};
+
+  async createEntity(type: string, title: string, initial = {}) {
+    const entity = vaultEntities.createEntity(
+      title,
+      type as never,
+      initial,
+      this.entities,
+    );
+    this.entities = { ...this.entities, [entity.id]: entity };
+    return entity.id;
+  }
+  async updateEntity(id: string, updates: object) {
+    this.entities = {
+      ...this.entities,
+      [id]: { ...this.entities[id], ...updates },
+    };
+    return true;
+  }
+  async addConnection(
+    ...[source, target, type, label, strength, options]: [
+      string,
+      string,
+      string,
+      string?,
+      number?,
+      { hidden?: boolean }?,
+    ]
+  ) {
+    const result = vaultEntities.addConnection(
+      this.entities,
+      source,
+      target,
+      type,
+      label,
+      strength,
+      options,
+    );
+    this.entities = result.entities;
+    return result.updatedSource !== null;
+  }
+  async setConnectionHidden(
+    source: string,
+    target: string,
+    type: string,
+    hidden: boolean,
+    label?: string,
+  ) {
+    const result = vaultEntities.setConnectionHidden(
+      this.entities,
+      source,
+      target,
+      type,
+      hidden,
+      label,
+    );
+    this.entities = result.entities;
+    return result.updatedConnection !== null;
+  }
+  get list() {
+    return Object.values(this.entities) as Entity[];
+  }
+  byTitle(part: string) {
+    return this.list.find(({ title }) => title.includes(part))!;
+  }
+}
+
+async function importInto(
+  vault: MemoryVault,
+  manifest: unknown,
+  decision: "skip" | "update" = "skip",
+) {
+  const text = JSON.stringify(manifest);
+  const result = await parseCifFile(
+    { fileName: "w.cif.json", size: text.length, text: async () => text },
+    { versions: ["1.0", "1.1"] },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  const engine = new ImportEngine(
+    { writer: createWebVaultWriter(vault as never, { titleFallback: false }) },
+    {
+      mappingRules: CIF_MAPPING_RULES,
+      sourceRefBuilder: cifSourceRefBuilder,
+      updatePolicy: "cif-guarded",
+      acceptedVersions: ["1.0", "1.1"],
+    },
+  );
+  let session = await engine.prepare(normalizeCifPackage(result.manifest).pkg);
+  for (const { draft } of session.items) {
+    session = setMatchDecision(session, draft.sourceId!, decision);
+  }
+  const report = await engine.commit(session);
+  expect(report.failures).toEqual([]);
+  return report;
+}
+
+const guestBundle = (vault: MemoryVault) =>
+  JSON.stringify(
+    GuestExporter.export({
+      entities: vault.list,
+      defaultVisibility: "visible",
+      publishId: "p",
+      vaultTitle: "T",
+      publisherVersion: "1",
+    }),
+  );
+
+describe("CIF 1.1 from file to vault to players (#6679)", () => {
+  it("stores the example in the native fields", async () => {
+    const vault = new MemoryVault();
+    await importInto(vault, example());
+
+    const ferry = vault.byTitle("Ferry");
+    const odile = vault.byTitle("Odile");
+    const site = vault.byTitle("SECRET-SITE");
+    const ambush = vault.byTitle("SECRET-ENCOUNTER");
+    expect(odile.lore).toContain("SECRET-LORE");
+    expect(odile.parent).toBe(ferry.id);
+    expect(site).toMatchObject({ visibility: "hidden", parent: ferry.id });
+    expect(ambush).toMatchObject({ visibility: "hidden", parent: site.id });
+    expect(odile.connections).toEqual([
+      expect.objectContaining({ type: "blackmails", hidden: true }),
+    ]);
+    expect(vault.byTitle("Tobin").connections[0].hidden).toBeUndefined();
+  });
+
+  it("gives players the public text and none of the secrets", async () => {
+    const vault = new MemoryVault();
+    await importInto(vault, example());
+
+    expect(JSON.stringify(vault.list)).toContain("SECRET-LINK");
+    const bundle = guestBundle(vault);
+    expect(bundle).toContain("Odile runs the ferry");
+    expect(bundle).toContain("Hired hand");
+    expect(bundle).not.toContain("SECRET");
+
+    const inPlayerView = vault.list.filter((entity) =>
+      isEntityVisible(entity, {
+        sharedMode: true,
+        defaultVisibility: "visible",
+      }),
+    );
+    expect(inPlayerView.map(({ title }) => title).sort()).toEqual([
+      "Odile Marsh",
+      "The Lantern Ferry",
+      "Tobin Reed",
+    ]);
+  });
+
+  it("neither duplicates nor reveals on a repeat import that says visible", async () => {
+    const vault = new MemoryVault();
+    await importInto(vault, example());
+    const revealing = example();
+    for (const record of [...revealing.entities, ...revealing.relationships]) {
+      record.visibility = "visible";
+    }
+    const before = vault.list.length;
+    const report = await importInto(vault, revealing, "update");
+
+    expect(vault.list).toHaveLength(before);
+    expect(guestBundle(vault)).not.toContain("SECRET");
+    expect(
+      report.warnings.filter((w) => w.code === "privacy-change-withheld"),
+    ).toHaveLength(3);
+  });
+
+  it("keeps GM Notes when a CIF 1.0 file updates the same entries", async () => {
+    const vault = new MemoryVault();
+    await importInto(vault, example());
+    const older = example();
+    older.version = "1.0";
+    older.relationships = [];
+    for (const entity of older.entities) {
+      delete entity.visibility;
+      delete entity.gmOnlyLore;
+    }
+    await importInto(vault, older, "update");
+
+    expect(vault.byTitle("Odile").lore).toContain("SECRET-LORE");
+    expect(vault.byTitle("SECRET-SITE").visibility).toBe("hidden");
+  });
+});
+
+describe("CIF 1.1 published schema", () => {
+  const validate = new Ajv2020({
+    strict: false,
+    validateFormats: false,
+  }).compile(read("manifest.schema.json"));
+  const edited = (change: (manifest: any) => void) => {
+    const manifest = example();
+    change(manifest);
+    return manifest;
+  };
+
+  it.each<[string, unknown, boolean]>([
+    ["the example", example(), true],
+    [
+      "the invalid example",
+      read("examples/invalid-unknown-visibility.cif.json"),
+      false,
+    ],
+    [
+      "empty GM text",
+      edited((m) => (m.entities[1].gmOnlyLore.body = "")),
+      true,
+    ],
+    [
+      "repeated labels",
+      edited((m) => (m.entities[1].labels = ["a", "a"])),
+      true,
+    ],
+    [
+      "GM text as a string",
+      edited((m) => (m.entities[1].gmOnlyLore = "x")),
+      false,
+    ],
+    [
+      "null visibility",
+      edited((m) => (m.entities[1].visibility = null)),
+      false,
+    ],
+    [
+      "unknown link visibility",
+      edited((m) => (m.relationships[0].visibility = "gm")),
+      false,
+    ],
+    [
+      "unknown entity field",
+      edited((m) => (m.entities[0].secret = "x")),
+      false,
+    ],
+    [
+      "unknown link field",
+      edited((m) => (m.relationships[0].hidden = true)),
+      false,
+    ],
+    ["unknown world field", edited((m) => (m.world.gmOnlyLore = "x")), false],
+    ["unknown top-level field", edited((m) => (m.hidden = true)), false],
+    ["unknown source field", edited((m) => (m.source.secret = "x")), false],
+    [
+      "unknown date field",
+      edited((m) => (m.entities[0].dates = { from: {} })),
+      false,
+    ],
+    [
+      "producer extensions",
+      edited((m) => (m.extensions = { "acme.x": { a: 1 } })),
+      true,
+    ],
+    [
+      "an asset with no location",
+      edited((m) => (m.assets = [{ key: "a", mediaType: "image/png" }])),
+      false,
+    ],
+    ["version 1.0", edited((m) => (m.version = "1.0")), false],
+  ])("agrees with the importer on %s", (_name, manifest, valid) => {
+    expect(validate(manifest)).toBe(valid);
+    expect(CifManifestV1_1Schema.safeParse(manifest).success).toBe(valid);
+  });
+});

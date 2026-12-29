@@ -1,6 +1,13 @@
 import { z } from "zod";
 
+/** Versions the app imports by default. */
 export const SUPPORTED_CIF_VERSIONS = ["1.0"] as const;
+/**
+ * Versions this package can read. 1.1 must be asked for by name until the
+ * import review can confirm privacy changes (#6679).
+ */
+export const CIF_VERSIONS = ["1.0", "1.1"] as const;
+export type CifVersion = (typeof CIF_VERSIONS)[number];
 export const CIF_FORMAT = "codex-world-interchange" as const;
 
 const nonEmptyString = z.string().min(1);
@@ -68,7 +75,6 @@ export const CifEntitySchema = z.object({
   source: CifRecordSourceSchema.optional(),
   extensions: z.record(z.string(), z.unknown()).optional(),
 });
-export type CifEntity = z.infer<typeof CifEntitySchema>;
 
 export const CifRelationshipSchema = z.object({
   key: nonEmptyString.optional(),
@@ -80,34 +86,39 @@ export const CifRelationshipSchema = z.object({
   source: CifRecordSourceSchema.optional(),
   extensions: z.record(z.string(), z.unknown()).optional(),
 });
-export type CifRelationship = z.infer<typeof CifRelationshipSchema>;
 
-export const CifAssetSchema = z
-  .object({
-    key: nonEmptyString,
-    path: nonEmptyString.optional(),
-    url: z.string().optional(),
-    mediaType: z.string().regex(/^[^/\s]+\/[^/\s]+$/),
-    sha256: z
-      .string()
-      .regex(/^[A-Fa-f0-9]{64}$/)
-      .optional(),
-    title: nonEmptyString.optional(),
-    source: CifRecordSourceSchema.optional(),
-    extensions: z.record(z.string(), z.unknown()).optional(),
-  })
-  .refine(
-    (a) =>
-      (a.path !== undefined && a.sha256 !== undefined) || a.url !== undefined,
-    {
-      message: "Asset must have either (path and sha256) or url",
-    },
-  );
+const CifAssetFieldsSchema = z.object({
+  key: nonEmptyString,
+  path: nonEmptyString.optional(),
+  url: z.string().optional(),
+  mediaType: z.string().regex(/^[^/\s]+\/[^/\s]+$/),
+  sha256: z
+    .string()
+    .regex(/^[A-Fa-f0-9]{64}$/)
+    .optional(),
+  title: nonEmptyString.optional(),
+  source: CifRecordSourceSchema.optional(),
+  extensions: z.record(z.string(), z.unknown()).optional(),
+});
+
+const hasAssetLocation = (a: {
+  path?: string;
+  sha256?: string;
+  url?: string;
+}) => (a.path !== undefined && a.sha256 !== undefined) || a.url !== undefined;
+const ASSET_LOCATION_ERROR = {
+  message: "Asset must have either (path and sha256) or url",
+};
+
+export const CifAssetSchema = CifAssetFieldsSchema.refine(
+  hasAssetLocation,
+  ASSET_LOCATION_ERROR,
+);
 export type CifAsset = z.infer<typeof CifAssetSchema>;
 
 export const CifManifestSchema = z.object({
   format: z.literal(CIF_FORMAT),
-  version: z.enum(SUPPORTED_CIF_VERSIONS),
+  version: z.literal("1.0"),
   source: CifSourceSchema,
   world: CifWorldSchema,
   entities: z.array(CifEntitySchema),
@@ -115,7 +126,60 @@ export const CifManifestSchema = z.object({
   assets: z.array(CifAssetSchema),
   extensions: z.record(z.string(), z.unknown()).optional(),
 });
-export type CifManifest = z.infer<typeof CifManifestSchema>;
+
+/**
+ * CIF 1.1 (#6679) adds GM-only text and visibility. Its objects are strict: a
+ * misspelt privacy field must stop the import, never be dropped.
+ */
+const CifVisibilitySchema = z.enum(["visible", "hidden"]);
+export type CifVisibility = z.infer<typeof CifVisibilitySchema>;
+
+const StrictRecordSourceSchema = CifRecordSourceSchema.strict();
+const StrictMarkdownSchema = CifMarkdownContentSchema.strict();
+const StrictDateSchema = CifDateSchema.strict();
+
+const CifEntityV1_1Schema = CifEntitySchema.extend({
+  content: StrictMarkdownSchema,
+  /** Only the GM sees this. An empty body clears existing GM Notes. */
+  gmOnlyLore: StrictMarkdownSchema.optional(),
+  visibility: CifVisibilitySchema.optional(),
+  dates: z
+    .strictObject({
+      start: StrictDateSchema.optional(),
+      end: StrictDateSchema.optional(),
+    })
+    .optional(),
+  media: z.array(CifMediaRefSchema.strict()).optional(),
+  source: StrictRecordSourceSchema.optional(),
+}).strict();
+export type CifEntity = z.infer<typeof CifEntityV1_1Schema>;
+
+const CifRelationshipV1_1Schema = CifRelationshipSchema.extend({
+  visibility: CifVisibilitySchema.optional(),
+  source: StrictRecordSourceSchema.optional(),
+}).strict();
+export type CifRelationship = z.infer<typeof CifRelationshipV1_1Schema>;
+
+export const CifManifestV1_1Schema = CifManifestSchema.extend({
+  version: z.literal("1.1"),
+  source: CifSourceSchema.strict(),
+  world: CifWorldSchema.strict(),
+  entities: z.array(CifEntityV1_1Schema),
+  relationships: z.array(CifRelationshipV1_1Schema),
+  assets: z.array(
+    CifAssetFieldsSchema.extend({
+      source: StrictRecordSourceSchema.optional(),
+    })
+      .strict()
+      .refine(hasAssetLocation, ASSET_LOCATION_ERROR),
+  ),
+}).strict();
+
+/** A parsed package of any version. Only 1.1 can carry the private fields. */
+export type CifManifest = Omit<
+  z.infer<typeof CifManifestV1_1Schema>,
+  "version"
+> & { version: CifVersion };
 
 /** Package-blocking validation/parse error (FR-003): always names the rule and, where identifiable, the record. */
 export interface CifValidationError {

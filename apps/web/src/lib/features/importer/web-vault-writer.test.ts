@@ -48,6 +48,64 @@ describe("WebVaultWriter", () => {
     });
   });
 
+  describe("GM Notes that aren't in memory yet (#6679)", () => {
+    const setup = (readable: boolean) => {
+      const entities: Record<string, any> = {
+        hero: { id: "hero", title: "Hero", visibility: "gm-only" },
+      };
+      let loaded = false;
+      const writer = new WebVaultWriter({
+        entities,
+        createEntity: vi.fn(),
+        updateEntity: vi.fn(),
+        addConnection: vi.fn(),
+        isContentLoaded: () => loaded,
+        loadEntityContent: async (id) => {
+          if (!readable) return;
+          entities[id] = { ...entities[id], lore: "Secret" };
+          loaded = true;
+        },
+      });
+      return writer.getEntityFields("hero");
+    };
+
+    it("loads them before reporting the entity", async () => {
+      await expect(setup(true)).resolves.toMatchObject({
+        lore: "Secret",
+        visibility: "hidden",
+      });
+    });
+
+    it("reports the entity as unknown when they can't be read", async () => {
+      await expect(setup(false)).resolves.toBeNull();
+    });
+  });
+
+  it("changes only the unlabelled link when the link has no label", async () => {
+    const setConnectionHidden = vi.fn().mockResolvedValue(true);
+    const store = {
+      entities: {},
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+      setConnectionHidden,
+    };
+    const link = { target: "b", type: "knows" };
+    await new WebVaultWriter(store).setConnectionHidden("a", link, true);
+    expect(setConnectionHidden).toHaveBeenCalledWith(
+      "a",
+      "b",
+      "knows",
+      true,
+      "",
+    );
+
+    setConnectionHidden.mockResolvedValue(false);
+    await expect(
+      new WebVaultWriter(store).setConnectionHidden("a", link, true),
+    ).rejects.toThrow("Failed to change link visibility");
+  });
+
   it("maps labels when creating entities", async () => {
     const createEntity = vi.fn().mockResolvedValue("hero");
     const writer = new WebVaultWriter({

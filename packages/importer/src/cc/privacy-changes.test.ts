@@ -1,0 +1,354 @@
+import { describe, it, expect } from "vitest";
+import { ImportEngine, type UpdatePolicy } from "./engine";
+import type {
+  CCImportPackage,
+  EntityDraft,
+  RelationshipDraft,
+} from "./package";
+import type {
+  Connection,
+  EntityPatch,
+  ExistingEntityFields,
+  VaultWriter,
+} from "./ports";
+import { findPrivacyChanges } from "./privacy-changes";
+import {
+  setMatchDecision,
+  setPrivacyChangeConfirmed,
+  setRelationshipRevealConfirmed,
+} from "./session";
+
+const SECRET = "The abbot is a doppelganger.";
+
+function entry(
+  extra: Partial<ExistingEntityFields> = {},
+): ExistingEntityFields {
+  return { title: "Abbot", content: "", type: "note", labels: [], ...extra };
+}
+
+/** Two entities, "a" and "b", already in the vault. */
+class FakeVault implements VaultWriter {
+  entities: Record<string, ExistingEntityFields>;
+  created: unknown[] = [];
+  unreadable = false;
+
+  constructor(a: Partial<ExistingEntityFields> = {}) {
+    this.entities = { a: entry(a), b: entry({ title: "Bell" }) };
+  }
+  async findBySourceRef(ref: string) {
+    const id = ref.split(":").at(-1)!;
+    return this.entities[id] ? { id } : null;
+  }
+  async createEntity(input: any) {
+    this.created.push(input);
+    return { id: `new-${this.created.length}` };
+  }
+  async updateEntity(id: string, patch: EntityPatch) {
+    Object.assign(this.entities[id], patch);
+  }
+  async getEntityFields(id: string) {
+    return this.unreadable ? null : structuredClone(this.entities[id] ?? null);
+  }
+  private link(id: string, c: Connection) {
+    return this.entities[id]?.connections?.find(
+      (x) => x.target === c.target && x.type === c.type && x.label === c.label,
+    );
+  }
+  async appendConnection(id: string, connection: Connection) {
+    if (this.link(id, connection)) return { created: false };
+    (this.entities[id].connections ??= []).push(connection);
+    return { created: true };
+  }
+  async setConnectionHidden(id: string, c: Connection, hidden: boolean) {
+    this.link(id, c)!.hidden = hidden;
+  }
+  async saveAsset(): Promise<{ ref: string }> {
+    throw new Error("not used");
+  }
+}
+
+function pkgOf(
+  a: Partial<EntityDraft>,
+  links: Partial<RelationshipDraft>[] = [],
+): CCImportPackage {
+  const draft = (id: string, extra: Partial<EntityDraft> = {}) => ({
+    sourceId: id,
+    title: id,
+    content: "",
+    labels: [],
+    ...extra,
+  });
+  return {
+    version: "1.1",
+    sourceSystem: "t",
+    sourceLabel: "T",
+    entityDrafts: [draft("a", a), draft("b")],
+    relationshipDrafts: links.map((link) => ({
+      fromRef: "t:a",
+      toRef: "t:b",
+      type: "knows",
+      ...link,
+    })),
+    assetDrafts: [],
+    warnings: [],
+  };
+}
+
+const engineFor = (
+  writer: VaultWriter,
+  updatePolicy: UpdatePolicy = "cif-guarded",
+) =>
+  new ImportEngine(
+    { writer },
+    {
+      updatePolicy,
+      acceptedVersions: ["1.1"],
+      sourceRefBuilder: (_system, draft) => `t:${draft.sourceId}`,
+    },
+  );
+
+async function prepareUpdate(vault: FakeVault, pkg: CCImportPackage) {
+  const engine = engineFor(vault);
+  const session = await engine.prepare(pkg);
+  return { engine, session: setMatchDecision(session, "a", "update") };
+}
+
+const withheld = (report: { warnings: { code: string }[] }) =>
+  report.warnings.filter((w) => w.code === "privacy-change-withheld");
+
+describe("findPrivacyChanges", () => {
+  it.each<
+    [string, Partial<EntityDraft>, ExistingEntityFields | undefined, string[]]
+  >([
+    ["nothing given", {}, entry({ lore: SECRET, visibility: "hidden" }), []],
+    ["same notes", { lore: SECRET }, entry({ lore: SECRET }), []],
+    ["first notes", { lore: SECRET }, entry(), []],
+    [
+      "other notes",
+      { lore: "x" },
+      entry({ lore: SECRET }),
+      ["replace-gm-notes"],
+    ],
+    ["empty notes", { lore: " " }, entry({ lore: SECRET }), ["clear-gm-notes"]],
+    [
+      "reveal",
+      { visibility: "visible" },
+      entry({ visibility: "hidden" }),
+      ["reveal"],
+    ],
+    ["hide", { visibility: "hidden" }, entry({ visibility: "visible" }), []],
+    ["already visible", { visibility: "visible" }, entry(), []],
+    ["revealing label", { labels: ["Revealed"] }, entry(), ["reveal"]],
+    [
+      "label it has",
+      { labels: ["revealed"] },
+      entry({ labels: ["Revealed"] }),
+      [],
+    ],
+    [
+      "unreadable entity",
+      { lore: "x", visibility: "visible" },
+      undefined,
+      ["reveal", "replace-gm-notes"],
+    ],
+  ])("%s", (_name, draft, existing, expected) => {
+    expect(findPrivacyChanges({ labels: [], ...draft }, existing)).toEqual(
+      expected as any,
+    );
+  });
+});
+
+describe("guarded updates", () => {
+  const hiddenAbbot = { lore: SECRET, visibility: "hidden" as const };
+
+  it("keeps notes and visibility the package doesn't mention", async () => {
+    const vault = new FakeVault(hiddenAbbot);
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({ content: "New public text" }),
+    );
+    const report = await engine.commit(session);
+    expect(vault.entities.a).toMatchObject({
+      ...hiddenAbbot,
+      content: "New public text",
+    });
+    expect(withheld(report)).toEqual([]);
+  });
+
+  it("applies the rest but withholds unconfirmed private changes", async () => {
+    const vault = new FakeVault(hiddenAbbot);
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({
+        title: "Renamed",
+        lore: "other",
+        visibility: "visible",
+        labels: ["monk", "revealed"],
+      }),
+    );
+    expect(session.items[0].privacyChanges).toEqual([
+      "reveal",
+      "replace-gm-notes",
+    ]);
+    const report = await engine.commit(session);
+    expect(vault.entities.a).toMatchObject({
+      ...hiddenAbbot,
+      title: "Renamed",
+      labels: ["monk"],
+    });
+    expect(withheld(report)).toHaveLength(2);
+    expect(JSON.stringify(report)).not.toContain(SECRET);
+  });
+
+  it("applies exactly the change that was confirmed", async () => {
+    const vault = new FakeVault(hiddenAbbot);
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({ lore: "", visibility: "visible" }),
+    );
+    await engine.commit(
+      setPrivacyChangeConfirmed(session, "t:a", "clear-gm-notes", true),
+    );
+    expect(vault.entities.a).toMatchObject({ lore: "", visibility: "hidden" });
+
+    const undone = setPrivacyChangeConfirmed(
+      setPrivacyChangeConfirmed(session, "t:a", "reveal", true),
+      "t:a",
+      "reveal",
+      false,
+    );
+    await engine.commit(undone);
+    expect(vault.entities.a.visibility).toBe("hidden");
+
+    await engine.commit(
+      setPrivacyChangeConfirmed(session, "t:a", "reveal", true),
+    );
+    expect(vault.entities.a.visibility).toBe("visible");
+  });
+
+  it("protects notes written while the review was open", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({ lore: "x" }),
+    );
+    expect(session.items[0].privacyChanges).toEqual([]);
+    vault.entities.a.lore = SECRET;
+    const report = await engine.commit(session);
+    expect(vault.entities.a.lore).toBe(SECRET);
+    expect(withheld(report)).toHaveLength(1);
+  });
+
+  it("changes nothing private when the entity can't be read", async () => {
+    const vault = new FakeVault({ ...hiddenAbbot, labels: ["hidden"] });
+    vault.unreadable = true;
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({ lore: "x", visibility: "visible", labels: ["monk"] }),
+    );
+    await engine.commit(session);
+    expect(vault.entities.a).toMatchObject({
+      ...hiddenAbbot,
+      labels: ["hidden"],
+    });
+  });
+
+  it("hides without asking", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({ visibility: "hidden" }),
+    );
+    await engine.commit(session);
+    expect(vault.entities.a.visibility).toBe("hidden");
+  });
+
+  it("changes nothing on skip, and creates hidden from the first write", async () => {
+    const vault = new FakeVault(hiddenAbbot);
+    const before = structuredClone(vault.entities);
+    const engine = engineFor(vault);
+    const pkg = pkgOf({ lore: "x", visibility: "hidden" });
+    const session = await engine.prepare(pkg);
+    await engine.commit(session);
+    expect(vault.entities).toEqual(before);
+
+    await engine.commit(setMatchDecision(session, "a", "create"));
+    expect(vault.created).toEqual([
+      expect.objectContaining({ lore: "x", visibility: "hidden" }),
+    ]);
+  });
+
+  it("leaves the plain cif policy as it was", async () => {
+    const vault = new FakeVault({ lore: SECRET });
+    const engine = engineFor(vault, "cif");
+    const session = await engine.prepare(pkgOf({ lore: "x" }));
+    expect(session.items[0]).not.toHaveProperty("privacyChanges");
+    await engine.commit(setMatchDecision(session, "a", "update"));
+    expect(vault.entities.a.lore).toBe("x");
+  });
+});
+
+describe("link visibility on import", () => {
+  const link = (hidden?: boolean): Connection => ({
+    target: "b",
+    type: "knows",
+    label: undefined,
+    ...(hidden ? { hidden } : {}),
+  });
+
+  it("writes a new hidden link hidden", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ visibility: "hidden" }]),
+    );
+    const report = await engine.commit(session);
+    expect(vault.entities.a.connections).toEqual([link(true)]);
+    expect(report.relationshipsCreated).toBe(1);
+  });
+
+  it("hides an existing link instead of adding another", async () => {
+    const vault = new FakeVault({ connections: [link()] });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ visibility: "hidden" }]),
+    );
+    const report = await engine.commit(session);
+    expect(vault.entities.a.connections).toEqual([link(true)]);
+    expect(report.relationshipsUpdated).toBe(1);
+  });
+
+  it("reveals a hidden link only when confirmed", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ visibility: "visible" }]),
+    );
+    expect(session.relationships[0].reveals).toBe(true);
+
+    const report = await engine.commit(session);
+    expect(vault.entities.a.connections![0].hidden).toBe(true);
+    expect(withheld(report)).toHaveLength(1);
+
+    await engine.commit(setRelationshipRevealConfirmed(session, 0, true));
+    expect(vault.entities.a.connections![0].hidden).toBe(false);
+  });
+
+  it("keeps a hidden link hidden when the package says nothing", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    const report = await engine.commit(session);
+    expect(vault.entities.a.connections).toEqual([link(true)]);
+    expect(report.duplicatesSkipped).toHaveLength(1);
+  });
+
+  it("doesn't touch the links of a skipped entry", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(
+      pkgOf({}, [{ visibility: "visible" }]),
+    );
+    await engine.commit(setRelationshipRevealConfirmed(session, 0, true));
+    expect(vault.entities.a.connections).toEqual([link(true)]);
+  });
+});

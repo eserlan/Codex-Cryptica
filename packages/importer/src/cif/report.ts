@@ -14,6 +14,8 @@ export const CifWarningCode = {
   AssetUnplaced: "cif.asset-unplaced",
   AssetExtraImageRef: "cif.asset-extra-image-ref",
   ZipIgnoredFile: "cif.zip-ignored-file",
+  VisibleUnderHidden: "cif.visible-under-hidden",
+  HiddenLabelWins: "cif.hidden-label-wins",
 } as const;
 
 export function noWorldKeyWarning(system: string): ImportWarning {
@@ -117,6 +119,25 @@ export function datePrecisionWarning(
   return {
     code: CifWarningCode.DatePrecision,
     message: `The date "${value}" on "${entityKey}" couldn't be understood and was not imported.`,
+    ref: entityKey,
+  };
+}
+
+export function visibleUnderHiddenWarning(
+  entityKey: string,
+  parentKey: string,
+): ImportWarning {
+  return {
+    code: CifWarningCode.VisibleUnderHidden,
+    message: `"${entityKey}" isn't hidden, but it sits under "${parentKey}", which is. Hiding doesn't carry over, so players can see "${entityKey}".`,
+    ref: entityKey,
+  };
+}
+
+export function hiddenLabelWinsWarning(entityKey: string): ImportWarning {
+  return {
+    code: CifWarningCode.HiddenLabelWins,
+    message: `"${entityKey}" is marked visible but has a "hidden" label, so it stays hidden from players.`,
     ref: entityKey,
   };
 }

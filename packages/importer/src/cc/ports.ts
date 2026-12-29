@@ -1,3 +1,5 @@
+import type { DraftVisibility } from "./package";
+
 export interface AssociatedDraft {
   sourceRef: string;
   title: string;
@@ -25,6 +27,7 @@ export interface NewEntityInput {
   parent?: string;
   startDate?: EntityDate;
   endDate?: EntityDate;
+  visibility?: DraftVisibility;
 }
 
 export type EntityPatch = Partial<
@@ -44,6 +47,7 @@ export type EntityPatch = Partial<
     | "parent"
     | "startDate"
     | "endDate"
+    | "visibility"
   >
 >;
 
@@ -58,6 +62,8 @@ export interface ExistingEntityFields {
   parent?: string;
   startDate?: EntityDate;
   endDate?: EntityDate;
+  visibility?: DraftVisibility;
+  connections?: Connection[];
 }
 
 export interface AssetInput {
@@ -74,6 +80,8 @@ export interface Connection {
   target: string;
   type: string;
   label?: string;
+  /** Kept from players. */
+  hidden?: boolean;
 }
 
 export interface VaultWriter {
@@ -88,6 +96,12 @@ export interface VaultWriter {
     id: string,
     connection: Connection,
   ): Promise<{ created: boolean }>;
+  /** Hides or reveals an existing link, matched on target, type and label. */
+  setConnectionHidden?(
+    id: string,
+    connection: Connection,
+    hidden: boolean,
+  ): Promise<void>;
   /** Current comparable fields for a matched entity, powering the review diff and "cif" update policy's union merges. Optional — writers that don't implement it simply get no snapshot. */
   getEntityFields?(id: string): Promise<ExistingEntityFields | null>;
   associateDrafts?(drafts: AssociatedDraft[]): void;

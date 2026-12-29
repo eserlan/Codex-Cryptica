@@ -22,6 +22,12 @@ import {
   type CommitFailure,
 } from "./report";
 import type { VaultWriter, NewEntityInput, AssociatedDraft } from "./ports";
+import { buildCifUpdatePatch } from "./cif-update-policy";
+import {
+  findPrivacyChanges,
+  revealsLink,
+  syncLinkVisibility,
+} from "./privacy-changes";
 
 export type SourceRefBuilder = (system: string, draft: EntityDraft) => string;
 
@@ -31,8 +37,11 @@ export type SourceRefBuilder = (system: string, draft: EntityDraft) => string;
  * labels/aliases union with the existing entity, category never changes
  * (a mismatch is reported as a warning instead), and parent is left to the
  * later resolution pass exactly as it is for creates.
+ * `"cif-guarded"` adds that an update never reveals an entry or replaces GM
+ * Notes unless the session holds a confirmation for that change (#6679).
+ * CIF 1.1 packages need it.
  */
-export type UpdatePolicy = "replace-all" | "cif";
+export type UpdatePolicy = "replace-all" | "cif" | "cif-guarded";
 
 export interface ImportEngineOptions {
   mappingRules?: MappingRuleSet;
@@ -44,8 +53,18 @@ export interface ImportEngineOptions {
   idGenerator?: IdGenerator;
 }
 
-function dedupeStrings(values: string[]): string[] {
-  return [...new Set(values)];
+/**
+ * The parent is left out: it is resolved to a real entity id once every
+ * entity this package could create has been committed, and an unresolved
+ * package reference must never be written.
+ */
+function toNewEntityInput(item: PreviewItem): NewEntityInput {
+  const {
+    parent: _parent,
+    tags: _tags,
+    ...input
+  } = mapDraftToFields(item.draft, item.resolvedType, item.sourceRef);
+  return input;
 }
 
 export interface ImportEngineDeps {
@@ -133,14 +152,30 @@ export class ImportEngine {
         decision: "include",
         matchDecision: existing ? "skip" : undefined,
         existing: existingFields[i] ?? undefined,
+        ...(existing && this._guardsPrivacy
+          ? {
+              privacyChanges: findPrivacyChanges(
+                draft,
+                existingFields[i] ?? undefined,
+              ),
+            }
+          : {}),
       });
     }
 
     // Build PreviewRelationships (pre-resolution pass; full resolution at commit)
+    const itemsByRef = new Map(items.map((item) => [item.sourceRef, item]));
     const relationships: PreviewRelationship[] = pkg.relationshipDrafts.map(
       (rd) => ({
         draft: rd,
         status: "unresolved" as const,
+        ...(revealsLink(
+          rd,
+          itemsByRef.get(rd.toRef)?.match?.entityId,
+          itemsByRef.get(rd.fromRef)?.existing,
+        )
+          ? { reveals: true }
+          : {}),
       }),
     );
 
@@ -207,29 +242,7 @@ export class ImportEngine {
     let entityProgress = 0;
 
     const createSingleEntity = async (item: PreviewItem): Promise<void> => {
-      const fields = mapDraftToFields(
-        item.draft,
-        item.resolvedType,
-        item.sourceRef,
-      );
-      const input: NewEntityInput = {
-        type: fields.type,
-        title: fields.title,
-        content: fields.content,
-        lore: fields.lore,
-        labels: fields.labels,
-        aliases: fields.aliases,
-        image: fields.image,
-        thumbnail: fields.thumbnail,
-        metadata: fields.metadata,
-        // parent is resolved to a real entity id in a later pass (below),
-        // once every entity this package could create has been committed —
-        // never written here as an unresolved package/source reference.
-        startDate: fields.startDate,
-        endDate: fields.endDate,
-        discoverySource: fields.discoverySource,
-      };
-      const { id } = await this.writer.createEntity(input);
+      const { id } = await this.writer.createEntity(toNewEntityInput(item));
       report.entitiesCreated++;
       committedIds.set(item.sourceRef, id);
       entityProgress++;
@@ -274,8 +287,14 @@ export class ImportEngine {
               item.sourceRef,
             );
             const patch =
-              this.options.updatePolicy === "cif"
-                ? this._buildCifUpdatePatch(item, fields, report)
+              this.options.updatePolicy !== "replace-all"
+                ? buildCifUpdatePatch(
+                    item,
+                    fields,
+                    await this._currentFields(item),
+                    report,
+                    this._guardsPrivacy,
+                  )
                 : {
                     type: fields.type,
                     title: fields.title,
@@ -305,30 +324,7 @@ export class ImportEngine {
         // "create" — fall through to create new
       }
 
-      const fields = mapDraftToFields(
-        item.draft,
-        item.resolvedType,
-        item.sourceRef,
-      );
-      creates.push({
-        item,
-        ref,
-        input: {
-          type: fields.type,
-          title: fields.title,
-          content: fields.content,
-          lore: fields.lore,
-          labels: fields.labels,
-          aliases: fields.aliases,
-          image: fields.image,
-          thumbnail: fields.thumbnail,
-          metadata: fields.metadata,
-          // parent resolved in the later pass, same as createSingleEntity.
-          startDate: fields.startDate,
-          endDate: fields.endDate,
-          discoverySource: fields.discoverySource,
-        },
-      });
+      creates.push({ item, ref, input: toNewEntityInput(item) });
     }
 
     if (creates.length > 0) {
@@ -477,12 +473,34 @@ export class ImportEngine {
 
       try {
         // fromRef and toRef are already vault entity ids (resolved by _resolveRef).
-        const result = await this.writer.appendConnection(fromRef, {
+        const link = {
           target: toRef,
           type: rel.draft.type,
           label: rel.draft.label,
-        });
-        if (result.created === false) {
+          ...(rel.draft.visibility === "hidden" ? { hidden: true } : {}),
+        };
+        const result = await this.writer.appendConnection(fromRef, link);
+        // "Skip" means "don't modify", which covers the entry's own links.
+        const outcome =
+          result.created || skippedRefs.has(rel.draft.fromRef)
+            ? "unchanged"
+            : await syncLinkVisibility(
+                this.writer,
+                fromRef,
+                link,
+                rel.draft.visibility,
+                rel.revealConfirmed === true,
+              );
+        if (outcome === "withheld") {
+          report.warnings.push({
+            code: "privacy-change-withheld",
+            message: `A hidden "${rel.draft.label || rel.draft.type}" link would have become visible to players, so it was left hidden. The change wasn't confirmed in the review.`,
+            ref: rel.draft.fromRef,
+          });
+        }
+        if (outcome === "updated") {
+          report.relationshipsUpdated++;
+        } else if (result.created === false) {
           report.duplicatesSkipped.push({
             fromRef: rel.draft.fromRef,
             toRef: rel.draft.toRef,
@@ -566,39 +584,19 @@ export class ImportEngine {
     return report;
   }
 
+  private get _guardsPrivacy(): boolean {
+    return this.options.updatePolicy === "cif-guarded";
+  }
+
   /**
-   * FR-015/FR-016 field-class rules: title/content/lore/dates replace;
-   * labels/aliases union with the existing entity; category is never sent
-   * (a mismatch is reported instead of silently changing it); parent is
-   * left to the later resolution pass, same as on create.
+   * The matched entity as it is now when privacy is guarded, because the GM
+   * may have hidden it or written notes while the review was open.
    */
-  private _buildCifUpdatePatch(
-    item: PreviewItem,
-    fields: ReturnType<typeof mapDraftToFields>,
-    report: ImportReport,
-  ) {
-    const existing = item.existing;
-
-    if (existing && existing.type !== fields.type) {
-      report.warnings.push({
-        code: "cif.kind-changed",
-        message: `"${item.sourceRef}" was previously imported as "${existing.type}" and this package now describes it as "${fields.type}". The category was left unchanged; update it manually if needed.`,
-        ref: item.sourceRef,
-      });
-    }
-
-    return {
-      title: fields.title,
-      content: fields.content,
-      lore: fields.lore,
-      labels: dedupeStrings([...(existing?.labels ?? []), ...fields.labels]),
-      aliases: dedupeStrings([
-        ...(existing?.aliases ?? []),
-        ...(fields.aliases ?? []),
-      ]),
-      startDate: fields.startDate,
-      endDate: fields.endDate,
-    };
+  private async _currentFields(item: PreviewItem) {
+    if (!this._guardsPrivacy || !item.match) return item.existing;
+    return (
+      (await this.writer.getEntityFields?.(item.match.entityId)) ?? undefined
+    );
   }
 
   private _associatedDraftsFromSession(
