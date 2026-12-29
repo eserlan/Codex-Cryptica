@@ -1,3 +1,4 @@
+import { onNodeHover } from "./node-hover";
 import type { Core, NodeSingular } from "cytoscape";
 import {
   LABEL_CULLED_CLASS,
@@ -27,21 +28,21 @@ export function setupGraphEvents(cy: Core, handlers: GraphEventHandlers) {
   const HOVER_DELAY = 800;
   let hoverTimeout: number | undefined;
 
-  cy.on("mouseover", "node", (evt: any) => {
-    const node = evt.target;
-    node?.addClass?.("hovered");
-    node?.removeClass?.(LABEL_CULLED_CLASS);
-    clearTimeout(hoverTimeout);
-    hoverTimeout = window.setTimeout(() => {
-      const renderedPos = node.renderedPosition();
-      handlers.onNodeMouseOver?.(node.id(), renderedPos);
-    }, HOVER_DELAY);
-  });
-
-  cy.on("mouseout", "node", (evt: any) => {
-    evt?.target?.removeClass?.("hovered");
-    clearTimeout(hoverTimeout);
-    handlers.onNodeMouseOut?.();
+  const stopNodeHover = onNodeHover(cy, {
+    enter: (node) => {
+      node.addClass?.("hovered");
+      node.removeClass?.(LABEL_CULLED_CLASS);
+      clearTimeout(hoverTimeout);
+      hoverTimeout = window.setTimeout(() => {
+        const renderedPos = node.renderedPosition();
+        handlers.onNodeMouseOver?.(node.id(), renderedPos);
+      }, HOVER_DELAY);
+    },
+    leave: (node) => {
+      node.removeClass?.("hovered");
+      clearTimeout(hoverTimeout);
+      handlers.onNodeMouseOut?.();
+    },
   });
 
   cy.on("mouseover", "edge", (evt: any) => {
@@ -124,6 +125,7 @@ export function setupGraphEvents(cy: Core, handlers: GraphEventHandlers) {
   return () => {
     clearTimeout(hoverTimeout);
     cleanupLabelCulling();
+    stopNodeHover();
     cy.off("mouseover mouseout position pan zoom tap dblclick dbltap");
     // Only our own handler: the minimap listens to "add" as well.
     cy.off("add", tagAdded);

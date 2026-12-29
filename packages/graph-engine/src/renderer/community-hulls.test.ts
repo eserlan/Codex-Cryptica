@@ -312,6 +312,14 @@ describe("attachCommunityHulls", () => {
     flush();
     expect(new Set(alphas).size).toBe(1);
 
+    // Touching the graph also ends the hover, so no group stays faded.
+    cy.$id("a0").emit("mouseover");
+    flush();
+    alphas.length = 0;
+    cy.emit("touchstart");
+    flush();
+    expect(new Set(alphas).size).toBe(1);
+
     overlay.destroy();
     cy.destroy();
     [g.requestAnimationFrame, g.cancelAnimationFrame] = saved;
