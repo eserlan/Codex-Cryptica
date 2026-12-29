@@ -90,6 +90,13 @@
           icon: "icon-[lucide--folder-input]",
         },
         {
+          href: "/cif-import",
+          label: "CIF World File Guide",
+          summary:
+            "Turn campaign notes into linked vault entries: give an AI assistant our prompt and import the CIF JSON file it writes.",
+          icon: "icon-[lucide--file-json]",
+        },
+        {
           href: "/adventure-import",
           label: "Adventure Importer",
           summary:

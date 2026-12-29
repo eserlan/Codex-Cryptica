@@ -2,6 +2,7 @@
   import { basePath } from "#lib/utils/base-path.js";
   const cleanBase = basePath();
   import { importsConfig } from "#lib/config/seo-pages.js";
+  import { IMPORT_GUIDES } from "#lib/config/import-guides.js";
   import { safeJsonLd } from "#lib/utils/json-ld.js";
 
   const importers = Object.values(importsConfig);
@@ -32,7 +33,7 @@
   <title>Migration Hub | Import Your Campaign into Codex Cryptica</title>
   <meta
     name="description"
-    content="Every way to bring your campaign into Codex Cryptica: Obsidian, World Anvil, Kanka, LegendKeeper, Scabard, Chronica, and Thread Weaver Engine exports, all converted and previewed offline in your browser."
+    content="Every way to bring your campaign into Codex Cryptica: Obsidian, World Anvil, Kanka, LegendKeeper, Scabard, Chronica, and Thread Weaver Engine exports, all converted and previewed offline in your browser. Or turn any notes into a CIF JSON file with AI."
   />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href={pageUrl} />
@@ -98,34 +99,51 @@
       {/each}
     </ul>
 
-    <div
-      class="mt-10 rounded-2xl border border-theme-primary/35 bg-theme-surface/45 p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
-    >
-      <div class="space-y-1.5">
-        <div
-          class="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-theme-text"
-        >
-          <span class="icon-[lucide--sparkles] w-3.5 h-3.5" aria-hidden="true"
-          ></span>
-          AI-Assisted Adventure Conversion
-        </div>
-        <h2 class="font-header text-xl font-bold text-theme-text">
-          Adventure JSON Conversion Guide
-        </h2>
-        <p class="text-sm md:text-base text-theme-text/90 max-w-2xl">
-          Have a PDF or text adventure you legally own? Use our public canonical
-          prompt and static JSON Schema with ChatGPT, Claude, Gemini, or a local
-          model to convert it into Adventure JSON v1.
-        </p>
-      </div>
-      <a
-        href="{cleanBase}/adventure-import"
-        class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-theme-primary text-theme-on-primary font-semibold text-sm hover:opacity-90 transition-opacity shrink-0"
+    <section class="mt-14" aria-labelledby="ai-guides-heading">
+      <h2
+        id="ai-guides-heading"
+        class="font-header text-2xl font-bold text-theme-text mb-2"
       >
-        Open Conversion Guide
-        <span class="icon-[lucide--arrow-right] w-4 h-4" aria-hidden="true"
-        ></span>
-      </a>
-    </div>
+        Coming from anywhere else?
+      </h2>
+      <p class="text-base text-theme-text/90 max-w-2xl mb-6">
+        Let the AI assistant you already use write the import file. Whatever you
+        give it goes to that provider; the import itself runs on your device.
+      </p>
+      <ul class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {#each IMPORT_GUIDES as guide (guide.href)}
+          <li>
+            <a
+              href="{cleanBase}{guide.href}"
+              class="group flex h-full flex-col rounded-2xl border border-theme-primary/35 bg-theme-surface/45 p-6 hover:border-theme-primary/60 hover:bg-theme-surface/55 transition-colors"
+            >
+              <span
+                class="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-theme-text mb-1.5"
+              >
+                <span class="{guide.icon} w-3.5 h-3.5" aria-hidden="true"
+                ></span>
+                {guide.eyebrow}
+              </span>
+              <span
+                class="block font-header text-lg font-bold mb-2 group-hover:text-theme-primary transition-colors"
+                >{guide.title}</span
+              >
+              <span class="block text-base text-theme-text leading-relaxed mb-4"
+                >{guide.summary}</span
+              >
+              <span
+                class="mt-auto inline-flex items-center gap-1.5 text-xs font-bold text-theme-text"
+              >
+                {guide.ctaText}
+                <span
+                  class="icon-[lucide--arrow-right] w-3.5 h-3.5 transition-transform group-hover:translate-x-1"
+                  aria-hidden="true"
+                ></span>
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
   </div>
 </div>

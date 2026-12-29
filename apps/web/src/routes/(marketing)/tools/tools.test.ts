@@ -23,6 +23,7 @@ describe("Tools directory (/tools)", () => {
     expect(source).toContain('title: "Migration & Import Utilities"');
     expect(source).toContain('href: "/migrations"');
     expect(source).toContain('href: "/adventure-import"');
+    expect(source).toContain('href: "/cif-import"');
     expect(source).toContain(
       '<link rel="canonical" href="https://codexcryptica.com/tools" />',
     );
