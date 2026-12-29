@@ -28,8 +28,8 @@ export interface GraphOptions {
   layout?: any;
   /**
    * Render/interaction knobs tuned by default for a large, panning world
-   * graph (labels hidden while moving, coarse wheel steps, a minZoom that
-   * shrinks with node count). A small, contained graph — a handful of nodes
+   * graph (labels hidden while moving, coarse wheel steps, zooming
+   * out as far as anyone needs). A small, contained graph — a handful of nodes
    * in a fixed box — wants the opposite: labels always readable, gentler
    * zoom, and its own fixed bounds. All default to the existing world-graph
    * behavior, so omitting them changes nothing for existing callers.
@@ -127,6 +127,13 @@ export const preloadGraphCore = (): Promise<any> => {
   return corePromise;
 };
 
+/**
+ * Far enough out to see any vault whole. It doesn't depend on the number of
+ * entries: the world graph is created before the vault has loaded, so a limit
+ * worked out here would always be the one for an empty graph.
+ */
+const MIN_ZOOM = 0.01;
+
 export const initGraph = async (options: GraphOptions) => {
   const cytoscape = await preloadGraphCore();
 
@@ -183,7 +190,7 @@ export const initGraph = async (options: GraphOptions) => {
       typeof window !== "undefined"
         ? Math.min(window.devicePixelRatio || 1, 1.5)
         : 1,
-    minZoom: options.minZoom ?? Math.max(0.01, 0.3 - nodeCount * 0.0005),
+    minZoom: options.minZoom ?? MIN_ZOOM,
     maxZoom: options.maxZoom ?? 9.0,
     wheelSensitivity: options.wheelSensitivity ?? 1.0,
     ...(options.renderer && { renderer: options.renderer }),

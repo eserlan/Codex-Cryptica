@@ -36,35 +36,21 @@ describe("initGraph renderer", () => {
   });
 });
 
-describe("initGraph adaptive zoom", () => {
-  it("should calculate higher minZoom for small graphs", async () => {
-    const cy = await initGraph({
-      headless: true,
-      elements: [
-        { group: "nodes", data: { id: "1" } },
-        { group: "nodes", data: { id: "2" } },
-      ],
-    });
-
-    // nodeCount = 2
-    // minZoom = max(0.05, 0.3 - 2 * 0.0005) = 0.299
-    expect(cy.minZoom()).toBeCloseTo(0.299, 3);
+describe("initGraph zoom limits", () => {
+  it("lets a graph that was created empty zoom out to show entries added later", async () => {
+    const cy = await initGraph({ headless: true, elements: [] });
+    cy.add([
+      { group: "nodes", data: { id: "1" }, position: { x: 0, y: 0 } },
+      { group: "nodes", data: { id: "2" }, position: { x: 20000, y: 0 } },
+    ]);
+    cy.zoom(0.02);
+    expect(cy.zoom()).toBe(0.02);
   });
 
-  it("should calculate lower minZoom for large graphs", async () => {
-    const manyNodes = Array.from({ length: 1000 }, (_, i) => ({
-      group: "nodes",
-      data: { id: i.toString() },
-    }));
-
-    const cy = await initGraph({
-      headless: true,
-      elements: manyNodes as any,
-    });
-
-    // nodeCount = 1000
-    // minZoom = max(0.01, 0.3 - 1000 * 0.0005) = max(0.01, -0.2) = 0.01
-    expect(cy.minZoom()).toBe(0.01);
+  it("stops zooming out before the graph disappears (negative)", async () => {
+    const cy = await initGraph({ headless: true, elements: [] });
+    cy.zoom(0.0001);
+    expect(cy.zoom()).toBe(0.01);
   });
 
   it("should use a constant maxZoom of 9.0", async () => {
