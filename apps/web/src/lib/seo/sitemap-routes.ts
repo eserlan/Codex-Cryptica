@@ -78,6 +78,7 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/portraits", changefreq: "monthly", priority: "0.8" },
   { path: "/terms", changefreq: "yearly", priority: "0.5" },
   { path: "/privacy", changefreq: "yearly", priority: "0.5" },
+  { path: "/support", changefreq: "yearly", priority: "0.5" },
 ];
 
 /** Builds a monthly, priority 0.8 route, the default for generated pages. */

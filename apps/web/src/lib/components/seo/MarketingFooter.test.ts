@@ -15,7 +15,7 @@ vi.mock("#lib/config/index.js", () => ({
 }));
 
 describe("MarketingFooter", () => {
-  it("renders only the legal, Explore, Generators, and Patreon symbol links", () => {
+  it("renders only the legal, Support, Explore, Generators, and Patreon symbol links", () => {
     render(MarketingFooter);
 
     const generatorsLink = screen.getByRole("link", { name: "Generators" });
@@ -23,6 +23,9 @@ describe("MarketingFooter", () => {
     expect(generatorsLink.getAttribute("href")).toBe("/generators");
     expect(screen.getByRole("link", { name: "Terms" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Privacy" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Support" }).getAttribute("href"),
+    ).toBe("/support");
     const exploreLink = screen.getByRole("link", { name: "Explore" });
     expect(exploreLink.getAttribute("href")).toBe("/explore");
 

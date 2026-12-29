@@ -248,6 +248,12 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
         icon: "icon-[lucide--file-code]",
       },
       {
+        href: "/support",
+        label: "Help and Support",
+        summary: "How to reach us, privately or in public.",
+        icon: "icon-[lucide--life-buoy]",
+      },
+      {
         href: "/privacy",
         label: "Privacy Policy",
         summary: "",
