@@ -432,7 +432,7 @@ describe("chunked upload", () => {
       },
       (progress) => seen.push(`${progress.uploaded}/${progress.total}`),
     );
-    expect(seen).toEqual(["1/2", "2/2"]);
+    expect(seen).toEqual(["0/2", "1/2", "2/2"]);
   });
 
   it("uploads assets one at a time, committing last", async () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  findStoredAssets,
   getLocalCloudBackupRecord,
   pushDeltaToCloudBackup,
   pushVaultToCloudBackup,
@@ -19,6 +20,7 @@ import {
 
 vi.mock("@codex/cloud-backup-sync", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  findStoredAssets: vi.fn(),
   getLocalCloudBackupRecord: vi.fn(),
   pushDeltaToCloudBackup: vi.fn(),
   pushVaultToCloudBackup: vi.fn(),
@@ -31,6 +33,7 @@ function harness() {
   const state: ConstructorParameters<typeof CloudBackupUploads>[0] = {
     lastPushedAt: "previous",
     skippedAssets: [],
+    keptAssets: [],
     skippedEntities: [],
     uploadProgress: null,
     artworkConsentVersion: 0,
@@ -52,6 +55,7 @@ function harness() {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getLocalCloudBackupRecord).mockResolvedValue(record);
+  vi.mocked(findStoredAssets).mockResolvedValue({ ok: true, value: [] });
   vi.mocked(pushVaultToCloudBackup).mockResolvedValue({
     ok: true,
     value: {
@@ -139,6 +143,30 @@ describe("cloud backup uploads", () => {
       expect.any(Function),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it("saves nothing when the backup cannot say which unreadable images it holds", async () => {
+    const { uploads, state } = harness();
+    vi.mocked(findStoredAssets).mockResolvedValueOnce({
+      ok: false,
+      error: "Storage unavailable",
+      status: 500,
+    });
+    expect(
+      await uploads.pushSnapshot("vault", { guarded: false }),
+    ).toMatchObject({ ok: false, error: "Storage unavailable" });
+    expect(pushVaultToCloudBackup).not.toHaveBeenCalled();
+    expect(state.lastPushedAt).toBe("previous");
+  });
+
+  it("asks nothing extra when every image was read", async () => {
+    const { deps, uploads } = harness();
+    vi.mocked(deps.buildPayload).mockResolvedValueOnce({
+      vaultTitle: "Vault",
+      bundle: {},
+    });
+    await uploads.pushSnapshot("vault", { guarded: false });
+    expect(findStoredAssets).not.toHaveBeenCalled();
   });
 
   it("does not build or upload when the record is off", async () => {

@@ -10,3 +10,4 @@ export * from "./change-feed";
 export { readRemoteLastPushedAt } from "./backup-metadata";
 export * from "./backup-trash";
 export * from "./backup-rollback";
+export { findStoredAssets } from "./stored-assets";

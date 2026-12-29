@@ -27,7 +27,12 @@ function serializeSnapshot(
   const body = JSON.stringify({
     vaultTitle: payload.vaultTitle,
     bundle: payload.bundle,
-    assetIds: assets.map((asset) => asset.assetId),
+    assetIds: [
+      ...new Set([
+        ...assets.map((asset) => asset.assetId),
+        ...(payload.keepAssetIds ?? []),
+      ]),
+    ],
   });
   onTiming?.({
     stage: "serialize",
