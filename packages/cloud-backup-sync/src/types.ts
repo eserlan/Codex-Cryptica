@@ -10,9 +10,11 @@ export interface VaultBundlePayload {
    * add a third to every byte on the wire).
    */
   assets?: { assetId: string; bytes: Uint8Array; mimeType: string }[];
+  /** Files the backup already holds that this device cannot read; never pruned. */
+  keepAssetIds?: string[];
 }
 
-/** Progress across a snapshot upload, for a caller that wants to show it. */
+/** Files sent so far out of those that need sending; unchanged ones are not counted. */
 export interface UploadProgress {
   uploaded: number;
   total: number;
@@ -67,7 +69,7 @@ export interface SnapshotUploadOptions {
   /**
    * Asset ids whose bytes the server already holds (#3189 autosync): their
    * PUT is skipped but they are still listed in the commit, so nothing is
-   * pruned. Skipped assets count as uploaded for progress purposes.
+   * pruned. Skipped assets are left out of the progress count.
    */
   skipAssetUploadIds?: ReadonlySet<string> | readonly string[];
   /** Cancels remaining uploads and prevents an aborted push from rewriting local status. */

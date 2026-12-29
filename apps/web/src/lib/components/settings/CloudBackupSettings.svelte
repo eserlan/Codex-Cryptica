@@ -15,10 +15,13 @@
   import AdventureBackupSettings from "#lib/components/settings/AdventureBackupSettings.svelte";
   import CloudBackupSharingSettings from "#lib/components/settings/CloudBackupSharingSettings.svelte";
   import CloudBackupRestorePointsSettings from "#lib/components/settings/CloudBackupRestorePointsSettings.svelte";
+  import CloudBackupUnreadImages from "#lib/components/settings/CloudBackupUnreadImages.svelte";
   import CloudBackupTrashSettings from "#lib/components/settings/CloudBackupTrashSettings.svelte";
   import { parseRecoveryKey } from "@codex/cloud-backup-sync";
   import { mergeNoticeLines } from "#lib/stores/cloud-backup-merge-notice.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import { mapRegistry } from "#lib/stores/map-registry.svelte.js";
+  import { unreadImageOwners } from "#lib/services/cloud-backup-unread-images.js";
   import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { focusTrap } from "#lib/actions/focusTrap.js";
@@ -65,9 +68,19 @@
    */
   const statusText = $derived(
     progress && progress.total > 0
-      ? `Saving ${progress.uploaded} of ${progress.total} files…`
+      ? `Uploading ${progress.uploaded} of ${progress.total} new or changed files…`
       : (autoState !== "idle" && AUTO_STATUS_LABEL[autoState]) ||
           STATUS_LABEL[status],
+  );
+
+  /** Only what the open vault still refers to, so a repaired image drops off. */
+  const unreadOwners = $derived(
+    unreadImageOwners(
+      cloudBackupStore.skippedAssets,
+      cloudBackupStore.keptAssets,
+      Object.values(vault.entities ?? {}),
+      mapRegistry.allMaps ?? [],
+    ),
   );
 
   const mergeLines = $derived(mergeNoticeLines(cloudBackupStore.mergeNotice));
@@ -178,15 +191,17 @@
     const skippedNotes = cloudBackupStore.skippedEntities.length;
     const partial = skipped + skippedNotes;
     const parts = [
-      skipped > 0 ? `${skipped} image${skipped === 1 ? "" : "s"}` : "",
+      skipped > 0
+        ? `${skipped} image${skipped === 1 ? "" : "s"} could not be read on this device (listed in the Cloud Backup panel)`
+        : "",
       skippedNotes > 0
-        ? `${skippedNotes} note${skippedNotes === 1 ? "" : "s"}`
+        ? `${skippedNotes} note${skippedNotes === 1 ? "" : "s"} could not be read and ${skippedNotes === 1 ? "is" : "are"} not in the backup`
         : "",
     ].filter(Boolean);
     notificationStore.notify(
       ok
         ? partial > 0
-          ? `Vault saved, but ${parts.join(" and ")} could not be read and ${partial === 1 ? "is" : "are"} not in the backup.`
+          ? `Vault saved, but ${parts.join(", and ")}.`
           : "Vault saved to Codex Cryptica Cloud."
         : (cloudBackupStore.errorMessage ?? "Could not save to the cloud."),
       ok ? (partial > 0 ? "info" : "success") : "error",
@@ -476,6 +491,10 @@
           Keep my version
         </button>
       </div>
+    {/if}
+
+    {#if !isEditor}
+      <CloudBackupUnreadImages owners={unreadOwners} />
     {/if}
 
     {#if !isEditor && featureFlags.isEnabled("adventureArtwork")}

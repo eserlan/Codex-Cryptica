@@ -10,6 +10,7 @@ vi.mock("#lib/stores/cloud-backup.svelte.js", () => ({
     autoState: "idle",
     knownBackups: [],
     skippedAssets: [],
+    keptAssets: [],
     skippedEntities: [],
     errorMessage: null,
     recoveryKey: null,

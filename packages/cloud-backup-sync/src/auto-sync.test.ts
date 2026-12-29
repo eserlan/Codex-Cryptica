@@ -214,7 +214,7 @@ describe("pushVaultToCloudBackup conflict guard (#3189)", () => {
     expect(result.ok).toBe(true);
     expect(calls.filter((c) => c.url.includes("/assets/"))).toHaveLength(0);
     expect(calls.some((c) => c.url.endsWith("/commit"))).toBe(true);
-    expect(seen).toEqual(["1/1"]);
+    expect(seen).toEqual([]);
   });
 
   it("fails visibly when the guard read fails, uploading nothing", async () => {

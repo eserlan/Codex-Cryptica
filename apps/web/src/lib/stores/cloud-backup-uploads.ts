@@ -1,5 +1,6 @@
 import {
   equalContent,
+  findStoredAssets,
   getLocalCloudBackupRecord,
   pushDeltaToCloudBackup,
   pushVaultToCloudBackup,
@@ -32,7 +33,11 @@ const FOREIGN_COMMIT_MESSAGE =
 
 type UploadState = Pick<
   CloudBackupViewState,
-  "lastPushedAt" | "skippedAssets" | "skippedEntities" | "uploadProgress"
+  | "lastPushedAt"
+  | "skippedAssets"
+  | "keptAssets"
+  | "skippedEntities"
+  | "uploadProgress"
 > & { artworkConsentVersion?: number; keptLocal?: boolean };
 
 /** What an editor's push needs from the rest of the store. */
@@ -613,6 +618,28 @@ export class CloudBackupUploads {
     return KEPT_LOCAL;
   }
 
+  /**
+   * Keeps the backup's own copy of files this device could not read, by listing
+   * them in the payload. Fails the save when the backup cannot be asked:
+   * going on would delete them.
+   */
+  private async keepStoredFiles(
+    vaultId: string,
+    payload: { bundle: unknown; keepAssetIds?: string[] },
+    skipped: readonly string[],
+  ) {
+    const runtime = this.deps!.runtime;
+    const record = await getLocalCloudBackupRecord(runtime, vaultId);
+    if (!record || skipped.length === 0)
+      return { ok: true, value: [] } as const;
+    const stored = await findStoredAssets(runtime, record, skipped);
+    if (!stored.ok || stored.value.length === 0) return stored;
+    const bundle = payload.bundle as { assetManifest?: unknown[] };
+    bundle.assetManifest = [...(bundle.assetManifest ?? []), ...stored.value];
+    payload.keepAssetIds = stored.value.map((asset) => asset.assetId);
+    return stored;
+  }
+
   private async uploadSnapshot(
     vaultId: string,
     opts: { guarded: boolean },
@@ -630,10 +657,20 @@ export class CloudBackupUploads {
     // before hashing or uploading assets, both of which await before the
     // request body is serialised.
     const outboundPayload = { ...payload, bundle: deepCopy(payload.bundle) };
-    this.state.skippedAssets =
-      (payload as { skippedAssets?: string[] }).skippedAssets ?? [];
-    this.state.skippedEntities =
-      (payload as { skippedEntities?: string[] }).skippedEntities ?? [];
+    const { skippedAssets = [], skippedEntities = [] } = payload as {
+      skippedAssets?: string[];
+      skippedEntities?: string[];
+    };
+    const stored = await this.keepStoredFiles(
+      vaultId,
+      outboundPayload,
+      skippedAssets,
+    );
+    if (signal.aborted) return BACKUP_OFF;
+    if (!stored.ok) return uploadFailure(stored);
+    this.state.skippedAssets = skippedAssets;
+    this.state.keptAssets = stored.value.map((asset) => asset.path);
+    this.state.skippedEntities = skippedEntities;
     const { skipAssetUploadIds, freshHashes } = await this.media.planUploads(
       payload.assets ?? [],
       deps.timing,
@@ -659,8 +696,11 @@ export class CloudBackupUploads {
       return uploadFailure(result);
     }
     if (!result.value) return BACKUP_OFF;
-    this.media.hashes = freshHashes;
-    this.media.save(vaultId);
+    this.media.commit(
+      vaultId,
+      freshHashes,
+      stored.value.map((asset) => asset.assetId),
+    );
     this.state.lastPushedAt = result.value.lastPushedAt;
     return { ok: true };
   }

@@ -48,14 +48,23 @@ describe("asset uploads", () => {
     ]);
   });
 
-  it("counts skipped assets in progress without uploading them", async () => {
+  it("neither uploads nor counts skipped assets", async () => {
     const { runtime, calls } = makeRuntime();
     const progress = vi.fn();
     await uploadSnapshotAssets(runtime, credentials, [asset], progress, {
       skip: new Set([asset.assetId]),
     });
     expect(calls).toEqual([]);
-    expect(progress).toHaveBeenCalledExactlyOnceWith({ uploaded: 1, total: 1 });
+    expect(progress).not.toHaveBeenCalled();
+
+    await uploadSnapshotAssets(runtime, credentials, several(3), progress, {
+      skip: new Set(["0", "2"]),
+    });
+    expect(calls).toHaveLength(1);
+    expect(progress.mock.calls).toEqual([
+      [{ uploaded: 0, total: 1 }],
+      [{ uploaded: 1, total: 1 }],
+    ]);
   });
 
   it("sends one PUT at a time, as the worker takes only one per backup", async () => {
@@ -92,7 +101,10 @@ describe("asset uploads", () => {
       await uploadSnapshotAssets(runtime, credentials, several(3), onProgress),
     ).toEqual({ ok: false, error: "Too large", status: 413 });
     expect(calls).toHaveLength(1);
-    expect(onProgress).not.toHaveBeenCalled();
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith({
+      uploaded: 0,
+      total: 3,
+    });
   });
 
   it("asks again when the backup is busy, then goes on", async () => {
