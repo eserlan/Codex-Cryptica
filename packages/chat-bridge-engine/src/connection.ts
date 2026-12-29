@@ -20,6 +20,7 @@ import type {
   BridgeEndReason,
   BridgeSocket,
   BridgeState,
+  RelayProof,
   SavedShare,
 } from "./types";
 
@@ -167,7 +168,7 @@ export class ChatBridgeConnection {
     return this.current;
   }
 
-  async start(password: string): Promise<void> {
+  async start(prove: () => Promise<RelayProof>): Promise<void> {
     const vaultId = this.deps.source.activeVaultId();
     if (!vaultId) throw new Error("Open a vault before sharing it.");
 
@@ -175,7 +176,10 @@ export class ChatBridgeConnection {
     const start = ++this.starts;
     this.update({ ...OFF, status: "connecting" });
 
-    const session = await this.open(password);
+    const proof = await prove().catch(() => null);
+    if (start !== this.starts) return;
+    if (!proof) return this.fail("unverified");
+    const session = await this.open(proof);
     if (start !== this.starts) {
       if (typeof session !== "string") this.revoke(session.browserKey);
       return;
@@ -326,10 +330,16 @@ export class ChatBridgeConnection {
     this.update(this.current);
   }
 
-  private async open(password: string): Promise<Session | BridgeEndReason> {
+  private async open(proof: RelayProof): Promise<Session | BridgeEndReason> {
     try {
-      const response = await this.post("/pair", { secret: password });
+      const response = await this.post("/pair", { ...proof });
       if (response.status === 429) return "rate-limited";
+      if (response.status === 503) {
+        const { reason } = await response.json().catch(() => ({}));
+        return reason === "full" || reason === "closed"
+          ? reason
+          : "unreachable";
+      }
       if (!response.ok) return "refused";
       return (await response.json()) as Session;
     } catch {

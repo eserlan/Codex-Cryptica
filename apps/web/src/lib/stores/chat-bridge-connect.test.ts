@@ -34,7 +34,7 @@ function setup({
     get isActive() {
       return this.state.status !== "off" && this.state.status !== "ended";
     },
-    start: vi.fn(async (_password?: string) => {
+    start: vi.fn(async () => {
       bridge.state = afterStart;
     }),
     disconnect: vi.fn(() => {
@@ -105,9 +105,9 @@ describe("ChatBridgeConnect", () => {
     const { connect, bridge, requests, sendToSignInPage, announce } = setup();
     await connect.open("t");
     expect(announce).not.toHaveBeenCalled();
-    await connect.allow("secret");
+    await connect.allow();
     expect(announce).toHaveBeenCalledOnce();
-    expect(bridge.start).toHaveBeenCalledExactlyOnceWith("secret");
+    expect(bridge.start).toHaveBeenCalledOnce();
     expect(requests.approve).toHaveBeenCalledExactlyOnceWith("t", "code");
     expect(sendToSignInPage).toHaveBeenCalledExactlyOnceWith(address);
     expect(connect.step).toEqual({
@@ -131,16 +131,16 @@ describe("ChatBridgeConnect", () => {
     const refused = { ...off, status: "ended", endReason: "refused" } as const;
     const { connect, bridge, requests } = setup({ afterStart: refused });
     await connect.open("t");
-    await connect.allow("wrong");
+    await connect.allow();
     expect(requests.approve).not.toHaveBeenCalled();
     expect(connect.step).toMatchObject({
       name: "asking",
-      error: "The relay refused that password.",
+      error: expect.stringContaining("could not confirm"),
     });
     bridge.start.mockImplementation(async () => {
       bridge.state = sharing;
     });
-    await connect.allow("right");
+    await connect.allow();
     expect(connect.step.name).toBe("done");
   });
 

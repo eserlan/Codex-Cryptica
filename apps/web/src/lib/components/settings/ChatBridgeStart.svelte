@@ -8,14 +8,9 @@
 
   let {
     vaultName,
-    hasPassword,
-    onForget,
     clipboard,
   }: {
     vaultName: string;
-    /** The trial password is saved on this device. */
-    hasPassword: boolean;
-    onForget: () => void;
     clipboard: Pick<Clipboard, "writeText">;
   } = $props();
 
@@ -81,9 +76,6 @@
         >Check OpenAI's current rules</a
       >.
     </li>
-    {#if !hasPassword}
-      <li>Have the trial password ready. You only type it once.</li>
-    {/if}
   </ul>
 </div>
 
@@ -144,6 +136,13 @@
       <dd>Wait a minute, then try again.</dd>
     </div>
     <div>
+      <dt class="font-semibold">Allow says that a check could not run</dt>
+      <dd>
+        An ad or script blocker may stop it. Allow challenges.cloudflare.com,
+        then choose Allow again.
+      </dd>
+    </div>
+    <div>
       <dt class="font-semibold">Codex Cryptica opens without your vault</dt>
       <dd>
         ChatGPT is open in another browser. Vaults stay in the browser you made
@@ -159,13 +158,3 @@
     </div>
   </dl>
 </details>
-
-{#if hasPassword}
-  <button
-    type="button"
-    onclick={onForget}
-    class="min-h-11 px-3 text-xs font-semibold text-chrome-muted underline hover:text-chrome-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
-  >
-    Forget the saved trial password
-  </button>
-{/if}

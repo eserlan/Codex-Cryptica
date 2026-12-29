@@ -9,7 +9,7 @@ import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY as CHOICE,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY as DIRECT_IMAGE_CHOICE,
   CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY as OUTBOUND_IMAGE_CHOICE,
-  CHAT_BRIDGE_PASSWORD_KEY as PASSWORD,
+  CHAT_BRIDGE_OLD_PASSWORD_KEY as OLD_PASSWORD,
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
 import { ChatBridgeBackground } from "#lib/services/chat-bridge-background.js";
@@ -150,6 +150,7 @@ function setup({
     create,
     tabStorage,
     deviceStorage,
+    prove: async () => ({ turnstile: "token" }),
   });
   const become = (next: Partial<BridgeState>) => change({ ...OFF, ...next });
   return {
@@ -181,7 +182,7 @@ function setup({
 describe("ChatBridgeStore", () => {
   it("says who can read the vault once a client pairs, and only once", async () => {
     const { store, become, notify } = setup();
-    await store.start("password");
+    await store.start();
     become({ status: "waiting-for-client", grant });
     expect(notify).not.toHaveBeenCalled();
     become({ status: "paired", grant, client: "ChatGPT" });
@@ -244,13 +245,13 @@ describe("ChatBridgeStore", () => {
   it("starts saving stored changes along with a share", async () => {
     const { store, changes } = setup();
     expect(changes.start).not.toHaveBeenCalled();
-    await store.start("password");
+    await store.start();
     expect(changes.start).toHaveBeenCalledOnce();
   });
 
   it("passes on vault changes, and says when they pause ChatGPT", async () => {
     const s = setup();
-    await s.store.start("password");
+    await s.store.start();
     s.remember(share);
     s.open("b");
     expect(s.bridge.checkVault).toHaveBeenCalledWith("b");
@@ -275,7 +276,7 @@ describe("ChatBridgeStore", () => {
 
   it("does not say that ChatGPT can read a vault while paused", async () => {
     const { store, become, notify } = setup();
-    await store.start("password");
+    await store.start();
     // Nobody has connected yet, so a pause is no news either.
     become({ status: "waiting-for-client", grant });
     become({ status: "waiting-for-client", grant, paused: true });
@@ -287,7 +288,7 @@ describe("ChatBridgeStore", () => {
 
   it("tells the service worker about a pause", async () => {
     const s = setup({ background: { load: vi.fn(async () => share) } });
-    await s.store.start("password");
+    await s.store.start();
     s.remember(share);
     await vi.waitFor(() => expect(s.store.background.isOn).toBe(true));
     s.become({ status: "paired", grant, client: "ChatGPT" });
@@ -311,7 +312,7 @@ describe("ChatBridgeStore", () => {
 
   it("does not announce the same client again after a drop", async () => {
     const { store, bridge, become, notify, wake } = setup();
-    await store.start("password");
+    await store.start();
     become({ status: "paired", grant, client: "ChatGPT" });
     become({ status: "reconnecting", grant, client: "ChatGPT" });
     expect(store.isActive).toBe(true);
@@ -321,21 +322,15 @@ describe("ChatBridgeStore", () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
-  it("saves a password only once the relay accepted it", async () => {
-    const { store, bridge, remember, become, deviceStorage } = setup();
+  it("proves itself to the relay, and forgets the old trial password", async () => {
+    const deviceStorage = memory({ [OLD_PASSWORD]: "secret" });
+    const { store, bridge } = setup({ deviceStorage });
+    expect(deviceStorage.getItem(OLD_PASSWORD)).toBeNull();
     await store.start();
-    expect(bridge.start).not.toHaveBeenCalled();
-    await store.start("good");
-    expect(deviceStorage.getItem(PASSWORD)).toBeNull();
-    remember(share);
-    expect(deviceStorage.getItem(PASSWORD)).toBe("good");
-    expect(store.hasPassword).toBe(true);
-    await store.start();
-    expect(bridge.start).toHaveBeenLastCalledWith("good");
-    // It was changed on the relay, so ask again.
-    become({ status: "ended", endReason: "refused" });
-    expect(deviceStorage.getItem(PASSWORD)).toBeNull();
-    expect(store.hasPassword).toBe(false);
+    const [prove] = bridge.start.mock.calls[0] as unknown as [
+      () => Promise<unknown>,
+    ];
+    expect(await prove()).toEqual({ turnstile: "token" });
   });
 
   it("resumes this tab's share once the vault is ready", () => {
@@ -372,7 +367,7 @@ describe("ChatBridgeStore", () => {
 
   it("stays quiet when the user disconnects or the start fails", async () => {
     const { store, become, notify } = setup();
-    await store.start("wrong");
+    await store.start();
     become({ status: "connecting" });
     become({ status: "ended", endReason: "refused" });
     become({ status: "waiting-for-client", grant });
@@ -385,7 +380,7 @@ describe("background answers", () => {
   const settled = () => new Promise((resolve) => setTimeout(resolve));
   const running = async (options = {}) => {
     const all = setup(options);
-    await all.store.start("password");
+    await all.store.start();
     all.remember(share);
     all.become({ status: "paired", grant, client: "ChatGPT" });
     await settled();
@@ -985,7 +980,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       deviceStorage: memory(),
     });
 
-    await store.start("pw");
+    await store.start();
     remember(share);
     onBridgeChange({ ...OFF, status: "paired", grant, client: "ChatGPT" });
 
@@ -1383,7 +1378,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
 
     // On a vault switch the bridge does this itself, as part of the pause
     allowStore.store.setOutboundImageExport(true);
-    void allowStore.store.start("pw");
+    void allowStore.store.start();
     allowStore.remember(share);
     allowStore.open("b");
     expect(allowStore.bridge.checkVault).toHaveBeenCalledWith("b");

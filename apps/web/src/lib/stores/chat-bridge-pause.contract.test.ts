@@ -85,6 +85,7 @@ function setup(tabStorage = memory(), openVault = "a") {
     notify: vi.fn(),
     tabStorage,
     deviceStorage: memory(),
+    prove: async () => ({ turnstile: "token" }),
   });
   const receive = async (message: object) => {
     sockets.at(-1)!.onmessage!({ data: JSON.stringify(message) });
@@ -121,7 +122,7 @@ describe("switching vaults while ChatGPT is connected", () => {
 
   it("pauses at once, and goes on only when the vault has loaded", async () => {
     const s = setup();
-    await s.store.start("password");
+    await s.store.start();
     await s.connect();
     expect(await s.ask()).toMatchObject({
       text: expect.stringContaining("From vault a"),
@@ -144,7 +145,7 @@ describe("switching vaults while ChatGPT is connected", () => {
 
   it("survives a reload in the other vault", async () => {
     const before = setup();
-    await before.store.start("password");
+    await before.store.start();
     await before.connect();
     before.startSwitch("b");
     before.finishSwitch("b");
@@ -166,7 +167,7 @@ describe("switching vaults while ChatGPT is connected", () => {
 
   it("ends when the vault is deleted, but not when another one is", async () => {
     const s = setup();
-    await s.store.start("password");
+    await s.store.start();
     await s.connect();
     s.startSwitch("b");
     vaultEventBus.emit({ type: "VAULT_DELETED", vaultId: "c" });

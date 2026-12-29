@@ -115,15 +115,15 @@ export class ChatBridgeConnect {
       : { name: "failed", message: FAILURES[shown.reason] };
   }
 
-  /** Shares the open vault. Needs the trial password unless it is saved. */
-  async allow(password?: string): Promise<void> {
+  /** Shares the open vault. */
+  async allow(): Promise<void> {
     const { step, ticket } = this;
     const { id: vaultId, name: vaultName } = this.deps.vault();
     if (step.name !== "asking" || !ticket || !vaultId || this.obstacle) return;
     const { client } = step;
     this.step = { name: "working", client };
 
-    const pairingCode = await this.share(vaultId, password);
+    const pairingCode = await this.share(vaultId);
     if (!pairingCode) {
       // The request is still unused, so the user can try again.
       const error = this.endMessage(
@@ -151,12 +151,9 @@ export class ChatBridgeConnect {
   }
 
   /** Starts a share of this vault. Returns its pairing code, or null. */
-  private async share(
-    vaultId: string,
-    password?: string,
-  ): Promise<string | null> {
+  private async share(vaultId: string): Promise<string | null> {
     const { bridge } = this.deps;
-    await bridge.start(password);
+    await bridge.start();
     const { pairingCode, grant } = bridge.state;
     return bridge.isActive && grant?.vaultId === vaultId ? pairingCode : null;
   }

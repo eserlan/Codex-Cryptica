@@ -1011,7 +1011,7 @@ describe("the browser tab", () => {
         (live = new TabSocket("/connect", protocols, app)),
       remember: (share) => (saved = share),
     });
-    await bridge.start(password);
+    await bridge.start(async () => ({ secret: password }));
     await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
     const bearer = await signIn(
       bridge.state.pairingCode,

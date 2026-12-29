@@ -60,6 +60,8 @@ class FakeSocket implements BridgeSocket {
   }
 }
 
+const prove = async () => ({ turnstile: "token" });
+
 describe("image-outbound orchestrator & connection wiring", () => {
   const validExportId = `ex_${"1".repeat(32)}_${"2".repeat(32)}`;
   const validUploadToken = "a".repeat(64);
@@ -422,7 +424,7 @@ describe("image-outbound orchestrator & connection wiring", () => {
       },
     });
 
-    await bridge.start("pw");
+    await bridge.start(prove);
     const ws = sockets[0];
     // Read-only grant (`canWrite: false`) must still answer outbound_image probes & exports
     ws.onmessage?.({

@@ -14,7 +14,7 @@ ChatGPT can look things up in your vault and add to it while you chat. This is a
 
 ChatGPT can read every entry in the vault you connect, including drafts, entries hidden from players and GM-only lore. It can also create, rename, move and edit entries. Its changes are saved at once, without asking you in Codex Cryptica first.
 
-What it reads goes through our Cloudflare relay to OpenAI. The vault itself stays in your browser.
+What it reads goes through our Cloudflare relay to OpenAI. The vault itself stays in your browser. We do not store what passes through. The [privacy policy](/privacy) says what we do keep.
 
 ## Before you start
 
@@ -43,6 +43,8 @@ To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask abou
 - **ChatGPT does not show Add custom MCP server:** your plan probably does not allow it. In an organisation, ask your admin.
 - **The request has expired:** it lasts ten minutes and works once. Connect again from ChatGPT.
 - **The page says 429 or too many attempts:** wait a minute, then try again.
+- **Allow says that a check could not run:** an ad or script blocker may stop it. Allow challenges.cloudflare.com, then choose **Allow** again.
+- **No more new connections can be made today:** we limit how many are made each day. Try again tomorrow. Existing connections keep working.
 - **Codex Cryptica opens without your vault:** ChatGPT is open in another browser. Vaults stay in the browser you made them in, so use ChatGPT there to connect.
 - **ChatGPT says the connection is paused:** open the vault you connected.
 - **ChatGPT does not know a new tool:** open the plugin on ChatGPT's plugins page, select **Refresh**, then start a new chat.

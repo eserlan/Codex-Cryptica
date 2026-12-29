@@ -115,8 +115,16 @@ export type BridgeEndReason =
   | "opened-elsewhere"
   | "ended-elsewhere"
   | "refused"
+  /** The check that this is a real browser could not be done. */
+  | "unverified"
+  /** The relay takes no more new connections today, or none at all. */
+  | "full"
+  | "closed"
   | "rate-limited"
   | "unreachable";
+
+/** What lets a browser start a session. The staging trial has a password. */
+export type RelayProof = { turnstile: string } | { secret: string };
 
 /** What a reloaded page needs to pick its own share up again. */
 export interface SavedShare {

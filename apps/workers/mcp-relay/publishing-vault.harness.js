@@ -229,7 +229,7 @@ export function createRelayHarness() {
     return {
       bridge,
       pair: async () => {
-        await bridge.start("secret");
+        await bridge.start(async () => ({ secret: "secret" }));
         await new Promise((r) => setTimeout(r, 0));
         const session = await claimSession(env, bridge.state.pairingCode, {
           id: "client-1",

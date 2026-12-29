@@ -20,7 +20,7 @@
       ChatBridgeConnect,
       "step" | "vaultName" | "obstacle" | "allow" | "decline" | "close"
     >;
-    bridge?: Pick<ChatBridgeStore, "state" | "hasPassword">;
+    bridge?: Pick<ChatBridgeStore, "state">;
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
 
@@ -86,9 +86,8 @@
         vaultName={connect.vaultName ?? ""}
         {replaced}
         {error}
-        needsPassword={!bridge.hasPassword}
         {isWorking}
-        onAllow={(password) => void connect.allow(password)}
+        onAllow={() => void connect.allow()}
         onDecline={() => void connect.decline()}
       />
     {:else}

@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+// Test only: proves that the app understands every answer of this Worker.
+// fallow-ignore-next-line boundary-violation
+import { ChatBridgeConnection } from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_dev } from "wrangler";
 import { callerOf, countToday, overLimit } from "./limits.js";
@@ -333,4 +336,52 @@ describe("asking Turnstile", () => {
     });
     expect(await passesTurnstile(env, "x".repeat(2049), null)).toBe(false);
   });
+});
+
+describe("the app without a password", () => {
+  /** What the page of the app ends up with, seen as a browser would. */
+  async function connect(relay, turnstile) {
+    const answers = [];
+    const bridge = new ChatBridgeConnection({
+      relayUrl: relay.base,
+      source: {
+        activeVaultId: () => "vault",
+        findNotes: async () => [],
+        connectionsOf: () => [],
+        readNote: async () => null,
+      },
+      fetch: async (url, init) => {
+        const response = await fetch(url, {
+          ...init,
+          headers: { origin: app },
+        });
+        answers.push(response.headers.get("access-control-allow-origin"));
+        return response;
+      },
+      createSocket: () => ({ send() {}, close() {} }),
+    });
+    await bridge.start(async () => ({ turnstile }));
+    const { pairingCode, endReason } = bridge.state;
+    // Without this header a browser hides the answer, and so the reason.
+    expect(answers).toEqual([app]);
+    return { pairingCode, endReason };
+  }
+
+  it("connects with a token, and learns why it cannot", async () => {
+    const [relay, closed] = await Promise.all([
+      startRelay({ MAX_NEW_PER_DAY: "1" }),
+      startRelay({ ACCEPT_NEW: "false" }),
+    ]);
+    try {
+      const refused = await connect(relay, "made-up");
+      expect(refused).toEqual({ pairingCode: null, endReason: "refused" });
+      const first = await connect(relay, token());
+      expect(first.pairingCode).toBeTruthy();
+      expect(first.endReason).toBeNull();
+      expect((await connect(relay, token())).endReason).toBe("full");
+      expect((await connect(closed, token())).endReason).toBe("closed");
+    } finally {
+      await Promise.all([relay.stop(), closed.stop()]);
+    }
+  }, 60_000);
 });
