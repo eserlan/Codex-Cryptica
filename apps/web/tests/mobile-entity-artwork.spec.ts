@@ -91,14 +91,34 @@ test("editing and viewing the picture stay separate on a phone", async ({
   await expect(lightbox).toBeVisible();
 });
 
-test("portrait artwork keeps its small frame on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  const { picture } = await openWithArtwork(page, 600, 900);
+for (const [name, w, h] of [
+  ["portrait", 768, 1024],
+  ["tall", 500, 1000],
+  ["square", 800, 800],
+] as const) {
+  test(`${name} artwork is framed at its own shape on a phone`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { modal, picture } = await openWithArtwork(page, w, h);
 
-  const box = (await picture.boundingBox())!;
-  expect(box.width).toBeCloseTo(256, 0);
-  expect(box.height).toBeCloseTo(256, 0);
-});
+    // Half of 844 is 422; a square one is held back by the page margins.
+    const expectedWidth = Math.min((422 * w) / h, 390 - 2 - 32);
+    await expect
+      .poll(async () => (await picture.boundingBox())!.width)
+      .toBeCloseTo(expectedWidth, 0);
+    const box = (await picture.boundingBox())!;
+    expect(box.width / box.height).toBeCloseTo(w / h, 1);
+    expect(box.x + box.width / 2).toBeCloseTo(195, 0);
+
+    const edit = (await modal
+      .getByRole("button", { name: "Edit image" })
+      .boundingBox())!;
+    expect(edit.x).toBeGreaterThanOrEqual(box.x);
+    expect(edit.x + edit.width).toBeLessThanOrEqual(box.x + box.width);
+    await expect(modal.getByTestId("entity-main-text")).toBeInViewport();
+  });
+}
 
 test("desktop keeps the square frame and the labelled button", async ({
   page,

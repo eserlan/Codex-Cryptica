@@ -42,14 +42,15 @@
 
   let fileInput = $state<HTMLInputElement | null>(null);
   let imageUploadError = $state("");
-  // On phones a landscape picture runs edge to edge at its own shape. Kept with
-  // its source, so a new picture never borrows the last one's shape. Nearly
-  // square pictures keep the square frame: full width would fill the screen.
+  // On phones a picture is framed at its own shape: landscape runs edge to
+  // edge, anything taller stops at half the screen so the text stays in view.
+  // Kept with its source, so a new picture never borrows the last one's shape.
   const LANDSCAPE_RATIO = 1.1;
   let artwork = $state({ src: "", ratio: 0 });
-  const isLandscape = $derived(
-    artwork.src === resolvedImageUrl && artwork.ratio >= LANDSCAPE_RATIO,
+  const artworkRatio = $derived(
+    artwork.src === resolvedImageUrl ? artwork.ratio : 0,
   );
+  const isLandscape = $derived(artworkRatio >= LANDSCAPE_RATIO);
   // On phones the label field and suggestions stay folded, so the text is on
   // the first screen. Kept per entry: opening another one folds them again.
   let labelToolsFor = $state<string | null>(null);
@@ -353,11 +354,14 @@
       <div
         class={[
           "relative",
-          isLandscape
-            ? "max-md:-mx-4"
-            : "mx-auto w-full max-w-64 md:max-w-none",
+          isLandscape ? "max-md:-mx-4" : "mx-auto w-full md:max-w-none",
+          !isLandscape &&
+            (artworkRatio ? "max-w-(--artwork-width)" : "max-w-64"),
         ]}
-        style:--artwork-ratio={isLandscape ? artwork.ratio : undefined}
+        style:--artwork-ratio={artworkRatio || undefined}
+        style:--artwork-width={artworkRatio
+          ? `calc(50svh * ${artworkRatio})`
+          : undefined}
         data-testid="zen-artwork"
       >
         <button
@@ -375,8 +379,9 @@
           }}
           class={[
             "w-full aspect-square rounded-lg border border-theme-border overflow-hidden relative group cursor-pointer hover:border-theme-primary transition block shadow-lg bg-theme-bg/50 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-wait",
+            artworkRatio && "max-md:aspect-(--artwork-ratio)",
             isLandscape &&
-              "max-md:aspect-(--artwork-ratio) max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:focus-visible:ring-inset",
+              "max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:focus-visible:ring-inset",
           ]}
           aria-label="View full size image"
         >

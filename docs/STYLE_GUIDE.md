@@ -112,7 +112,8 @@ Rules:
   first in the DOM and ignores the desktop "collapsed" choice.
 - On phones the full view puts Connections last, after GM notes, suggestions and creation tools, so the entry's text
   reads without a break. They also have their own tab. The label field and suggestions fold behind "Add label".
-- On phones a landscape picture runs edge to edge at its own shape, uncropped. Portrait and square ones stay smaller.
+- On phones a landscape picture runs edge to edge at its own shape, uncropped. Taller
+  ones keep their own shape too, but stop at half the screen height so the text stays in view.
 - An entry without artwork gets one compact row, never a large empty frame.
 - With AI turned off, show the manual route (for example "Copy image prompt"), not a dead AI button. Guests see no
   editing, generation or GM-only content.
