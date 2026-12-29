@@ -171,6 +171,7 @@
       },
       "devDependencies": {
         "chat-bridge-engine": "workspace:*",
+        "miniflare": "5.20261123.1-beta",
         "vitest": "^5.1.1",
       },
     },

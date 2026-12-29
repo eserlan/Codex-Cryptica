@@ -1,3 +1,5 @@
+import { tokenForm } from "./client.js";
+
 /** Paths that only a browser calls, so its address tells callers apart. */
 const BROWSER_PATHS = new Map([
   ["/pair", "LIMITER"],
@@ -41,12 +43,7 @@ export function callerOf(address) {
  * one client ID, so only the session in the token tells callers apart.
  */
 async function tokenCaller(r) {
-  const type = r.headers.get("Content-Type") ?? "";
-  if (!type.startsWith("application/x-www-form-urlencoded")) return "none";
-  const form = await r
-    .clone()
-    .formData()
-    .catch(() => null);
+  const form = await tokenForm(r);
   const token = form?.get("refresh_token") ?? form?.get("code");
   return SESSION_RE.exec(typeof token === "string" ? token : "")?.[1] ?? "none";
 }

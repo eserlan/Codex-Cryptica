@@ -357,6 +357,23 @@ console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", k.privateKey)))'
   bunx wrangler secret put PUSH_KEY --env staging
 ```
 
+## Staging and production
+
+`[env.production]` in `wrangler.toml` describes the public relay at
+mcp.codexcryptica.com (#6646). It is not deployed yet. It has its own storage,
+secrets and limits, and each relay refuses the other's keys, tickets and tokens.
+
+`TRIAL = "true"` marks staging. Only there do PILOT_SECRET, /fixture and
+/register exist. Production ignores a PILOT_SECRET that was set by mistake.
+
+ChatGPT identifies itself with its public document,
+https://chatgpt.com/oauth/client.json (CIMD). The relay refuses any other client
+that names itself by an address, before the OAuth library would fetch it. All
+ChatGPT users therefore share one client ID: never use it to tell users apart.
+
+`production.contract.test.js` runs the built Worker with both real
+configurations and answers all of its outgoing requests itself.
+
 ## Who may connect
 
 POST /pair starts a connection. It accepts either of these, and the Worker
