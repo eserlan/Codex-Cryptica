@@ -187,6 +187,10 @@ describe("ChatBridgeChanges", () => {
     expect(screen.getByText(/your version was kept/)).toBeTruthy();
     expect(screen.getByText("Move from ashford to winebridge")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toContain("border-chrome-muted");
+      expect(button.className).not.toContain("border-chrome-border");
+    }
     await conflictRun.click("Apply move");
     expect(conflictRun.changes.useTheirs).toHaveBeenCalledWith(moveChange);
     await conflictRun.click("Copy text");
