@@ -8,17 +8,20 @@
     chatBridgeStore,
     type ChatBridgeStore,
   } from "#lib/stores/chat-bridge.svelte.js";
+  import ChatConnectDone from "./ChatConnectDone.svelte";
   import ChatConnectForm from "./ChatConnectForm.svelte";
 
   let {
     connect = chatBridgeConnect,
     bridge = chatBridgeStore,
+    clipboard = navigator.clipboard,
   }: {
     connect?: Pick<
       ChatBridgeConnect,
       "step" | "vaultName" | "obstacle" | "allow" | "decline" | "close"
     >;
     bridge?: Pick<ChatBridgeStore, "state" | "hasPassword">;
+    clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
 
   let heading: HTMLElement | undefined = $state();
@@ -71,25 +74,12 @@
     {#if problem}
       <p role="alert">{problem}</p>
     {:else if step.name === "done"}
-      <p>
-        <strong class="break-words">{step.client}</strong> can now use
-        <strong class="break-words">{step.vaultName}</strong>. Keep this tab
-        open, and go back to ChatGPT.
-      </p>
-      <p>
-        To let ChatGPT use the vault while this page is in the background, turn
-        that on in Settings → AI.
-      </p>
-      <p>
-        Did ChatGPT not continue by itself?
-        <a
-          href={step.address}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-          >Finish in ChatGPT</a
-        >
-      </p>
+      <ChatConnectDone
+        client={step.client}
+        vaultName={step.vaultName}
+        address={step.address}
+        {clipboard}
+      />
     {:else if asking}
       <ChatConnectForm
         client={asking.client}

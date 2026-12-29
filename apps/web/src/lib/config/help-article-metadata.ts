@@ -325,6 +325,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Urban Fantasy Faction Generator",
   },
   {
+    id: "connect-chatgpt",
+    title: "Connect ChatGPT",
+  },
+  {
     id: "chatgpt-image-handoff",
     title: "ChatGPT Image Handoff",
   },
