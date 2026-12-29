@@ -7,6 +7,7 @@
     END_MESSAGES,
     type ChatBridgeStore,
   } from "#lib/stores/chat-bridge.svelte.js";
+  import { onConnectedElsewhere } from "#lib/services/chat-bridge-tabs.js";
   import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import { vault as defaultVault } from "#lib/stores/vault.svelte.js";
@@ -19,6 +20,7 @@
     clipboard = navigator.clipboard,
     flags = featureFlags,
     vaults = vaultRegistry,
+    whenConnectedElsewhere = onConnectedElsewhere,
   }: {
     bridge?: Pick<
       ChatBridgeStore,
@@ -39,6 +41,7 @@
     clipboard?: Pick<Clipboard, "writeText">;
     flags?: Pick<typeof featureFlags, "isEnabled">;
     vaults?: Pick<typeof vaultRegistry, "availableVaults">;
+    whenConnectedElsewhere?: typeof onConnectedElsewhere;
   } = $props();
 
   const available = $derived(
@@ -58,6 +61,13 @@
           ({ id }) => id === connection.grant?.vaultId,
         )?.name ?? "the connected vault")
       : vault.vaultName,
+  );
+  // The sign-in opens its own tab, so this one would otherwise keep asking.
+  let connectedElsewhere = $state(false);
+  $effect(() =>
+    whenConnectedElsewhere(() => {
+      if (!bridge.isActive) connectedElsewhere = true;
+    }),
   );
   // Turning AI off must also stop a share that is already running.
   $effect(() => {
@@ -90,6 +100,14 @@
         onOutboundImageExportChange={(on) => bridge.setOutboundImageExport(on)}
         onDisconnect={() => bridge.disconnect()}
       />
+    {:else if connectedElsewhere}
+      <p
+        role="status"
+        class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
+      >
+        <strong>Connected.</strong> ChatGPT was connected in another Codex Cryptica
+        tab. Keep that tab open, and manage the connection there.
+      </p>
     {:else}
       {#if connection.endReason}
         <p role="status" class="text-sm text-chrome-text">

@@ -45,6 +45,8 @@ function setup(
     outboundImageExport: false,
     setOutboundImageExport: vi.fn(),
   };
+  let connectElsewhere = () => {};
+  const stopListening = vi.fn();
   const writeText = vi.fn(async (_: string) => {});
   const props = {
     bridge,
@@ -53,9 +55,20 @@ function setup(
     clipboard: { writeText },
     flags: { isEnabled: () => flagOn },
     vaults: { availableVaults: [{ id: "a", name: "Saltmarsh" }] as never },
+    whenConnectedElsewhere: (listener: () => void) => {
+      connectElsewhere = listener;
+      return stopListening;
+    },
   };
   const view = render(ChatBridgeSettings, { props });
-  return { bridge, writeText, props, ...view };
+  return {
+    bridge,
+    writeText,
+    props,
+    stopListening,
+    connectElsewhere: () => connectElsewhere(),
+    ...view,
+  };
 }
 describe("ChatBridgeSettings", () => {
   it("says the whole vault is shared, and how to start from ChatGPT", async () => {
@@ -64,13 +77,26 @@ describe("ChatBridgeSettings", () => {
     expect(
       screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
+    expect(screen.getByText(/saved at once/)).toBeTruthy();
     expect(screen.getByText(/outbound image previews or exports/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open ChatGPT plugins" })
+        .getAttribute("href"),
+    ).toBe("https://chatgpt.com/plugins");
     expect(screen.getByText("Open Codex Cryptica to allow this")).toBeTruthy();
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Copy server address" }),
-    );
-    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/mcp$/));
-    expect(await screen.findByText("Server address copied.")).toBeTruthy();
+    expect(screen.getByText(/trial password ready/)).toBeTruthy();
+    for (const [name, value] of [
+      ["Name", "Codex Cryptica"],
+      ["Description", "Read and edit my Codex Cryptica vault."],
+      ["Server URL", expect.stringMatching(/^https:.*\/mcp$/)],
+    ]) {
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Copy " + name }),
+      );
+      expect(writeText).toHaveBeenLastCalledWith(value);
+    }
+    expect(await screen.findByText("Server URL copied.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Forget/ })).toBeNull();
   });
 
@@ -78,13 +104,37 @@ describe("ChatBridgeSettings", () => {
     const { writeText } = setup();
     writeText.mockRejectedValueOnce(new Error("denied"));
     await fireEvent.click(
-      screen.getByRole("button", { name: "Copy server address" }),
+      screen.getByRole("button", { name: "Copy Server URL" }),
     );
     expect(await screen.findByText(/Could not copy/)).toBeTruthy();
   });
 
+  it("ends the setup once another tab has connected", async () => {
+    const { connectElsewhere, stopListening, unmount } = setup();
+    connectElsewhere();
+    expect(await screen.findByText(/another Codex Cryptica/)).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Open ChatGPT plugins" }),
+    ).toBeNull();
+    unmount();
+    expect(stopListening).toHaveBeenCalledOnce();
+  });
+
+  it("keeps showing its own connection when it hears of one", async () => {
+    const { connectElsewhere } = setup({
+      status: "paired",
+      grant,
+      client: "ChatGPT",
+    });
+    connectElsewhere();
+    await Promise.resolve();
+    expect(screen.queryByText(/another Codex Cryptica/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+  });
+
   it("can forget the saved password", async () => {
     const { bridge } = setup({}, { hasPassword: true });
+    expect(screen.queryByText(/trial password ready/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /Forget/ }));
     expect(bridge.forgetPassword).toHaveBeenCalled();
   });

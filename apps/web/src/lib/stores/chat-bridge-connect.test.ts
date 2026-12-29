@@ -59,6 +59,7 @@ function setup({
   const sendToSignInPage = vi.fn();
   const setOpen = vi.fn();
   const enterApp = vi.fn();
+  const announce = vi.fn();
   const open = { id: "a" as string | null, name: "Dalespire" };
   const connect = new ChatBridgeConnect({
     requests,
@@ -68,6 +69,7 @@ function setup({
     sendToSignInPage,
     setOpen,
     enterApp,
+    announce,
   });
   return {
     connect,
@@ -76,6 +78,7 @@ function setup({
     sendToSignInPage,
     setOpen,
     enterApp,
+    announce,
     vault: open,
   };
 }
@@ -99,9 +102,11 @@ describe("ChatBridgeConnect", () => {
   });
 
   it("shares the vault and lets the sign-in page continue", async () => {
-    const { connect, bridge, requests, sendToSignInPage } = setup();
+    const { connect, bridge, requests, sendToSignInPage, announce } = setup();
     await connect.open("t");
+    expect(announce).not.toHaveBeenCalled();
     await connect.allow("secret");
+    expect(announce).toHaveBeenCalledOnce();
     expect(bridge.start).toHaveBeenCalledExactlyOnceWith("secret");
     expect(requests.approve).toHaveBeenCalledExactlyOnceWith("t", "code");
     expect(sendToSignInPage).toHaveBeenCalledExactlyOnceWith(address);

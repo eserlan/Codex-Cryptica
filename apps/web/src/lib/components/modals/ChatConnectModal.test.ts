@@ -39,8 +39,9 @@ function setup(
       endReason: null,
     },
   };
-  render(ChatConnectModal, { props: { connect, bridge } });
-  return connect;
+  const clipboard = { writeText: vi.fn(async (_: string) => {}) };
+  render(ChatConnectModal, { props: { connect, bridge, clipboard } });
+  return { ...connect, clipboard };
 }
 const button = (name: string) =>
   screen.queryByRole("button", { name }) as HTMLButtonElement | null;
@@ -116,5 +117,21 @@ describe("ChatConnectModal", () => {
     expect(link.getAttribute("href")).toBe(address);
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(button("Allow")).toBeNull();
+  });
+
+  it("gives a first prompt to copy, or says that it could not", async () => {
+    const { clipboard } = setup({
+      name: "done",
+      client: "ChatGPT",
+      vaultName: "Dalespire",
+      address: "https://chatgpt.com/callback",
+    });
+    await fireEvent.click(button("Copy prompt")!);
+    const [prompt] = clipboard.writeText.mock.calls[0];
+    expect(screen.getByText(prompt)).toBeTruthy();
+    expect(await screen.findByText("Prompt copied.")).toBeTruthy();
+    clipboard.writeText.mockRejectedValueOnce(new Error("denied"));
+    await fireEvent.click(button("Copy prompt")!);
+    expect(await screen.findByText(/Could not copy/)).toBeTruthy();
   });
 });

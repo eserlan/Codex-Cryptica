@@ -8,6 +8,7 @@ import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { announceConnected } from "#lib/services/chat-bridge-tabs.js";
 import {
   chatBridgeStore,
   END_MESSAGES,
@@ -40,6 +41,8 @@ export interface ChatBridgeConnectDependencies {
   /** Hands the address to the sign-in page that opened this one. */
   sendToSignInPage: (address: string) => void;
   setOpen: (open: boolean) => void;
+  /** Tells the other tabs of this browser. */
+  announce: () => void;
   /** Leaves the welcome page, where no vault is loaded. */
   enterApp: () => void;
 }
@@ -77,6 +80,7 @@ const defaults = (): ChatBridgeConnectDependencies => ({
     modalUIStore.showChatConnect = open;
   },
   enterApp: () => onboardingStore.dismissLandingPage(),
+  announce: () => announceConnected(),
 });
 
 /** Answers a sign-in that a chat client started, without a pairing code. */
@@ -143,6 +147,7 @@ export class ChatBridgeConnect {
     const address = approved.value;
     this.step = { name: "done", client, vaultName, address };
     this.deps.sendToSignInPage(address);
+    this.deps.announce();
   }
 
   /** Starts a share of this vault. Returns its pairing code, or null. */
