@@ -8,7 +8,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY as CHOICE,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY as DIRECT_IMAGE_CHOICE,
-  CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY as OUTBOUND_IMAGE_CHOICE,
   CHAT_BRIDGE_OLD_PASSWORD_KEY as OLD_PASSWORD,
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
@@ -392,7 +391,7 @@ describe("background answers", () => {
     const askPermission = vi.fn(
       () => new Promise<void>((resolve) => (answer = resolve)),
     );
-    const { store, bridge, background, deviceStorage } = await running({
+    const { store, bridge, background } = await running({
       background: { askPermission },
     });
     // While the click still counts, so before anything else.
@@ -408,7 +407,6 @@ describe("background answers", () => {
       expect.any(Function),
     );
     expect(store.background).toMatchObject({ isOn: true, isBusy: false });
-    expect(deviceStorage.getItem(CHOICE)).toBe("on");
   });
 
   it("does not turn on when the share ended while the browser asked", async () => {
@@ -557,6 +555,22 @@ describe("background answers", () => {
     it("turns on again for a resumed share when the slot is empty", async () => {
       const { store } = await resumed(async () => null);
       expect(store.background.isOn).toBe(true);
+    });
+
+    it("turns on again only for the share that Allow covered", async () => {
+      const deviceStorage = memory();
+      const first = setup({ deviceStorage });
+      first.remember(share);
+      first.store.acceptAll();
+      for (const [saved, isOn] of [
+        [share, true],
+        [other, false],
+      ] as const) {
+        const tab = setup({ deviceStorage });
+        tab.remember(saved);
+        await settled();
+        expect(tab.store.background.isOn).toBe(isOn);
+      }
     });
 
     it("lets a newly started share take the slot", async () => {
@@ -1275,7 +1289,10 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
 
   it("includes no images until the user agreed, and remembers that they did", () => {
     const deviceStorage = memory();
-    const { store, commits, notify } = setup({ deviceStorage });
+    const { store, commits, notify, remember, become } = setup({
+      deviceStorage,
+    });
+    remember(share);
     const allowed = () => [
       (commits.allowDirectImageTransfer as () => boolean)(),
       (commits.allowOutboundImageExport as () => boolean)(),
@@ -1299,7 +1316,17 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     store.acceptAll();
     expect(store.includesImages).toBe(true);
     expect(allowed()).toEqual([true, true]);
-    expect(setup({ deviceStorage }).store.includesImages).toBe(true);
+    const reloaded = (saved: SavedShare) => {
+      const tab = setup({ deviceStorage, background: { isAllowed: false } });
+      tab.remember(saved);
+      return tab.store.includesImages;
+    };
+    expect(reloaded(share)).toBe(true);
+    // An older share in another tab was never allowed to use images.
+    expect(reloaded({ ...share, key: "older" })).toBe(false);
+    become({ status: "ended", endReason: "disconnected" });
+    expect(allowed()).toEqual([false, false]);
+    expect(reloaded(share)).toBe(false);
 
     // Somebody who had agreed to one way only has not agreed to the other.
     const restored = setup({
@@ -1380,8 +1407,8 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
 
     expect(allowStore.commits.readEntityImageForExport).toBeTypeOf("function");
     expect(allowStore.commits.encodePreviewImage).toBeTypeOf("function");
+    allowStore.remember(share);
     allowStore.store.acceptAll();
-    expect(deviceStorage.getItem(OUTBOUND_IMAGE_CHOICE)).toBe("on");
     expect(
       (allowStore.commits.allowOutboundImageExport as () => boolean)(),
     ).toBe(true);

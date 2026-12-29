@@ -23,12 +23,14 @@ export const CHATGPT_PLUGINS_HELP_URL =
 export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
 /** Held the trial password. Only removed now, as nothing asks for it. */
 export const CHAT_BRIDGE_OLD_PASSWORD_KEY = "codex-chat-bridge-password";
-/** Set on this device once the user agreed to background answers. */
+/** On this device: the shares for which Allow covered everything. */
+export const CHAT_BRIDGE_ACCEPTED_KEY = "codex-chat-bridge-accepted";
+/** No longer set. Background answers once had a switch, and this kept it on. */
 export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
-/** Set on this device once the user agreed that ChatGPT can send images. */
+/** No longer set. The same, for images that ChatGPT sends. */
 export const CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-direct-images";
-/** Set on this device once the user agreed that ChatGPT can see vault images. */
+/** No longer set. The same, for vault images that ChatGPT sees. */
 export const CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-outbound-images";
 /** In the entry database, for the service worker, which cannot see a tab. */
