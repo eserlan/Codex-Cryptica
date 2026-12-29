@@ -55,6 +55,7 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 
 ## Troubleshooting and recovery
 
+- **ChatGPT cannot see a picture from your vault**: ChatGPT can only get a picture while Codex Cryptica is open in front and **Allow outbound image previews and exports** is on in **Settings → AI**. On a phone, ask ChatGPT for the picture, switch to Codex Cryptica within 25 seconds, wait a few seconds, then go back to ChatGPT.
 - **Tab offline (`tab_offline`)**: Bring Codex Cryptica to the front and ask ChatGPT to retry (staged handoffs remain ready until their `10-minute` expiry), or ask ChatGPT to open a browser-local handoff instead of a direct transfer.
 - **Direct transfer turned off (`consent_required`)**: Enable **Allow direct image transfers from ChatGPT** in **Settings → AI**, or ask ChatGPT to retry `request_image_transfer` without `file` to start a browser-local handoff.
 - **Unconfirmed save (`unknown`)**: If the connection dropped mid-save, open Codex Cryptica and ask ChatGPT to inspect the entry's current images before retrying so you do not create duplicates.

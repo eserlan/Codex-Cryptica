@@ -45,6 +45,7 @@ function setup(batches: (object | number)[], start = 0) {
   const renewed: [string, number][] = [];
   const state = { saved: share as BackgroundShare | null, time: start };
   let writes = 0;
+  let pictures = 0;
   const changes: StoredChange[] = [];
   const told: [string, number][] = [];
   const vault = () => ({ entries, texts, isSecret, changes: [...changes] });
@@ -63,6 +64,7 @@ function setup(batches: (object | number)[], start = 0) {
       addChange,
       onStored: async ({ title }, waiting) => void told.push([title, waiting]),
       onWaitingWrite: async () => void writes++,
+      onWaitingPicture: async () => void pictures++,
       now: () => state.time,
       fetch: async (url, init) => {
         const { key, ...fields } = Object.fromEntries(
@@ -93,6 +95,7 @@ function setup(batches: (object | number)[], start = 0) {
     state,
     run,
     writes: () => writes,
+    pictures: () => pictures,
   };
 }
 
@@ -288,6 +291,18 @@ describe("answerInBackground", () => {
       throw new Error("not needed");
     });
     expect(writes()).toBe(1);
+    expect(calls).toEqual([]);
+  });
+
+  it("reports a wanted picture, and never answers it itself", async () => {
+    const { calls, run, writes, pictures } = setup([
+      { reads: [], writes: 0, pictures: 2 },
+    ]);
+    await run(async () => {
+      throw new Error("not needed");
+    });
+    expect(pictures()).toBe(1);
+    expect(writes()).toBe(0);
     expect(calls).toEqual([]);
   });
 

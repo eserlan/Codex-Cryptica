@@ -305,6 +305,12 @@ export async function handleChatPush({
         waiting === 1,
       );
     },
+    onWaitingPicture: () =>
+      notify(
+        "ChatGPT wants to see a picture",
+        "Tap now to open Codex Cryptica, and keep it open for a few seconds.",
+        true,
+      ),
     onWaitingWrite: () =>
       notify(
         "ChatGPT wants to change your vault",

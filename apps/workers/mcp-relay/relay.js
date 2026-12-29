@@ -33,6 +33,8 @@ const CODE_MS = 10 * 60 * 1000;
 const HOLD_MS = 25_000;
 // Short awake probe before fetching OpenAI signed URLs into DO RAM.
 const PROBE_MS = 2_000;
+// How often a waiting picture request asks whether the app is in front yet.
+const FRONT_CHECK_MS = 500;
 // Maximum time to wait for the paired tab to pull and validate staged bytes.
 const PULL_HOLD_MS = 15_000;
 // Hard safety ceiling for any orphaned in-memory staged buffer.
@@ -70,17 +72,15 @@ function partitionTakeItems(items, wantsChanges) {
   const reads = [];
   const workerWrites = [];
   const pageWrites = [];
+  const pictures = [];
   for (const item of items) {
-    if (READS.has(item.command.name)) reads.push(item);
-    else if (
-      wantsChanges &&
-      !FOREGROUND_WRITES.has(item.command.name) &&
-      !FOREGROUND_READS.has(item.command.name)
-    )
+    if (FOREGROUND_READS.has(item.command.name)) pictures.push(item);
+    else if (READS.has(item.command.name)) reads.push(item);
+    else if (wantsChanges && !FOREGROUND_WRITES.has(item.command.name))
       workerWrites.push(item);
     else pageWrites.push(item);
   }
-  return { reads, workerWrites, pageWrites };
+  return { reads, workerWrites, pageWrites, pictures };
 }
 // No tab knows this name, so an awake one refuses it and changes nothing.
 const PROBE = { name: "awake", value: "" };
@@ -430,6 +430,8 @@ export class Relay {
     this.announce(server, session);
     for (const item of [...this.pending.values()]) {
       const status = refusal(session, item);
+      // It asks the new socket by itself.
+      if (item.waitsForFront) continue;
       // The service worker is storing this one, and will answer for it.
       if (item.taken && !status) continue;
       // A write that went out may have run, so it is never sent again.
@@ -495,7 +497,7 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     const items = this.asleep().filter((item) => !refusal(session, item));
-    const { reads, workerWrites, pageWrites } = partitionTakeItems(
+    const { reads, workerWrites, pageWrites, pictures } = partitionTakeItems(
       items,
       wantsChanges,
     );
@@ -515,7 +517,7 @@ export class Relay {
         again: true,
         expiresAt: session.until,
       });
-    for (const item of pageWrites) item.told = true;
+    for (const item of [...pageWrites, ...pictures]) item.told = true;
     for (const item of workerWrites) {
       // From here it may be stored, so the page must never get it as well.
       item.sent = item.taken = true;
@@ -525,6 +527,9 @@ export class Relay {
       reads: reads.map(describe),
       // Counted once and no more, for writes that must wait for the page.
       writes: pageWrites.length,
+      // Told once too. The worker asks the user to open the app, and never
+      // answers these itself.
+      ...(pictures.length > 0 ? { pictures: pictures.length } : {}),
       ...(wantsChanges ? { changes: workerWrites.map(describe) } : {}),
       expiresAt: session.until,
     });
@@ -890,29 +895,81 @@ export class Relay {
     if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
       await this.renew(session);
     }
+    return { ok: true, session, logTelemetry, failJson };
+  }
+
+  /** Asks the page, if there is one, whether it could send a picture now. */
+  async probeOutbound(client) {
     const ws = this.socket();
-    if (!ws) {
+    return ws
+      ? this.probeSocket(
+          ws,
+          client,
+          OUTBOUND_IMAGE_PROBE,
+          parseOutboundProbeAck,
+          "isOutboundProbe",
+        )
+      : { ok: false, status: 503, errorCode: "tab_offline" };
+  }
+
+  /**
+   * Waits until the app is open in front, as only then a picture may leave it.
+   * On a phone it cannot be in front while the user is in ChatGPT, so this
+   * gives them the same time to switch as any other request, and wakes the
+   * browser so that it can ask them to.
+   */
+  async waitForFront(client, command) {
+    const item = {
+      id: crypto.randomUUID(),
+      client,
+      command,
+      ws: null,
+      waitsForFront: true,
+      done: (status) => {
+        item.ended ??= status;
+        item.wakeUp?.();
+      },
+    };
+    const timers = [];
+    const later = (run, ms) => timers.push(setTimeout(run, ms));
+    const until = Date.now() + HOLD_MS;
+    this.pending.set(item.id, item);
+    try {
+      for (;;) {
+        const probe = await this.probeOutbound(client);
+        if (item.ended) return { ok: false, status: item.ended };
+        const isAway = !probe.ok && probe.errorCode === "tab_offline";
+        const isOver = probe.status === 410 || probe.status === PAUSED;
+        if (!isAway || isOver || Date.now() >= until) return probe;
+        if (!item.asleep) {
+          item.asleep = true;
+          void this.waker.wake(later);
+        }
+        await new Promise((resolve) => {
+          item.wakeUp = resolve;
+          later(resolve, FRONT_CHECK_MS);
+        });
+        if (item.ended) return { ok: false, status: item.ended };
+      }
+    } finally {
+      timers.forEach(clearTimeout);
+      this.pending.delete(item.id);
+    }
+  }
+
+  async readyOutboundPage({ client, command }, failJson, mode) {
+    if (this.pending.size >= MAX_WAITING)
       return {
         ok: false,
         response: failJson(
-          503,
-          "tab_offline",
-          OUTBOUND_TAB_OFFLINE_MESSAGE,
-          false,
+          429,
+          "transfer_busy",
+          "Too many requests are waiting for Codex Cryptica. Wait a moment and try again.",
+          !!this.socket(),
+          mode,
         ),
       };
-    }
-    return { ok: true, session, ws, logTelemetry, failJson };
-  }
-
-  async probeOutboundSocket(ws, client, failJson, mode) {
-    const probe = await this.probeSocket(
-      ws,
-      client,
-      OUTBOUND_IMAGE_PROBE,
-      parseOutboundProbeAck,
-      "isOutboundProbe",
-    );
+    const probe = await this.waitForFront(client, command);
     if (probe.ok) return { ok: true };
     if (probe.status === 410) return { ok: false, response: empty(410) };
     if (probe.status === PAUSED)
@@ -947,8 +1004,8 @@ export class Relay {
       "outbound_preview",
     );
     if (!prep.ok) return prep.response;
-    const { ws, logTelemetry, failJson } = prep;
-    const probed = await this.probeOutboundSocket(ws, client, failJson);
+    const { logTelemetry, failJson } = prep;
+    const probed = await this.readyOutboundPage({ client, command }, failJson);
     if (!probed.ok) return probed.response;
     if (!(await this.live())) return empty(410);
     const liveWs = this.socket();
@@ -1094,7 +1151,7 @@ export class Relay {
       "outbound_export",
     );
     if (!prep.ok) return prep;
-    const { ws, failJson } = prep;
+    const { failJson } = prep;
     if (!this.outbound.hasCapacity()) {
       return {
         ok: false,
@@ -1107,7 +1164,11 @@ export class Relay {
         ),
       };
     }
-    const probed = await this.probeOutboundSocket(ws, client, failJson, mode);
+    const probed = await this.readyOutboundPage(
+      { client, command },
+      failJson,
+      mode,
+    );
     if (!probed.ok) return probed;
     if (!(await this.live())) return { ok: false, response: empty(410) };
     const liveWs = this.socket();

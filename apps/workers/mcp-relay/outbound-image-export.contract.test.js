@@ -314,18 +314,18 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       expect(readCount).toBe(0);
       aiDisabled = false;
 
-      // 4. Offline / background tab -> 503 tab_offline with zero reads
+      // 4. A background tab sends nothing. The request waits, and goes through
+      // once the user brings the app to the front.
       visible = false;
-      const offlineExport = await callMcp(bearer, "tools/call", {
-        name: "export_entity_image",
+      const waiting = callMcp(bearer, "tools/call", {
+        name: "get_entity_image_preview",
         arguments: { entityId: "secret-map", imageId: "img_hidden" },
       });
-      expect(offlineExport.result.isError).toBe(true);
-      expect(JSON.parse(offlineExport.result.content[0].text).errorCode).toBe(
-        "tab_offline",
-      );
+      await new Promise((resolve) => setTimeout(resolve, 1200));
       expect(readCount).toBe(0);
       visible = true;
+      expect((await waiting).result.isError).toBe(false);
+      expect(readCount).toBe(1);
 
       // 5. Probe A (get_entity_image_preview) happy path + hiddenFromPlayers + zero content/base64 in text
       const preview = await callMcp(bearer, "tools/call", {
@@ -591,7 +591,8 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       const takeJson = await takeRes.json();
       expect(takeJson.reads).toEqual([]);
       expect(takeJson.changes).toEqual([]);
-      expect(takeJson.writes).toBe(1);
+      expect(takeJson.writes).toBe(0);
+      expect(takeJson.pictures).toBe(1);
       const [pendingId] = [...relay.pending.keys()];
       const answerRes = await relay.accept(stored.get("session"), {
         id: pendingId,
