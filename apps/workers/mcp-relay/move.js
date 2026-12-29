@@ -20,7 +20,8 @@ export const moveEntityTool = {
     "Move one existing entry under another parent entry (newParentId) or to root (newParentId: null) using Codex Cryptica's native containment field. Get the full note with get_entity first, then pass its single-use revision and a unique requestId. newParentId must be null or a canonical lowercase entity ID; self-parenting, cycles, missing targets, and moving subdirectory-backed entries to root (null) are refused. Preserves the entry ID, text, gmOnlyLore, labels, artwork, visibility, descendants, and non-containment connections including located_in edges. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
     readOnlyHint: false,
-    destructiveHint: false,
+    // It replaces the parent.
+    destructiveHint: true,
     openWorldHint: false,
   },
   inputSchema: {

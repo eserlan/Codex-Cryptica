@@ -413,6 +413,24 @@ describe("/mcp", () => {
       "update_entity_image",
       "detach_entity_image",
     ]);
+    // OpenAI's listing rules: all three hints on every tool, and destructive
+    // for whatever can overwrite or remove something (#6647).
+    for (const { name, description, annotations } of result.tools) {
+      expect(description, name).toBeTruthy();
+      for (const hint of ["readOnlyHint", "destructiveHint", "openWorldHint"])
+        expect(annotations?.[hint], `${name} ${hint}`).toBeTypeOf("boolean");
+    }
+    const namesWith = (hint) =>
+      result.tools.filter((t) => t.annotations[hint]).map((t) => t.name);
+    expect(namesWith("destructiveHint")).toEqual([
+      "update_entity",
+      "update_entity_labels",
+      "move_entity",
+      "add_entity_image",
+      "update_entity_image",
+      "detach_entity_image",
+    ]);
+    expect(namesWith("openWorldHint")).toEqual([]);
     const getTool = result.tools.find((tool) => tool.name === "get_entity");
     expect(getTool.description).toMatch(/parentId/i);
     const listImagesTool = result.tools.find(
@@ -461,7 +479,7 @@ describe("/mcp", () => {
     );
     expect(labelsTool.annotations).toEqual({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     });
     expect(labelsTool.inputSchema.additionalProperties).toBe(false);
@@ -482,7 +500,7 @@ describe("/mcp", () => {
     const moveTool = result.tools.find((tool) => tool.name === "move_entity");
     expect(moveTool.annotations).toEqual({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     });
     expect(moveTool.inputSchema.additionalProperties).toBe(false);
@@ -507,7 +525,7 @@ describe("/mcp", () => {
         ?.annotations,
     ).toEqual({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     });
     expect(
@@ -523,7 +541,7 @@ describe("/mcp", () => {
         ?.annotations,
     ).toEqual({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     });
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
