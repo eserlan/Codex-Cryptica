@@ -198,7 +198,7 @@ describe("parseCifFile — private fields in CIF 1.0 (#6679)", () => {
   });
 
   it("reports an unsupported version before private fields", async () => {
-    const manifest = validMinimalManifest({ version: "1.1" } as any) as any;
+    const manifest = validMinimalManifest({ version: "9.9" } as any) as any;
     manifest.entities[0].visibility = "hidden";
     const result = await parse(manifest);
     expect(result.ok).toBe(false);

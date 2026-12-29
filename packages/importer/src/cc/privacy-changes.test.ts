@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ImportEngine, type UpdatePolicy } from "./engine";
+import { ImportEngine } from "./engine";
 import type {
   CCImportPackage,
   EntityDraft,
@@ -20,19 +20,17 @@ import {
 
 const SECRET = "The abbot is a doppelganger.";
 
-function entry(
-  extra: Partial<ExistingEntityFields> = {},
-): ExistingEntityFields {
+function entry(extra: Partial<Stored> = {}): Stored {
   return { title: "Abbot", content: "", type: "note", labels: [], ...extra };
 }
 
 /** Two entities, "a" and "b", already in the vault. */
 class FakeVault implements VaultWriter {
-  entities: Record<string, ExistingEntityFields>;
+  entities: Record<string, Stored>;
   created: unknown[] = [];
   unreadable = false;
 
-  constructor(a: Partial<ExistingEntityFields> = {}) {
+  constructor(a: Partial<Stored> = {}) {
     this.entities = { a: entry(a), b: entry({ title: "Bell" }) };
   }
   async findBySourceRef(ref: string) {
@@ -58,6 +56,9 @@ class FakeVault implements VaultWriter {
     if (this.link(id, connection)) return { created: false };
     (this.entities[id].connections ??= []).push(connection);
     return { created: true };
+  }
+  async findConnection(id: string, c: Connection) {
+    return this.link(id, c) ?? null;
   }
   async setConnectionHidden(id: string, c: Connection, hidden: boolean) {
     this.link(id, c)!.hidden = hidden;
@@ -94,14 +95,11 @@ function pkgOf(
   };
 }
 
-const engineFor = (
-  writer: VaultWriter,
-  updatePolicy: UpdatePolicy = "cif-guarded",
-) =>
+const engineFor = (writer: VaultWriter) =>
   new ImportEngine(
     { writer },
     {
-      updatePolicy,
+      updatePolicy: "cif",
       acceptedVersions: ["1.1"],
       sourceRefBuilder: (_system, draft) => `t:${draft.sourceId}`,
     },
@@ -276,15 +274,6 @@ describe("guarded updates", () => {
     expect(vault.created).toEqual([
       expect.objectContaining({ lore: "x", visibility: "hidden" }),
     ]);
-  });
-
-  it("leaves the plain cif policy as it was", async () => {
-    const vault = new FakeVault({ lore: SECRET });
-    const engine = engineFor(vault, "cif");
-    const session = await engine.prepare(pkgOf({ lore: "x" }));
-    expect(session.items[0]).not.toHaveProperty("privacyChanges");
-    await engine.commit(setMatchDecision(session, "a", "update"));
-    expect(vault.entities.a.lore).toBe("x");
   });
 });
 

@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseCifFile, parseCifPackage } from "./parse";
+import { parseCifFile } from "./parse";
 import { validateCifManifest } from "./validate";
 import { normalizeCifPackage } from "./normalize";
-import { CIF_VERSIONS, type CifManifest } from "./package";
+import type { CifManifest } from "./package";
 import { CifWarningCode } from "./report";
 
 const EXAMPLE = readFileSync(
@@ -16,12 +16,13 @@ const EXAMPLE = readFileSync(
 );
 
 const example = () => JSON.parse(EXAMPLE);
-const parse = (manifest: unknown, versions = CIF_VERSIONS as any) => {
+const parse = (manifest: unknown) => {
   const text = JSON.stringify(manifest);
-  return parseCifFile(
-    { fileName: "w.cif.json", size: text.length, text: async () => text },
-    versions ? { versions } : {},
-  );
+  return parseCifFile({
+    fileName: "w.cif.json",
+    size: text.length,
+    text: async () => text,
+  });
 };
 async function parsed(manifest: unknown): Promise<CifManifest> {
   const result = await parse(manifest);
@@ -30,21 +31,13 @@ async function parsed(manifest: unknown): Promise<CifManifest> {
 }
 
 describe("CIF 1.1 parsing (#6679)", () => {
-  it("is refused unless a caller asks for it", async () => {
-    const result = await parse(example(), null);
+  it("refuses a version it doesn't know", async () => {
+    const result = await parse({ ...example(), version: "1.2" });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors[0].code).toBe("unsupported-version");
-
-    const text = EXAMPLE;
-    const pkg = await parseCifPackage({
-      fileName: "w.cif.json",
-      size: text.length,
-      text: async () => text,
-    });
-    expect(pkg.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0].message).toContain("1.0 and 1.1");
   });
 
-  it("accepts the published example when asked", async () => {
+  it("accepts the published example", async () => {
     expect((await parsed(example())).version).toBe("1.1");
   });
 

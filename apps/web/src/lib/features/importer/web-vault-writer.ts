@@ -1,3 +1,8 @@
+import {
+  inverseFamilyType,
+  isFamilyType,
+  resolveFamilyAlias,
+} from "@codex/family-engine";
 import type { Entity } from "schema";
 import type {
   AssociatedDraft,
@@ -256,26 +261,16 @@ export class WebVaultWriter implements VaultWriter {
     id: string,
     connection: Connection,
   ): Promise<{ created: boolean }> {
-    const source = this.store.entities[id];
-    if (!source) {
+    if (!this.store.entities[id]) {
       throw new Error(`Entity ${id} not found`);
     }
 
-    const existingConnections = (source.connections ??
-      []) as Entity["connections"];
-    const nextConnection = {
-      ...connection,
-      strength: 1,
-    } as Entity["connections"][number];
-
-    const alreadyExists = existingConnections.some(
-      (existing) =>
-        existing.target === nextConnection.target &&
-        existing.type === nextConnection.type &&
-        existing.label === nextConnection.label,
-    );
-
-    if (alreadyExists) return { created: false };
+    const existing = await this.findConnection(id, connection);
+    // A visible family phrase still goes to the vault when only the stored
+    // family link matches it: the vault keeps one link and sets its label.
+    const isFamilyMatch = existing?.type !== connection.type;
+    if (existing && !(isFamilyMatch && !connection.hidden && !existing.hidden))
+      return { created: false };
 
     const success = await this.store.addConnection(
       id,
@@ -290,6 +285,25 @@ export class WebVaultWriter implements VaultWriter {
       throw new Error(`Failed to append connection for entity ${id}`);
     }
     return { created: true };
+  }
+
+  /**
+   * The vault saves a visible link labelled "Mother of" as a family link, with
+   * its inverse on the other character, so that link is looked for too.
+   */
+  async findConnection(
+    id: string,
+    { target, type, label }: Connection,
+  ): Promise<Connection | null> {
+    const toTarget = (this.store.entities[id]?.connections ?? []).filter(
+      (connection) => connection.target === target,
+    );
+    const alias = label ? resolveFamilyAlias(label) : null;
+    return (
+      toTarget.find((c) => c.type === type && c.label === label) ??
+      (alias && toTarget.find((c) => c.type === alias.type)) ??
+      null
+    );
   }
 
   async setConnectionHidden(
@@ -308,6 +322,12 @@ export class WebVaultWriter implements VaultWriter {
     );
     if (!changed) {
       throw new Error(`Failed to change link visibility for entity ${id}`);
+    }
+    // The other side of a family link says the same thing. There is one per
+    // pair, whatever its label.
+    if (isFamilyType(type)) {
+      const inverse = inverseFamilyType(type);
+      await this.store.setConnectionHidden?.(target, id, inverse, hidden);
     }
   }
 
@@ -334,7 +354,6 @@ export class WebVaultWriter implements VaultWriter {
       startDate: fromTemporalMetadata(entity.start_date),
       endDate: fromTemporalMetadata(entity.end_date),
       visibility: toDraftVisibility(entity.visibility),
-      connections: entity.connections,
     };
   }
 

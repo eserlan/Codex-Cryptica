@@ -52,4 +52,20 @@ describe("CCImportReport — duplicatesSkipped (T021/FR-013)", () => {
     expect(screen.getByText("cif:entity:a -> cif:entity:b")).toBeTruthy();
     expect(screen.getByText("knows")).toBeTruthy();
   });
+
+  it("lists private content that was left as it was", () => {
+    render(CCImportReport, {
+      report: baseReport({
+        relationshipsUpdated: 2,
+        warnings: [
+          { code: "privacy-change-withheld", message: "Kept the notes." },
+          { code: "other", message: "Something else." },
+        ],
+      }),
+      onDone: vi.fn(),
+    });
+    expect(screen.getByText("Kept the notes.")).toBeTruthy();
+    expect(screen.queryByText("Something else.")).toBeNull();
+    expect(screen.getByText("2 hidden or shown")).toBeTruthy();
+  });
 });

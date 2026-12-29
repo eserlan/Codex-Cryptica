@@ -63,7 +63,6 @@ export interface ExistingEntityFields {
   startDate?: EntityDate;
   endDate?: EntityDate;
   visibility?: DraftVisibility;
-  connections?: Connection[];
 }
 
 export interface AssetInput {
@@ -96,7 +95,12 @@ export interface VaultWriter {
     id: string,
     connection: Connection,
   ): Promise<{ created: boolean }>;
-  /** Hides or reveals an existing link, matched on target, type and label. */
+  /** The stored link that `connection` stands for, however it was saved. */
+  findConnection?(
+    id: string,
+    connection: Connection,
+  ): Promise<Connection | null>;
+  /** Hides or reveals an existing link, as `findConnection` returned it. */
   setConnectionHidden?(
     id: string,
     connection: Connection,

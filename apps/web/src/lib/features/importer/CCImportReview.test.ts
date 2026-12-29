@@ -304,3 +304,110 @@ describe("CCImportReview — matched-item field diff (T021/FR-015)", () => {
     ).toBeNull();
   });
 });
+
+describe("CCImportReview privacy (#6679)", () => {
+  const ref = "scabard:item:hero-1";
+  const [hero, town] = baseSession.items;
+
+  function setup(
+    matchDecision: "skip" | "update",
+    extra: Record<string, unknown> = {},
+  ) {
+    const handlers = {
+      onItemDecisionChange: vi.fn(),
+      onMatchDecisionChange: vi.fn(),
+      onItemTypeChange: vi.fn(),
+      onPrivacyChangeConfirm: vi.fn(),
+      onLinkRevealConfirm: vi.fn(),
+      onCommit: vi.fn(),
+      onCancel: vi.fn(),
+    };
+    const session: CCImportSession = {
+      ...baseSession,
+      items: [
+        {
+          ...hero,
+          matchDecision,
+          existing: {
+            title: "Valeria",
+            content: "Content",
+            type: "note",
+            labels: ["assassin"],
+            lore: "My notes",
+          },
+          privacyChanges: ["reveal", "replace-gm-notes"],
+        },
+        {
+          ...town,
+          draft: { ...town.draft, visibility: "hidden", lore: "Smugglers" },
+        },
+      ],
+      relationships: [
+        {
+          draft: {
+            fromRef: ref,
+            toRef: town.sourceRef,
+            type: "knows",
+            label: "Old debt",
+            visibility: "visible",
+          },
+          status: "unresolved",
+          reveals: true,
+        },
+      ],
+    };
+    render(CCImportReview, { session, ...handlers, ...extra });
+    return handlers;
+  }
+
+  it("marks hidden entries and GM Notes", () => {
+    setup("skip");
+    expect(screen.getByText("Hidden from players")).toBeTruthy();
+    expect(screen.getByText("Has GM Notes")).toBeTruthy();
+  });
+
+  it("asks for each private change, unticked, when updating", async () => {
+    const handlers = setup("update");
+    const reveal = screen.getByLabelText<HTMLInputElement>(
+      "Show this entry to players: Valeria",
+    );
+    expect(reveal.checked).toBe(false);
+    await fireEvent.click(reveal);
+    expect(handlers.onPrivacyChangeConfirm).toHaveBeenCalledWith(
+      ref,
+      "reveal",
+      true,
+    );
+
+    const link = "Valeria → Moon Harbor (Old debt)";
+    await fireEvent.click(screen.getByLabelText(link));
+    expect(handlers.onLinkRevealConfirm).toHaveBeenCalledWith(0, true);
+  });
+
+  it("asks nothing for an entry that is skipped", () => {
+    setup("skip");
+    expect(screen.queryByText(/Confirm changes/)).toBeNull();
+    expect(screen.queryByText(/Show hidden links/)).toBeNull();
+  });
+
+  it("doesn't claim GM Notes will be emptied when the file has none", () => {
+    setup("update");
+    expect(screen.queryByText("GM Notes:")).toBeNull();
+  });
+
+  it("explains that a vault hiding by default still hides", () => {
+    render(CCImportReview, {
+      session: {
+        ...baseSession,
+        items: [{ ...hero, draft: { ...hero.draft, visibility: "visible" } }],
+      },
+      hiddenByDefault: true,
+      onItemDecisionChange: vi.fn(),
+      onMatchDecisionChange: vi.fn(),
+      onItemTypeChange: vi.fn(),
+      onCommit: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    expect(screen.getByText(/hides entries from players/)).toBeTruthy();
+  });
+});

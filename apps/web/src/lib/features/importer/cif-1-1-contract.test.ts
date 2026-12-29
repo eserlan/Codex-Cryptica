@@ -5,6 +5,7 @@ import { GuestExporter } from "@codex/vault-engine";
 import {
   CIF_MAPPING_RULES,
   CifManifestV1_1Schema,
+  SUPPORTED_CIF_VERSIONS,
   ImportEngine,
   cifSourceRefBuilder,
   normalizeCifPackage,
@@ -13,6 +14,7 @@ import {
 } from "@codex/importer";
 import { isEntityVisible, type Entity } from "schema";
 import { describe, expect, it } from "vitest";
+import { buildSharedGraphPayload } from "#lib/cloud-bridge/p2p/p2p-helpers.js";
 import * as vaultEntities from "#lib/stores/vault/entities.js";
 import { createWebVaultWriter } from "./web-vault-writer";
 
@@ -96,18 +98,19 @@ async function importInto(
   decision: "skip" | "update" = "skip",
 ) {
   const text = JSON.stringify(manifest);
-  const result = await parseCifFile(
-    { fileName: "w.cif.json", size: text.length, text: async () => text },
-    { versions: ["1.0", "1.1"] },
-  );
+  const result = await parseCifFile({
+    fileName: "w.cif.json",
+    size: text.length,
+    text: async () => text,
+  });
   if (!result.ok) throw new Error(JSON.stringify(result.errors));
   const engine = new ImportEngine(
     { writer: createWebVaultWriter(vault as never, { titleFallback: false }) },
     {
       mappingRules: CIF_MAPPING_RULES,
       sourceRefBuilder: cifSourceRefBuilder,
-      updatePolicy: "cif-guarded",
-      acceptedVersions: ["1.0", "1.1"],
+      updatePolicy: "cif",
+      acceptedVersions: [...SUPPORTED_CIF_VERSIONS],
     },
   );
   let session = await engine.prepare(normalizeCifPackage(result.manifest).pkg);
@@ -159,6 +162,10 @@ describe("CIF 1.1 from file to vault to players (#6679)", () => {
     expect(bundle).toContain("Hired hand");
     expect(bundle).not.toContain("SECRET");
 
+    const live = buildSharedGraphPayload(vault.entities, "visible", "t");
+    expect(JSON.stringify(live)).toContain("Odile runs the ferry");
+    expect(JSON.stringify(live)).not.toContain("SECRET");
+
     const inPlayerView = vault.list.filter((entity) =>
       isEntityVisible(entity, {
         sharedMode: true,
@@ -203,6 +210,54 @@ describe("CIF 1.1 from file to vault to players (#6679)", () => {
 
     expect(vault.byTitle("Odile").lore).toContain("SECRET-LORE");
     expect(vault.byTitle("SECRET-SITE").visibility).toBe("hidden");
+  });
+});
+
+describe("CIF 1.1 family links (#6679)", () => {
+  /** The vault stores a visible "Mother of" link as a family link both ways. */
+  async function withFamilyLink() {
+    const vault = new MemoryVault();
+    const manifest = example();
+    manifest.relationships = [];
+    await importInto(vault, manifest);
+    const odile = vault.byTitle("Odile").id;
+    const tobin = vault.byTitle("Tobin").id;
+    await vault.addConnection(tobin, odile, "parent_of", "Mother");
+    await vault.addConnection(odile, tobin, "child_of");
+    const reimport = (visibility: string) => {
+      manifest.relationships = [
+        {
+          from: "tobin-reed",
+          to: "odile-marsh",
+          kind: "related_to",
+          label: "Mother of",
+          visibility,
+        },
+      ];
+      return importInto(vault, manifest, "update");
+    };
+    const hidden = () =>
+      [tobin, odile].map((id) =>
+        vault.entities[id].connections.map((c: any) => Boolean(c.hidden)),
+      );
+    return { reimport, hidden };
+  }
+
+  it("hides both sides and adds no second link", async () => {
+    const { reimport, hidden } = await withFamilyLink();
+    const report = await reimport("hidden");
+    expect(hidden()).toEqual([[true], [true]]);
+    expect(report.relationshipsUpdated).toBe(1);
+  });
+
+  it("stays hidden when a later file says visible, and says so", async () => {
+    const { reimport, hidden } = await withFamilyLink();
+    await reimport("hidden");
+    const report = await reimport("visible");
+    expect(hidden()).toEqual([[true], [true]]);
+    expect(report.warnings.map(({ code }) => code)).toContain(
+      "privacy-change-withheld",
+    );
   });
 });
 

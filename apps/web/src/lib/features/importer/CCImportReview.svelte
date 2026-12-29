@@ -3,14 +3,25 @@
     CCImportSession,
     MatchDecision,
     ItemDecision,
+    PrivacyChange,
   } from "@codex/importer";
   import { categories } from "#lib/stores/categories.svelte.js";
+  import ImportItemPrivacy from "./ImportItemPrivacy.svelte";
+  import ImportLinkPrivacy from "./ImportLinkPrivacy.svelte";
 
   interface Props {
     session: CCImportSession;
     onItemDecisionChange: (draftRef: string, decision: ItemDecision) => void;
     onMatchDecisionChange: (draftRef: string, decision: MatchDecision) => void;
     onItemTypeChange: (draftRef: string, type: string) => void;
+    onPrivacyChangeConfirm?: (
+      sourceRef: string,
+      change: PrivacyChange,
+      confirmed: boolean,
+    ) => void;
+    onLinkRevealConfirm?: (index: number, confirmed: boolean) => void;
+    /** The vault hides entries from players unless they are revealed. */
+    hiddenByDefault?: boolean;
     onCommit: () => void;
     onCancel: () => void;
     isStandalone?: boolean;
@@ -21,6 +32,9 @@
     onItemDecisionChange,
     onMatchDecisionChange,
     onItemTypeChange,
+    onPrivacyChangeConfirm,
+    onLinkRevealConfirm,
+    hiddenByDefault = false,
     onCommit,
     onCancel,
     isStandalone = false,
@@ -119,7 +133,10 @@
 
     compareScalar("Title", existing.title, draft.title);
     compareScalar("Summary", existing.content, draft.content);
-    compareScalar("Lore", existing.lore, draft.lore);
+    // A package that says nothing about GM Notes leaves them alone.
+    if (draft.lore !== undefined || !item.privacyChanges) {
+      compareScalar("GM Notes", existing.lore, draft.lore);
+    }
     compareList("Labels", existing.labels, draft.labels);
     compareList("Aliases", existing.aliases, draft.aliases);
 
@@ -171,6 +188,12 @@
         </span>
       </div>
     </div>
+    {#if hiddenByDefault && session.items.some((item) => item.draft.visibility === "visible")}
+      <p class="mt-3 text-xs text-theme-text">
+        Your vault hides entries from players by default. Entries this file
+        marks as visible stay hidden until you reveal them.
+      </p>
+    {/if}
   </section>
 
   <section
@@ -347,6 +370,8 @@
             </div>
           </div>
 
+          <ImportItemPrivacy {item} onConfirm={onPrivacyChangeConfirm} />
+
           {#if item.match && diffs.length > 0}
             <div class="px-4 pb-3 -mt-1 space-y-1.5">
               {#each diffs as diff (diff.field)}
@@ -415,6 +440,7 @@
               ? ""
               : "s"} found.
           </p>
+          <ImportLinkPrivacy {session} onConfirm={onLinkRevealConfirm} />
         {/if}
       </div>
     </details>

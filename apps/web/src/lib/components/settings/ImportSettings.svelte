@@ -214,6 +214,9 @@
           onItemDecisionChange={controller.handleCCItemDecisionChange}
           onMatchDecisionChange={controller.handleCCMatchDecisionChange}
           onItemTypeChange={controller.handleCCItemTypeChange}
+          onPrivacyChangeConfirm={controller.handleCCPrivacyChangeConfirm}
+          onLinkRevealConfirm={controller.handleCCLinkRevealConfirm}
+          hiddenByDefault={controller.hiddenByDefault}
           onCommit={controller.handleCCCommit}
           onCancel={controller.handleCCReportDone}
           {isStandalone}

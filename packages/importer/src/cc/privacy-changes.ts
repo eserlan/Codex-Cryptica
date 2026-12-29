@@ -59,28 +59,23 @@ export function privacyChangeWithheldWarning(
   };
 }
 
-const isSameLink = (a: Connection, b: Connection) =>
-  a.target === b.target &&
-  a.type === b.type &&
-  (a.label ?? "") === (b.label ?? "");
-
 /** True when the vault holds this link hidden and the draft would show it. */
-export function revealsLink(
+export async function revealsLink(
+  writer: VaultWriter,
   draft: RelationshipDraft,
+  sourceId: string | undefined,
   target: string | undefined,
-  source: ExistingEntityFields | undefined,
-): boolean {
-  if (draft.visibility !== "visible" || !target) return false;
+): Promise<boolean> {
+  if (draft.visibility !== "visible" || !sourceId || !target) return false;
   const link = { target, type: draft.type, label: draft.label };
-  return Boolean(
-    source?.connections?.some((c) => c.hidden && isSameLink(c, link)),
-  );
+  const existing = await writer.findConnection?.(sourceId, link);
+  return Boolean(existing?.hidden);
 }
 
 /**
  * Brings an existing link in line with the package. Hiding needs no
- * confirmation; revealing does. Reads the vault again, because the link may
- * have changed while the review was open.
+ * confirmation; revealing does. Looks the link up again, because it may have
+ * changed while the review was open.
  */
 export async function syncLinkVisibility(
   writer: VaultWriter,
@@ -91,13 +86,12 @@ export async function syncLinkVisibility(
 ): Promise<"unchanged" | "updated" | "withheld"> {
   if (!visibility) return "unchanged";
   const hidden = visibility === "hidden";
-  const source = await writer.getEntityFields?.(sourceId);
-  const matches = source?.connections?.filter((c) => isSameLink(c, link));
-  if (matches?.every((c) => Boolean(c.hidden) === hidden)) return "unchanged";
+  const existing = await writer.findConnection?.(sourceId, link);
+  if (existing && Boolean(existing.hidden) === hidden) return "unchanged";
   if (!hidden && !revealConfirmed) return "withheld";
   if (!writer.setConnectionHidden) {
     throw new Error("This vault can't change whether a link is hidden");
   }
-  await writer.setConnectionHidden(sourceId, link, hidden);
+  await writer.setConnectionHidden(sourceId, existing ?? link, hidden);
   return "updated";
 }

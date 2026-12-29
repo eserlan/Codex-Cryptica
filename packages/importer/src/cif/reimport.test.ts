@@ -6,7 +6,11 @@ import {
   CIF_MAPPING_RULES,
 } from "./normalize";
 import { ImportEngine } from "../cc/engine";
-import { setMatchDecision, setItemDecision } from "../cc/session";
+import {
+  setMatchDecision,
+  setPrivacyChangeConfirmed,
+  setItemDecision,
+} from "../cc/session";
 import type {
   VaultWriter,
   NewEntityInput,
@@ -214,6 +218,12 @@ describe("CIF re-import — update/skip/create without duplicates (T022/SC-004/U
 
     session2 = setMatchDecision(session2, heroRef, "update");
     session2 = setMatchDecision(session2, sidekickRef, "skip");
+    session2 = setPrivacyChangeConfirmed(
+      session2,
+      cifSourceRefBuilder("cif", pkg2.entityDrafts[0]),
+      "replace-gm-notes",
+      true,
+    );
 
     const report2 = await engine.commit(session2);
 

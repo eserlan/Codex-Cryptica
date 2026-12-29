@@ -37,11 +37,10 @@ export type SourceRefBuilder = (system: string, draft: EntityDraft) => string;
  * labels/aliases union with the existing entity, category never changes
  * (a mismatch is reported as a warning instead), and parent is left to the
  * later resolution pass exactly as it is for creates.
- * `"cif-guarded"` adds that an update never reveals an entry or replaces GM
- * Notes unless the session holds a confirmation for that change (#6679).
- * CIF 1.1 packages need it.
+ * An update never reveals an entry or replaces GM Notes unless the session
+ * holds a confirmation for that change (#6679).
  */
-export type UpdatePolicy = "replace-all" | "cif" | "cif-guarded";
+export type UpdatePolicy = "replace-all" | "cif";
 
 export interface ImportEngineOptions {
   mappingRules?: MappingRuleSet;
@@ -165,18 +164,19 @@ export class ImportEngine {
 
     // Build PreviewRelationships (pre-resolution pass; full resolution at commit)
     const itemsByRef = new Map(items.map((item) => [item.sourceRef, item]));
-    const relationships: PreviewRelationship[] = pkg.relationshipDrafts.map(
-      (rd) => ({
+    const relationships: PreviewRelationship[] = await Promise.all(
+      pkg.relationshipDrafts.map(async (rd) => ({
         draft: rd,
         status: "unresolved" as const,
-        ...(revealsLink(
+        ...((await revealsLink(
+          this.writer,
           rd,
+          itemsByRef.get(rd.fromRef)?.match?.entityId,
           itemsByRef.get(rd.toRef)?.match?.entityId,
-          itemsByRef.get(rd.fromRef)?.existing,
-        )
+        ))
           ? { reveals: true }
           : {}),
-      }),
+      })),
     );
 
     // Asset eligibility pre-check
@@ -286,29 +286,27 @@ export class ImportEngine {
               item.resolvedType,
               item.sourceRef,
             );
-            const patch =
-              this.options.updatePolicy !== "replace-all"
-                ? buildCifUpdatePatch(
-                    item,
-                    fields,
-                    await this._currentFields(item),
-                    report,
-                    this._guardsPrivacy,
-                  )
-                : {
-                    type: fields.type,
-                    title: fields.title,
-                    content: fields.content,
-                    lore: fields.lore,
-                    labels: fields.labels,
-                    aliases: fields.aliases,
-                    image: fields.image,
-                    thumbnail: fields.thumbnail,
-                    metadata: fields.metadata,
-                    // parent resolved in the later pass, same as on create (above).
-                    startDate: fields.startDate,
-                    endDate: fields.endDate,
-                  };
+            const patch = this._guardsPrivacy
+              ? buildCifUpdatePatch(
+                  item,
+                  fields,
+                  await this._currentFields(item),
+                  report,
+                )
+              : {
+                  type: fields.type,
+                  title: fields.title,
+                  content: fields.content,
+                  lore: fields.lore,
+                  labels: fields.labels,
+                  aliases: fields.aliases,
+                  image: fields.image,
+                  thumbnail: fields.thumbnail,
+                  metadata: fields.metadata,
+                  // parent resolved in the later pass, same as on create (above).
+                  startDate: fields.startDate,
+                  endDate: fields.endDate,
+                };
             await this.writer.updateEntity(item.match.entityId, patch);
             report.entitiesUpdated++;
             committedIds.set(item.sourceRef, item.match.entityId);
@@ -585,15 +583,14 @@ export class ImportEngine {
   }
 
   private get _guardsPrivacy(): boolean {
-    return this.options.updatePolicy === "cif-guarded";
+    return this.options.updatePolicy === "cif";
   }
 
   /**
-   * The matched entity as it is now when privacy is guarded, because the GM
-   * may have hidden it or written notes while the review was open.
+   * The matched entity as it is now, because the GM may have hidden it or written notes while the review was open.
    */
   private async _currentFields(item: PreviewItem) {
-    if (!this._guardsPrivacy || !item.match) return item.existing;
+    if (!item.match) return undefined;
     return (
       (await this.writer.getEntityFields?.(item.match.entityId)) ?? undefined
     );
