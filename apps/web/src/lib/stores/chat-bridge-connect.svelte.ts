@@ -9,6 +9,7 @@ import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { announceConnected } from "#lib/services/chat-bridge-tabs.js";
+import { sampleVault } from "#lib/services/sample-vault.js";
 import {
   chatBridgeStore,
   END_MESSAGES,
@@ -26,6 +27,8 @@ const FAILURES: Record<ConnectRequestFailure, string> = {
 export type ChatConnectStep =
   | { name: "loading" }
   | { name: "asking"; client: string; error: string | null }
+  /** The sample world is being made. */
+  | { name: "preparing"; client: string }
   | { name: "working"; client: string }
   /** `address` continues the sign-in if the page that opened this one is gone. */
   | { name: "done"; client: string; vaultName: string; address: string }
@@ -40,7 +43,9 @@ export interface ChatBridgeConnectDependencies {
   /** Why this browser cannot share a vault right now, or null. */
   obstacle: () => string | null;
   /** The open vault. `id` is null until its entries can be read. */
-  vault: () => { id: string | null; name: string };
+  vault: () => { id: string | null; name: string; isEmpty: boolean };
+  /** Opens a new vault with sample entries. */
+  createSample: () => Promise<void>;
   /** Hands the address to the sign-in page that opened this one. */
   sendToSignInPage: (address: string) => void;
   setOpen: (open: boolean) => void;
@@ -72,7 +77,12 @@ const defaults = (): ChatBridgeConnectDependencies => ({
   vault: () => ({
     id: vault.isInitialized ? vault.activeVaultId : null,
     name: vault.vaultName,
+    isEmpty:
+      vault.allEntities.length === 0 &&
+      vault.status !== "loading" &&
+      vault.status !== "error",
   }),
+  createSample: () => sampleVault.create(),
   // Addressed to the relay, so no other page that opened us can read it.
   sendToSignInPage: (address) =>
     (window.opener as Window | null)?.postMessage(
@@ -104,6 +114,28 @@ export class ChatBridgeConnect {
 
   get obstacle(): string | null {
     return this.deps.obstacle();
+  }
+
+  /** An empty vault gives a chat client nothing to work with. */
+  get offersSample(): boolean {
+    const { id, isEmpty } = this.deps.vault();
+    return this.step.name === "asking" && id !== null && isEmpty;
+  }
+
+  /** Opens a sample world instead, and asks again. Shares nothing yet. */
+  async useSample(): Promise<void> {
+    const { step } = this;
+    if (step.name !== "asking" || !this.offersSample || this.obstacle) return;
+    const { client } = step;
+    this.step = { name: "preparing", client };
+    let error: string | null = null;
+    try {
+      await this.deps.createSample();
+    } catch {
+      error =
+        "The sample world could not be made. Check your connection, then try again.";
+    }
+    this.step = { name: "asking", client, error };
   }
 
   async open(ticket: string): Promise<void> {
@@ -167,10 +199,14 @@ export class ChatBridgeConnect {
     return endReason ? END_MESSAGES[endReason] : otherwise;
   }
 
+  private get isBusy(): boolean {
+    return this.step.name === "working" || this.step.name === "preparing";
+  }
+
   /** Says no, and tells the client so. */
   async decline(): Promise<void> {
-    const { ticket, step } = this;
-    if (step.name === "working") return;
+    const { ticket } = this;
+    if (this.isBusy) return;
     this.close();
     if (!ticket) return;
     const declined = await this.deps.requests.decline(ticket);
@@ -179,7 +215,7 @@ export class ChatBridgeConnect {
 
   /** Shares nothing. The link keeps working until the request expires. */
   close(): void {
-    if (this.step.name === "working") return;
+    if (this.isBusy) return;
     this.ticket = null;
     this.deps.setOpen(false);
   }

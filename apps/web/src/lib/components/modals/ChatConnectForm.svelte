@@ -7,6 +7,7 @@
     replaced,
     error,
     isWorking,
+    onUseSample,
     onAllow,
     onDecline,
   }: {
@@ -17,6 +18,8 @@
     replaced: string | null;
     error: string | null;
     isWorking: boolean;
+    /** Set when the vault is empty. */
+    onUseSample: (() => void) | null;
     onAllow: () => void;
     onDecline: () => void;
   } = $props();
@@ -57,6 +60,22 @@
     This replaces the current connection with
     <strong class="break-words">{replaced}</strong>.
   </p>
+{/if}
+{#if onUseSample}
+  <div class="space-y-2 rounded-lg border border-theme-border p-3">
+    <p>
+      This vault is empty. To try ChatGPT with something in it, use a sample
+      world. It becomes a new vault, and this one stays as it is.
+    </p>
+    <button
+      type="button"
+      disabled={isWorking}
+      onclick={() => onUseSample()}
+      class="min-h-11 rounded-lg border border-theme-text/75 bg-theme-surface px-4 py-2 text-sm font-semibold text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text disabled:cursor-not-allowed"
+    >
+      Use a sample world
+    </button>
+  </div>
 {/if}
 <p class="font-semibold">
   Continue only if you just started this in your own ChatGPT.

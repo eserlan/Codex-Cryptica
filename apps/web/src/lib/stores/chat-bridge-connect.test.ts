@@ -61,12 +61,20 @@ function setup({
   const setOpen = vi.fn();
   const enterApp = vi.fn();
   const announce = vi.fn();
-  const open = { id: "a" as string | null, name: "Dalespire" };
+  const open = {
+    id: "a" as string | null,
+    name: "Dalespire",
+    isEmpty: false,
+  };
+  const createSample = vi.fn(async () => {
+    Object.assign(open, { id: "s", name: "Sample World", isEmpty: false });
+  });
   const connect = new ChatBridgeConnect({
     requests,
     bridge,
     obstacle: () => obstacle,
     vault: () => open,
+    createSample,
     sendToSignInPage,
     setOpen,
     enterApp,
@@ -81,6 +89,7 @@ function setup({
     enterApp,
     announce,
     vault: open,
+    createSample,
   };
 }
 
@@ -225,6 +234,46 @@ describe("ChatBridgeConnect", () => {
     await connect.open("t");
     await connect.allow();
     expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("offers a sample world for an empty vault, and still asks before sharing", async () => {
+    const { connect, bridge, createSample, vault: open } = setup();
+    await connect.open("t");
+    expect(connect.offersSample).toBe(false);
+    await connect.useSample();
+    expect(createSample).not.toHaveBeenCalled();
+
+    open.isEmpty = true;
+    expect(connect.offersSample).toBe(true);
+    const making = connect.useSample();
+    expect(connect.step.name).toBe("preparing");
+    // Nothing may interrupt it halfway.
+    connect.close();
+    await Promise.all([
+      connect.decline(),
+      connect.allow(),
+      connect.useSample(),
+    ]);
+    await making;
+    expect(createSample).toHaveBeenCalledOnce();
+    expect(connect.step).toMatchObject({ name: "asking", error: null });
+    expect(connect.vaultName).toBe("Sample World");
+    expect(connect.offersSample).toBe(false);
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("keeps the request when the sample could not be made", async () => {
+    const { connect, createSample, vault: open, requests } = setup();
+    open.isEmpty = true;
+    createSample.mockRejectedValueOnce(new Error("offline"));
+    await connect.open("t");
+    await connect.useSample();
+    expect(connect.step).toMatchObject({
+      name: "asking",
+      error: expect.stringContaining("could not be made"),
+    });
+    expect(connect.offersSample).toBe(true);
+    expect(requests.decline).not.toHaveBeenCalled();
   });
 
   it("tells the client when the user cancels", async () => {
