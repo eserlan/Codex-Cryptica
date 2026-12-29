@@ -321,6 +321,7 @@ describe("Cloudflare Pages _routes.json contract (#6496)", () => {
       "/.well-known/ai-plugin.json",
       "/.well-known/openapi.yaml",
       "/PRIVACY.md",
+      "/SUPPORT.md",
       "/TERMS.md",
       "/851cae8bbfd20e8381ba0b4e0260326c.txt",
     ];

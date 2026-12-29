@@ -9,6 +9,7 @@ export const PRERENDER_ENTRIES = [
   "/features",
   "/terms",
   "/privacy",
+  "/support",
   "/blog",
   "/sitemap.xml",
   "/explore",
