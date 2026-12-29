@@ -61,10 +61,17 @@ const TARGET_IMAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 export const RELAY_TRANSFER_ID_RE = /^tr_[0-9a-f]{32}$/;
 export const RELAY_TRANSFER_TOKEN_RE = /^[0-9a-f]{64}$/;
 
+/** For tools that can replace or remove something, even if only sometimes. */
+const CAN_OVERWRITE = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  openWorldHint: false,
+} as const;
+
 export const requestImageTransferTool = {
   name: "request_image_transfer",
   description:
-    "Transfer or request a PNG, JPEG, or WebP image for an entity in Codex Cryptica without base64 in chat. When the user attached or generated an image in chat, pass it in `file` for direct transfer: this requires explicit user consent in Codex Cryptica (Settings -> AI) and the Codex Cryptica tab open in front, and temporarily fetches and holds the bytes in Codex Cryptica's Cloudflare relay memory for up to 120 seconds for a single-use pull. Otherwise omit `file` to open a 10-minute browser-local handoff session where bytes never leave the browser, and poll get_image_transfer_status.",
+    "Transfer or request a PNG, JPEG, or WebP image for an entity in Codex Cryptica without base64 in chat. When the user attached or generated an image in chat, pass it in `file` for direct transfer: this requires a connection that includes images and the Codex Cryptica tab open in front, and temporarily fetches and holds the bytes in Codex Cryptica's Cloudflare relay memory for up to 120 seconds for a single-use pull. Otherwise omit `file` to open a 10-minute browser-local handoff session where bytes never leave the browser, and poll get_image_transfer_status.",
   annotations: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -148,11 +155,8 @@ export const addEntityImageTool = {
   name: "add_entity_image",
   description:
     "Attach a validated 'ready' local image transfer (intent: 'add') to an entity in the active Codex Cryptica vault. Requires expectedImageRevision from list_entity_images and a unique requestId. Defaults setAsPrimary to false (leaving existing primary image and prose intact) and visibility to the vault default (forced hidden if the parent entity is hidden from players). Never send base64, raw paths, content, internalNotes, or sourceSha256. Only outcome: 'saved' confirms persistence.",
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    openWorldHint: false,
-  },
+  // With setAsPrimary it replaces the main image.
+  annotations: CAN_OVERWRITE,
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -186,11 +190,7 @@ export const updateEntityImageTool = {
   name: "update_entity_image",
   description:
     "Update metadata on an existing entity image attachment (by stable imageId, including 'legacy-primary'), or atomically replace its bytes using a 'ready' transferId requested with intent: 'replace' and matching targetImageId. Requires expectedImageRevision from list_entity_images and a unique requestId. Pass null for label, caption, or alt to clear them. Never send base64, raw paths, content, internalNotes, or sourceSha256. On byte replacement, old provenance is never copied onto new bytes (resets to 'unknown' when provenance is omitted). To remove a cover/attachment, call detach_entity_image rather than setAsPrimary: false.",
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: true,
-    openWorldHint: false,
-  },
+  annotations: CAN_OVERWRITE,
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -219,12 +219,8 @@ export const updateEntityImageTool = {
 export const detachEntityImageTool = {
   name: "detach_entity_image",
   description:
-    "Non-destructively unlink an image attachment (by stable imageId, including 'legacy-primary') from an entity in the active Codex Cryptica vault. Requires expectedImageRevision from list_entity_images and a unique requestId. Retains all vault image files on disk, leaves prose and other attachments intact, and clears primary cover fields if the detached image was primary without silently promoting another attachment.",
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    openWorldHint: false,
-  },
+    "Unlink an image attachment (by stable imageId, including 'legacy-primary') from an entity in the active Codex Cryptica vault. Requires expectedImageRevision from list_entity_images and a unique requestId. Retains all vault image files on disk, leaves prose and other attachments intact, and clears primary cover fields if the detached image was primary without silently promoting another attachment.",
+  annotations: CAN_OVERWRITE,
   inputSchema: {
     type: "object",
     additionalProperties: false,

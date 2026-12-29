@@ -166,7 +166,7 @@ describe("chat-bridge-images schema & parsers (#6593)", () => {
     expect(addEntityImageTool.name).toBe("add_entity_image");
     expect(addEntityImageTool.annotations).toEqual({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     });
     expect(addImageWriteTools.map((t) => t.name)).toEqual(["add_entity_image"]);
@@ -528,7 +528,7 @@ describe("chat-bridge-images schema & parsers (#6593)", () => {
     });
     expect(detachEntityImageTool.annotations).toEqual({
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     });
     expect(updateEntityImageTool.inputSchema.additionalProperties).toBe(false);
