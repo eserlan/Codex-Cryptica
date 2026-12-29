@@ -71,8 +71,8 @@
   <ul class="list-disc space-y-1 pl-5">
     <li>Use ChatGPT on the web, in this browser.</li>
     <li>
-      Your ChatGPT plan must allow custom MCP servers. OpenAI lists Business,
-      Enterprise and Edu, where an admin may have to allow it.
+      Not every ChatGPT plan can add a custom MCP server. If you see that option
+      in step 1, yours can. In a workspace, an admin may have to allow it.
       <a
         href={CHATGPT_PLUGINS_HELP_URL}
         target="_blank"

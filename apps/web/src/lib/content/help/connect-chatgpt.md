@@ -19,8 +19,7 @@ What it reads goes through our Cloudflare relay to OpenAI. The vault itself stay
 ## Before you start
 
 - Use ChatGPT on the web, in the same browser as Codex Cryptica.
-- Your ChatGPT plan must allow custom MCP servers. OpenAI lists Business, Enterprise and Edu, where an admin may have to allow it. [Check OpenAI's current rules](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
-- Have the trial password ready. You only type it once in each browser.
+- Not every ChatGPT plan can add a custom MCP server. If you see **Add custom MCP server** in step 2 below, yours can. In an organisation, an admin may have to allow it. [Check OpenAI's current rules](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt).
 
 ## Connect
 
@@ -41,7 +40,7 @@ To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask abou
 
 ## If something goes wrong
 
-- **ChatGPT does not show Add custom MCP server:** your plan or workspace probably does not allow it. In a workspace, ask your admin.
+- **ChatGPT does not show Add custom MCP server:** your plan probably does not allow it. In an organisation, ask your admin.
 - **The request has expired:** it lasts ten minutes and works once. Connect again from ChatGPT.
 - **The page says 429 or too many attempts:** wait a minute, then try again.
 - **Codex Cryptica opens without your vault:** ChatGPT is open in another browser. Vaults stay in the browser you made them in, so use ChatGPT there to connect.
