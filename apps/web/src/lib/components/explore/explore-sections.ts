@@ -171,6 +171,13 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
           "Bring a campaign in from another tool without losing your notes.",
         icon: "icon-[lucide--import]",
       },
+      {
+        href: "/cif-import",
+        label: "Import Notes With AI (CIF)",
+        summary:
+          "Give an AI assistant our prompt and your notes, then import the CIF JSON file it writes.",
+        icon: "icon-[lucide--file-json]",
+      },
     ],
   },
   {

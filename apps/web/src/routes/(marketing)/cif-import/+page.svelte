@@ -28,7 +28,11 @@
   class="min-h-screen bg-theme-bg text-theme-text font-body"
 >
   <article class="mx-auto max-w-3xl space-y-6 px-5 py-16 leading-relaxed">
-    <a class="underline" href="{base}/">Codex Cryptica</a>
+    <nav aria-label="Breadcrumb">
+      <a class="underline" href="{base}/">Codex Cryptica</a>
+      <span aria-hidden="true"> / </span>
+      <a class="underline" href="{base}/migrations">Migration Hub</a>
+    </nav>
     <h1 class="font-header text-3xl sm:text-4xl lg:text-5xl font-bold">
       Generate a CIF 1.0 world file
     </h1>

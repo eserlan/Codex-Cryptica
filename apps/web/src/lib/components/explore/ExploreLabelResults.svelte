@@ -21,6 +21,7 @@
     for: "Campaign Guides",
     example: "Examples",
     generator: "Generators",
+    import: "Import Guides",
     world: "Public Worlds",
   };
 

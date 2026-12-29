@@ -71,6 +71,26 @@ describe("real public content", () => {
     ).toBe(true);
   });
 
+  it.each(["cif", "CIF JSON", "world file", "chatgpt notes", "import notes"])(
+    "finds the CIF guide for '%s'",
+    (query) => {
+      const hrefs = searchExplore(index, query).map((r) => r.href);
+      expect(hrefs).toContain("/cif-import");
+    },
+  );
+
+  it("finds the import hub and a supported source", () => {
+    const hrefs = searchExplore(index, "import", 100).map((r) => r.href);
+    expect(hrefs).toContain("/migrations");
+    expect(hrefs).toContain("/adventure-import");
+    expect(hrefs).toContain("/import/obsidian-vault");
+  });
+
+  it("does not offer import guides for an unrelated search (negative)", () => {
+    const kinds = searchExplore(index, "pirate", 100).map((r) => r.kind);
+    expect(kinds).not.toContain("import");
+  });
+
   it("finds a /for page through its registry alias", () => {
     const hrefs = searchExplore(index, "d&d campaign organiser").map(
       (r) => r.href,

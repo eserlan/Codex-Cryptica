@@ -9,6 +9,8 @@ import { slugMeta } from "#lib/components/seo/generator-page-meta.js";
 import { isContentClusterSlug, isPublicLabel } from "../labels";
 import { HUB_THEME_LABELS, HUB_THEME_SLUGS } from "../hub-themes";
 import { getEntryByPath } from "../discovery/registry";
+import { importsConfig } from "#lib/config/seo-imports.js";
+import { IMPORT_GUIDES } from "#lib/config/import-guides.js";
 
 /**
  * "world" is produced by the `/explore` loader (from the public directory
@@ -21,7 +23,8 @@ export type PublicContentKind =
   | "example"
   | "generator"
   | "world"
-  | "topic";
+  | "topic"
+  | "import";
 
 export interface PublicLabelResult {
   kind: PublicContentKind;
@@ -166,7 +169,36 @@ export interface SearchablePublicContent extends PublicLabelResult {
   keywords: string[];
 }
 
-/** Every public answer, guide, example and generator, unfiltered. */
+/** The words a page's discovery entry says visitors search for. */
+const intentKeywords = (path: string): string[] => {
+  const entry = getEntryByPath(path);
+  return entry ? [entry.primaryIntent, ...entry.intentAliases] : [];
+};
+
+/** The import hub, the AI import guides and every supported source. */
+const importContent = (): SearchablePublicContent[] =>
+  [
+    {
+      title: "Migration Hub",
+      summary:
+        "Every way to bring a campaign into Codex Cryptica, from other tools or from your own notes.",
+      href: "/migrations",
+    },
+    ...IMPORT_GUIDES,
+    ...Object.values(importsConfig).map((page) => ({
+      title: page.h1,
+      summary: page.subheading,
+      href: `/import/${page.slug}`,
+    })),
+  ].map(({ title, summary, href }) => ({
+    kind: "import",
+    title,
+    summary,
+    href,
+    keywords: ["import", ...intentKeywords(href)],
+  }));
+
+/** Every public answer, guide, example, generator and import page, unfiltered. */
 export function getAllPublicContent(): SearchablePublicContent[] {
   return [
     ...getAllAnswerSummaries().map((answer): SearchablePublicContent => ({
@@ -176,19 +208,16 @@ export function getAllPublicContent(): SearchablePublicContent[] {
       href: answerPath(answer),
       keywords: [...answer.labels],
     })),
-    ...getAllLandingPages().map((page): SearchablePublicContent => {
-      const entry = getEntryByPath(`/for/${page.slug}`);
-      return {
-        kind: "for",
-        title: page.hero.title,
-        summary: page.hero.tagline,
-        href: getLandingPageCanonicalUrl(page),
-        keywords: [
-          ...landingPageLabels(page),
-          ...(entry ? [entry.primaryIntent, ...entry.intentAliases] : []),
-        ],
-      };
-    }),
+    ...getAllLandingPages().map((page): SearchablePublicContent => ({
+      kind: "for",
+      title: page.hero.title,
+      summary: page.hero.tagline,
+      href: getLandingPageCanonicalUrl(page),
+      keywords: [
+        ...landingPageLabels(page),
+        ...intentKeywords(`/for/${page.slug}`),
+      ],
+    })),
     ...getAllExamples().map((example): SearchablePublicContent => ({
       kind: "example",
       title: example.title,
@@ -214,5 +243,6 @@ export function getAllPublicContent(): SearchablePublicContent[] {
       ...hub,
       keywords: [],
     })),
+    ...importContent(),
   ];
 }
