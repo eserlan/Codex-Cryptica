@@ -10,6 +10,7 @@ import { unstable_dev } from "wrangler";
 import { fetchBoundedImage, validateFileDownloadUrl } from "./image-fetch.js";
 import { apiHandler } from "./mcp.js";
 import { Relay } from "./relay.js";
+import { answerSignIn } from "./sign-in.harness.js";
 
 const { ChatBridgeConnection, InMemoryTransferSessionStore } = engine;
 
@@ -182,15 +183,15 @@ async function signIn(code) {
     code_challenge_method: "S256",
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
   });
-  const consent = await submit("/authorize?" + query, { code });
-  const location = consent.headers.get("location");
+  const path = "/authorize?" + query;
+  const { redirectTo } = await answerSignIn({ base, path, app, code });
   const tokenRes = await post(
     "/token",
     new URLSearchParams({
       grant_type: "authorization_code",
       client_id: client,
       redirect_uri: callback,
-      code: new URL(location).searchParams.get("code"),
+      code: new URL(redirectTo).searchParams.get("code"),
       code_verifier: verifier,
       resource: base + "/mcp",
     }),

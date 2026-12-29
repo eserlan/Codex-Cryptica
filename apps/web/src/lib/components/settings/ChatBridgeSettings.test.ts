@@ -30,7 +30,6 @@ function setup(
     state: { ...OFF, ...state },
     isActive: status !== "off" && status !== "ended",
     hasPassword,
-    start: vi.fn(async () => {}),
     disconnect: vi.fn(),
     forgetPassword: vi.fn(),
     background: {
@@ -58,55 +57,48 @@ function setup(
   const view = render(ChatBridgeSettings, { props });
   return { bridge, writeText, props, ...view };
 }
-const submit = () =>
-  screen.getByRole("button", {
-    name: "Get a pairing code",
-  }) as HTMLButtonElement;
-
 describe("ChatBridgeSettings", () => {
-  it("says the whole vault is shared before starting", async () => {
-    const { bridge } = setup();
+  it("says the whole vault is shared, and how to start from ChatGPT", async () => {
+    const { writeText } = setup();
     expect(screen.getByText("Dalespire")).toBeTruthy();
     expect(
       screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
     expect(screen.getByText(/outbound image previews or exports/)).toBeTruthy();
-    const password = screen.getByLabelText(/Trial password/);
-    expect(submit().disabled).toBe(true);
-    await fireEvent.input(password, { target: { value: " secret " } });
-    await fireEvent.click(submit());
-    expect(bridge.start).toHaveBeenCalledWith("secret");
-    expect((password as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("Open Codex Cryptica to allow this")).toBeTruthy();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Copy server address" }),
+    );
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/mcp$/));
+    expect(await screen.findByText("Server address copied.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Forget/ })).toBeNull();
   });
 
-  it("asks for no password once it is saved, and can forget it", async () => {
+  it("says so when the address cannot be copied", async () => {
+    const { writeText } = setup();
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Copy server address" }),
+    );
+    expect(await screen.findByText(/Could not copy/)).toBeTruthy();
+  });
+
+  it("can forget the saved password", async () => {
     const { bridge } = setup({}, { hasPassword: true });
-    expect(screen.queryByLabelText(/Trial password/)).toBeNull();
-    await fireEvent.click(submit());
-    expect(bridge.start).toHaveBeenCalledWith(undefined);
     await fireEvent.click(screen.getByRole("button", { name: /Forget/ }));
     expect(bridge.forgetPassword).toHaveBeenCalled();
   });
 
-  it("says it is reconnecting and keeps an unused code in view", () => {
-    setup({ status: "reconnecting", grant, pairingCode: "the-code" });
-    expect(screen.getByText(/Trying again/)).toBeTruthy();
-    expect(screen.getByText("the-code")).toBeTruthy();
-  });
-
-  it("shows the code to copy while waiting", async () => {
-    const { writeText } = setup({
-      status: "waiting-for-client",
-      grant,
-      pairingCode: "the-code",
-      codeExpiresAt: 0,
-    });
-    expect(screen.getByText(/Nothing is shared yet/)).toBeTruthy();
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Copy Pairing code" }),
-    );
-    expect(writeText).toHaveBeenCalledWith("the-code");
-  });
+  it.each(["waiting-for-client", "reconnecting"] as const)(
+    "never shows a pairing code while %s",
+    (status) => {
+      const { container } = setup({ status, grant, pairingCode: "the-code" });
+      expect(container.textContent).toMatch(
+        /Nothing is shared yet|Trying again/,
+      );
+      expect(container.textContent).not.toMatch(/\bcode\b|the-code/i);
+    },
+  );
 
   it("names the client and the vault, and disconnects", async () => {
     const { bridge } = setup({ status: "paired", grant, client: "ChatGPT" });

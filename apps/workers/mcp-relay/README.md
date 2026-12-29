@@ -8,7 +8,7 @@ to its own synthetic-voice file every time it connects.
 The Worker serves OAuth discovery, restricted dynamic client registration and
 a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
 OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
-consent and a pairing code gate new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
+consent in the app gates new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
 Nothing is stored: no note cache, and no queue beyond the hold below. The Worker, browser and client can see the query
 and returned text.
 
@@ -252,8 +252,9 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
    reply holds `browserKey`, `pairingCode`, `codeExpiresAt` and `expiresAt`.
 2. It opens a WebSocket to /connect with the subprotocols `cc-relay` and the
    browser key, which keeps the key out of the URL.
-3. The user pastes the pairing code into the Worker's consent page. A code works
-   once, within ten minutes, and binds the session to that OAuth client.
+3. The app sends the pairing code to POST /approve when the user clicks Allow. A
+   code works once, within ten minutes, and binds the session to that OAuth
+   client. The user never sees it.
 4. The browser receives `{type:"state", client, expiresAt}` when it connects and
    when a client pairs. Reads arrive as `{type:"read", id, name, value}`. It
    answers `{id, text}`, or `{id, refused:true}` for a note it will not share. It adds
@@ -267,10 +268,9 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
    `state` message with it. Either way
    the browser gets `{type:"ended", reason}` and the socket closes with 4001.
 
-### Allowing without a code (#6644)
+### Allowing in the app (#6644)
 
-When the app is in the same browser, step 3 needs no code. The consent page links
-to `APP_ORIGIN/#connect=<ticket>`. The ticket stands for this one sign-in. It
+The app must be open in the browser that signs in. The consent page links to `APP_ORIGIN/#connect=<ticket>`. The ticket stands for this one sign-in. It
 lasts ten minutes and is used up by the first answer. The three routes below
 accept APP_ORIGIN only and take the ticket in the form field `request`. They
 answer 410 once it is used up, expired or unknown.
@@ -361,7 +361,7 @@ console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", k.privateKey)))'
 
 APP_ORIGIN is the only other site that may call /pair, /revoke, /connect and the
 routes above. It
-is unset by default, which leaves only the synthetic page. For the app panel
+is unset by default, and then nobody can sign in. For the app panel
 (Settings, AI, behind the `chatBridge` flag) set it to
 https://staging.codexcryptica.com.
 
@@ -377,7 +377,8 @@ export PILOT_SECRET="$(openssl rand -hex 32)"
 export ORIGIN=http://127.0.0.1:8791
 export CALLBACK=https://chatgpt.com/connector_platform_oauth_redirect
 bunx wrangler dev --local --env staging --ip 127.0.0.1 --port 8791 \
-  --var ORIGIN:"$ORIGIN" --var CALLBACK:"$CALLBACK" --var PILOT_SECRET:"$PILOT_SECRET" &
+  --var ORIGIN:"$ORIGIN" --var CALLBACK:"$CALLBACK" --var PILOT_SECRET:"$PILOT_SECRET" \
+  --var APP_ORIGIN:https://app.example.org &
 # Wait for Wrangler to report Ready
 bun run smoke
 # Stop the background dev server
@@ -417,11 +418,10 @@ real Worker locally and runs the fixture script against an in-memory file.
    requests a minute across all callers, then answer 429. Cloudflare counts per
    location, so this slows a flood but is not an exact cap, and a flood can
    also lock you out for a minute. Limit the trial window.
-4. Open /fixture on the staging origin. Enter the password, copy the pairing
-   code and leave the tab connected. In ChatGPT web add the HTTPS /mcp URL with OAuth and dynamic
-   client registration. Approve the read grant on the Worker with that code.
-   Confirm that exactly search_entities and get_entity are discovered.
-5. Ask what Writing Voice says about humour. Close the tab and repeat a fresh
+4. Open a disposable vault in the staging app. In ChatGPT web add the HTTPS /mcp
+   URL with OAuth and dynamic client registration. On the page that opens, choose
+   **Open Codex Cryptica to allow this**, then **Allow** in the app.
+5. Ask about an entry in that vault. Close the tab and repeat a fresh
    tool call. Verify the tool reports unavailable, after about 25 seconds. Record redacted results in
    #6473. Disconnect the plugin, remove the Worker and dispose of pilot KV data.
 

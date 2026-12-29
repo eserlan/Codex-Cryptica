@@ -7,7 +7,7 @@ import { ChatBridgeConnection, ConnectRequests } from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { unstable_dev } from "wrangler";
 import { ConnectRequest } from "./connect-request.js";
-import { codeForm, offerApp } from "./consent.js";
+import { offerApp } from "./consent.js";
 
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const app = "https://app.example.org";
@@ -208,9 +208,9 @@ describe("the sign-in page", () => {
     expect(html).toContain(
       `<a class="main" target="_blank" rel="opener" href="${app}/#connect=${ticket}">`,
     );
-    // The app comes first, and the code is folded away behind a question.
-    expect(html).toMatch(/class="main".*<details><summary>.*name="code"/s);
-    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).not.toMatch(/<form|<input|<button|pairing code/i);
+    expect(html).toContain(`<img src="${app}/logo.png" alt=""`);
+    expect(csp).toContain(`img-src ${app};`);
     expect(html).not.toContain("<b>");
     const [, nonce, script] = html.match(
       /<script nonce="([^"]+)">(.*?)<\/script>/,
@@ -255,19 +255,16 @@ describe("offering the app", () => {
       "n",
     );
 
-  it("leaves only the pairing code when the sign-in cannot be stored", async () => {
+  it("offers nothing when the sign-in cannot be stored", async () => {
     const stored = async () => new Response(null, { status: 204 });
     expect(await offer(stored)).toContain(app + "/#connect=");
-    expect(await offer(stored, "")).toBe("");
-    expect(await offer(async () => new Response(null, { status: 500 }))).toBe(
-      "",
-    );
+    expect(await offer(stored, "")).toBeNull();
+    const failing = async () => new Response(null, { status: 500 });
+    expect(await offer(failing)).toBeNull();
     const broken = async () => {
       throw new Error("object unavailable");
     };
-    expect(await offer(broken)).toBe("");
-    expect(codeForm(false)).toContain('name="code"');
-    expect(codeForm(false)).not.toContain("<details>");
+    expect(await offer(broken)).toBeNull();
   });
 });
 
