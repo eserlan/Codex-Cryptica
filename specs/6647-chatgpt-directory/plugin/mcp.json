@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "codex-cryptica": {
+      "type": "streamable-http",
+      "url": "https://mcp.codexcryptica.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://mcp.codexcryptica.com/authorize",
+            "tokenUrl": "https://mcp.codexcryptica.com/token",
+            "registrationUrl": "https://mcp.codexcryptica.com/register",
+            "client": { "mode": "dcr" },
+            "baseScopes": ["vault:read", "vault:write"]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+# Submitting to ChatGPT's plugin directory (#6647)
+
+Everything the maintainer pastes or uploads in OpenAI's portal. The plan is in [mini-spec.md](./mini-spec.md). OpenAI's rules were read on 30 December 2026: [submission](https://developers.openai.com/plugins/deploy/submission), [review](https://developers.openai.com/plugins/deploy/app-review), [guidelines](https://developers.openai.com/plugins/plugin-guidelines).
+
+## Package
+
+[`plugin/`](./plugin) holds the manifest, with the listing texts and test cases, and the server settings. Build the ZIP from the repository root. The logo is a JPEG in spite of its name, so the package calls it `.jpg`.
+
+```bash
+out=$(mktemp -d) && mkdir "$out/assets"
+cp specs/6647-chatgpt-directory/plugin/*.json "$out"
+cp apps/web/static/logo.png "$out/assets/logo.jpg"
+(cd "$out" && python3 -m zipfile -c codex-cryptica-plugin.zip plugin.json mcp.json assets)
+echo "$out/codex-cryptica-plugin.zip"
+```
+
+Still to add before submitting:
+
+- `review.demo_recording_url`: the video, on R2.
+- `publication.countries`, if the listing should not be available everywhere.
+- `developerName` is replaced by the name OpenAI verified.
+
+## Question to OpenAI support
+
+Send this as soon as the portal shows a plugin ID.
+
+> **Subject:** Reviewing a plugin that has no user accounts (plugin ID: …)
+>
+> Hello,
+>
+> We are preparing to submit Codex Cryptica, a campaign manager for tabletop roleplaying games. Before we do, we would like to check how you review a plugin that has no user accounts.
+>
+> Codex Cryptica stores each user's data in their own browser. There is no username or password. Our MCP server uses OAuth with dynamic client registration. When a user connects, our sign-in page opens Codex Cryptica in the same browser, and the user chooses Allow there. The server then passes tool calls to that user's own copy of the app, and to nothing else.
+>
+> A reviewer can test all of this without credentials. If their browser has no data yet, the Allow window has a "Use a sample world" button, which creates sample data in a few seconds. The test cases use that sample.
+>
+> 1. Is this acceptable instead of a demo account with a login and password? If so, what should we enter in the reviewer credentials fields?
+> 2. Which OAuth callback addresses will the published plugin use, in ChatGPT and in Codex? Our server accepts only exact addresses, so we want to add the right ones before review.
+> 3. Do reviewers test in one browser, where the plugin and our web app can be open side by side?
+>
+> Thank you.
+
+## Reviewer sign-in instructions
+
+> No account or password is needed. Codex Cryptica stores data in the browser, so use ChatGPT on the web and Codex Cryptica in the same browser profile.
+>
+> 1. Choose Connect in ChatGPT. Our sign-in page opens.
+> 2. Choose "Open Codex Cryptica to allow this".
+> 3. Choose "Use a sample world". This creates a vault called Sample World with seven entries.
+> 4. Choose Allow. If the browser asks about notifications, allow them, so that ChatGPT can reach the app when its tab is in the background. Otherwise keep the tab open.
+> 5. Return to ChatGPT and start a new chat.
+>
+> Run the test cases in order. Cases 3 to 5 change the sample. To start again, delete the vault in Codex Cryptica and connect again. The image tools need the Codex Cryptica tab in front.
+
+## Tool hints
+
+OpenAI's pages disagree on whether a justification is still needed. Use these if the portal asks. `openWorldHint` is `false` for every tool: each one reaches only the vault that the user allowed, and none searches the web, publishes anything or contacts other people.
+
+| Tool                        | Read-only | Destructive | Why                                                                                                       |
+| --------------------------- | --------- | ----------- | --------------------------------------------------------------------------------------------------------- |
+| `search_entities`           | yes       | no          | Returns matching entries.                                                                                 |
+| `get_entity`                | yes       | no          | Returns one entry.                                                                                        |
+| `list_labels`               | yes       | no          | Returns the labels in use.                                                                                |
+| `list_entity_images`        | yes       | no          | Returns details of an entry's images.                                                                     |
+| `get_image_transfer_status` | yes       | no          | Returns the state of a transfer.                                                                          |
+| `get_entity_image_preview`  | yes       | no          | Returns a small copy of an image.                                                                         |
+| `export_entity_image`       | yes       | no          | Returns an image. A temporary copy may be held in memory for up to 120 seconds. The vault stays the same. |
+| `create_entity`             | no        | no          | Adds an entry. Changes no existing text.                                                                  |
+| `create_relationship`       | no        | no          | Adds a connection. Removes none.                                                                          |
+| `request_image_transfer`    | no        | no          | Opens a temporary transfer. Another tool attaches the image.                                              |
+| `update_entity`             | no        | yes         | Replaces one field of an entry.                                                                           |
+| `update_entity_labels`      | no        | yes         | Can remove labels.                                                                                        |
+| `move_entity`               | no        | yes         | Replaces the entry's parent.                                                                              |
+| `add_entity_image`          | no        | yes         | Can replace the entry's main image.                                                                       |
+| `update_entity_image`       | no        | yes         | Can replace an image or its details.                                                                      |
+| `detach_entity_image`       | no        | yes         | Removes an image from an entry.                                                                           |
+
+## Test cases
+
+The five positive and three negative cases are in [`plugin/plugin.json`](./plugin/plugin.json).
+
+On 30 December 2026 the tool calls behind the positive cases gave the expected results on the sample world, against a local relay and app. That does not show which tools ChatGPT chooses, or how it words the answer. **All eight still have to be run in ChatGPT, and in Codex, against production before submitting.**
+
+## Before submitting
+
+- [ ] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
+- [ ] `/support` and the new privacy policy and terms are on codexcryptica.com. They reach it with the next release.
+- [ ] The relay accepts the callback addresses of the listed plugin. Today it accepts one.
+- [ ] `MAX_NEW_PER_DAY` is high enough. At 200 new connections a day, a public listing could turn people away.
+- [ ] The portal has confirmed the domain.
+- [ ] All eight cases pass in ChatGPT and Codex.
+- [ ] The video shows the cases and the sign-in.
