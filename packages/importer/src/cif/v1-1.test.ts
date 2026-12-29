@@ -176,4 +176,16 @@ describe("CIF 1.1 validation warnings", () => {
       `${CifWarningCode.HiddenLabelWins}:odile-marsh`,
     ]);
   });
+
+  it.each([
+    [undefined, []],
+    ["visible", [`${CifWarningCode.HiddenLabelWins}:midnight-ambush`]],
+  ])(
+    "doesn't call a labelled-hidden child visible (%s)",
+    async (visibility, expected) => {
+      const manifest = example();
+      Object.assign(manifest.entities[4], { visibility, labels: ["hidden"] });
+      expect(await codes(manifest)).toEqual(expected);
+    },
+  );
 });

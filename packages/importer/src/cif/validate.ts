@@ -86,14 +86,13 @@ function visibilityWarnings(manifest: CifManifest): ImportWarning[] {
   );
   for (const { key, parent, visibility, labels } of manifest.entities) {
     if (visibility === "hidden") continue;
+    // The label hides the entry on its own, whatever its parent is.
+    if (labels?.some((label) => label.trim().toLowerCase() === "hidden")) {
+      if (visibility === "visible") warnings.push(hiddenLabelWinsWarning(key));
+      continue;
+    }
     if (parent && hiddenKeys.has(parent)) {
       warnings.push(visibleUnderHiddenWarning(key, parent));
-    }
-    if (
-      visibility === "visible" &&
-      labels?.some((label) => label.trim().toLowerCase() === "hidden")
-    ) {
-      warnings.push(hiddenLabelWinsWarning(key));
     }
   }
   return warnings;
