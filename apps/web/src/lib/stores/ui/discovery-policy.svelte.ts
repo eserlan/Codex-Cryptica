@@ -6,6 +6,8 @@ import type {
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_RELAY_URL,
+  CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
 import type { ActivityEvent } from "#lib/types/activity.js";
 import type { UIPersistence } from "./persistence";
@@ -89,9 +91,65 @@ const AI_DISABLED_SYNC_FAIL_MESSAGE =
 const AI_ENABLED_SYNC_FAIL_MESSAGE =
   "Could not update background storage for AI Disabled.";
 
+export interface RevokeShareFallbackDependencies {
+  storage?: Pick<Storage, "getItem"> | null;
+  fetch?: typeof fetch | null;
+}
+
+function defaultTabStorage(): Pick<Storage, "getItem"> | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort relay revocation when persisting `aiDisabled = true` to
+ * IndexedDB fails, so any active background relay session is severed.
+ */
+export async function revokeActiveChatBridgeShare(
+  deps: RevokeShareFallbackDependencies = {},
+): Promise<void> {
+  const storage =
+    deps.storage !== undefined ? deps.storage : defaultTabStorage();
+  const fetchImpl =
+    deps.fetch !== undefined
+      ? deps.fetch
+      : typeof fetch === "undefined"
+        ? null
+        : fetch;
+  if (!storage || !fetchImpl) return;
+
+  let key: string | undefined;
+  try {
+    const raw = storage.getItem(CHAT_BRIDGE_SHARE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { key?: unknown } | null;
+    if (typeof parsed?.key === "string" && parsed.key.length > 0) {
+      key = parsed.key;
+    }
+  } catch {
+    return;
+  }
+  if (!key) return;
+
+  try {
+    await fetchImpl(CHAT_BRIDGE_RELAY_URL + "/revoke", {
+      method: "POST",
+      body: new URLSearchParams({ key }),
+      credentials: "omit",
+      keepalive: true,
+    });
+  } catch {
+    // Best-effort fallback; never surface network errors.
+  }
+}
+
 export class DiscoveryPolicyStore {
   private persistence: UIPersistence;
   private syncAiDisabled: (enabled: boolean) => Promise<boolean | void>;
+  private revokeActiveShare: () => Promise<void> | void;
   private aiDisabledSyncSeq = 0;
 
   aiDisabled = $state(false);
@@ -104,11 +162,14 @@ export class DiscoveryPolicyStore {
   constructor(
     persistence?: UIPersistence,
     syncAiDisabled?: (enabled: boolean) => Promise<boolean | void>,
+    revokeActiveShare?: () => Promise<void> | void,
   ) {
     this.persistence = persistence ?? new DefaultPersistence();
     this.syncAiDisabled =
       syncAiDisabled ??
       (persistence ? async () => true : syncAiDisabledToIndexedDb);
+    this.revokeActiveShare =
+      revokeActiveShare ?? (() => revokeActiveChatBridgeShare());
     this.loadFromPersistence();
   }
 
@@ -126,6 +187,13 @@ export class DiscoveryPolicyStore {
         : enabled
           ? AI_DISABLED_SYNC_FAIL_MESSAGE
           : AI_ENABLED_SYNC_FAIL_MESSAGE;
+      if (!ok && enabled) {
+        try {
+          await this.revokeActiveShare();
+        } catch {
+          // Best-effort fallback; never fail toggleAiDisabled.
+        }
+      }
     }
     return ok;
   }

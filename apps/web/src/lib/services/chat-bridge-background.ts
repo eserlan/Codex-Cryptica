@@ -128,18 +128,26 @@ export class ChatBridgeBackground {
   /** Takes the slot, whoever holds it. Returns false when AI is disabled. */
   async save(share: Key, defaultVisibility: Visibility): Promise<boolean> {
     if (await this.isAiDisabled()) return false;
-    await this.deps.table.put(this.row(share, defaultVisibility));
+    await Promise.all([
+      this.deps.table.put(this.row(share, defaultVisibility)),
+      this.deps.table.put(this.aiEnabledRow()),
+    ]);
     return true;
   }
 
   /** Brings the stored copy up to date, unless another share has the slot. */
   async renew(share: Key, defaultVisibility: Visibility) {
     if (await this.isAiDisabled()) return;
+    let matched = false;
     // One operation, so that nothing can take the slot in between.
     await this.deps.table.update(CHAT_BRIDGE_BACKGROUND_KEY, (row) => {
       if (keyOf(row) !== share.key) return false;
+      matched = true;
       Object.assign(row, this.row(share, defaultVisibility));
     });
+    if (matched && !(await this.isAiDisabled())) {
+      await this.deps.table.put(this.aiEnabledRow());
+    }
   }
 
   async load(): Promise<StoredBackgroundShare | null> {
@@ -250,6 +258,14 @@ export class ChatBridgeBackground {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private aiEnabledRow(): AppSettingRecord {
+    return {
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: this.deps.now(),
+    };
   }
 
   private row(

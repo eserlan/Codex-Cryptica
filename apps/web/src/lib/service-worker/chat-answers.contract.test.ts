@@ -5,10 +5,17 @@ import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_RELAY_URL,
+  CHAT_BRIDGE_SHARE_KEY,
 } from "../config/chat-bridge";
 import { cacheService } from "../services/cache.svelte";
 import { ChatBridgeBackground } from "../services/chat-bridge-background";
-import { discoveryPolicyStore } from "../stores/ui/discovery-policy.svelte";
+import {
+  discoveryPolicyStore,
+  DiscoveryPolicyStore,
+  revokeActiveChatBridgeShare,
+} from "../stores/ui/discovery-policy.svelte";
+import { UIPersistence } from "../stores/ui/persistence";
 import type { LocalEntity } from "../stores/vault/types";
 import { entityDb } from "../utils/entity-db";
 import {
@@ -34,12 +41,22 @@ const entity = (id: string, extra: object) =>
     connections: [],
     ...extra,
   }) as unknown as LocalEntity;
-const allow = (value: object = share) =>
+const allowShareOnly = (value: object = share) =>
   entityDb.appSettings.put({
     key: CHAT_BRIDGE_BACKGROUND_KEY,
     value,
     updatedAt: 1,
   });
+const allowAi = (value: unknown = false) =>
+  entityDb.appSettings.put({
+    key: CHAT_BRIDGE_AI_DISABLED_KEY,
+    value,
+    updatedAt: 1,
+  });
+const allow = async (value: object = share) => {
+  await allowShareOnly(value);
+  await allowAi(false);
+};
 const allowed = () => entityDb.appSettings.get(CHAT_BRIDGE_BACKGROUND_KEY);
 
 const waiting = async (vaultId = "vault-a") =>
@@ -660,6 +677,7 @@ describe("ChatGPT answers from the service worker", () => {
   });
 
   it("asks the relay nothing while background answers are off", async () => {
+    await allowAi(false);
     const { fetch, showNotification, push } = setup([]);
     await push();
     expect(fetch).not.toHaveBeenCalled();
@@ -1016,11 +1034,11 @@ describe("ChatGPT answers from the service worker", () => {
       expect(afterToggle.showNotification.mock.calls[0][0]).toMatch(/paused/);
 
       // Even if a stale share row remained, the persisted AI Disabled flag blocks it.
-      await allow();
+      await allowShareOnly();
       expect(await background.findAbandoned()).toBeNull();
       expect(await allowed()).toBeUndefined();
 
-      await allow();
+      await allowShareOnly();
       const stale = setup(reads);
       await stale.push();
       expect(stale.fetch).not.toHaveBeenCalled();
@@ -1111,5 +1129,173 @@ describe("ChatGPT answers from the service worker", () => {
     const refreshedNote = JSON.parse(staleWrite.sent[1].text);
     expect(refreshedNote.parentId).toBe("winebridge");
     expect(refreshedNote.revision).not.toBe(firstNote.revision);
+  });
+
+  it("fails closed when CHAT_BRIDGE_AI_DISABLED_KEY is missing or non-boolean, and allows only explicit false (#6615)", async () => {
+    await allowShareOnly();
+    const reads = [{ name: "get_entity", value: "duke" }];
+
+    // Missing CHAT_BRIDGE_AI_DISABLED_KEY row must refuse to contact the relay.
+    const missing = setup(reads);
+    await missing.push();
+    expect(missing.fetch).not.toHaveBeenCalled();
+    expect(missing.sent).toEqual([]);
+    expect(missing.showNotification.mock.calls[0][0]).toMatch(/paused/);
+
+    // Non-boolean value must also fail closed.
+    await allowAi("false");
+    const nonBoolean = setup(reads);
+    await nonBoolean.push();
+    expect(nonBoolean.fetch).not.toHaveBeenCalled();
+    expect(nonBoolean.sent).toEqual([]);
+    expect(nonBoolean.showNotification.mock.calls[0][0]).toMatch(/paused/);
+
+    // Explicit false allows serving.
+    await allowAi(false);
+    const enabled = setup(reads);
+    await enabled.push();
+    expect(enabled.sent).toHaveLength(1);
+
+    // Deleting CHAT_BRIDGE_AI_DISABLED_KEY mid-flight after /take skips renewShare and blocks serving.
+    const originalExpiresAt = share.grant.expiresAt;
+    const midTake = setup(reads, 200, [], originalExpiresAt + 60_000);
+    const baseFetch = midTake.fetch.getMockImplementation()!;
+    await handleChatPush({
+      showNotification: midTake.showNotification,
+      fetch: async (url, init) => {
+        const response = await baseFetch(url, init);
+        if (url.endsWith("/take")) {
+          await entityDb.appSettings.delete(CHAT_BRIDGE_AI_DISABLED_KEY);
+        }
+        return response;
+      },
+    });
+    expect((await allowed())?.value.grant.expiresAt).toBe(originalExpiresAt);
+    expect(midTake.sent).toEqual([]);
+
+    // Deleting CHAT_BRIDGE_AI_DISABLED_KEY right before openVault fails closed inside openVault.
+    await allowAi(false);
+    const midOpen = setup(reads, 200, []);
+    const openFetch = midOpen.fetch.getMockImplementation()!;
+    midOpen.fetch.mockImplementation(async (url, init) => {
+      const response = await openFetch(url, init);
+      if (url.endsWith("/take")) {
+        const payload = await response.json();
+        return Response.json({ ...payload, writes: 1 });
+      }
+      return response;
+    });
+    midOpen.showNotification.mockImplementation(async (title: string) => {
+      if (title === "ChatGPT wants to change your vault") {
+        await entityDb.appSettings.delete(CHAT_BRIDGE_AI_DISABLED_KEY);
+      }
+    });
+    await midOpen.push();
+    expect(midOpen.sent).toEqual([]);
+
+    // Deleting CHAT_BRIDGE_AI_DISABLED_KEY right before addChange fails closed inside addChange.
+    await allowAi(false);
+    const beforeWrite = setup([{ name: "get_entity", value: "duke" }]);
+    await beforeWrite.push();
+    const { revision } = JSON.parse(beforeWrite.sent[0].text);
+    const midWrite = setup([], 200, [
+      {
+        name: "update_entity",
+        value: JSON.stringify({
+          id: "duke",
+          revision,
+          requestId: "write-missing-flag",
+          field: "content",
+          body: "Should not save.",
+        }),
+      },
+    ]);
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const digestSpy = vi
+      .spyOn(crypto.subtle, "digest")
+      .mockImplementationOnce(async (...args) => {
+        await entityDb.appSettings.delete(CHAT_BRIDGE_AI_DISABLED_KEY);
+        return digest(...args);
+      });
+    await midWrite.push();
+    expect(digestSpy).toHaveBeenCalled();
+    digestSpy.mockRestore();
+    expect(await waiting()).toBeUndefined();
+    expect(midWrite.sent).toEqual([]);
+  });
+
+  it("revokes the active share on the relay when enabling aiDisabled fails to persist to IndexedDB (#6615)", async () => {
+    const background = new ChatBridgeBackground({
+      fetch: async () => new Response("key"),
+      notifications: {
+        permission: "granted",
+        requestPermission: async () => "granted",
+      },
+      worker: async () =>
+        ({
+          pushManager: {
+            subscribe: async () => ({ endpoint: "https://push/1" }),
+            getSubscription: async () => null,
+          },
+        }) as never,
+    });
+    expect(await background.turnOn(share, "hidden", () => true)).toBeNull();
+    expect(
+      (await entityDb.appSettings.get(CHAT_BRIDGE_AI_DISABLED_KEY))?.value,
+    ).toBe(false);
+
+    // While enabled, the service worker serves requests normally.
+    const active = setup([{ name: "get_entity", value: "duke" }]);
+    await handleChatPush({
+      showNotification: active.showNotification,
+      fetch: (url, init) =>
+        active.fetch("https://relay" + new URL(url).pathname, init),
+    });
+    expect(active.sent).toHaveLength(1);
+
+    // Simulate an active share in sessionStorage and an IndexedDB write failure on toggleAiDisabled(true).
+    sessionStorage.setItem(
+      CHAT_BRIDGE_SHARE_KEY,
+      JSON.stringify({ key: share.key, grant: share.grant }),
+    );
+    const revokeFetch = vi.fn(async () => new Response(null, { status: 204 }));
+    const storageMap = new Map<string, string>();
+    const persistence = new UIPersistence({
+      storage: {
+        getItem: (k) => storageMap.get(k) ?? null,
+        setItem: (k, v) => void storageMap.set(k, v),
+        removeItem: (k) => void storageMap.delete(k),
+      },
+    });
+    try {
+      const store = new DiscoveryPolicyStore(
+        persistence,
+        async () => false,
+        () => revokeActiveChatBridgeShare({ fetch: revokeFetch }),
+      );
+      expect(await store.toggleAiDisabled(true)).toBe(false);
+      expect(revokeFetch).toHaveBeenCalledOnce();
+      const [revokeUrl, revokeInit] = revokeFetch.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(revokeUrl).toBe(`${CHAT_BRIDGE_RELAY_URL}/revoke`);
+      expect(revokeInit.method).toBe("POST");
+      expect((revokeInit.body as URLSearchParams).get("key")).toBe(share.key);
+
+      // Even if the stale background share stayed in IndexedDB when the write failed,
+      // the SW refuses whenever CHAT_BRIDGE_AI_DISABLED_KEY is missing or true.
+      await entityDb.appSettings.delete(CHAT_BRIDGE_AI_DISABLED_KEY);
+      const missingRow = setup([{ name: "get_entity", value: "duke" }]);
+      await missingRow.push();
+      expect(missingRow.fetch).not.toHaveBeenCalled();
+
+      await allowAi(true);
+      const disabledRow = setup([{ name: "get_entity", value: "duke" }]);
+      await disabledRow.push();
+      expect(disabledRow.fetch).not.toHaveBeenCalled();
+    } finally {
+      sessionStorage.removeItem(CHAT_BRIDGE_SHARE_KEY);
+    }
   });
 });

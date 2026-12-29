@@ -4,7 +4,12 @@ import { describe, it, expect, vi } from "vitest";
 (global as any).$state = (v: any) => v;
 
 import {
+  CHAT_BRIDGE_RELAY_URL,
+  CHAT_BRIDGE_SHARE_KEY,
+} from "#lib/config/chat-bridge.js";
+import {
   DiscoveryPolicyStore,
+  revokeActiveChatBridgeShare,
   syncAiDisabledToIndexedDb,
 } from "./discovery-policy.svelte";
 import { UIPersistence } from "./persistence";
@@ -267,5 +272,105 @@ describe("DiscoveryPolicyStore", () => {
     } finally {
       (globalThis as any).indexedDB = original;
     }
+  });
+
+  it("revokes the active share via POST /revoke when enabling aiDisabled fails to sync", async () => {
+    const storageMap = new Map<string, string>();
+    const persistence = new UIPersistence({
+      storage: {
+        getItem: (k) => storageMap.get(k) ?? null,
+        setItem: (k, v) => void storageMap.set(k, v),
+        removeItem: (k) => void storageMap.delete(k),
+      },
+    });
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    const tabStorage = {
+      getItem: vi.fn((key: string) =>
+        key === CHAT_BRIDGE_SHARE_KEY
+          ? JSON.stringify({ key: "share-key-123", grant: { vaultId: "v1" } })
+          : null,
+      ),
+    };
+    const sync = vi.fn<() => Promise<boolean>>();
+    const store = new DiscoveryPolicyStore(persistence, sync, () =>
+      revokeActiveChatBridgeShare({ storage: tabStorage, fetch: fetchMock }),
+    );
+
+    // Succeeding sync(true) must NOT revoke.
+    sync.mockResolvedValueOnce(true);
+    expect(await store.toggleAiDisabled(true)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Failing sync(false) must NOT revoke.
+    sync.mockResolvedValueOnce(false);
+    expect(await store.toggleAiDisabled(false)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Failing sync(true) triggers POST /revoke with the active share key.
+    sync.mockResolvedValueOnce(false);
+    expect(await store.toggleAiDisabled(true)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe(`${CHAT_BRIDGE_RELAY_URL}/revoke`);
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("omit");
+    expect(init.keepalive).toBe(true);
+    expect((init.body as URLSearchParams).get("key")).toBe("share-key-123");
+
+    // Throwing sync(true) also triggers revoke.
+    sync.mockRejectedValueOnce(new Error("idb exploded"));
+    expect(await store.toggleAiDisabled(true)).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("handles missing sessionStorage, invalid JSON, missing key, and network errors safely in revokeActiveChatBridgeShare", async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError("network down");
+    });
+
+    // Missing storage -> no-op
+    await expect(
+      revokeActiveChatBridgeShare({ storage: null, fetch: fetchMock }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Missing share entry -> no-op
+    await expect(
+      revokeActiveChatBridgeShare({
+        storage: { getItem: () => null },
+        fetch: fetchMock,
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Invalid JSON -> no-op
+    await expect(
+      revokeActiveChatBridgeShare({
+        storage: { getItem: () => "{broken-json" },
+        fetch: fetchMock,
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Missing or empty key -> no-op
+    await expect(
+      revokeActiveChatBridgeShare({
+        storage: { getItem: () => JSON.stringify({ key: "" }) },
+        fetch: fetchMock,
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Network error -> swallowed safely
+    await expect(
+      revokeActiveChatBridgeShare({
+        storage: { getItem: () => JSON.stringify({ key: "k-net-fail" }) },
+        fetch: fetchMock,
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

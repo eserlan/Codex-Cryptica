@@ -137,7 +137,9 @@ describe("ChatBridgeBackground", () => {
         "unavailable",
       );
     for (const { rows } of [blocked, missing, refused, ended])
-      expect(rows.size).toBe(0);
+      expect(rows.get(ROW)).toBeUndefined();
+    for (const { rows } of [blocked, missing, ended]) expect(rows.size).toBe(0);
+    expect(refused.rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)?.value).toBe(false);
   });
 
   it("is not supported in a browser that cannot be woken", async () => {
@@ -178,7 +180,7 @@ describe("ChatBridgeBackground", () => {
       "visible",
     );
     expect(await background.findAbandoned()).toBeNull();
-    expect(rows.size).toBe(0);
+    expect(rows.get(ROW)).toBeUndefined();
   });
 
   const next = { key: "k2", grant: { vaultId: "b", expiresAt: 2000 } };
@@ -346,5 +348,43 @@ describe("ChatBridgeBackground", () => {
     expect(posts).toEqual([]);
     expect(await background.findAbandoned()).toBeNull();
     expect(await background.load()).toBeNull();
+  });
+
+  it("writes explicit CHAT_BRIDGE_AI_DISABLED_KEY: false on save, turnOn, and matching renew", async () => {
+    const { background, rows } = setup();
+
+    // Direct save writes CHAT_BRIDGE_AI_DISABLED_KEY: false alongside the share.
+    expect(await background.save(share, "visible")).toBe(true);
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toEqual({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 500,
+    });
+
+    // Clear AI disabled row to simulate a pre-upgrade stored share without the flag.
+    rows.delete(CHAT_BRIDGE_AI_DISABLED_KEY);
+    // Mismatched share key must NOT heal the flag.
+    await background.renew(next, "hidden");
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toBeUndefined();
+
+    // Matching share key heals CHAT_BRIDGE_AI_DISABLED_KEY: false.
+    await background.renew(
+      { ...share, grant: { ...share.grant, expiresAt: 2000 } },
+      "hidden",
+    );
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toEqual({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 500,
+    });
+
+    // turnOn also ensures CHAT_BRIDGE_AI_DISABLED_KEY: false is stored.
+    rows.clear();
+    expect(await background.turnOn(share, "visible", () => true)).toBeNull();
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toEqual({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 500,
+    });
   });
 });

@@ -56,6 +56,8 @@ async function withEntryDb<T>(
   db.addEventListener("versionchange", () => db.close());
   try {
     return await use(db);
+  } catch {
+    return null;
   } finally {
     db.close();
   }
@@ -75,7 +77,7 @@ const loadState = () =>
     ]);
     return {
       share: (shareRow?.value as StoredBackgroundShare | undefined) ?? null,
-      aiDisabled: disabledRow?.value === true,
+      aiDisabled: disabledRow?.value !== false,
     };
   });
 
@@ -87,9 +89,9 @@ const loadShare = async (): Promise<StoredBackgroundShare | null> => {
 const isAiDisabled = async (): Promise<boolean> =>
   (await withEntryDb<boolean>(
     async (db) =>
-      (await db.get("appSettings", CHAT_BRIDGE_AI_DISABLED_KEY))?.value ===
-      true,
-  )) === true;
+      (await db.get("appSettings", CHAT_BRIDGE_AI_DISABLED_KEY))?.value !==
+      false,
+  )) !== false;
 
 async function forgetShare(key: string): Promise<void> {
   await withEntryDb(async (db) => {
@@ -108,7 +110,7 @@ async function renewShare(key: string, expiresAt: number): Promise<void> {
       store.get(CHAT_BRIDGE_BACKGROUND_KEY),
       store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
     ]);
-    if (disabled?.value !== true && saved?.value?.key === key) {
+    if (disabled?.value === false && saved?.value?.key === key) {
       const grant = { ...saved.value.grant, expiresAt };
       await store.put({ ...saved, value: { ...saved.value, grant } });
     }
@@ -139,7 +141,7 @@ async function openVault({
       settings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
       settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
     ]);
-    const aiDisabled = disabled?.value === true;
+    const aiDisabled = disabled?.value !== false;
     return {
       entries: aiDisabled ? [] : entries,
       texts: aiDisabled ? [] : texts,
@@ -150,7 +152,7 @@ async function openVault({
   });
   // Hiding too much is the safe mistake, so that is what a gap leads to.
   const visibility = stored?.share?.defaultVisibility ?? "hidden";
-  const aiDisabled = stored?.aiDisabled === true;
+  const aiDisabled = stored?.aiDisabled !== false;
   return {
     entries: aiDisabled ? [] : (stored?.entries ?? []),
     texts: aiDisabled
@@ -180,7 +182,7 @@ async function addChange(
       store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
     ]);
     const waiting = changesIn(saved);
-    if (disabled?.value === true || share?.value?.key !== key) return "ended";
+    if (disabled?.value !== false || share?.value?.key !== key) return "ended";
     // Another vault was opened while this change was being checked.
     if (share.value.paused) return "ended";
     if (!sameChanges(waiting, seen)) return "changed";
