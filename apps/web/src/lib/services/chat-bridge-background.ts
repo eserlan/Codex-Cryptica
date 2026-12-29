@@ -17,7 +17,16 @@ type Visibility = StoredBackgroundShare["defaultVisibility"];
 type Key = Pick<SavedShare, "key" | "grant"> & { paused?: boolean };
 
 export interface ChatBridgeBackgroundDependencies {
-  table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete" | "update">;
+  table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete"> & {
+    update?: typeof entityDb.appSettings.update;
+    db?: {
+      transaction: <T>(
+        mode: "rw",
+        table: any,
+        scope: () => Promise<T>,
+      ) => Promise<T>;
+    };
+  };
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   /** The browser's own permission, or null where it cannot be woken. */
   notifications: Pick<
@@ -57,9 +66,20 @@ const keyOf = (row: AppSettingRecord | undefined): string | undefined =>
  */
 export class ChatBridgeBackground {
   private readonly deps: ChatBridgeBackgroundDependencies;
+  private txTail: Promise<unknown> = Promise.resolve();
 
   constructor(deps: Partial<ChatBridgeBackgroundDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+  }
+
+  private inTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    const { table } = this.deps;
+    if (table.db) {
+      return table.db.transaction("rw", table, fn);
+    }
+    const run = this.txTail.then(fn, fn);
+    this.txTail = run.catch(() => undefined);
+    return run;
   }
 
   get isSupported(): boolean {
@@ -90,9 +110,9 @@ export class ChatBridgeBackground {
       const address = await this.subscribe();
       // Stored first, so that a wake-up never finds the worker without it.
       if (!isCurrent() || (await this.isAiDisabled())) return "unavailable";
-      const held = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
-      if (!(await this.save(share, visibility))) return "unavailable";
-      previous = held;
+      const saved = await this.saveWithPrevious(share, visibility);
+      if (!saved.allowed) return "unavailable";
+      previous = saved.previous;
       const response = await this.post(share.key, address);
       if (response.ok && isCurrent() && !(await this.isAiDisabled())) {
         // Only now, so that a failed attempt costs the old one nothing.
@@ -127,18 +147,36 @@ export class ChatBridgeBackground {
 
   /** Takes the slot, whoever holds it. Returns false when AI is disabled. */
   async save(share: Key, defaultVisibility: Visibility): Promise<boolean> {
-    if (await this.isAiDisabled()) return false;
-    await this.deps.table.put(this.row(share, defaultVisibility));
-    return true;
+    return (await this.saveWithPrevious(share, defaultVisibility)).allowed;
+  }
+
+  private saveWithPrevious(
+    share: Key,
+    defaultVisibility: Visibility,
+  ): Promise<{ allowed: boolean; previous: AppSettingRecord | undefined }> {
+    return this.inTransaction(async () => {
+      if (await this.isAiDisabled()) {
+        return { allowed: false, previous: undefined };
+      }
+      const previous = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
+      await Promise.all([
+        this.deps.table.put(this.row(share, defaultVisibility)),
+        this.deps.table.put(this.aiEnabledRow()),
+      ]);
+      return { allowed: true, previous };
+    });
   }
 
   /** Brings the stored copy up to date, unless another share has the slot. */
   async renew(share: Key, defaultVisibility: Visibility) {
-    if (await this.isAiDisabled()) return;
-    // One operation, so that nothing can take the slot in between.
-    await this.deps.table.update(CHAT_BRIDGE_BACKGROUND_KEY, (row) => {
-      if (keyOf(row) !== share.key) return false;
-      Object.assign(row, this.row(share, defaultVisibility));
+    await this.inTransaction(async () => {
+      if (await this.isAiDisabled()) return;
+      const existing = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
+      if (keyOf(existing) !== share.key) return;
+      await Promise.all([
+        this.deps.table.put(this.row(share, defaultVisibility)),
+        this.deps.table.put(this.aiEnabledRow()),
+      ]);
     });
   }
 
@@ -149,8 +187,10 @@ export class ChatBridgeBackground {
 
   /** Forgets this share, unless a newer one has taken its place. */
   async forget(key: string): Promise<void> {
-    if ((await this.load())?.key === key)
-      await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+    await this.inTransaction(async () => {
+      if ((await this.load())?.key === key)
+        await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+    });
   }
 
   /** Ends a share of this vault, also when another tab or no tab holds it. */
@@ -168,11 +208,16 @@ export class ChatBridgeBackground {
 
   /** Takes back a share that could not be set up. */
   private async undo(key: string, previous: AppSettingRecord | undefined) {
-    if (await this.isAiDisabled()) return this.forget(key);
-    if (!previous || keyOf(previous) === key) return this.forget(key);
-    // The slot is empty when the new share was disconnected meanwhile.
-    const held = (await this.load())?.key;
-    if (!held || held === key) await this.deps.table.put(previous);
+    await this.inTransaction(async () => {
+      const held = (await this.load())?.key;
+      if ((await this.isAiDisabled()) || !previous || keyOf(previous) === key) {
+        if (held === key)
+          await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+        return;
+      }
+      // The slot is empty when the new share was disconnected meanwhile.
+      if (!held || held === key) await this.deps.table.put(previous);
+    });
   }
 
   /** The share left by a closed page, unless an awake tab still holds it. */
@@ -250,6 +295,14 @@ export class ChatBridgeBackground {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  private aiEnabledRow(): AppSettingRecord {
+    return {
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: this.deps.now(),
+    };
   }
 
   private row(

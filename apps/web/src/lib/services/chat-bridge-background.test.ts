@@ -28,6 +28,12 @@ function setup({
     })),
     getSubscription: vi.fn(async () => old as typeof old | null),
   };
+  let txTail: Promise<unknown> = Promise.resolve();
+  const runTx = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = txTail.then(fn, fn);
+    txTail = run.catch(() => undefined);
+    return run;
+  };
   const deps = {
     table: {
       get: async (key: string) => rows.get(key),
@@ -37,6 +43,10 @@ function setup({
         const row = structuredClone(rows.get(key));
         if (row && change(row) !== false) rows.set(key, row);
         return row ? 1 : 0;
+      },
+      db: {
+        transaction: (_mode: string, _table: unknown, fn: () => Promise<any>) =>
+          runTx(fn),
       },
     } as never,
     fetch: async (url: string, init?: RequestInit) => {
@@ -137,7 +147,9 @@ describe("ChatBridgeBackground", () => {
         "unavailable",
       );
     for (const { rows } of [blocked, missing, refused, ended])
-      expect(rows.size).toBe(0);
+      expect(rows.get(ROW)).toBeUndefined();
+    for (const { rows } of [blocked, missing, ended]) expect(rows.size).toBe(0);
+    expect(refused.rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)?.value).toBe(false);
   });
 
   it("is not supported in a browser that cannot be woken", async () => {
@@ -178,7 +190,7 @@ describe("ChatBridgeBackground", () => {
       "visible",
     );
     expect(await background.findAbandoned()).toBeNull();
-    expect(rows.size).toBe(0);
+    expect(rows.get(ROW)).toBeUndefined();
   });
 
   const next = { key: "k2", grant: { vaultId: "b", expiresAt: 2000 } };
@@ -346,5 +358,93 @@ describe("ChatBridgeBackground", () => {
     expect(posts).toEqual([]);
     expect(await background.findAbandoned()).toBeNull();
     expect(await background.load()).toBeNull();
+  });
+
+  it("writes explicit CHAT_BRIDGE_AI_DISABLED_KEY: false on save, turnOn, and matching renew", async () => {
+    const { background, rows } = setup();
+
+    // Direct save writes CHAT_BRIDGE_AI_DISABLED_KEY: false alongside the share.
+    expect(await background.save(share, "visible")).toBe(true);
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toEqual({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 500,
+    });
+
+    // Clear AI disabled row to simulate a pre-upgrade stored share without the flag.
+    rows.delete(CHAT_BRIDGE_AI_DISABLED_KEY);
+    // Mismatched share key must NOT heal the flag.
+    await background.renew(next, "hidden");
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toBeUndefined();
+
+    // Matching share key heals CHAT_BRIDGE_AI_DISABLED_KEY: false.
+    await background.renew(
+      { ...share, grant: { ...share.grant, expiresAt: 2000 } },
+      "hidden",
+    );
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toEqual({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 500,
+    });
+
+    // turnOn also ensures CHAT_BRIDGE_AI_DISABLED_KEY: false is stored.
+    rows.clear();
+    expect(await background.turnOn(share, "visible", () => true)).toBeNull();
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)).toEqual({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 500,
+    });
+  });
+
+  it("never clears aiDisabled or restores a share when aiDisabled is enabled concurrently with save, renew, or turnOn", async () => {
+    const { background, deps, rows, relay } = setup();
+    const disableInTx = () =>
+      (deps.table as any).db.transaction("rw", deps.table, async () => {
+        rows.set(CHAT_BRIDGE_AI_DISABLED_KEY, {
+          key: CHAT_BRIDGE_AI_DISABLED_KEY,
+          value: true,
+          updatedAt: 600,
+        });
+        rows.delete(ROW);
+      });
+
+    // 1. Disabling inside the transaction queue before save runs aborts save cleanly.
+    await background.save(share, "visible");
+    const [disabledFirst, savedSecond] = await Promise.all([
+      disableInTx(),
+      background.save(next, "hidden"),
+    ]);
+    expect(disabledFirst).toBeUndefined();
+    expect(savedSecond).toBe(false);
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)?.value).toBe(true);
+    expect(rows.get(ROW)).toBeUndefined();
+
+    // 2. Disabling while renew is queued must not re-enable AI or revive the share.
+    rows.clear();
+    await background.save(share, "visible");
+    await Promise.all([
+      disableInTx(),
+      background.renew(
+        { ...share, grant: { ...share.grant, expiresAt: 4000 } },
+        "hidden",
+      ),
+    ]);
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)?.value).toBe(true);
+    expect(rows.get(ROW)).toBeUndefined();
+
+    // 3. Disabling during turnOn's /subscribe request keeps aiDisabled true and does not restore previous.
+    rows.clear();
+    await background.save(share, "visible");
+    relay.subscribe = async () => {
+      await disableInTx();
+      return new Response(null, { status: 204 });
+    };
+    expect(await background.turnOn(next, "visible", () => true)).toBe(
+      "unavailable",
+    );
+    expect(rows.get(CHAT_BRIDGE_AI_DISABLED_KEY)?.value).toBe(true);
+    expect(rows.get(ROW)).toBeUndefined();
   });
 });
