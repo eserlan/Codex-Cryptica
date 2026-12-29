@@ -55,7 +55,7 @@ describe("snapshot upload", () => {
 
   it("does not serialize or commit after an asset failure", async () => {
     const { runtime, calls } = makeRuntime([
-      { ok: false, status: 503, body: null },
+      { ok: false, status: 500, body: null },
     ]);
     const onTiming = vi.fn();
     expect(
@@ -66,7 +66,7 @@ describe("snapshot upload", () => {
         undefined,
         { onTiming },
       ),
-    ).toEqual({ ok: false, error: "Request failed (503)", status: 503 });
+    ).toEqual({ ok: false, error: "Request failed (500)", status: 500 });
     expect(calls).toHaveLength(1);
     expect(onTiming).not.toHaveBeenCalled();
   });

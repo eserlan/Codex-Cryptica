@@ -53,7 +53,7 @@ The Cloud Backup panel reports states such as:
 - **Changes pending…**
 - **Saving…**
 - **Offline — changes will sync later**
-- **Sync failed — retrying…**
+- **Sync failed — retrying…**, with the reason shown in the panel
 - **Sync paused — another device updated this backup**
 
 You can also use **Save to cloud** to push changes manually when you want an immediate backup.

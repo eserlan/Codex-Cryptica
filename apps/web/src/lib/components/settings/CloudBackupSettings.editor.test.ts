@@ -60,6 +60,7 @@ import CloudBackupSettings from "./CloudBackupSettings.svelte";
 
 beforeEach(() => {
   Object.assign(store, {
+    status: "idle",
     role: "owner",
     linkGone: false,
     syncStopped: false,
@@ -83,6 +84,30 @@ describe("CloudBackupSettings for a member of a shared vault", () => {
     }
     expect(screen.getAllByText("Share with group").length).toBeGreaterThan(0);
     expect(screen.queryByText(/You joined this shared vault/)).toBeNull();
+  });
+
+  it("says why an automatic save failed while it retries", () => {
+    store.autoState = "retrying";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This vault is too large to back up.",
+    );
+  });
+
+  it("shows no failure reason once a save is under way", () => {
+    store.autoState = "saving";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("hides the failure reason while Save to cloud runs during a retry", () => {
+    store.status = "syncing";
+    store.autoState = "retrying";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("hides the owner controls for an editor and says who they are", () => {
