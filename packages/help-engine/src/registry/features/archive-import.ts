@@ -4,7 +4,7 @@ export const archiveImport: FeatureEntry = {
   id: "archive-import",
   title: "Import Notes and Files",
   summary:
-    "Bring existing notes or Codex files into your vault from the Import page. Notes (.txt, .docx, .json) are analysed by the Oracle; Codex files are added as they are. Existing entities are never overwritten.",
+    "Bring notes or files into your vault from the Import page. The Oracle analyses notes (.txt, .docx, .json). Codex files and CIF world files (.cif.json), including AI-written ones, need no AI key. Existing entries stay as they are unless you choose Update in the review.",
   channel: "production",
   routes: ["/(app)/import"],
   areas: ["import"],
@@ -18,6 +18,17 @@ export const archiveImport: FeatureEntry = {
         "Open the Import page.",
         "Drag files or a folder onto Import Files, or use Choose Files.",
         "Review what was found, then confirm. Nothing is written before you confirm.",
+      ],
+      actionIds: ["import.open", "import.open-help"],
+    },
+    {
+      id: "import-ai-world-file",
+      title: "Import a world file written by an AI assistant",
+      steps: [
+        "Copy the prompt from the CIF world file guide at /cif-import and give it to the assistant with your notes.",
+        "Save its answer as world.cif.json.",
+        "On the Import page, choose it with Browse Files. The Import Files area only takes Markdown.",
+        "Review the entries, links and warnings, then confirm.",
       ],
       actionIds: ["import.open", "import.open-help"],
     },

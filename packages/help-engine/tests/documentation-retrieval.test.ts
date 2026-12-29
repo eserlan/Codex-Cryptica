@@ -16,6 +16,10 @@ describe("help documentation workflow retrieval", () => {
     ["How do I import an adventure?", "adventure-mode"],
     ["Can I import a PDF adventure?", "adventure-mode"],
     ["Does importing an adventure use AI?", "adventure-mode"],
+    ["Can ChatGPT turn my notes into a file I can import?", "importing"],
+    ["How do I import a world.cif.json file?", "importing"],
+    ["How do I import a CIF file written by AI?", "importing"],
+    ["How do I connect ChatGPT to my vault?", "connect-chatgpt"],
     ["Can I have a map inside another map?", "map-mode"],
     ["How do I revise an entity in Zen Mode?", "creating-and-editing-entities"],
     [
