@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatBridgeConnection, type BridgeSocket } from "chat-bridge-engine";
 import { buildEntityTree } from "../components/explorer/entityTree";
 import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
 } from "../config/chat-bridge";
@@ -200,6 +201,12 @@ async function seedIndexedDbVault() {
     const relPath = (entry._path ?? [`${entry.id}.md`]).join("/");
     await cacheService.set(`${VAULT_ID}:${relPath}`, 1, entry);
   }
+  // Saved with the share: without it, the service worker assumes AI is off.
+  await entityDb.appSettings.put({
+    key: CHAT_BRIDGE_AI_DISABLED_KEY,
+    value: false,
+    updatedAt: 1,
+  });
   await entityDb.appSettings.put({
     key: CHAT_BRIDGE_BACKGROUND_KEY,
     value: {

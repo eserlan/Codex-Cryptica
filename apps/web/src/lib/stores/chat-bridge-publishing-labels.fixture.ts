@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 import { vi } from "vitest";
 import { ChatBridgeConnection, type BridgeSocket } from "chat-bridge-engine";
 import type { Connection, Entity } from "schema";
-import { CHAT_BRIDGE_BACKGROUND_KEY } from "../config/chat-bridge";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+} from "../config/chat-bridge";
 import { cacheService } from "../services/cache.svelte";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { entityDb } from "../utils/entity-db";
@@ -150,6 +153,12 @@ export async function seedBackgroundVault() {
       entry,
     );
   }
+  // Saved with the share: without it, the service worker assumes AI is off.
+  await entityDb.appSettings.put({
+    key: CHAT_BRIDGE_AI_DISABLED_KEY,
+    value: false,
+    updatedAt: 1,
+  });
   await entityDb.appSettings.put({
     key: CHAT_BRIDGE_BACKGROUND_KEY,
     value: {

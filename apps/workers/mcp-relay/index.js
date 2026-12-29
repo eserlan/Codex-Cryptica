@@ -1,4 +1,5 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
+import { isForeignClient } from "./client.js";
 import {
   approveRequest,
   declineRequest,
@@ -121,8 +122,12 @@ async function fields(r) {
   );
 }
 const field = async (r, name) => (await fields(r))?.[name] ?? null;
+/** Only the staging trial has a password, even if one was set by mistake. */
+const isTrial = (env) => env.TRIAL === "true";
+const hasPassword = (env) => isTrial(env) && Boolean(env.PILOT_SECRET);
+
 function isPassword(value, env) {
-  if (!value || !env.PILOT_SECRET) return false;
+  if (!value || !hasPassword(env)) return false;
   const bytes = new TextEncoder();
   const secret = bytes.encode(env.PILOT_SECRET);
   const provided = bytes.encode(value);
@@ -246,7 +251,7 @@ const answerRequest = (answer) => async (r, env) => {
   );
 };
 async function openFixture(r, env) {
-  if (!env.PILOT_SECRET) return new Response(null, { status: 404 });
+  if (!hasPassword(env)) return new Response(null, { status: 404 });
   if (r.method === "GET")
     return form(
       env,
@@ -404,9 +409,49 @@ const defaultHandler = {
   },
 };
 
+const providers = new WeakMap();
+/** Kept between requests, because it remembers ChatGPT's signing keys. */
+function providerFor(env) {
+  const known = providers.get(env);
+  if (known) return known;
+  const provider = new OAuthProvider({
+    // ChatGPT names itself with a document. See isForeignClient.
+    clientIdMetadataDocumentEnabled: true,
+    apiRoute: "/mcp",
+    apiHandler,
+    defaultHandler,
+    authorizeEndpoint: "/authorize",
+    tokenEndpoint: "/token",
+    // Strangers could fill the client store, so only the trial registers.
+    ...(isTrial(env) && { clientRegistrationEndpoint: "/register" }),
+    clientRegistrationCallback: ({ clientMetadata: m }) =>
+      Array.isArray(m.redirect_uris) &&
+      m.redirect_uris.length === 1 &&
+      m.redirect_uris[0] === env.CALLBACK
+        ? undefined
+        : { description: "Unexpected pilot callback" },
+    accessTokenTTL: ACCESS_TOKEN_S,
+    refreshTokenTTL: GRANT_S,
+    // Each refresh starts the full time again.
+    refreshTokenIdleTTL: GRANT_S,
+    // The provider renews this too, once half of it has passed.
+    clientRegistrationTTL: 2 * GRANT_S,
+    scopesSupported: pairingScopes,
+    requiredScopes: pairingScopes,
+    resourceMetadata: {
+      resource: env.ORIGIN + "/mcp",
+      authorization_servers: [env.ORIGIN],
+    },
+  });
+  providers.set(env, provider);
+  return provider;
+}
+
 /** Turnstile, a long password, or both. A short password is a mistake. */
-const hasWayIn = ({ PILOT_SECRET: password, TURNSTILE_SECRET_KEY: key }) =>
-  password ? password.length >= 32 : Boolean(key);
+const hasWayIn = (env) =>
+  hasPassword(env)
+    ? env.PILOT_SECRET.length >= 32
+    : Boolean(env.TURNSTILE_SECRET_KEY);
 
 export default {
   async fetch(r, env, ctx) {
@@ -437,32 +482,7 @@ export default {
           headers: { "Retry-After": "60" },
         }),
       );
-    return new OAuthProvider({
-      clientIdMetadataDocumentEnabled: false,
-      apiRoute: "/mcp",
-      apiHandler,
-      defaultHandler,
-      authorizeEndpoint: "/authorize",
-      tokenEndpoint: "/token",
-      clientRegistrationEndpoint: "/register",
-      clientRegistrationCallback: ({ clientMetadata: m }) =>
-        Array.isArray(m.redirect_uris) &&
-        m.redirect_uris.length === 1 &&
-        m.redirect_uris[0] === env.CALLBACK
-          ? undefined
-          : { description: "Unexpected pilot callback" },
-      accessTokenTTL: ACCESS_TOKEN_S,
-      refreshTokenTTL: GRANT_S,
-      // Each refresh starts the full time again.
-      refreshTokenIdleTTL: GRANT_S,
-      // The provider renews this too, once half of it has passed.
-      clientRegistrationTTL: 2 * GRANT_S,
-      scopesSupported: pairingScopes,
-      requiredScopes: pairingScopes,
-      resourceMetadata: {
-        resource: origin + "/mcp",
-        authorization_servers: [origin],
-      },
-    }).fetch(r, env, ctx);
+    if (await isForeignClient(r)) return deny();
+    return providerFor(env).fetch(r, env, ctx);
   },
 };

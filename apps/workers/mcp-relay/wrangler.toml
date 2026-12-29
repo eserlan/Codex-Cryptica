@@ -1,6 +1,8 @@
 name = "cc-mcp-local"
 main = "index.js"
 compatibility_date = "2026-03-01"
+# The OAuth library needs this to read ChatGPT's client document.
+compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = false
 preview_urls = false
 
@@ -17,6 +19,8 @@ preview_urls = false
 ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 APP_ORIGIN = "https://staging.codexcryptica.com"
+# Allows PILOT_SECRET, /fixture and /register. Never set this in production.
+TRIAL = "true"
 # New connections a day, for everybody together. Existing ones are not affected.
 MAX_NEW_PER_DAY = "200"
 # "false" stops all new connections.
@@ -64,5 +68,59 @@ name = "SESSIONS"
 class_name = "Relay"
 
 [[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]
+
+# Separate storage, secrets and limits, so nothing from staging works here. Needs
+# the managed secrets TURNSTILE_SECRET_KEY and a PUSH_KEY of its own.
+[env.production]
+name = "cc-mcp-production"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "mcp.codexcryptica.com", custom_domain = true }]
+
+[env.production.vars]
+ORIGIN = "https://mcp.codexcryptica.com"
+CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+APP_ORIGIN = "https://codexcryptica.com"
+MAX_NEW_PER_DAY = "200"
+ACCEPT_NEW = "true"
+OPENAI_EXTRA_FILE_HOSTS = "oaisdmntprdenmarkeast.blob.core.windows.net"
+
+[env.production.observability]
+enabled = false
+
+[[env.production.kv_namespaces]]
+binding = "OAUTH_KV"
+
+[[env.production.ratelimits]]
+name = "LIMITER"
+namespace_id = "66463"
+
+  [env.production.ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[env.production.ratelimits]]
+name = "PAGE_LIMITER"
+namespace_id = "66464"
+
+  [env.production.ratelimits.simple]
+  limit = 20
+  period = 60
+
+[[env.production.ratelimits]]
+name = "CONNECTION_LIMITER"
+namespace_id = "66465"
+
+  [env.production.ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[env.production.durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "Relay"
+
+[[env.production.migrations]]
 tag = "v1"
 new_sqlite_classes = ["Relay"]

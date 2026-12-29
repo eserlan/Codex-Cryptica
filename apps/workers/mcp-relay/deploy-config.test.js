@@ -3,9 +3,38 @@ import { describe, expect, it } from "vitest";
 import { unstable_readConfig } from "wrangler";
 import { validateFileDownloadUrl } from "./image-fetch.js";
 
-const staging = unstable_readConfig({
-  config: fileURLToPath(new URL("wrangler.toml", import.meta.url)),
-  env: "staging",
+const read = (env) =>
+  unstable_readConfig({
+    config: fileURLToPath(new URL("wrangler.toml", import.meta.url)),
+    env,
+  });
+const staging = read("staging");
+const production = read("production");
+
+describe("production deploy configuration (#6646)", () => {
+  it("lives at its own address, for the real app, without trial features", () => {
+    expect(production.routes).toEqual([
+      { pattern: "mcp.codexcryptica.com", custom_domain: true },
+    ]);
+    expect(production.workers_dev).toBe(false);
+    expect(production.vars).toMatchObject({
+      ORIGIN: "https://mcp.codexcryptica.com",
+      APP_ORIGIN: "https://codexcryptica.com",
+      CALLBACK: staging.vars.CALLBACK,
+    });
+    for (const name of ["TRIAL", "PILOT_SECRET", "PUSH_KEY"])
+      expect(production.vars).not.toHaveProperty(name);
+    expect(production.vars).not.toHaveProperty("TURNSTILE_SECRET_KEY");
+  });
+
+  it("shares no name or counter with staging, but the same limits", () => {
+    expect(production.name).not.toBe(staging.name);
+    const ids = ({ ratelimits }) => ratelimits.map((item) => item.namespace_id);
+    expect(new Set([...ids(production), ...ids(staging)]).size).toBe(6);
+    const limits = ({ ratelimits }) =>
+      ratelimits.map(({ name, simple }) => ({ name, simple }));
+    expect(limits(production)).toEqual(limits(staging));
+  });
 });
 
 describe("staging deploy configuration (#6622)", () => {

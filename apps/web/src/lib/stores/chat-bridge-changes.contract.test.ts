@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
 } from "../config/chat-bridge";
@@ -141,6 +142,12 @@ describe("changes from ChatGPT that waited for the page", () => {
       {},
     );
     await cacheService.set("a:king.md", 1, king);
+    // Saved with the share: without it, the service worker assumes AI is off.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 1,
+    });
     await entityDb.appSettings.put({
       key: CHAT_BRIDGE_BACKGROUND_KEY,
       value: {
