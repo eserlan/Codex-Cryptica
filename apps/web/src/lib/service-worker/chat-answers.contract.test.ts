@@ -125,6 +125,24 @@ describe("ChatGPT answers from the service worker", () => {
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });
 
+  it("asks the user to open the app for a picture, and sends none", async () => {
+    await allow();
+    const s = setup([], 200, []);
+    const send = s.fetch.getMockImplementation()!;
+    let asked = 0;
+    s.fetch.mockImplementation(async (url, init) => {
+      const response = await send(url, init);
+      if (!url.endsWith("/take") || asked++ > 0) return response;
+      return Response.json({ ...(await response.json()), pictures: 1 });
+    });
+    await s.push();
+    expect(s.showNotification).toHaveBeenLastCalledWith(
+      "ChatGPT wants to see a picture",
+      expect.objectContaining({ silent: false, renotify: true }),
+    );
+    expect(s.sent).toEqual([]);
+  });
+
   it("reads what the app stored, with its lore, links, labels and secrecy", async () => {
     await allow();
     const { sent, showNotification, push } = setup([

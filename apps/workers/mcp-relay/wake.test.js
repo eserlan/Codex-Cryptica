@@ -412,4 +412,131 @@ describe("waking a phone", () => {
     expect((await held).status).toBe(503);
     expect(pushes).toHaveLength(0);
   });
+
+  describe("for a picture", () => {
+    const image = {
+      name: "get_entity_image_preview",
+      value: JSON.stringify({ entityId: "e1", imageId: "i1" }),
+    };
+    const ask = (h) =>
+      h.relay.outboundPreview({ client: "c1", command: image });
+    /** The app, as it answers a probe and a preview. */
+    const addApp = (h, app) => {
+      const sent = [];
+      const page = {
+        readyState: 1,
+        close: vi.fn(),
+        send(data) {
+          const { id, type, name } = JSON.parse(data);
+          if (type !== "read" || app.frozen) return;
+          sent.push(name);
+          const answer =
+            name === "awake"
+              ? app.paused
+                ? { refused: true, paused: true }
+                : {
+                    text: JSON.stringify({
+                      visible: app.visible,
+                      outboundImageConsented: app.consented ?? true,
+                    }),
+                  }
+              : { text: JSON.stringify({ status: "ok", byteLength: 3 }) };
+          h.relay.webSocketMessage(page, JSON.stringify({ id, ...answer }));
+        },
+      };
+      h.relay.ctx.getWebSockets().push(page);
+      return { page, sent };
+    };
+
+    it("wakes the browser and sends it once the app is in front", async () => {
+      const h = await setup();
+      const app = { visible: false };
+      const { sent } = addApp(h, app);
+      const answer = ask(h);
+      await tick(10);
+      await pushed(h.pushes, 1);
+      // The worker learns how many are wanted, and nothing about them.
+      const work = await h.take({ changes: "true" });
+      expect(work).toEqual({
+        reads: [],
+        writes: 0,
+        pictures: 1,
+        changes: [],
+        expiresAt,
+      });
+      await tick(8000);
+      expect(sent).not.toContain(image.name);
+      app.visible = true;
+      await tick(600);
+      expect((await answer).status).toBe(200);
+      expect(sent.filter((name) => name === image.name)).toHaveLength(1);
+      expect(h.pushes).toHaveLength(1);
+      expect(h.relay.pending.size).toBe(0);
+    });
+
+    it("waits for a page that the phone had closed", async () => {
+      const h = await setup();
+      const answer = ask(h);
+      await tick(12_000);
+      addApp(h, { visible: true });
+      await tick(600);
+      expect((await answer).status).toBe(200);
+    });
+
+    it("carries on when a frozen page thaws", async () => {
+      const h = await setup();
+      const app = { visible: true, frozen: true };
+      addApp(h, app);
+      const answer = ask(h);
+      await tick(9000);
+      app.frozen = false;
+      await tick(2600);
+      expect((await answer).status).toBe(200);
+    });
+
+    it("gives up after a while, and works again on the next try", async () => {
+      const h = await setup();
+      const app = { visible: false };
+      const { sent } = addApp(h, app);
+      const answer = ask(h);
+      await tick(26_000);
+      const response = await answer;
+      expect(response.status).toBe(503);
+      expect((await response.json()).errorCode).toBe("tab_offline");
+      expect(sent).not.toContain(image.name);
+      expect(h.relay.pending.size).toBe(0);
+      app.visible = true;
+      const again = ask(h);
+      await tick(10);
+      expect((await again).status).toBe(200);
+    });
+
+    it.each([
+      ["consent is off", { consented: false }, 403, "consent_required"],
+      ["another vault is open", { paused: true }, 409, "vault_paused"],
+    ])(
+      "says at once that %s, even in the background",
+      async (_, state, status, code) => {
+        const h = await setup();
+        addApp(h, { visible: false, ...state });
+        const answer = ask(h);
+        await tick(10);
+        const response = await answer;
+        expect(response.status).toBe(status);
+        expect((await response.json()).errorCode).toBe(code);
+        expect(h.pushes).toHaveLength(0);
+      },
+    );
+
+    it("stops waiting when the user disconnects", async () => {
+      const h = await setup();
+      addApp(h, { visible: false });
+      const answer = ask(h);
+      await tick(1000);
+      await h.send("/revoke", {});
+      await tick(10);
+      expect((await answer).status).toBe(410);
+      expect(h.relay.pending.size).toBe(0);
+    });
+  });
 });

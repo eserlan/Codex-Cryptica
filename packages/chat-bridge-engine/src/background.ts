@@ -59,6 +59,8 @@ export interface BackgroundDependencies {
   onStored(change: StoredChange, waiting: number): Promise<void>;
   /** A change is waiting at a relay that leaves it to the page. */
   onWaitingWrite(): Promise<void>;
+  /** ChatGPT asks for a picture, which only the page in front may send. */
+  onWaitingPicture?(): Promise<void>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
   appOrigin?: string;
@@ -141,6 +143,8 @@ export function storedVault<Entry extends VaultEntry>(
 interface Work {
   reads: Request[];
   writes: number;
+  /** Requests for a picture. Missing at a relay that does not wait for them. */
+  pictures?: number;
   /** Missing at a relay that leaves changes to the page. */
   changes?: Request[];
   /** A change came in while this waited. Ask again to get it. */
@@ -246,12 +250,20 @@ class BackgroundRun {
     if (Number.isFinite(expiresAt) && expiresAt !== share.grant.expiresAt)
       await this.deps.renewShare(share.key, expiresAt!);
     // The relay already waited for a while, so an empty answer is the end.
-    const count = work.reads.length + work.writes + (work.changes ?? []).length;
+    const count =
+      work.reads.length +
+      work.writes +
+      (work.pictures ?? 0) +
+      (work.changes ?? []).length;
     return count > 0 || work.again ? work : null;
   }
 
-  private async handle(share: BackgroundShare, { reads, writes }: Work) {
+  private async handle(
+    share: BackgroundShare,
+    { reads, writes, pictures = 0 }: Work,
+  ) {
     if (await this.isDisabled()) return;
+    if (pictures > 0) await this.deps.onWaitingPicture?.();
     if (writes > 0) await this.deps.onWaitingWrite();
     if (reads.length === 0) return;
     const vault = await this.deps.openVault(share);
