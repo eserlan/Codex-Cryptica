@@ -43,6 +43,12 @@ describe("opening another vault while ChatGPT is connected", () => {
         message: "Nothing was changed. " + PAUSED_MESSAGE,
       },
     });
+    const moved = await h.callTool(
+      "move_entity",
+      { id, newParentId: null, revision: "r1", requestId: "stray-move" },
+      ctx,
+    );
+    expect(moved).toEqual(created);
     const preview = await h.callTool(
       "get_entity_image_preview",
       { entityId: id, imageId: "img" },

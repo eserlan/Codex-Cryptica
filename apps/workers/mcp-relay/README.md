@@ -88,6 +88,33 @@ this manual check once against the user's authorised publishing vault:
    remaining), ambiguous cases deferred to the user, and any pending background
    `stored` changes awaiting app-open reconciliation.
 
+## Moving entities (#6643)
+
+Read-write grants (`vault:read` + `vault:write`, `16` tools) expose `move_entity` alongside `parentId: string | null` on `get_entity`. Read-only grants (`vault:read`, `7` tools) omit `move_entity` and return `-32602 "Unknown tool"` on `tools/call` (`403` from `relay.js`).
+
+- **Reading containment**: `get_entity` returns explicit `parentId` (`null` at root, or canonical `sanitizeId(parent)` when nested, including when the parent ID is dangling or when the entry also holds an explicit `located_in` edge).
+- **Single-entity move call**: pass `{ id, newParentId, revision, requestId }` (`newParentId` is either `null` or a canonical lowercase ID with `sanitizeId(newParentId) === newParentId`):
+
+```json
+{
+  "id": "crooked-copper",
+  "newParentId": "winebridge",
+  "revision": "<64-hex-or-get_entity-revision>",
+  "requestId": "req-move-1"
+}
+```
+
+- **Preserved fields & `located_in` vs containment**: `move_entity` updates only the native `parent` field in place via `updateEntity(id, { parent, content })` (triggering immediate OPFS save). The entity's ID, `content`, `gmOnlyLore`, `labels`, `aliases`, artwork, `visibility`, `status`, nested descendants, and all non-containment edges (including independent `located_in` relationships) stay intact. Adding a `located_in` edge via `create_relationship` is never a substitute for moving containment.
+- **Limitations & refusals**:
+  - Single-entity only: there is no bulk move tool; move one entry per call with a fresh `revision` and unique `requestId`.
+  - Subdirectory root-move guard: entries stored inside vault subdirectories (`_path.length > 1` or `filePath` with `/`) cannot be moved to root (`newParentId: null` returns `invalid` / `subdirectory_root`) because reload would re-derive `parent` from `_path`. Moving between explicit parent IDs works on any entry.
+  - Self-parenting (`self_parent`), containment cycles (`cycle`), missing target entity/parent (`missing_entity` / `missing_parent`), and stale revisions (`conflict` / `stale_revision`) are refused without mutating the vault.
+- **Disposable staging rehearsal checklist (#6643)**:
+  1. Confirm Slices 1–2 (`apps/web` + service worker) are deployed to staging before deploying `apps/workers/mcp-relay` Slice 3.
+  2. Refresh the ChatGPT connector schema and verify `16` RW tools (including `move_entity`) / `7` RO tools.
+  3. On a disposable staging vault, seed _Ashford_, _Winebridge District_ inside _Ashford_, _The Crooked Copper_ (with nested tavern child, artwork, labels, GM lore, and an explicit `located_in` edge), and _Malkin's Stables_ inside _Ashford_.
+  4. Move _The Crooked Copper_ and _Malkin's Stables_ into `winebridge`, reload the vault, and verify Explorer tree, graph, `parentId`, preserved child/artwork/labels/lore/`located_in`, root move on a root-file entry, cycle/subdirectory refusal, and RO refusal. Record redacted results on `#6643`.
+
 ## MCP image attachments and management (#6590)
 
 Read-write grants (`vault:read` + `vault:write`, 13 tools) expose five image tools alongside `get_entity` summaries (`hasImage`, `imageCount`, optional `hiddenImageCount`); read-only grants (`vault:read`) expose only `list_entity_images` and `get_image_transfer_status` and return `-32602 "Unknown tool"` on write calls.

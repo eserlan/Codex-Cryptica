@@ -30,6 +30,7 @@ import {
   updateLabelsTool,
   encodeLabelEdit,
 } from "./update.js";
+import { moveEntityTool, encodeMove } from "./move.js";
 import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
 import {
   directTransferThrough,
@@ -103,7 +104,7 @@ const searchEntitiesTool = {
 const getEntityTool = {
   name: "get_entity",
   description:
-    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
+    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
   annotations: {
     readOnlyHint: true,
     openWorldHint: false,
@@ -451,26 +452,27 @@ function accepted(result, name) {
 const WRITE_TOOLS = new Set([
   updateTool.name,
   updateLabelsTool.name,
+  moveEntityTool.name,
   ...creationTools.map((t) => t.name),
   ...imageTransferWriteTools.map((t) => t.name),
   ...addImageWriteTools.map((t) => t.name),
   ...imageManageWriteTools.map((t) => t.name),
 ]);
+const jsonEncoder = (parse) => (args) => {
+  const parsed = parse(args);
+  return parsed ? JSON.stringify(parsed) : null;
+};
+const WRITE_ENCODERS = new Map([
+  [updateTool.name, encodeEdit],
+  [updateLabelsTool.name, encodeLabelEdit],
+  [moveEntityTool.name, encodeMove],
+  ["add_entity_image", jsonEncoder(parseAddEntityImage)],
+  ["update_entity_image", jsonEncoder(parseUpdateEntityImage)],
+  ["detach_entity_image", jsonEncoder(parseDetachEntityImage)],
+]);
 function encodeWrite(name, args) {
-  if (name === updateTool.name) return encodeEdit(args);
-  if (name === updateLabelsTool.name) return encodeLabelEdit(args);
-  if (name === "add_entity_image") {
-    const parsed = parseAddEntityImage(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
-  if (name === "update_entity_image") {
-    const parsed = parseUpdateEntityImage(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
-  if (name === "detach_entity_image") {
-    const parsed = parseDetachEntityImage(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
+  const encode = WRITE_ENCODERS.get(name);
+  if (encode) return encode(args);
   return parseCreation(name, args) && JSON.stringify(args);
 }
 function withFallbackReason(rawResult, fallbackReason) {
@@ -747,6 +749,7 @@ function dispatch(env, props, method, params) {
                 ...tools,
                 updateTool,
                 updateLabelsTool,
+                moveEntityTool,
                 ...creationTools,
                 ...imageTransferWriteTools,
                 ...addImageWriteTools,

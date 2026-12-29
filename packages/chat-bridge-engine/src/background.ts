@@ -183,7 +183,7 @@ class BackgroundRun {
       if (!work) return;
       limits = work.again ? QUICK_MS : WAITING_MS;
       // Asked again, because the relay can take a while to hand over work.
-      if (await this.isPaused()) {
+      if (await this.isPaused(share)) {
         await this.refusePaused(share, work);
         continue;
       }
@@ -193,8 +193,9 @@ class BackgroundRun {
     }
   }
 
-  private async isPaused(): Promise<boolean> {
-    return (await this.deps.loadShare())?.paused === true;
+  private async isPaused({ key }: BackgroundShare): Promise<boolean> {
+    const saved = await this.deps.loadShare();
+    return saved?.key === key && saved.paused === true;
   }
 
   private async refusePaused(
@@ -332,7 +333,7 @@ class BackgroundRun {
         open: async () => {
           const vault = await openVault(share);
           if (vault.aiDisabled) throw new Error("AI disabled");
-          if (await this.isPaused()) throw new Error("Paused");
+          if (await this.isPaused(share)) throw new Error("Paused");
           return vault;
         },
         add: (change, seen) => addChange(share, change, seen),
@@ -340,7 +341,8 @@ class BackgroundRun {
       { now: this.now, appOrigin },
     ).catch(() => null);
     if (await this.isDisabled()) return;
-    if (!answer && (await this.isPaused())) return this.replyPaused(share, id);
+    if (!answer && (await this.isPaused(share)))
+      return this.replyPaused(share, id);
     // One that was stored just before a pause still waits for its own vault.
     await this.reply(share, id, answer?.text ?? null);
     if (answer?.added)

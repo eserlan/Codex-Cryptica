@@ -275,9 +275,9 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     await expect.poll(() => bridge.state.status).toBe("paired");
 
     try {
-      // 1. tools/list includes both readOnly outbound tools (15 total)
+      // 1. tools/list includes both readOnly outbound tools (16 total)
       const list = await callMcp(bearer, "tools/list", {});
-      expect(list.result.tools).toHaveLength(15);
+      expect(list.result.tools).toHaveLength(16);
       for (const name of ["get_entity_image_preview", "export_entity_image"]) {
         const tool = list.result.tools.find((t) => t.name === name);
         expect(tool).toBeDefined();

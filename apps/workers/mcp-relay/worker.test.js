@@ -340,6 +340,16 @@ describe("/mcp", () => {
       },
     });
     expect(denied.error).toEqual({ code: -32602, message: "Unknown tool" });
+    const deniedMove = await legacy("tools/call", {
+      name: "move_entity",
+      arguments: {
+        id: "voice",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "ro-move",
+      },
+    });
+    expect(deniedMove.error).toEqual({ code: -32602, message: "Unknown tool" });
   });
   it("requests both scopes in the challenge and resource metadata", async () => {
     const challenge = (await post("/mcp", "{}")).headers.get(
@@ -363,7 +373,7 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers all seven tools after consent", async () => {
+  it("offers all sixteen tools after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
@@ -375,6 +385,7 @@ describe("/mcp", () => {
       "export_entity_image",
       "update_entity",
       "update_entity_labels",
+      "move_entity",
       "create_entity",
       "create_relationship",
       "request_image_transfer",
@@ -382,6 +393,8 @@ describe("/mcp", () => {
       "update_entity_image",
       "detach_entity_image",
     ]);
+    const getTool = result.tools.find((tool) => tool.name === "get_entity");
+    expect(getTool.description).toMatch(/parentId/i);
     const listImagesTool = result.tools.find(
       (tool) => tool.name === "list_entity_images",
     );
@@ -446,6 +459,29 @@ describe("/mcp", () => {
     ]);
     expect(labelsTool.description).toMatch(/hidden.*revealed/i);
     expect(labelsTool.description).toMatch(/visibility.*hidden/i);
+    const moveTool = result.tools.find((tool) => tool.name === "move_entity");
+    expect(moveTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    });
+    expect(moveTool.inputSchema.additionalProperties).toBe(false);
+    expect(moveTool.inputSchema.required).toEqual([
+      "id",
+      "newParentId",
+      "revision",
+      "requestId",
+    ]);
+    expect(Object.keys(moveTool.inputSchema.properties)).toEqual([
+      "id",
+      "newParentId",
+      "revision",
+      "requestId",
+    ]);
+    expect(moveTool.inputSchema.properties.newParentId.type).toEqual([
+      "string",
+      "null",
+    ]);
     expect(
       result.tools.find((tool) => tool.name === "add_entity_image")
         ?.annotations,
@@ -635,6 +671,119 @@ describe("/mcp", () => {
       expect((await call("update_entity_labels", args)).error.code).toBe(
         -32602,
       );
+
+    for (const args of [
+      undefined,
+      null,
+      [],
+      "invalid",
+      {},
+      { id: "voice", revision: "rev-1", requestId: "req-1" },
+      { newParentId: "ashford", revision: "rev-1", requestId: "req-1" },
+      { id: "voice", newParentId: "ashford", requestId: "req-1" },
+      { id: "voice", newParentId: "ashford", revision: "rev-1" },
+      {
+        id: "voice",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+        vault: "other",
+      },
+      {
+        id: " ",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: " voice",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice\n",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice\0",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "x".repeat(301),
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "ashford",
+        revision: " ",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: " ",
+      },
+      { id: "voice", newParentId: 123, revision: "rev-1", requestId: "req-1" },
+      { id: "voice", newParentId: "", revision: "rev-1", requestId: "req-1" },
+      { id: "voice", newParentId: " ", revision: "rev-1", requestId: "req-1" },
+      {
+        id: "voice",
+        newParentId: "Ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "ash ford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: " ashford",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "ashford\n",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "ashford\0",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "x".repeat(301),
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "voice",
+        newParentId: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+      {
+        id: "Voice",
+        newParentId: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+      },
+    ])
+      expect((await call("move_entity", args)).error.code).toBe(-32602);
   });
 });
 
@@ -1436,6 +1585,159 @@ describe("the browser tab", () => {
       isError: false,
       content: [{ text: labelText }],
     });
+  }, 15_000);
+
+  it("takes a move_entity change stored by the service worker as done", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    await openTab(key, () => null);
+    for (const [status, isError, message] of [
+      ["stored", false, "Saved on device"],
+      ["conflict", true, undefined],
+    ]) {
+      const moveArgs = {
+        id: "crooked-copper",
+        newParentId: "winebridge",
+        revision: "rev-1",
+        requestId: `r-mv-${status}`,
+      };
+      const moveSaving = call("move_entity", moveArgs, bearer);
+      const moveTaken = await submit("/take", { key, changes: "true" }, app);
+      const { changes: moveChanges } = await moveTaken.json();
+      expect(moveChanges).toEqual([
+        {
+          id: expect.any(String),
+          name: "move_entity",
+          value: JSON.stringify(moveArgs),
+        },
+      ]);
+      const moveText = JSON.stringify({
+        status,
+        id: "crooked-copper",
+        oldParentId: "ashford",
+        newParentId: "winebridge",
+        ...(message ? { message } : {}),
+      });
+      await submit(
+        "/answer",
+        { key, id: moveChanges[0].id, text: moveText },
+        app,
+      );
+      expect((await moveSaving).result).toMatchObject({
+        isError,
+        content: [{ text: moveText }],
+      });
+    }
+  }, 10_000);
+
+  it("probes and forwards move_entity to an awake tab", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    const seen = [];
+    await openTab(key, (message) => {
+      seen.push({ name: message.name, value: message.value });
+      if (message.name === "awake") return { refused: true };
+      const payload = JSON.parse(message.value);
+      if (payload.revision === "stale") {
+        return {
+          text: JSON.stringify({
+            status: "conflict",
+            reason: "stale_revision",
+          }),
+        };
+      }
+      return {
+        text: JSON.stringify({
+          status: "saved",
+          id: payload.id,
+          oldParentId: payload.newParentId === null ? "winebridge" : "ashford",
+          newParentId: payload.newParentId,
+        }),
+      };
+    });
+
+    const moved = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: "winebridge",
+        revision: "rev-1",
+        requestId: "mv-1",
+      },
+      bearer,
+    );
+    expect(moved.result.isError).toBe(false);
+    expect(JSON.parse(textOf(moved))).toEqual({
+      status: "saved",
+      id: "crooked-copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+
+    const toRoot = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: null,
+        revision: "rev-2",
+        requestId: "mv-2",
+      },
+      bearer,
+    );
+    expect(toRoot.result.isError).toBe(false);
+    expect(JSON.parse(textOf(toRoot))).toEqual({
+      status: "saved",
+      id: "crooked-copper",
+      oldParentId: "winebridge",
+      newParentId: null,
+    });
+
+    const conflictReply = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: "ashford",
+        revision: "stale",
+        requestId: "mv-3",
+      },
+      bearer,
+    );
+    expect(conflictReply.result.isError).toBe(true);
+    expect(JSON.parse(textOf(conflictReply))).toEqual({
+      status: "conflict",
+      reason: "stale_revision",
+    });
+
+    expect(seen).toEqual([
+      { name: "awake", value: "" },
+      {
+        name: "move_entity",
+        value: JSON.stringify({
+          id: "crooked-copper",
+          newParentId: "winebridge",
+          revision: "rev-1",
+          requestId: "mv-1",
+        }),
+      },
+      { name: "awake", value: "" },
+      {
+        name: "move_entity",
+        value: JSON.stringify({
+          id: "crooked-copper",
+          newParentId: null,
+          revision: "rev-2",
+          requestId: "mv-2",
+        }),
+      },
+      { name: "awake", value: "" },
+      {
+        name: "move_entity",
+        value: JSON.stringify({
+          id: "crooked-copper",
+          newParentId: "ashford",
+          revision: "stale",
+          requestId: "mv-3",
+        }),
+      },
+    ]);
   });
 
   it("probes and forwards canonicalized update_entity_labels to an awake tab", async () => {
@@ -1728,6 +2030,458 @@ describe("the browser tab", () => {
     await expect(running).rejects.toThrow(/abort/i);
   }, 15_000);
 
+  it("moves Ashford locations to Winebridge in foreground and background E2E across the real Worker", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    const seedEntries = () => [
+      {
+        id: "ashford",
+        title: "Ashford",
+        type: "location",
+        labels: ["region"],
+        _path: ["ashford.md"],
+        connections: [],
+      },
+      {
+        id: "winebridge",
+        title: "Winebridge District",
+        type: "location",
+        parent: "ashford",
+        labels: ["district"],
+        _path: ["winebridge.md"],
+        connections: [],
+      },
+      {
+        id: "crooked-copper",
+        title: "The Crooked Copper",
+        type: "location",
+        parent: "ashford",
+        labels: ["tavern", "zine-issue-1"],
+        image: "images/crooked-copper.webp",
+        _path: ["crooked-copper.md"],
+        connections: [{ target: "ashford", type: "located_in", label: "ward" }],
+      },
+      {
+        id: "malkin-stables",
+        title: "Malkin's Stables",
+        type: "location",
+        parent: "ashford",
+        labels: ["stables"],
+        _path: ["malkin-stables.md"],
+        connections: [],
+      },
+      {
+        id: "copper-cellar",
+        title: "Copper Cellar",
+        type: "location",
+        parent: "crooked-copper",
+        labels: ["hidden"],
+        visibility: "hidden",
+        _path: ["copper-cellar.md"],
+        connections: [],
+      },
+      {
+        id: "nested-subdir",
+        title: "Nested Subdir Note",
+        type: "note",
+        parent: "ashford",
+        labels: [],
+        _path: ["ashford", "nested-subdir.md"],
+        connections: [],
+      },
+    ];
+    const seedTexts = () =>
+      new Map([
+        ["ashford", { content: "Market town.", lore: "Smuggling hub." }],
+        ["winebridge", { content: "Brick warehouses.", lore: "" }],
+        [
+          "crooked-copper",
+          { content: "Dockside tavern.", lore: "Secret cellar sluice." },
+        ],
+        ["malkin-stables", { content: "Post horses.", lore: "Owes guild." }],
+        ["copper-cellar", { content: "Casks and traps.", lore: "River gate." }],
+        ["nested-subdir", { content: "Folder note.", lore: "" }],
+      ]);
+
+    // 1. Foreground ChatBridgeConnection E2E (using existing sleeper session)
+    const fgEntries = new Map(seedEntries().map((e) => [e.id, e]));
+    const fgTexts = seedTexts();
+    const isFgSecret = (e) =>
+      e.visibility === "hidden" || (e.labels ?? []).includes("hidden");
+    const fgBridge = new ChatBridgeConnection({
+      relayUrl: base,
+      fetch: async () => new Response(null, { status: 204 }),
+      createSocket: (_url, protocols) =>
+        new TabSocket("/connect", protocols, app),
+      source: {
+        activeVaultId: () => "v-ashford",
+        findNotes: async () => [...fgEntries.keys()],
+        readNote: async (id) => {
+          const e = fgEntries.get(id);
+          return e
+            ? engine.toSharedNote(e, fgTexts.get(id), isFgSecret(e))
+            : null;
+        },
+        connectionsOf: (id) =>
+          engine.connectionsOf(
+            id,
+            (other) => fgEntries.get(other),
+            fgEntries.values(),
+            isFgSecret,
+          ),
+        listLabels: async () => engine.aggregateLabels([...fgEntries.values()]),
+        listNotes: async () =>
+          [...fgEntries.values()].map((e) => ({
+            id: e.id,
+            title: e.title,
+            type: e.type,
+            labels: e.labels,
+            hidden: isFgSecret(e),
+          })),
+      },
+      commitNote: async () => "saved",
+      commitMove: async (before, edit, current) => {
+        if (!current()) return { status: "unavailable" };
+        const live = fgEntries.get(before.id);
+        if (!live) return { status: "invalid", reason: "missing_entity" };
+        if (
+          engine.normalizeParentId(live.parent) !== before.parentId ||
+          live.title !== before.title
+        ) {
+          return { status: "conflict", reason: "stale_revision" };
+        }
+        if (edit.newParentId === null) {
+          if (engine.isSubdirectoryBacked(live)) {
+            return { status: "invalid", reason: "subdirectory_root" };
+          }
+        } else {
+          if (!fgEntries.has(edit.newParentId)) {
+            return { status: "invalid", reason: "missing_parent" };
+          }
+          if (engine.wouldCreateCycle(edit.id, edit.newParentId, fgEntries)) {
+            return { status: "invalid", reason: "cycle" };
+          }
+        }
+        const oldParentId = engine.normalizeParentId(live.parent);
+        live.parent = edit.newParentId ?? undefined;
+        return {
+          status: "saved",
+          id: live.id,
+          oldParentId,
+          newParentId: edit.newParentId,
+        };
+      },
+    });
+    fgBridge.resume({
+      key,
+      relayUrl: base,
+      grant: { vaultId: "v-ashford", expiresAt: Date.now() + 60_000 },
+    });
+    await expect.poll(() => fgBridge.state.status).toBe("paired");
+
+    const copperBefore = JSON.parse(
+      textOf(await call("get_entity", { id: "crooked-copper" }, bearer)),
+    );
+    const stablesBefore = JSON.parse(
+      textOf(await call("get_entity", { id: "malkin-stables" }, bearer)),
+    );
+    expect(copperBefore.parentId).toBe("ashford");
+
+    const copperMoved = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: "winebridge",
+        revision: copperBefore.revision,
+        requestId: "fg-mv-copper",
+      },
+      bearer,
+    );
+    expect(copperMoved.result.isError).toBe(false);
+    expect(JSON.parse(textOf(copperMoved))).toEqual({
+      status: "saved",
+      id: "crooked-copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+
+    // Replay same requestId + payload returns saved without re-running
+    expect(
+      JSON.parse(
+        textOf(
+          await call(
+            "move_entity",
+            {
+              id: "crooked-copper",
+              newParentId: "winebridge",
+              revision: copperBefore.revision,
+              requestId: "fg-mv-copper",
+            },
+            bearer,
+          ),
+        ),
+      ),
+    ).toEqual({
+      status: "saved",
+      id: "crooked-copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+
+    // Reused requestId with different payload -> conflict
+    const fgReusedConflict = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: null,
+        revision: copperBefore.revision,
+        requestId: "fg-mv-copper",
+      },
+      bearer,
+    );
+    expect(fgReusedConflict.result.isError).toBe(true);
+    expect(JSON.parse(textOf(fgReusedConflict)).status).toBe("conflict");
+
+    // Stale revision after move -> conflict
+    const fgStale = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: null,
+        revision: copperBefore.revision,
+        requestId: "fg-mv-copper-stale",
+      },
+      bearer,
+    );
+    expect(fgStale.result.isError).toBe(true);
+    expect(JSON.parse(textOf(fgStale)).status).toBe("conflict");
+
+    const stablesMoved = await call(
+      "move_entity",
+      {
+        id: "malkin-stables",
+        newParentId: "winebridge",
+        revision: stablesBefore.revision,
+        requestId: "fg-mv-stables",
+      },
+      bearer,
+    );
+    expect(JSON.parse(textOf(stablesMoved))).toEqual({
+      status: "saved",
+      id: "malkin-stables",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+
+    // Verify parentId, preserved located_in edge, preserved child, labels, lore, and image
+    const copperAfter = JSON.parse(
+      textOf(await call("get_entity", { id: "crooked-copper" }, bearer)),
+    );
+    expect(copperAfter).toMatchObject({
+      id: "crooked-copper",
+      parentId: "winebridge",
+      text: "Dockside tavern.",
+      gmOnlyLore: "Secret cellar sluice.",
+      labels: ["tavern", "zine-issue-1"],
+      hasImage: true,
+      imageCount: 1,
+    });
+    expect(copperAfter.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "winebridge",
+          direction: "to",
+          relation: "is inside",
+        }),
+        expect.objectContaining({
+          id: "ashford",
+          direction: "to",
+          relation: "located_in",
+          label: "ward",
+        }),
+        expect.objectContaining({
+          id: "copper-cellar",
+          direction: "from",
+          relation: "is inside",
+          hiddenFromPlayers: true,
+        }),
+      ]),
+    );
+    expect(
+      copperAfter.connections.some(
+        (c) => c.id === "ashford" && c.relation === "is inside",
+      ),
+    ).toBe(false);
+
+    // Cycle refusal: moving winebridge under crooked-copper (or copper-cellar)
+    const winebridgeBefore = JSON.parse(
+      textOf(await call("get_entity", { id: "winebridge" }, bearer)),
+    );
+    const fgCycle = await call(
+      "move_entity",
+      {
+        id: "winebridge",
+        newParentId: "copper-cellar",
+        revision: winebridgeBefore.revision,
+        requestId: "fg-mv-cycle",
+      },
+      bearer,
+    );
+    expect(fgCycle.result.isError).toBe(true);
+    expect(JSON.parse(textOf(fgCycle))).toMatchObject({
+      status: "invalid",
+      reason: "cycle",
+    });
+
+    // Missing parent & subdirectory root refusal
+    const fgMissingParent = await call(
+      "move_entity",
+      {
+        id: "winebridge",
+        newParentId: "ghost-town",
+        revision: winebridgeBefore.revision,
+        requestId: "fg-mv-missing-parent",
+      },
+      bearer,
+    );
+    expect(fgMissingParent.result.isError).toBe(true);
+    expect(JSON.parse(textOf(fgMissingParent))).toMatchObject({
+      status: "invalid",
+      reason: "missing_parent",
+    });
+
+    const subdirBefore = JSON.parse(
+      textOf(await call("get_entity", { id: "nested-subdir" }, bearer)),
+    );
+    const fgSubdirRoot = await call(
+      "move_entity",
+      {
+        id: "nested-subdir",
+        newParentId: null,
+        revision: subdirBefore.revision,
+        requestId: "fg-mv-subdir-root",
+      },
+      bearer,
+    );
+    expect(fgSubdirRoot.result.isError).toBe(true);
+    expect(JSON.parse(textOf(fgSubdirRoot))).toMatchObject({
+      status: "invalid",
+      reason: "subdirectory_root",
+    });
+
+    // Root move on ordinary root-file entry succeeds
+    const fgRootMove = await call(
+      "move_entity",
+      {
+        id: "malkin-stables",
+        newParentId: null,
+        revision: JSON.parse(
+          textOf(await call("get_entity", { id: "malkin-stables" }, bearer)),
+        ).revision,
+        requestId: "fg-mv-root",
+      },
+      bearer,
+    );
+    expect(fgRootMove.result.isError).toBe(false);
+    expect(JSON.parse(textOf(fgRootMove))).toEqual({
+      status: "saved",
+      id: "malkin-stables",
+      oldParentId: "winebridge",
+      newParentId: null,
+    });
+    expect(
+      JSON.parse(
+        textOf(await call("get_entity", { id: "malkin-stables" }, bearer)),
+      ).parentId,
+    ).toBeNull();
+
+    // 2. Background SW path via answerInBackground (Ashford -> Winebridge + cycle + replay)
+    await openTab(key, () => null);
+    const bgEntries = seedEntries();
+    const bgTexts = seedTexts();
+    const bgChanges = [];
+    const bgStop = new AbortController();
+    const bgShare = {
+      key,
+      relayUrl: base,
+      grant: { vaultId: "v-bg", expiresAt: Date.now() + 60_000 },
+    };
+    const bgRunning = answerInBackground({
+      loadShare: async () => bgShare,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({
+        entries: bgEntries,
+        texts: bgTexts,
+        changes: [...bgChanges],
+        isSecret: isFgSecret,
+      }),
+      addChange: async (_share, change) => {
+        bgChanges.push(change);
+        return "added";
+      },
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      fetch: (url, init) =>
+        fetch(url, {
+          ...init,
+          headers: { origin: app },
+          signal: bgStop.signal,
+        }),
+    });
+
+    const bgCopperBefore = JSON.parse(
+      textOf(await call("get_entity", { id: "crooked-copper" }, bearer)),
+    );
+    const bgStored = await call(
+      "move_entity",
+      {
+        id: "crooked-copper",
+        newParentId: "winebridge",
+        revision: bgCopperBefore.revision,
+        requestId: "bg-mv-copper",
+      },
+      bearer,
+    );
+    expect(bgStored.result.isError).toBe(false);
+    expect(JSON.parse(textOf(bgStored))).toMatchObject({
+      status: "stored",
+      id: "crooked-copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+    expect(bgChanges).toHaveLength(1);
+
+    // Subsequent get_entity reflects queued move immediately via withChanges
+    const bgCopperAfter = JSON.parse(
+      textOf(await call("get_entity", { id: "crooked-copper" }, bearer)),
+    );
+    expect(bgCopperAfter.parentId).toBe("winebridge");
+
+    // Cycle against queued background move is rejected without storing
+    const bgWinebridge = JSON.parse(
+      textOf(await call("get_entity", { id: "winebridge" }, bearer)),
+    );
+    const bgCycle = await call(
+      "move_entity",
+      {
+        id: "winebridge",
+        newParentId: "crooked-copper",
+        revision: bgWinebridge.revision,
+        requestId: "bg-mv-cycle",
+      },
+      bearer,
+    );
+    expect(bgCycle.result.isError).toBe(true);
+    expect(JSON.parse(textOf(bgCycle))).toMatchObject({
+      status: "invalid",
+      reason: "cycle",
+    });
+    expect(bgChanges).toHaveLength(1);
+
+    bgStop.abort();
+    await expect(bgRunning).rejects.toThrow(/abort/i);
+  }, 15_000);
+
   it("gives the app its public push key, and refuses a made-up address", async () => {
     const ask = (origin) =>
       fetch(base + "/push-key", { headers: { origin } }).then(async (r) => [
@@ -1852,7 +2606,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(15);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(16);
   });
 
   it("limits the password and pairing pages as well", async () => {

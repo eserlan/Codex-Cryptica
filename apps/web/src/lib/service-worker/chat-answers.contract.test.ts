@@ -256,6 +256,52 @@ describe("ChatGPT answers from the service worker", () => {
     expect(await waiting()).toBeUndefined();
   });
 
+  it("refuses a background write when the share pauses during /take", async () => {
+    await allow();
+    let releaseTake!: () => void;
+    let taking!: () => void;
+    const takeStarted = new Promise<void>((resolve) => (taking = resolve));
+    const takeGate = new Promise<void>((resolve) => (releaseTake = resolve));
+    const sent: Record<string, string>[] = [];
+    let given = false;
+    const run = handleChatPush({
+      showNotification: async () => {},
+      fetch: async (url, init) => {
+        if (url.endsWith("/take")) {
+          if (given) return Response.json({ reads: [], writes: 0 });
+          given = true;
+          taking();
+          await takeGate;
+          return Response.json({
+            reads: [],
+            writes: 0,
+            changes: [
+              {
+                id: "w0",
+                name: "create_entity",
+                value: JSON.stringify({
+                  requestId: "new",
+                  title: "Salt Harbour",
+                }),
+              },
+            ],
+          });
+        }
+        sent.push(Object.fromEntries(init.body as URLSearchParams) as never);
+        return new Response(null, { status: 204 });
+      },
+    });
+    await takeStarted;
+    await allow({ ...share, paused: true });
+    releaseTake();
+    await run;
+
+    expect(await waiting()).toBeUndefined();
+    expect(sent).toEqual([
+      { key: "k1", id: "w0", refused: "true", paused: "true" },
+    ]);
+  });
+
   it("forgets and ends a share when its vault is deleted", async () => {
     const fetch = vi.fn(
       async (_url: string, _init?: RequestInit) => new Response(null),
