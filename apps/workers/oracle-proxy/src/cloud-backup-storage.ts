@@ -3,6 +3,7 @@ import {
   CloudBackupManifestSchema,
   type CloudBackupManifest,
 } from "../../../../packages/schema/src/publishing";
+import { systemClock, type Clock } from "./runtime";
 
 export interface CloudBackupEnv {
   BUCKET?: any;
@@ -121,9 +122,10 @@ const MUTATION_LOCK_TTL_MS = 2 * 60_000;
 export async function acquireBackupMutationLock(
   env: CloudBackupEnv,
   backupId: string,
+  clock: Clock = systemClock,
 ): Promise<(() => Promise<void>) | null> {
   const key = `${getBackupPrefix(backupId)}locks/mutations.json`;
-  const now = Date.now();
+  const now = clock.now();
   const expiresAt = String(now + MUTATION_LOCK_TTL_MS);
   const existing = await env.BUCKET.head(key);
   const options = existing?.etag
