@@ -41,6 +41,39 @@ describe("isEntityVisible", () => {
     expect(isEntityVisible(baseEntity, adminSettings)).toBe(true);
   });
 
+  describe("native visibility field", () => {
+    it.each(["hidden", "gm-only", " Hidden "])(
+      "hides an entry whose visibility is %j, even with a revealed label",
+      (visibility) => {
+        const entity = {
+          ...baseEntity,
+          labels: ["revealed"],
+          visibility,
+        } as unknown as Entity;
+        expect(isEntityVisible(entity, sharedVisibleSettings)).toBe(false);
+        expect(isPlayerSafeEntity(entity, "visible")).toBe(false);
+      },
+    );
+
+    it("still shows a natively hidden entry to the GM", () => {
+      expect(
+        isEntityVisible({ ...baseEntity, visibility: "hidden" }, adminSettings),
+      ).toBe(true);
+    });
+
+    it("does not let visible override a hidden label or the vault default", () => {
+      const entity: Entity = { ...baseEntity, visibility: "visible" };
+      expect(isEntityVisible(entity, sharedVisibleSettings)).toBe(true);
+      expect(isEntityVisible(entity, sharedHiddenSettings)).toBe(false);
+      expect(
+        isEntityVisible(
+          { ...entity, labels: ["hidden"] },
+          sharedVisibleSettings,
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe("Shared Mode: Visible by Default", () => {
     it("should show unlabeled nodes", () => {
       expect(isEntityVisible(baseEntity, sharedVisibleSettings)).toBe(true);

@@ -42,7 +42,7 @@ A published companion needs public text, GM secrets, hidden entries and hidden l
 - An empty `gmOnlyLore.body` means "clear the GM Notes". Absent means "leave them".
 - `visibility` is not inherited from a parent. A visible child of a hidden parent gets a review warning.
 - Labels stay independent. A `hidden` label still hides an entry marked `visible`, and the review says so.
-- 1.1 rejects unknown fields and values. 1.0 rejects files that carry `gmOnlyLore`, `visibility` or `hidden` on an entity or relationship, and tells the author to use 1.1. Other unknown 1.0 fields are treated as now.
+- 1.1 rejects unknown fields and values. 1.0 rejects files that carry `gmOnlyLore`, `visibility` or `hidden` on an entity or relationship. PR 3 changes that message to suggest 1.1, once the app accepts it. Other unknown 1.0 fields are treated as now.
 
 ### Acceptance Criteria
 
@@ -77,7 +77,7 @@ A published companion needs public text, GM secrets, hidden entries and hidden l
 ### Key Technical Decisions & Tradeoffs
 
 - **Version 1.1, not optional fields in 1.0.** Older app versions refuse 1.1 as unsupported. If the fields were added to 1.0, older versions would import secrets as visible.
-- **Public body in 1.1.** The alternative, keeping the body in GM Notes, would leave long public text without a home and make `gmOnlyLore` redundant.
+- **Public body in 1.1** (approved). The alternative, keeping the body in GM Notes, would leave long public text without a home and make `gmOnlyLore` redundant.
 - **1.1 stays switched off until the review can confirm privacy changes.** No merged step may accept a secret it can't protect.
 - **Confirm each privacy change.** Choosing Update is not consent to reveal. Without confirmation the rest of the update goes ahead and the private field is left alone.
 - **Package delivery is not secrecy.** Anyone with the file can read it. The guide says so.
@@ -95,7 +95,7 @@ A published companion needs public text, GM secrets, hidden entries and hidden l
 
 Tests come first in each slice.
 
-- [ ] **PR 1: Safety fixes.** Refuse private fields in 1.0; make Player View respect native hiding. Useful without the rest.
+- [x] **PR 1: Safety fixes.** Refuse private fields in 1.0; make Player View respect native hiding. Useful without the rest.
 - [ ] **PR 2: Contract and engine.** 1.1 schemas, validation, mapping, drafts, update policy and writer. 1.1 files are still refused by the app.
 - [ ] **PR 3: Review and switch on.** Markers and confirmations, then accept 1.1. Includes a cross-layer test: real file, real writer, guest export and live-session payload, searched for planted secrets.
 - [ ] **PR 4: Public material.** Published schema, guide, prompt, examples and Help. Coordinate the version with #6680.

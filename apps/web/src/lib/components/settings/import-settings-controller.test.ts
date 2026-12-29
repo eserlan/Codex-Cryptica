@@ -665,6 +665,26 @@ describe("import-settings-controller — Thread Weaver direct import", () => {
 });
 
 describe("import-settings-controller — CIF blocking validation (T016/FR-003)", () => {
+  it("refuses a CIF 1.0 file with a hidden link before opening review (#6679)", async () => {
+    const controller = new ImportSettingsController(baseDeps());
+    const text = cifManifestText({
+      relationships: [
+        {
+          from: "characters/a",
+          to: "characters/b",
+          kind: "secret_advisor",
+          visibility: "hidden",
+        },
+      ],
+    });
+
+    await controller.handleFiles([new File([text], "world.cif.json")]);
+
+    expect(controller.step).toBe("upload");
+    expect(controller.ccSession).toBeNull();
+    expect(controller.rejectedFiles[0].reason).toContain("visibility");
+  });
+
   it("rejects a structurally invalid CIF package (duplicate entity key) before opening review", async () => {
     const deps = baseDeps();
     const controller = new ImportSettingsController(deps);

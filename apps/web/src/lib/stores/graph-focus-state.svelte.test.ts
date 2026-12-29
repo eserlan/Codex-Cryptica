@@ -23,7 +23,7 @@ function setup(count: number) {
     defaultVisibility: "visible",
   };
   const session: any = { sharedMode: false, isGuestMode: true };
-  return { vault, focus: new GraphFocusState(() => vault, session) };
+  return { vault, session, focus: new GraphFocusState(() => vault, session) };
 }
 
 const LARGE = LARGE_GRAPH_NODE_THRESHOLD + 1;
@@ -41,6 +41,18 @@ describe("GraphFocusState", () => {
   it("renders every element for a small vault", () => {
     const { focus } = setup(5);
     expect(focus.computeElements()).toHaveLength(5);
+  });
+
+  it("leaves a natively hidden entry out of Player View, but not out of the GM view", () => {
+    const { focus, vault, session } = setup(5);
+    session.isGuestMode = false;
+    vault.graphEntities[2].visibility = "hidden";
+    const ids = () => focus.computeElements().map((e: any) => e.data.id);
+
+    expect(ids()).toContain("n2");
+    session.sharedMode = true;
+    expect(ids()).toHaveLength(4);
+    expect(ids()).not.toContain("n2");
   });
 
   it("culls a large vault to the bounded overview", () => {
