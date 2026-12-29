@@ -1,5 +1,10 @@
 import { normalizeEntityLabel, normalizeEntityLabels } from "schema";
-import { Receipts, revisionOf, type Snapshot } from "./edits";
+import {
+  normalizeParentId,
+  Receipts,
+  revisionOf,
+  type Snapshot,
+} from "./edits";
 import type { NoteSource } from "./types";
 
 export const MAX_LABEL_MUTATION_ITEMS = 64;
@@ -159,7 +164,7 @@ export class NoteLabelEdits {
     ) {
       return { status: "conflict" };
     }
-    const { id, title, content, lore, labels } = note;
+    const { id, title, content, lore, labels, parentId } = note;
     return this.commit(
       {
         id,
@@ -167,6 +172,7 @@ export class NoteLabelEdits {
         content,
         gmOnlyLore: lore,
         labels: normalizeEntityLabels(labels),
+        parentId: normalizeParentId(parentId),
       },
       edit,
       current,

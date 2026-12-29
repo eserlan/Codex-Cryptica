@@ -61,7 +61,7 @@ export type {
   VaultLabelSummary,
   VaultNoteSummary,
 } from "./types";
-export type { CommitNote } from "./edits";
+export { normalizeParentId, type CommitNote } from "./edits";
 export {
   applyLabelMutation,
   type CommitLabels,

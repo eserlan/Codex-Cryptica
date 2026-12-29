@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
 import {
   addRevision,
+  normalizeParentId,
   NoteEdits,
   Receipts,
+  revisionOf,
   type CommitNote,
 } from "../src/edits";
 const note = {
@@ -19,6 +21,7 @@ async function setup() {
     title: "Voice",
     aliases: [],
     labels: [] as string[],
+    parentId: null as string | null,
     content: "Intro",
     lore: "Secret",
     hidden: false,
@@ -131,7 +134,7 @@ it("refuses a revision once the entry or its labels have changed, while canonica
     ),
   ).toBe('{"status":"saved"}');
   expect(tagged.commit).toHaveBeenCalledWith(
-    expect.objectContaining({ labels: ["publishing"] }),
+    expect.objectContaining({ labels: ["publishing"], parentId: null }),
     expect.objectContaining({ id: "voice" }),
     expect.any(Function),
   );
@@ -147,6 +150,61 @@ it("refuses a revision once the entry or its labels have changed, while canonica
       () => true,
     ),
   ).toContain("conflict");
+});
+
+it("includes normalised parentId in Snapshot and invalidates revision when parent changes", async () => {
+  expect(normalizeParentId(undefined)).toBeNull();
+  expect(normalizeParentId(null)).toBeNull();
+  expect(normalizeParentId("")).toBeNull();
+  expect(normalizeParentId("  Ashford ")).toBe("ashford");
+
+  const base = {
+    id: "voice",
+    title: "Voice",
+    content: "Intro",
+    lore: "Secret",
+    labels: [],
+  };
+  expect(await revisionOf({ ...base, parentId: undefined })).toBe(
+    await revisionOf({ ...base, parentId: null }),
+  );
+  expect(await revisionOf({ ...base, parentId: "" })).toBe(
+    await revisionOf({ ...base, parentId: null }),
+  );
+  expect(await revisionOf({ ...base, parentId: "Ashford" })).toBe(
+    await revisionOf({ ...base, parentId: "ashford" }),
+  );
+  expect(await revisionOf({ ...base, parentId: "ashford" })).not.toBe(
+    await revisionOf({ ...base, parentId: "winebridge" }),
+  );
+
+  const { commit, edits, request, live } = await setup();
+  live.parentId = "winebridge";
+  expect(await edits.apply(JSON.stringify(request), () => true)).toContain(
+    "conflict",
+  );
+  expect(commit).not.toHaveBeenCalled();
+
+  const childSetup = await setup();
+  childSetup.live.parentId = "Ashford";
+  const { revision: childRev } = JSON.parse(
+    await addRevision(JSON.stringify({ ...note, parentId: "ashford" })),
+  );
+  expect(
+    await childSetup.edits.apply(
+      JSON.stringify({
+        ...childSetup.request,
+        requestId: "req-child",
+        revision: childRev,
+      }),
+      () => true,
+    ),
+  ).toBe('{"status":"saved"}');
+  expect(childSetup.commit).toHaveBeenCalledWith(
+    expect.objectContaining({ parentId: "ashford" }),
+    expect.objectContaining({ id: "voice" }),
+    expect.any(Function),
+  );
 });
 
 it("lets the same request be tried again only when it changed nothing", async () => {

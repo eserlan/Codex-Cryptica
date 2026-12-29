@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { computeImageRevision, type EntityImageAttachment } from "schema";
 import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
 import { storedVault } from "../src/background";
-import type { VaultEntry } from "../src/entries";
+import { addRevision } from "../src/edits";
+import { connectionsOf, toSharedNote, type VaultEntry } from "../src/entries";
 import { formatListEntityImagesPage } from "../src/image-discovery";
 import { aggregateLabels, formatListLabelsPage } from "../src/labels";
 import type {
@@ -98,6 +99,7 @@ describe("answerCommand", () => {
     const voiceAnswer = JSON.parse((await ask("get_entity", "voice"))!);
     expect(voiceAnswer).toEqual({
       ...plain,
+      parentId: null,
       hasImage: false,
       imageCount: 0,
       text: content,
@@ -108,6 +110,7 @@ describe("answerCommand", () => {
     const { lore, hidden: _secret, content: body, ...open } = king;
     expect(JSON.parse((await ask("get_entity", "king"))!)).toEqual({
       ...open,
+      parentId: null,
       hasImage: false,
       imageCount: 0,
       text: body,
@@ -116,6 +119,141 @@ describe("answerCommand", () => {
       connections: [],
     });
     expect(await ask("get_entity", "missing")).toBeNull();
+  });
+
+  it("exposes canonical parentId for root, child, dangling parents, independent located_in links, and secret parents", async () => {
+    const rawEntries: VaultEntry[] = [
+      {
+        id: "ashford",
+        title: "Ashford",
+        type: "location",
+        visibility: "hidden",
+      },
+      {
+        id: "winebridge",
+        title: "Winebridge District",
+        type: "location",
+        parent: "ashford",
+      },
+      {
+        id: "legacy-child",
+        title: "Old Ward",
+        type: "location",
+        parent: "  Ashford ",
+      },
+      {
+        id: "crooked-copper",
+        title: "The Crooked Copper",
+        type: "location",
+        parent: "winebridge",
+        connections: [{ target: "winebridge", type: "located_in" }],
+      },
+      {
+        id: "orphan",
+        title: "Orphan Post",
+        type: "location",
+        parent: "Missing-District",
+      },
+    ];
+    const byId = new Map(rawEntries.map((entry) => [entry.id, entry]));
+    const shared = rawEntries.map((entry) =>
+      toSharedNote(
+        entry,
+        { content: `${entry.title} body.` },
+        entry.visibility === "hidden",
+      ),
+    );
+    const links = Object.fromEntries(
+      rawEntries.map((entry) => [
+        entry.id,
+        connectionsOf(
+          entry.id,
+          (id) => byId.get(id),
+          rawEntries,
+          (item) => item.visibility === "hidden",
+        ),
+      ]),
+    );
+    const { ask } = setup(shared, links);
+
+    const root = JSON.parse((await ask("get_entity", "ashford"))!);
+    expect(root.parentId).toBeNull();
+
+    const child = JSON.parse((await ask("get_entity", "winebridge"))!);
+    expect(child.parentId).toBe("ashford");
+    // Secret parent is marked hidden in connections; parentId does not leak parent title/lore.
+    expect(child.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "ashford",
+          direction: "to",
+          relation: "is inside",
+          hiddenFromPlayers: true,
+        }),
+      ]),
+    );
+
+    const legacyChild = JSON.parse((await ask("get_entity", "legacy-child"))!);
+    expect(legacyChild.parentId).toBe("ashford");
+
+    const tavern = JSON.parse((await ask("get_entity", "crooked-copper"))!);
+    expect(tavern.parentId).toBe("winebridge");
+    expect(tavern.connections).toEqual([
+      expect.objectContaining({
+        id: "winebridge",
+        direction: "to",
+        relation: "is inside",
+      }),
+      expect.objectContaining({
+        id: "winebridge",
+        direction: "to",
+        relation: "located_in",
+      }),
+    ]);
+
+    const orphan = JSON.parse((await ask("get_entity", "orphan"))!);
+    expect(orphan.parentId).toBe("missing-district");
+    expect(orphan.connections).toEqual([]);
+  });
+
+  it("returns a bounded overflow response instead of looping when fixed metadata such as parentId exceeds the reply budget", async () => {
+    const hugeParent = "a".repeat(MAX_REPLY_CHARS);
+    const oversizedPublic: SharedNote = {
+      ...voice,
+      id: "oversized-public",
+      parentId: hugeParent,
+      content: "Short body.",
+    };
+    const oversizedHidden: SharedNote = {
+      ...king,
+      id: "oversized-hidden",
+      parentId: hugeParent,
+      content: "Secret body.",
+    };
+    const { ask } = setup([oversizedPublic, oversizedHidden]);
+
+    const rawPublic = (await ask("get_entity", "oversized-public"))!;
+    expect(JSON.stringify(rawPublic).length).toBeLessThanOrEqual(
+      MAX_REPLY_CHARS - 200,
+    );
+    expect(JSON.parse(rawPublic)).toEqual({
+      id: "oversized-public",
+      error: "reply_too_large",
+      message: "Entity metadata exceeds the reply size limit.",
+    });
+    // Overflow replies have no text, so addRevision leaves them non-editable.
+    expect(await addRevision(rawPublic)).toBe(rawPublic);
+
+    const rawHidden = (await ask("get_entity", "oversized-hidden"))!;
+    expect(JSON.stringify(rawHidden).length).toBeLessThanOrEqual(
+      MAX_REPLY_CHARS - 200,
+    );
+    expect(JSON.parse(rawHidden)).toEqual({
+      id: "oversized-hidden",
+      hiddenFromPlayers: true,
+      error: "reply_too_large",
+      message: "Entity metadata exceeds the reply size limit.",
+    });
   });
 
   it("finds GM-only lore and marks where the excerpt came from", async () => {

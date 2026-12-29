@@ -1,6 +1,7 @@
 import { normalizeEntityLabels } from "schema";
 import {
   applyLabelMutation,
+  normalizeParentId,
   type CommitLabels,
   type CommitNote,
 } from "chat-bridge-engine";
@@ -50,7 +51,8 @@ const matchesBefore = (
   live.title === before.title &&
   (live.content ?? "") === before.content &&
   (live.lore ?? "") === (before.gmOnlyLore ?? "") &&
-  sameLabels(live.labels, before.labels);
+  sameLabels(live.labels, before.labels) &&
+  normalizeParentId(live.parent) === before.parentId;
 
 async function prepareWrite(
   notes: Target,

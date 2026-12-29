@@ -1,4 +1,5 @@
 import { normalizeEntityLabels } from "schema";
+import { normalizeParentId } from "./edits";
 import {
   formatListEntityImagesPage,
   parseListEntityImagesArgs,
@@ -307,28 +308,41 @@ function describeConnections(connections: SharedConnection[]) {
   };
 }
 
+function overflowAnswer(note: SharedNote): string {
+  return JSON.stringify({
+    id: note.id.slice(0, EXCERPT_CHARS),
+    ...secrecy(note),
+    error: "reply_too_large",
+    message: "Entity metadata exceeds the reply size limit.",
+  });
+}
+
 function describe(note: SharedNote, connections: SharedConnection[]): string {
   const { id, title, type, aliases, content, lore } = note;
   const links = describeConnections(connections);
   const labels = boundLabels(note.labels, MAX_ENTITY_LABELS);
+  const parentId = normalizeParentId(note.parentId);
   const imageCount = note.imageCount ?? 0;
   const hasImage = note.hasImage ?? imageCount > 0;
   const hiddenImageCount = note.hiddenImageCount ?? 0;
-  // Escaping can lengthen text, so shorten until the whole answer fits.
-  let limit = MAX_CONTENT_CHARS;
-  for (;;) {
-    const answer = JSON.stringify({
-      id,
-      title: title.slice(0, EXCERPT_CHARS),
-      type,
-      ...secrecy(note),
-      aliases: aliases
-        .slice(0, MAX_ALIASES)
-        .map((alias) => alias.slice(0, EXCERPT_CHARS)),
-      ...labels,
-      hasImage,
-      imageCount,
-      ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),
+  const budget = MAX_REPLY_CHARS - 200;
+  const fixed = {
+    id,
+    title: title.slice(0, EXCERPT_CHARS),
+    type,
+    ...secrecy(note),
+    aliases: aliases
+      .slice(0, MAX_ALIASES)
+      .map((alias) => alias.slice(0, EXCERPT_CHARS)),
+    ...labels,
+    parentId,
+    hasImage,
+    imageCount,
+    ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),
+  };
+  const buildAnswer = (limit: number) =>
+    JSON.stringify({
+      ...fixed,
       // Never name this "content": ChatGPT then shows the whole answer as {}.
       text: content.slice(0, limit),
       ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
@@ -337,8 +351,17 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
         : {}),
       ...links,
     });
+  // Fail fast before the loop when fixed metadata alone exceeds the reply budget.
+  if (JSON.stringify(buildAnswer(0)).length > budget) {
+    return overflowAnswer(note);
+  }
+  // Escaping can lengthen text, so shorten until the whole answer fits.
+  let limit = MAX_CONTENT_CHARS;
+  for (;;) {
+    const answer = buildAnswer(limit);
     // The answer is escaped once more inside the message that carries it.
-    if (JSON.stringify(answer).length <= MAX_REPLY_CHARS - 200) return answer;
+    if (JSON.stringify(answer).length <= budget) return answer;
+    if (limit === 0) return overflowAnswer(note);
     limit = Math.floor(limit / 2);
   }
 }

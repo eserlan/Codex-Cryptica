@@ -4,6 +4,7 @@ import {
   type ImageFocus,
   type LegacyArtDirectionInput,
 } from "schema";
+import { normalizeParentId } from "./edits";
 import {
   summarizeEntityImages,
   type EntityImageDiscoverySource,
@@ -18,6 +19,8 @@ export interface VaultEntry {
   aliases?: string[];
   labels?: string[];
   parent?: string | null;
+  filePath?: string;
+  _path?: string | string[];
   visibility?: string;
   image?: string;
   thumbnail?: string;
@@ -49,6 +52,7 @@ export const toSharedNote = (
     type,
     aliases: aliases ?? [],
     labels: normalizeEntityLabels(labels),
+    parentId: normalizeParentId(entry.parent),
     content: text.content ?? "",
     lore: text.lore ?? "",
     hidden,

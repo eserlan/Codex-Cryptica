@@ -1,6 +1,7 @@
 import { normalizeEntityLabels } from "schema";
 import {
   applyLabelMutation,
+  normalizeParentId,
   normalTitle,
   type StoredChange,
 } from "chat-bridge-engine";
@@ -190,6 +191,7 @@ export class ChatBridgeChanges {
       content: live.content ?? "",
       gmOnlyLore: live.lore ?? "",
       labels: normalizeEntityLabels(live.labels),
+      parentId: normalizeParentId(live.parent),
     };
     return change.kind === "edit"
       ? this.deps.write(before, change.edit, current)

@@ -586,6 +586,7 @@ describe("createVaultNoteSource", () => {
       type: "note",
       aliases: [],
       labels: [],
+      parentId: null,
       content: "Body",
       lore: "GM secret",
       hidden: false,
@@ -593,6 +594,15 @@ describe("createVaultNoteSource", () => {
       imageCount: 0,
     });
     expect(await source.readNote("2")).toBeNull();
+
+    const childVault = notes();
+    childVault.readFullEntity = vi.fn(async (id: string) =>
+      id === "1" ? ({ ...entity, parent: "Ashford" } as never) : null,
+    );
+    expect(
+      (await createVaultNoteSource(childVault, () => false).readNote("1"))
+        ?.parentId,
+    ).toBe("ashford");
   });
 
   it("normalises mixed-case duplicate labels in readNote and aggregates listLabels", async () => {
