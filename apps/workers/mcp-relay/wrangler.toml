@@ -11,11 +11,16 @@ preview_urls = false
 
 # Not secret. The Worker answers "Access denied" to everything without ORIGIN and
 # CALLBACK, and a deploy drops variables that are set only in the dashboard, so
-# set any plain variable here. PILOT_SECRET and PUSH_KEY stay managed secrets.
+# set any plain variable here. PILOT_SECRET, TURNSTILE_SECRET_KEY and
+# PUSH_KEY stay managed secrets.
 [env.staging.vars]
 ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 APP_ORIGIN = "https://staging.codexcryptica.com"
+# New connections a day, for everybody together. Existing ones are not affected.
+MAX_NEW_PER_DAY = "200"
+# "false" stops all new connections.
+ACCEPT_NEW = "true"
 # Exact regional Azure storage hosts, comma separated (`*.oaiusercontent.com`
 # subdomains are allowed directly). Add an Azure host only after a real ChatGPT
 # transfer was refused with it as `host` (#6623). Never a pattern.
@@ -28,14 +33,30 @@ enabled = false
 binding = "OAUTH_KV"
 # Wrangler auto-provisions this isolated staging namespace.
 
-# Applies to each of /register, /authorize, /fixture and /pair, across all callers.
-# The namespace ID must stay unique within the Cloudflare account.
+# See limits.js for what each one counts. Cloudflare counts per location, and
+# approximately. The IDs must stay unique within the Cloudflare account.
 [[env.staging.ratelimits]]
 name = "LIMITER"
 namespace_id = "6473"
 
   [env.staging.ratelimits.simple]
   limit = 10
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "PAGE_LIMITER"
+namespace_id = "66461"
+
+  [env.staging.ratelimits.simple]
+  limit = 20
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "CONNECTION_LIMITER"
+namespace_id = "66462"
+
+  [env.staging.ratelimits.simple]
+  limit = 120
   period = 60
 
 [[env.staging.durable_objects.bindings]]

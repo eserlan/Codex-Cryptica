@@ -25,7 +25,8 @@ async function availablePort() {
   return port;
 }
 
-// The real rate limits apply: at most ten calls to /authorize and /pair here.
+// The real rate limits apply: at most ten calls to /pair and twenty to
+// /authorize here.
 beforeAll(async () => {
   const port = await availablePort();
   base = `http://127.0.0.1:${port}`;

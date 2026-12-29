@@ -48,8 +48,21 @@ describe("staging deploy configuration (#6622)", () => {
     }
   });
 
+  it("limits callers and new connections (#6646)", () => {
+    expect(Number(staging.vars.MAX_NEW_PER_DAY)).toBeGreaterThan(0);
+    expect(staging.vars.ACCEPT_NEW).toBe("true");
+    expect(staging.ratelimits.map(({ name }) => name).sort()).toEqual([
+      "CONNECTION_LIMITER",
+      "LIMITER",
+      "PAGE_LIMITER",
+    ]);
+    const ids = staging.ratelimits.map((limit) => limit.namespace_id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it("never carries the managed secrets", () => {
     expect(staging.vars).not.toHaveProperty("PILOT_SECRET");
     expect(staging.vars).not.toHaveProperty("PUSH_KEY");
+    expect(staging.vars).not.toHaveProperty("TURNSTILE_SECRET_KEY");
   });
 });

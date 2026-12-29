@@ -6,7 +6,9 @@
 
 Only people with the shared trial password can connect ChatGPT, and only from staging. One caller can also use up the limit of 10 requests a minute for everybody. Production needs its own relay that any user can connect through, and that holds up when somebody abuses it.
 
-### Decisions for the maintainer
+### Decisions
+
+The maintainer agreed to 1–3 on 29 December 2026. The plan in 4 is still to be confirmed.
 
 | #   | Question                                            | Recommendation                                                                                                                                           |
 | --- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,6 +47,7 @@ Cloudflare's rate limiter counts per location and is approximate. It advises aga
 | `/mcp`                                           | ChatGPT's servers  | 120 a minute per connection, next to today's limit of 40 waiting requests |
 | `/register`                                      | nobody             | does not exist in production                                              |
 
+- The calls from an app that is already connected (`/connect`, `/take` and so on) are limited to 120 a minute per IP address and path.
 - IPv6 addresses count per /64 block.
 - Per connection means the session ID. **Never use the client ID:** with the change below, all ChatGPT users share one.
 - The daily cap needs an exact count, so one small Durable Object counts new connections. It is asked only after Turnstile has passed.
