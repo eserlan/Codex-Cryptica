@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import * as legacy from "./cloud-backup-sync";
 import * as entrypoint from "./index";
 import {
-  ASSET_UPLOAD_CONCURRENCY,
   attachCloudBackup,
   enableCloudBackup,
   pushVaultToCloudBackup,
@@ -27,7 +26,6 @@ import {
 it("preserves the original module's runtime exports through the package entrypoint", () => {
   expect(Object.keys(legacy).sort()).toEqual(
     [
-      "ASSET_UPLOAD_CONCURRENCY",
       "attachCloudBackup",
       "deleteCloudBackup",
       "disableCloudBackup",
@@ -437,7 +435,7 @@ describe("chunked upload", () => {
     expect(seen).toEqual(["1/2", "2/2"]);
   });
 
-  it("uploads assets concurrently, bounded, committing last", async () => {
+  it("uploads assets one at a time, committing last", async () => {
     const h = await enabled();
     let inFlight = 0;
     let maxInFlight = 0;
@@ -466,19 +464,15 @@ describe("chunked upload", () => {
 
     const result = await pushVaultToCloudBackup(h.runtime, "v-1", {
       ...PAYLOAD,
-      assets: Array.from(
-        { length: ASSET_UPLOAD_CONCURRENCY + 2 },
-        (_, index) => ({
-          assetId: `f${index}.png`,
-          bytes: bytes(3),
-          mimeType: "image/png",
-        }),
-      ),
+      assets: Array.from({ length: 5 }, (_, index) => ({
+        assetId: `f${index}.png`,
+        bytes: bytes(3),
+        mimeType: "image/png",
+      })),
     });
 
     expect(result.ok).toBe(true);
-    expect(maxInFlight).toBeGreaterThan(1);
-    expect(maxInFlight).toBeLessThanOrEqual(ASSET_UPLOAD_CONCURRENCY);
+    expect(maxInFlight).toBe(1);
     expect(urls.at(-1)).toContain("/commit");
   });
 

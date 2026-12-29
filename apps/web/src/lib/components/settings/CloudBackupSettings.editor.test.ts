@@ -85,6 +85,22 @@ describe("CloudBackupSettings for a member of a shared vault", () => {
     expect(screen.queryByText(/You joined this shared vault/)).toBeNull();
   });
 
+  it("says why an automatic save failed while it retries", () => {
+    store.autoState = "retrying";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This vault is too large to back up.",
+    );
+  });
+
+  it("shows no failure reason once a save is under way", () => {
+    store.autoState = "saving";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("hides the owner controls for an editor and says who they are", () => {
     store.role = "editor";
     render(CloudBackupSettings);

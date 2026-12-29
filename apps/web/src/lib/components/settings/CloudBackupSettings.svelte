@@ -452,7 +452,7 @@
         {/if}
       </p>
     {/if}
-    {#if status === "error" && cloudBackupStore.errorMessage}
+    {#if (status === "error" || autoState === "retrying") && cloudBackupStore.errorMessage}
       <p class="text-sm text-theme-danger" role="alert">
         {cloudBackupStore.errorMessage}
       </p>
@@ -535,7 +535,9 @@
 {/snippet}
 
 <section class="flex flex-col gap-4" aria-labelledby="cloud-backup-heading">
-  <div class="flex items-start justify-between gap-4">
+  <div
+    class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+  >
     <div>
       <h3
         id="cloud-backup-heading"
@@ -552,7 +554,7 @@
 
     {#if isOn}
       <span
-        class="shrink-0 font-mono text-micro uppercase tracking-wider {status ===
+        class="font-mono sm:shrink-0 text-micro uppercase tracking-wider {status ===
         'error'
           ? 'text-theme-danger'
           : 'text-theme-text'}"
