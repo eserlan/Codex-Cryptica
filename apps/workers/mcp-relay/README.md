@@ -360,16 +360,19 @@ console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", k.privateKey)))'
 ## Staging and production
 
 `[env.production]` in `wrangler.toml` describes the public relay at
-mcp.codexcryptica.com (#6646). It is not deployed yet. It has its own storage,
+mcp.codexcryptica.com (#6646). It is not deployed yet; see [RUNBOOK.md](./RUNBOOK.md). It has its own storage,
 secrets and limits, and each relay refuses the other's keys, tickets and tokens.
 
-`TRIAL = "true"` marks staging. Only there do PILOT_SECRET, /fixture and
-/register exist. Production ignores a PILOT_SECRET that was set by mistake.
+`TRIAL = "true"` marks staging. Only there do PILOT_SECRET and /fixture exist. Production ignores a PILOT_SECRET that was set by mistake.
 
-ChatGPT identifies itself with its public document,
-https://chatgpt.com/oauth/client.json (CIMD). The relay refuses any other client
-that names itself by an address, before the OAuth library would fetch it. All
-ChatGPT users therefore share one client ID: never use it to tell users apart.
+ChatGPT registers itself at /register, and only its own callback is accepted.
+OpenAI prefers that ChatGPT identifies itself with a public document instead
+(CIMD). That cannot work here: chatgpt.com answers 403 to every request from a
+Worker, for the document and for its keys
+([report](https://community.openai.com/t/cimd-metadata-fetch-from-cloudflare-workers-still-blocked-with-403-regression/1392271),
+seen by us with local Wrangler on 29 December 2026). Do not turn it on before that has changed.
+Reproduce it with
+`curl -i -H "CF-Worker: example.com" https://chatgpt.com/oauth/client.json`.
 
 `production.contract.test.js` runs the built Worker with both real
 configurations and answers all of its outgoing requests itself.
@@ -438,6 +441,8 @@ IDs, extra routing fields and writes. Set CHROMIUM to override the browser path.
 
 `bun run test` covers the same routes in CI without a browser. It starts the
 real Worker locally and runs the fixture script against an in-memory file.
+
+Deploying, live checks and rollback are in [RUNBOOK.md](./RUNBOOK.md).
 
 ## Isolated staging rehearsal
 

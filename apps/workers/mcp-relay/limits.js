@@ -1,5 +1,3 @@
-import { tokenForm } from "./client.js";
-
 /** Paths that only a browser calls, so its address tells callers apart. */
 const BROWSER_PATHS = new Map([
   ["/pair", "LIMITER"],
@@ -39,11 +37,14 @@ export function callerOf(address) {
 }
 
 /**
- * ChatGPT's servers call /token for all users, from shared addresses and with
- * one client ID, so only the session in the token tells callers apart.
+ * ChatGPT's servers call /token for all users, from shared addresses, so only
+ * the session in the token tells callers apart.
  */
 async function tokenCaller(r) {
-  const form = await tokenForm(r);
+  const form = await r
+    .clone()
+    .formData()
+    .catch(() => null);
   const token = form?.get("refresh_token") ?? form?.get("code");
   return SESSION_RE.exec(typeof token === "string" ? token : "")?.[1] ?? "none";
 }

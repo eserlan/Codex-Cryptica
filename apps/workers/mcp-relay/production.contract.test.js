@@ -1,10 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  createHash,
-  generateKeyPairSync,
-  randomBytes,
-  sign,
-} from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
-import { CHATGPT_CLIENT } from "./client.js";
 import { TURNSTILE_ACTION } from "./turnstile.js";
 
 // The built Worker with its real settings for each environment. Everything it
@@ -21,32 +15,7 @@ const folder = fileURLToPath(new URL(".", import.meta.url));
 const output = mkdtempSync(join(tmpdir(), "cc-relay-build-"));
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const password = randomBytes(32).toString("hex");
-const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const jwk = {
-  ...keys.publicKey.export({ format: "jwk" }),
-  kid: "k1",
-  alg: "RS256",
-  use: "sig",
-};
-/** What https://chatgpt.com/oauth/client.json said on 29 December 2026. */
-const chatgpt = {
-  client_id: CHATGPT_CLIENT,
-  client_uri: "https://chatgpt.com/",
-  redirect_uris: [callback],
-  client_name: "ChatGPT",
-  token_endpoint_auth_method: "private_key_jwt",
-  token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
-  grant_types: [
-    "authorization_code",
-    "refresh_token",
-    "urn:ietf:params:oauth:grant-type:jwt-bearer",
-  ],
-  response_types: ["code"],
-  token_endpoint_auth_signing_alg: "RS256",
-  jwks_uri: "https://chatgpt.com/oauth/jwks.json",
-};
 const asked = [];
-let chatgptIsDown = false;
 
 function internet(request) {
   asked.push(request.url);
@@ -61,10 +30,8 @@ function internet(request) {
         hostname: new URLSearchParams(body).get("response"),
       }),
     );
-  if (chatgptIsDown) return new Response(null, { status: 503 });
-  if (request.url === CHATGPT_CLIENT) return Response.json(chatgpt);
-  if (request.url === chatgpt.jwks_uri) return Response.json({ keys: [jwk] });
-  return new Response(null, { status: 404 });
+  // What chatgpt.com answers to a Worker.
+  return new Response(null, { status: 403 });
 }
 
 /** The Worker's own file has to come first. */
@@ -121,7 +88,18 @@ class Relay {
     const turnstile = new URL(this.app).hostname;
     return (await this.fromApp("/pair", { turnstile })).json();
   }
-  signInPage(clientId = CHATGPT_CLIENT) {
+  register(redirect = callback) {
+    return this.fetch("/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        client_name: "ChatGPT",
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+  }
+  signInPage(clientId = this.client) {
     const verifier = randomBytes(32).toString("base64url");
     const query = new URLSearchParams({
       client_id: clientId,
@@ -139,29 +117,8 @@ class Relay {
       ticket: (await page.text()).match(/#connect=([^"]+)"/)?.[1],
     }));
   }
-  /** ChatGPT signs its token requests with its own key. */
-  token(fields, issuer = CHATGPT_CLIENT) {
-    const now = Math.floor(Date.now() / 1000);
-    const encode = (value) =>
-      Buffer.from(JSON.stringify(value)).toString("base64url");
-    const claims = {
-      iss: issuer,
-      sub: issuer,
-      aud: this.origin + "/token",
-      jti: randomBytes(8).toString("hex"),
-      iat: now,
-      exp: now + 60,
-    };
-    const content = encode({ alg: "RS256", kid: "k1" }) + "." + encode(claims);
-    const signature = sign("sha256", Buffer.from(content), keys.privateKey);
-    return this.post("/token", {
-      client_assertion_type:
-        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-      client_assertion: content + "." + signature.toString("base64url"),
-      ...fields,
-    });
-  }
   async connect() {
+    this.client = (await (await this.register()).json()).client_id;
     const { browserKey, pairingCode } = await this.pair();
     const { ticket, verifier } = await this.signInPage();
     const approved = await this.fromApp("/approve", {
@@ -170,8 +127,8 @@ class Relay {
     });
     const { redirectTo } = await approved.json();
     const code = new URL(redirectTo).searchParams.get("code");
-    const response = await this.token({
-      client_id: CHATGPT_CLIENT,
+    const response = await this.post("/token", {
+      client_id: this.client,
       grant_type: "authorization_code",
       code,
       redirect_uri: callback,
@@ -221,30 +178,32 @@ afterAll(async () => {
 });
 
 describe("the production relay", () => {
-  it("connects ChatGPT by its own document, without a password", async () => {
+  it("connects ChatGPT without a password", async () => {
     const to = new URL(connected.redirectTo);
     expect(to.origin + to.pathname).toBe(callback);
     expect(to.searchParams.get("iss")).toBe(production.origin);
     const answer = await (await production.mcp(connected.access_token)).json();
     expect(answer.result.tools.length).toBeGreaterThan(0);
+    const refreshed = await production.post("/token", {
+      client_id: production.client,
+      grant_type: "refresh_token",
+      refresh_token: connected.refresh_token,
+    });
+    expect(refreshed.status).toBe(200);
   });
 
-  it("tells ChatGPT how to identify itself, and offers no registration", async () => {
+  it("tells ChatGPT to register, and lets only ChatGPT do so", async () => {
     const metadata = await (
       await production.fetch("/.well-known/oauth-authorization-server")
     ).json();
     expect(metadata).toMatchObject({
       issuer: production.origin,
-      client_id_metadata_document_supported: true,
+      registration_endpoint: production.origin + "/register",
       authorization_response_iss_parameter_supported: true,
     });
-    expect(metadata).not.toHaveProperty("registration_endpoint");
-    const registered = await production.fetch("/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_name: "x", redirect_uris: [callback] }),
-    });
-    expect(registered.status).toBe(404);
+    expect(metadata.client_id_metadata_document_supported).not.toBe(true);
+    const other = await production.register("https://evil.example/callback");
+    expect(other.status).toBe(400);
   });
 
   it("ignores a password that was set by mistake", async () => {
@@ -263,50 +222,16 @@ describe("the production relay", () => {
     expect(to.searchParams.get("iss")).toBe(production.origin);
   });
 
-  it("never fetches another client's document", async () => {
-    const evil = "https://evil.example/client.json";
-    const before = asked.length;
-    const grant = { grant_type: "refresh_token", refresh_token: "a:b:c" };
-    const basic = Buffer.from(encodeURIComponent(evil) + ":x");
-    const statuses = [
-      (await production.signInPage(evil)).status,
-      (await production.signInPage(CHATGPT_CLIENT + "?x")).status,
-      (await production.signInPage("HTTPS://evil.example/c")).status,
-      (await production.signInPage("ht\ttps://evil.example/c")).status,
-      (await production.token({ ...grant, client_id: evil })).status,
-      (await production.token(grant, evil)).status,
-      (
-        await production.post("/token", grant, {
-          authorization: "Basic " + basic.toString("base64"),
-        })
-      ).status,
-    ];
-    expect(statuses).toEqual(Array(7).fill(403));
-    expect(asked.slice(before)).toEqual([]);
-  });
-
-  it("refuses somebody who only claims to be ChatGPT", async () => {
-    const response = await production.token({
-      client_id: CHATGPT_CLIENT,
-      client_assertion: "e30.e30.e30",
-      grant_type: "refresh_token",
-      refresh_token: connected.refresh_token,
-    });
-    expect(response.status).toBeGreaterThanOrEqual(400);
-  });
-
-  it("keeps people connected while ChatGPT's document and keys are down", async () => {
-    chatgptIsDown = true;
-    try {
-      const response = await production.token({
-        client_id: CHATGPT_CLIENT,
-        grant_type: "refresh_token",
-        refresh_token: connected.refresh_token,
-      });
-      expect(response.status).toBe(200);
-    } finally {
-      chatgptIsDown = false;
-    }
+  it("never reads a client document, as chatgpt.com refuses Workers", async () => {
+    for (const client of [
+      "https://chatgpt.com/oauth/client.json",
+      "https://evil.example/client.json",
+    ])
+      expect((await production.signInPage(client)).status).toBe(403);
+    // Not during the sign-in and refresh above either.
+    expect(new Set(asked.map((url) => new URL(url).hostname))).toEqual(
+      new Set(["challenges.cloudflare.com"]),
+    );
   });
 });
 

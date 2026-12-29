@@ -49,17 +49,15 @@ Cloudflare's rate limiter counts per location and is approximate. It advises aga
 
 - The calls from an app that is already connected (`/connect`, `/take` and so on) are limited to 120 a minute per IP address and path.
 - IPv6 addresses count per /64 block.
-- Per connection means the session ID. **Never use the client ID:** with the change below, all ChatGPT users share one.
+- Per connection means the session ID. **Never use the client ID:** ChatGPT decides how many users share one.
 - The daily cap needs an exact count, so one small Durable Object counts new connections. It is asked only after Turnstile has passed.
 - `ACCEPT_NEW = "false"` in the config stops all new connections.
 - The numbers are starting points. Adjust them after seeing real use.
 
 ### Signing in from ChatGPT
 
-- OpenAI [prefers](https://developers.openai.com/apps-sdk/build/auth) that ChatGPT identifies itself with a public document (CIMD) instead of registering. Its document is `https://chatgpt.com/oauth/client.json` and names the callback we already use. That callback needs `iss` in every sign-in answer, which staging already advertises.
-- Our OAuth library supports this. It needs the `global_fetch_strictly_public` compatibility flag, and we test on staging that image downloads and push messages still work with it.
-- The library fetches whatever document address it is given. The relay must refuse any client ID except ChatGPT's **before** the library sees it, on both `/authorize` and `/token`.
-- Production offers no registration, so strangers cannot fill the client store. Staging keeps it for its existing connections.
+- ChatGPT registers itself at `/register`, on both relays, as it does on staging today. Only its own callback is accepted, everybody together gets 10 registrations a minute, and unused ones expire.
+- **Changed after PR 2.** OpenAI [prefers](https://developers.openai.com/apps-sdk/build/auth) a public client document (CIMD), and PR 2 used it. It cannot work from a Worker: chatgpt.com answers 403 for the document and for its keys ([report](https://community.openai.com/t/cimd-metadata-fetch-from-cloudflare-workers-still-blocked-with-403-regression/1392271)). PR 4 removed it. Look again when OpenAI has fixed this.
 
 ### Keeping staging and production apart
 
@@ -98,7 +96,7 @@ An estimate for heavy use: every user connected 8 hours a day with 50 tool calls
 
 ### Affected files
 
-- **Relay** (`apps/workers/mcp-relay/`): `index.js`, new `limits.js`, `turnstile.js` and `client.js`, `wrangler.toml`, `deploy-config.test.js`, `smoke.mjs`, `README.md`.
+- **Relay** (`apps/workers/mcp-relay/`): `index.js`, new `limits.js` and `turnstile.js`, `wrangler.toml`, `deploy-config.test.js`, `smoke.mjs`, `README.md`.
 - **Engine** (`packages/chat-bridge-engine/`): `connection.ts` sends a Turnstile token instead of a password, and gains end reasons for "busy" and "full".
 - **Web** (`apps/web/src/lib/`): `config/chat-bridge.ts`, `stores/chat-bridge.svelte.ts`, `stores/chat-bridge-connect.svelte.ts`, `ChatConnectForm.svelte`, `ChatBridgeStart.svelte`, `services/publishing/turnstile.ts` (a new action), the help article and the privacy page.
 - **Storage**: no migration. The app removes the saved trial password from the device.
@@ -120,7 +118,7 @@ Each slice is its own PR to `staging`, with tests first.
 - [ ] **PR 1: Limits and Turnstile in the relay.** Password still accepted where configured. Contract tests: a missing, reused or wrong-site token is refused; one caller at the limit does not block another; the cap refuses new connections only.
 - [ ] **PR 2: ChatGPT identification and the production config.** Contract tests: a foreign client ID is refused without a fetch; `iss` is in both approved and declined answers; staging credentials fail in production.
 - [ ] **PR 3: App without the password.** Turnstile on Allow, relay per environment, help and privacy text. A cross-layer test runs the real engine against the real relay.
-- [ ] **PR 4: Runbook.** Deploy, rollback and live checks. Rollback means going back to the previous Worker version; `ACCEPT_NEW` is the quick stop.
+- [x] **PR 4: Runbook, and registration instead of the client document.** Deploy, rollback and live checks. Rollback means going back to the previous Worker version; `ACCEPT_NEW` is the quick stop.
 - [ ] **Staging check**: deploy, measure Durable Object time, and connect real ChatGPT. Includes the two-account test.
 - [ ] **Production deploy**: create the secrets and deploy to `mcp.codexcryptica.com`, then run the live checks. Every Worker deploy needs the maintainer's yes. The flag stays off.
 
