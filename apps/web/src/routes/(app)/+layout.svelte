@@ -158,6 +158,18 @@
       .catch(() => undefined);
   });
 
+  // The link on the relay's sign-in page (#connect=<ticket>).
+  $effect(() => {
+    if (!browser || isPopup) return;
+    const ticket = page.url.hash.match(/^#connect=([0-9a-f.-]+)$/)?.[1];
+    if (!ticket) return;
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", pathname + search);
+    void import("#lib/stores/chat-bridge-connect.svelte.js")
+      .then(({ chatBridgeConnect }) => chatBridgeConnect.open(ticket))
+      .catch(() => undefined);
+  });
+
   // Keyboard Shortcuts
   const handleKeydown = useGlobalShortcuts({
     canUseQuickNote: !sessionModeStore.isGuestMode,

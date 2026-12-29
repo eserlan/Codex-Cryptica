@@ -3,8 +3,7 @@ import {
   approveRequest,
   declineRequest,
   grantAccess,
-  handoff,
-  openRequest,
+  offerApp,
   showRequest,
 } from "./consent.js";
 import { apiHandler } from "./mcp.js";
@@ -195,10 +194,7 @@ async function authorize(r, env) {
   const name = (clientName || "Unnamed client").slice(0, 80);
   if (r.method === "GET") {
     const nonce = crypto.randomUUID();
-    const byButton = env.APP_ORIGIN
-      ? handoff(env, await openRequest(env, request, name), nonce) +
-        "<p>If Codex Cryptica is on another device or in another browser, get a pairing code there under Settings, AI, and enter it here."
-      : "";
+    const byButton = await offerApp(env, request, name, nonce);
     return form(
       env,
       "<strong>" +

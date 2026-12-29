@@ -2,7 +2,7 @@ import { newSecret } from "./outbound-export.js";
 import { askSession, claimSession, parseCredential } from "./relay.js";
 
 /** Remembers a checked sign-in. Returns the ticket that the app answers with. */
-export async function openRequest(env, request, name) {
+async function openRequest(env, request, name) {
   const credential = { session: crypto.randomUUID(), secret: newSecret() };
   const saved = await askSession(env, credential, "/request/open", {
     request,
@@ -71,7 +71,7 @@ export async function declineRequest(env, { request: ticket }) {
  * reaches only a page open in the browser that approved, so a link sent to
  * somebody else gives the sender nothing. Never let this page poll for it.
  */
-export function handoff(env, ticket, nonce) {
+function handoff(env, ticket, nonce) {
   const literal = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   return (
     '<p><a target="_blank" rel="opener" href="' +
@@ -90,4 +90,19 @@ export function handoff(env, ticket, nonce) {
     literal(env.CALLBACK + "?") +
     "))location.replace(to)})</script>"
   );
+}
+
+/** Offers the app as the easy way. Empty when only the code can be used. */
+export async function offerApp(env, request, name, nonce) {
+  if (!env.APP_ORIGIN) return "";
+  try {
+    const ticket = await openRequest(env, request, name);
+    return (
+      handoff(env, ticket, nonce) +
+      "<p>If Codex Cryptica is on another device or in another browser, get a pairing code there under Settings, AI, and enter it here."
+    );
+  } catch {
+    // The pairing code does not need the ticket, so the page must still open.
+    return "";
+  }
 }
