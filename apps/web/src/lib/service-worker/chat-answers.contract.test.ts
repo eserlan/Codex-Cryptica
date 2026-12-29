@@ -14,6 +14,7 @@ import {
   discoveryPolicyStore,
   DiscoveryPolicyStore,
   revokeActiveChatBridgeShare,
+  syncAiDisabledToIndexedDb,
 } from "../stores/ui/discovery-policy.svelte";
 import { UIPersistence } from "../stores/ui/persistence";
 import type { LocalEntity } from "../stores/vault/types";
@@ -1297,5 +1298,99 @@ describe("ChatGPT answers from the service worker", () => {
     } finally {
       sessionStorage.removeItem(CHAT_BRIDGE_SHARE_KEY);
     }
+  });
+
+  it("atomically orders ChatBridgeBackground writes against syncAiDisabledToIndexedDb(true) in IndexedDB (#6615)", async () => {
+    await entityDb.open();
+    const background = new ChatBridgeBackground({
+      fetch: async () => new Response("key"),
+      notifications: {
+        permission: "granted",
+        requestPermission: async () => "granted",
+      },
+      worker: async () =>
+        ({
+          pushManager: {
+            subscribe: async () => ({ endpoint: "https://push/1" }),
+            getSubscription: async () => null,
+          },
+        }) as never,
+    });
+
+    // Race save against syncAiDisabledToIndexedDb(true) on real CodexEntityDb.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: 1,
+    });
+    const nextShare = {
+      key: "k-race",
+      grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
+    };
+    const [syncedSave] = await Promise.all([
+      syncAiDisabledToIndexedDb(true),
+      background.save(nextShare, "visible"),
+    ]);
+    expect(syncedSave).toBe(true);
+    expect(
+      (await entityDb.appSettings.get(CHAT_BRIDGE_AI_DISABLED_KEY))?.value,
+    ).toBe(true);
+    expect(await allowed()).toBeUndefined();
+
+    // Race renew against syncAiDisabledToIndexedDb(true) on real CodexEntityDb.
+    await allow(nextShare);
+    const [syncedRenew] = await Promise.all([
+      syncAiDisabledToIndexedDb(true),
+      background.renew(
+        {
+          ...nextShare,
+          grant: {
+            ...nextShare.grant,
+            expiresAt: nextShare.grant.expiresAt + 1000,
+          },
+        },
+        "hidden",
+      ),
+    ]);
+    expect(syncedRenew).toBe(true);
+    expect(
+      (await entityDb.appSettings.get(CHAT_BRIDGE_AI_DISABLED_KEY))?.value,
+    ).toBe(true);
+    expect(await allowed()).toBeUndefined();
+
+    // Race turnOn against syncAiDisabledToIndexedDb(true) mid-/subscribe.
+    await allow(share);
+    const racyTurnOn = new ChatBridgeBackground({
+      fetch: async (url) => {
+        if (url.endsWith("/push-key")) return new Response("key");
+        await syncAiDisabledToIndexedDb(true);
+        return new Response(null, { status: 204 });
+      },
+      notifications: {
+        permission: "granted",
+        requestPermission: async () => "granted",
+      },
+      worker: async () =>
+        ({
+          pushManager: {
+            subscribe: async () => ({ endpoint: "https://push/1" }),
+            getSubscription: async () => null,
+          },
+        }) as never,
+    });
+    expect(await racyTurnOn.turnOn(nextShare, "visible", () => true)).toBe(
+      "unavailable",
+    );
+    expect(
+      (await entityDb.appSettings.get(CHAT_BRIDGE_AI_DISABLED_KEY))?.value,
+    ).toBe(true);
+    expect(await allowed()).toBeUndefined();
+
+    // Service worker refuses to contact the relay afterwards.
+    const sw = setup([{ name: "get_entity", value: "duke" }]);
+    await sw.push();
+    expect(sw.fetch).not.toHaveBeenCalled();
+    expect(sw.sent).toEqual([]);
+    expect(sw.showNotification.mock.calls[0][0]).toMatch(/paused/);
   });
 });
