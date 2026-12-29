@@ -103,10 +103,19 @@ try {
       "search_entities",
       "get_entity",
       "list_labels",
+      "list_entity_images",
+      "get_image_transfer_status",
+      "get_entity_image_preview",
+      "export_entity_image",
       "update_entity",
       "update_entity_labels",
+      "move_entity",
       "create_entity",
       "create_relationship",
+      "request_image_transfer",
+      "add_entity_image",
+      "update_entity_image",
+      "detach_entity_image",
     ],
   );
   const call = async (name, args) =>
@@ -136,6 +145,35 @@ try {
         requestId: "q",
         add: ["Publishing"],
         remove: [" publishing "],
+      })
+    ).error,
+  );
+  assert(
+    (
+      await call("move_entity", {
+        id: "voice",
+        revision: "r",
+        requestId: "q",
+      })
+    ).error,
+  );
+  assert(
+    (
+      await call("move_entity", {
+        id: "voice",
+        newParentId: "voice",
+        revision: "r",
+        requestId: "q",
+      })
+    ).error,
+  );
+  assert(
+    (
+      await call("move_entity", {
+        id: "voice",
+        newParentId: "Voice",
+        revision: "r",
+        requestId: "q",
       })
     ).error,
   );
