@@ -104,9 +104,8 @@ describe("ChatBridgeBackground", () => {
       userVisibleOnly: true,
       applicationServerKey: "public-key",
     });
-    await background.turnOff("k1");
+    await background.forget("k1");
     expect(await background.load()).toBeNull();
-    expect(posts.at(-1)).toEqual({ key: "k1", address: "" });
   });
 
   it("gives the relay a new address, but only for a share that is on", async () => {

@@ -34,6 +34,7 @@ function setup({
     get isActive() {
       return this.state.status !== "off" && this.state.status !== "ended";
     },
+    acceptAll: vi.fn(),
     start: vi.fn(async () => {
       bridge.state = afterStart;
     }),
@@ -97,6 +98,7 @@ describe("ChatBridgeConnect", () => {
       error: null,
     });
     expect(bridge.start).not.toHaveBeenCalled();
+    expect(bridge.acceptAll).not.toHaveBeenCalled();
     expect(requests.approve).not.toHaveBeenCalled();
     expect(sendToSignInPage).not.toHaveBeenCalled();
   });
@@ -108,6 +110,7 @@ describe("ChatBridgeConnect", () => {
     await connect.allow();
     expect(announce).toHaveBeenCalledOnce();
     expect(bridge.start).toHaveBeenCalledOnce();
+    expect(bridge.acceptAll).toHaveBeenCalledOnce();
     expect(requests.approve).toHaveBeenCalledExactlyOnceWith("t", "code");
     expect(sendToSignInPage).toHaveBeenCalledExactlyOnceWith(address);
     expect(connect.step).toEqual({
@@ -164,6 +167,7 @@ describe("ChatBridgeConnect", () => {
       await connect.allow();
       expect(bridge.disconnect).toHaveBeenCalledTimes(1);
       expect(sendToSignInPage).not.toHaveBeenCalled();
+      expect(bridge.acceptAll).not.toHaveBeenCalled();
       expect(connect.step.name).toBe("failed");
     },
   );

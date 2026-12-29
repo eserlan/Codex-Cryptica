@@ -36,11 +36,21 @@
     read every entry, including drafts, entries hidden from players and GM-only
     lore
   </li>
+  <li>
+    see and download the images in your vault, including ones hidden from
+    players, and add new ones
+  </li>
   <li>create and change entries at once, without asking you here first</li>
+  <li>
+    do this while Codex Cryptica is in the background or closed. You get a
+    notification each time, so your browser may ask you to allow them
+  </li>
 </ul>
 <p>
-  What it reads goes through our Cloudflare relay to OpenAI. You can disconnect
-  at any time in Settings → AI.
+  What it reads goes through our Cloudflare relay to OpenAI. Images stay in the
+  relay's memory for up to 120 seconds, and are only sent while Codex Cryptica
+  is open in front. This ends any other ChatGPT connection in this browser. You
+  can disconnect at any time in Settings → AI.
 </p>
 {#if replaced}
   <p>

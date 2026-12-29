@@ -60,6 +60,7 @@ import {
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
 import {
+  CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY,
   CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY,
@@ -133,7 +134,7 @@ export interface ChatBridgeStoreDependencies {
     | "isSupported"
     | "isAllowed"
     | "turnOn"
-    | "turnOff"
+    | "askPermission"
     | "renew"
     | "load"
     | "refreshAddress"
@@ -466,6 +467,9 @@ function parseShare(raw: string | null): SavedShare | null {
   }
 }
 
+// Closed tabs leave some behind, which are of no use any more.
+const MAX_ACCEPTED = 10;
+
 /**
  * The live ChatGPT connection. It outlives the Settings window, so it also
  * tells the user when a client pairs and when sharing ends by itself.
@@ -476,8 +480,11 @@ export class ChatBridgeStore {
   pendingImageTransfers = $state.raw<TransferSessionRecord[]>([]);
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
-  directImageTransfer = $state(false);
-  outboundImageExport = $state(false);
+  /** Switched on in Settings, back when images had switches of their own. */
+  private directImageTransfer = $state(false);
+  private outboundImageExport = $state(false);
+  /** Whether Allow covered everything for the share that runs here. */
+  private isAccepted = $state(false);
   private backgroundState = $state.raw<{
     isOn: boolean;
     isBusy: boolean;
@@ -489,6 +496,8 @@ export class ChatBridgeStore {
   private stopWatching: (() => void) | null = null;
   /** Until the relay accepts a new share, unlike one that is picked up. */
   private isStarting = false;
+  /** Settles once the user has answered about notifications. */
+  private asked: Promise<void> = Promise.resolve();
 
   constructor(deps: Partial<ChatBridgeStoreDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
@@ -538,9 +547,10 @@ export class ChatBridgeStore {
           ? this.deps.isTabVisible()
           : typeof document === "undefined" ||
             document.visibilityState === "visible",
-      allowDirectImageTransfer: () => this.directImageTransfer,
+      allowDirectImageTransfer: () =>
+        this.isAccepted || this.directImageTransfer,
       allowOutboundImageExport: () =>
-        this.outboundImageExport && this.deps.isAllowed(),
+        (this.isAccepted || this.outboundImageExport) && this.deps.isAllowed(),
       readEntityImageForExport: this.deps.readEntityImageForExport,
       encodePreviewImage: this.deps.encodePreviewImage,
       onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
@@ -637,40 +647,48 @@ export class ChatBridgeStore {
       "on";
   }
 
-  /** Opts into or out of temporary Cloudflare relay fetches for ChatGPT images. */
-  setDirectImageTransfer(on: boolean): void {
-    this.directImageTransfer = on;
-    if (on) {
-      this.deps.deviceStorage.setItem(
-        CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY,
-        "on",
-      );
-    } else {
-      this.deps.deviceStorage.removeItem(CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY);
-      this.bridge.revokeDirectImageTransfer();
-      this.syncPendingTransfers();
-    }
+  /** Whether Allow covered images. It did not when older ones were made. */
+  get includesImages(): boolean {
+    return (
+      this.isAccepted || (this.directImageTransfer && this.outboundImageExport)
+    );
   }
 
-  /** Opts into or out of foreground outbound vault image previews and exports. */
-  setOutboundImageExport(on: boolean): void {
-    this.outboundImageExport = on;
-    if (on) {
-      this.deps.deviceStorage.setItem(
-        CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY,
-        "on",
+  /**
+   * Called after Allow, which covers everything that its window lists. Kept for
+   * this share only, as another tab can hold one that was allowed less.
+   */
+  acceptAll(): void {
+    if (!this.share) return;
+    const { key } = this.share;
+    this.saveAccepted([...this.accepted().filter((k) => k !== key), key]);
+    this.isAccepted = true;
+  }
+
+  /** The shares of this browser for which Allow covered everything. */
+  private accepted(): string[] {
+    const saved = this.deps.deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY);
+    return saved ? saved.split(" ") : [];
+  }
+
+  private saveAccepted(keys: string[]): void {
+    const { deviceStorage } = this.deps;
+    if (keys.length === 0) deviceStorage.removeItem(CHAT_BRIDGE_ACCEPTED_KEY);
+    else
+      deviceStorage.setItem(
+        CHAT_BRIDGE_ACCEPTED_KEY,
+        keys.slice(-MAX_ACCEPTED).join(" "),
       );
-    } else {
-      this.deps.deviceStorage.removeItem(CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY);
-      this.bridge.revokeOutboundImageExport();
-    }
   }
 
   get isActive(): boolean {
     return this.state.status !== "off" && this.state.status !== "ended";
   }
 
+  /** Call straight from a click, because the browser may ask for permission. */
   async start(): Promise<void> {
+    // First, while the click still counts. Refusing only costs the background.
+    this.asked = this.deps.background.askPermission().catch(() => undefined);
     this.listen();
     this.isStarting = true;
     await this.bridge.start(this.deps.prove);
@@ -714,15 +732,10 @@ export class ChatBridgeStore {
   }
 
   /** Call straight from a click, because the browser may ask for permission. */
-  async setBackground(on: boolean): Promise<void> {
-    const { background, deviceStorage } = this.deps;
+  async turnOnBackground(): Promise<void> {
+    const { background } = this.deps;
     const share = this.share;
     if (!share || this.backgroundState.isBusy) return;
-    if (!on) {
-      deviceStorage.removeItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
-      this.backgroundState = { isOn: false, isBusy: false, failure: null };
-      return background.turnOff(share.key);
-    }
     if (!this.deps.isAllowed()) return;
     const isCurrent = () => this.share?.key === share.key;
     this.backgroundState = { isOn: false, isBusy: true, failure: null };
@@ -732,7 +745,6 @@ export class ChatBridgeStore {
     if (!isCurrent()) return;
     this.backgroundState = { isOn: !failure, isBusy: false, failure };
     if (failure) return;
-    deviceStorage.setItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY, "on");
     // The vault can have changed while the browser asked for permission.
     this.refreshBackground();
   }
@@ -745,7 +757,7 @@ export class ChatBridgeStore {
     );
   }
 
-  /** Shows a running share's real state, or repeats the user's last choice. */
+  /** Shows a running share's real state, or turns it on after Allow. */
   private async restoreBackground(
     share: SavedShare,
     isNew: boolean,
@@ -762,9 +774,14 @@ export class ChatBridgeStore {
     }
     // An older tab coming back may not take the slot from a newer share.
     if (!isNew && saved !== null) return;
-    const wanted = deviceStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
+    const wanted =
+      isNew ||
+      this.isAccepted ||
+      deviceStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY);
+    if (isNew) await this.asked;
     // Without a click the browser would refuse to ask, so do not try.
-    if (wanted && background.isAllowed) await this.setBackground(true);
+    if (wanted && background.isAllowed && this.canRestoreBackground(share))
+      await this.turnOnBackground();
   }
 
   /** Without it the relay cannot wake this device, and nobody would notice. */
@@ -950,7 +967,7 @@ export class ChatBridgeStore {
   }
 
   private handleTransferReady(transfer: TransferSessionRecord): void {
-    if (!this.directImageTransfer) return;
+    if (!this.isAccepted && !this.directImageTransfer) return;
     this.syncPendingTransfers();
     const target = transfer.entityTitle || transfer.entityId;
     this.deps.notify(`Image received from ChatGPT for ${target}.`, "success");
@@ -1016,6 +1033,7 @@ export class ChatBridgeStore {
     tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
     const isRenewed = this.share?.key === share.key;
     this.share = share;
+    this.isAccepted = this.accepted().includes(share.key);
     if (!isRenewed) void this.deps.changes.save?.();
     if (isRenewed) return this.refreshBackground();
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
@@ -1064,7 +1082,9 @@ export class ChatBridgeStore {
     this.share = null;
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
     // The tab that took over uses the same share, so leave that one alone.
+    this.isAccepted = false;
     if (ended && next.endReason !== "opened-elsewhere") {
+      this.saveAccepted(this.accepted().filter((key) => key !== ended.key));
       void this.deps.background.forget(ended.key).catch(() => undefined);
     }
     // Ending it yourself, or failing to start, is already on screen.

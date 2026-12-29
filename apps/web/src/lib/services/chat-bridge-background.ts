@@ -91,6 +91,11 @@ export class ChatBridgeBackground {
     return this.deps.notifications?.permission === "granted";
   }
 
+  /** Call straight from a click, or the browser may refuse to ask. */
+  async askPermission(): Promise<void> {
+    await this.deps.notifications?.requestPermission();
+  }
+
   /**
    * Call straight from a click, because it may ask for permission.
    *
@@ -134,15 +139,9 @@ export class ChatBridgeBackground {
   async refreshAddress(key: string): Promise<void> {
     if (!this.isAllowed || (await this.isAiDisabled())) return;
     const address = await this.subscribe();
-    // The user may have turned it off or disabled AI meanwhile.
+    // The user may have disconnected or disabled AI meanwhile.
     if (!(await this.isAiDisabled()) && (await this.load())?.key === key)
       await this.post(key, address);
-  }
-
-  async turnOff(key: string): Promise<void> {
-    await this.forget(key);
-    // The relay may be out of reach. A wake-up then finds nothing to do.
-    await this.post(key, "").catch(() => undefined);
   }
 
   /** Takes the slot, whoever holds it. Returns false when AI is disabled. */

@@ -23,7 +23,7 @@ import type {
 } from "./types";
 
 const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
-  "Outbound image previews and exports are turned off in Codex Cryptica. Enable Allow outbound image previews and exports in Settings -> AI to let the connected client inspect or download vault images.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again.";
 
 const OUTBOUND_TAB_OFFLINE_MESSAGE =
   "Codex Cryptica is not open in front, so the vault image could not be read or exported. Ask the user to open Codex Cryptica and retry.";

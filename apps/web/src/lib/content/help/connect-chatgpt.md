@@ -14,7 +14,9 @@ ChatGPT can look things up in your vault and add to it while you chat. This is a
 
 ChatGPT can read every entry in the vault you connect, including drafts, entries hidden from players and GM-only lore. It can also create, rename, move and edit entries. Its changes are saved at once, without asking you in Codex Cryptica first.
 
-What it reads goes through our Cloudflare relay to OpenAI. The vault itself stays in your browser. We do not store what passes through. The [privacy policy](/privacy) says what we do keep.
+It can also see and download the images in that vault, including ones hidden from players, and add new ones. This only works while Codex Cryptica is open in front.
+
+What it reads goes through our Cloudflare relay to OpenAI. The vault itself stays in your browser. We do not store what passes through; images stay in the relay's memory for up to 120 seconds. The [privacy policy](/privacy) says what we do keep.
 
 ## Before you start
 
@@ -28,13 +30,15 @@ What it reads goes through our Cloudflare relay to OpenAI. The vault itself stay
 3. Copy in the name, description and server URL from Codex Cryptica, and choose **OAuth** to sign in.
 4. Select **I understand and want to continue**, then **Create as a plugin**. Install or connect it when ChatGPT offers to.
 5. On the page that opens, choose **Open Codex Cryptica to allow this**.
-6. Check the vault name, then choose **Allow**. ChatGPT continues by itself.
+6. Check the vault name, then choose **Allow**. This covers everything ChatGPT can do with the vault, so there is nothing else to turn on.
+7. If your browser asks about notifications, allow them. It needs them to wake Codex Cryptica when ChatGPT wants something. ChatGPT then continues by itself.
 
 To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask about your vault.
 
 ## While you are connected
 
-- Keep the Codex Cryptica tab open, or turn on **Answer while this page is in the background** in **Settings → AI**.
+- ChatGPT can use the vault while Codex Cryptica is in the background or closed, and you get a notification each time. If you did not allow notifications, keep the tab open, or choose **Allow notifications** in **Settings → AI**.
+- A browser can only wake for one connection, so connecting again ends any other one in that browser.
 - Opening another vault pauses ChatGPT. It continues when you open the connected vault again.
 - The connection ends when you choose **Disconnect**, turn AI off, delete the vault, or do not use it for 30 days.
 
