@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import * as engine from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unstable_dev } from "wrangler";
+import { answerSignIn } from "./sign-in.harness.js";
 
 const { answerInBackground, ChatBridgeConnection } = engine;
 // The Worker accepts plain HTTP on this one loopback origin only.
@@ -136,14 +137,14 @@ async function signIn(
   scope = "vault:read vault:write",
 ) {
   const { verifier, path } = authorizePath({ client_id, scope });
-  const consent = await submit(path, { code });
+  const { redirectTo } = await answerSignIn({ base, path, app, code });
   const response = await post(
     "/token",
     new URLSearchParams({
       grant_type: "authorization_code",
       client_id,
       redirect_uri: callback,
-      code: new URL(consent.headers.get("location")).searchParams.get("code"),
+      code: new URL(redirectTo).searchParams.get("code"),
       code_verifier: verifier,
       resource: base + "/mcp",
     }),
@@ -237,18 +238,22 @@ describe("pairing", () => {
 
   it("shows the client's own name safely on the consent page", async () => {
     const page = await (await fetch(base + authorizePath().path)).text();
-    expect(page).toContain("Allow reading and editing");
+    expect(page).toContain("wants to read and edit your vault");
     expect(page).toContain("Test &#60;b&#62;");
     expect(page).not.toContain("Test <b>");
   });
 
-  it("refuses a used code and a post from another site", async () => {
+  it("refuses a used code, and a code posted to the page itself", async () => {
     const { path } = authorizePath();
-    for (const [code, origin] of [
-      [paired.pairingCode, base],
-      [paired.pairingCode, "https://example.org"],
-    ])
-      expect((await submit(path, { code }, origin)).status).toBe(403);
+    const { pairingCode: code } = paired;
+    // Another site is refused in connect-request.contract.test.js. Each call
+    // counts towards the real rate limit.
+    expect(await answerSignIn({ base, path, app, code })).toEqual({
+      status: 403,
+      redirectTo: null,
+    });
+    const { pairingCode } = await openPair();
+    expect((await submit(path, { code: pairingCode })).status).toBe(403);
   });
 
   it("refuses other callbacks, plain PKCE and incomplete scopes", async () => {

@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { chromium } from "@playwright/test";
+import { answerSignIn } from "./sign-in.harness.js";
 const base = "http://127.0.0.1:8791";
 const password = process.env.PILOT_SECRET;
 assert(password?.length >= 32);
@@ -42,8 +43,10 @@ const params = new URLSearchParams({
   code_challenge_method: "S256",
   code_challenge: createHash("sha256").update(verifier).digest("base64url"),
 });
-const consent = (code, origin = base) =>
-  post("/authorize?" + params, new URLSearchParams({ code }), { origin });
+// The --var APP_ORIGIN that the README starts the local Worker with.
+const app = "https://app.example.org";
+const consent = (code, origin = app) =>
+  answerSignIn({ base, path: "/authorize?" + params, app, code, origin });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 async function openFixture() {
   const page = await browser.newPage();
@@ -58,10 +61,10 @@ try {
   assert.equal((await consent("incorrect")).status, 403);
   assert.equal((await consent(code, "https://example.org")).status, 403);
   const res = await consent(code);
-  assert.equal(res.status, 303);
+  assert.equal(res.status, 200);
   assert.equal((await consent(code)).status, 403);
   await page.getByText("Paired with Pilot").waitFor({ timeout: 5000 });
-  const location = new URL(res.headers.get("location"));
+  const location = new URL(res.redirectTo);
   assert.equal(location.searchParams.get("state"), "test-state");
   const exchange = (code_verifier) =>
     post(

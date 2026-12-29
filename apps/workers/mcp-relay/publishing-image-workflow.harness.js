@@ -13,6 +13,7 @@ import {
 import * as engine from "chat-bridge-engine";
 import { unstable_dev } from "wrangler";
 import { createRelayHarness } from "./publishing-vault.harness.js";
+import { answerSignIn } from "./sign-in.harness.js";
 
 const {
   ChatBridgeConnection,
@@ -263,23 +264,23 @@ export async function createPublishingImageHarness() {
       code_challenge_method: "S256",
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     });
-    const consent = await submit(`/authorize?${query}`, { code });
+    const path = `/authorize?${query}`;
+    const consent = await answerSignIn({ base, path, app: APP_ORIGIN, code });
     return { consent, verifier };
   }
 
   async function signIn(code, clientId, scope = "vault:read vault:write") {
     const { consent, verifier } = await authorize(code, clientId, scope);
-    if (consent.status !== 303) {
-      throw new Error(`/authorize failed: ${consent.status}`);
+    if (consent.status !== 200) {
+      throw new Error(`/approve failed: ${consent.status}`);
     }
-    const location = consent.headers.get("location");
     const tokenRes = await post(
       "/token",
       new URLSearchParams({
         grant_type: "authorization_code",
         client_id: clientId,
         redirect_uri: CALLBACK,
-        code: new URL(location).searchParams.get("code"),
+        code: new URL(consent.redirectTo).searchParams.get("code"),
         code_verifier: verifier,
         resource: `${base}/mcp`,
       }),

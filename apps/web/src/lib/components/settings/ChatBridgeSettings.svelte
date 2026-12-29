@@ -1,7 +1,7 @@
 <script lang="ts">
   import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
-  import ChatBridgeForm from "./ChatBridgeForm.svelte";
   import ChatBridgeLive from "./ChatBridgeLive.svelte";
+  import ChatBridgeStart from "./ChatBridgeStart.svelte";
   import {
     chatBridgeStore,
     END_MESSAGES,
@@ -25,7 +25,6 @@
       | "state"
       | "isActive"
       | "hasPassword"
-      | "start"
       | "disconnect"
       | "forgetPassword"
       | "background"
@@ -83,7 +82,6 @@
       <ChatBridgeLive
         {connection}
         vaultName={sharedVaultName}
-        {clipboard}
         background={bridge.background}
         directImageTransfer={bridge.directImageTransfer}
         outboundImageExport={bridge.outboundImageExport}
@@ -98,11 +96,11 @@
           {END_MESSAGES[connection.endReason]}
         </p>
       {/if}
-      <ChatBridgeForm
+      <ChatBridgeStart
         vaultName={vault.vaultName}
         hasPassword={bridge.hasPassword}
-        onStart={(password) => void bridge.start(password)}
         onForget={() => bridge.forgetPassword()}
+        {clipboard}
       />
     {/if}
   </section>

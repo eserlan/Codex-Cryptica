@@ -2,8 +2,8 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import {
   approveRequest,
   declineRequest,
-  grantAccess,
   offerApp,
+  STYLE,
   showRequest,
 } from "./consent.js";
 import { apiHandler } from "./mcp.js";
@@ -47,11 +47,24 @@ async function overLimit(r, env) {
 }
 const escapeHtml = (value) =>
   value.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-function page(body, env, nonce = crypto.randomUUID()) {
+function page(body, env, nonce = crypto.randomUUID(), status = 200) {
+  const logo = env.APP_ORIGIN
+    ? '<img src="' +
+      env.APP_ORIGIN +
+      '/logo.png" alt="" width="40" height="40">'
+    : "";
   return new Response(
-    "<!doctype html><title>CC relay pilot</title><h1>Codex Cryptica · ChatGPT trial</h1>" +
-      body,
+    '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Connect to Codex Cryptica</title><style nonce="' +
+      nonce +
+      '">' +
+      STYLE +
+      "</style><main><header>" +
+      logo +
+      "Codex Cryptica</header>" +
+      body +
+      "</main>",
     {
+      status,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
@@ -59,7 +72,11 @@ function page(body, env, nonce = crypto.randomUUID()) {
         "Content-Security-Policy":
           "default-src 'none'; script-src 'nonce-" +
           nonce +
-          "'; connect-src 'self' " +
+          "'; style-src 'nonce-" +
+          nonce +
+          "'; img-src " +
+          (env.APP_ORIGIN || "'none'") +
+          "; connect-src 'self' " +
           env.ORIGIN.replace(/^http/, "ws") +
           "; frame-ancestors 'none'; base-uri 'none'",
       },
@@ -83,7 +100,7 @@ const form = (env, intro, label, name, action, nonce) =>
 
 // The CC app may call /pair, /request, /approve, /decline, /revoke, /connect and
 // the service worker routes.
-// Only our own pages may post to /authorize and /fixture.
+// Only our own page may post to /fixture.
 const fromApp = (r, env) =>
   Boolean(env.APP_ORIGIN) && r.headers.get("Origin") === env.APP_ORIGIN;
 const fromSelf = (r, env) => r.headers.get("Origin") === env.ORIGIN;
@@ -186,39 +203,35 @@ async function authRequest(r, env) {
   return allowed ? request : null;
 }
 async function authorize(r, env) {
+  if (r.method !== "GET") return deny();
   const request = await authRequest(r, env);
   if (!request) return deny();
   const { clientName } =
     (await env.OAUTH_PROVIDER.lookupClient(request.clientId)) ?? {};
   // The client chooses its own name, so it is a label and not proof.
   const name = (clientName || "Unnamed client").slice(0, 80);
-  if (r.method === "GET") {
-    const nonce = crypto.randomUUID();
-    const byButton = await offerApp(env, request, name, nonce);
-    return form(
+  const nonce = crypto.randomUUID();
+  const button = await offerApp(env, request, name, nonce);
+  if (!button)
+    return page(
+      "<h1>Something went wrong</h1><p>The sign-in could not be prepared, and nothing is shared. Go back to ChatGPT and connect again.</p>",
       env,
-      "<strong>" +
-        escapeHtml(name) +
-        "</strong> wants to read this vault, create entries and relationships, and rename entries and change their text and GM lore immediately without individual review." +
-        " If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds." +
-        " If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client." +
-        " This lasts until you disconnect it in Codex Cryptica or delete the vault, or until it goes unused for 30 days. It pauses while another vault is open there." +
-        " Continue only if you started this from your own ChatGPT." +
-        byButton,
-      "Pairing code",
-      "code",
-      "Allow reading and editing",
       nonce,
+      503,
     );
-  }
-  if (!fromSelf(r, env)) return deny();
-  const redirectTo = await grantAccess(env, {
-    request,
-    name,
-    code: await field(r, "code"),
-    scope: pairingScopes,
-  });
-  return redirectTo ? Response.redirect(redirectTo, 303) : deny();
+  return page(
+    "<h1>Connect " +
+      escapeHtml(name) +
+      "</h1><p>It wants to read and edit your vault. Continue only if you started this from your own ChatGPT.</p>" +
+      button +
+      "<h2>What this allows</h2><ul>" +
+      "<li>It can read this vault, create entries and relationships, and rename or move entries and change their text and GM lore immediately without individual review.</li>" +
+      "<li>This lasts until you disconnect it in Codex Cryptica or delete the vault, or until it goes unused for 30 days. It pauses while another vault is open there.</li>" +
+      "<li>If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds.</li>" +
+      "<li>If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client.</li></ul>",
+    env,
+    nonce,
+  );
 }
 /** The app's answer to a sign-in that is waiting for the user. */
 const answerRequest = (answer) => async (r, env) => {

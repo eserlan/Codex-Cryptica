@@ -185,7 +185,8 @@ export const END_MESSAGES: Record<BridgeEndReason, string> = {
   "vault-changed": "ChatGPT was disconnected because you changed vault.",
   "vault-deleted": "ChatGPT was disconnected because its vault was deleted.",
   expired: "ChatGPT was disconnected because the connection was not used.",
-  "connection-lost": "The ChatGPT connection has ended. Get a new code.",
+  "connection-lost":
+    "The ChatGPT connection has ended. Connect again from ChatGPT.",
   "opened-elsewhere": "Another tab took over the ChatGPT connection.",
   "ended-elsewhere":
     "ChatGPT was disconnected from another tab or a notification.",

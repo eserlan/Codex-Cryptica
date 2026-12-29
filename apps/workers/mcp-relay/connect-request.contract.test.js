@@ -206,14 +206,18 @@ describe("the sign-in page", () => {
   it("goes on only when the app sends the client's own address", async () => {
     const { html, ticket, csp } = await signInPage();
     expect(html).toContain(
-      `<a target="_blank" rel="opener" href="${app}/#connect=${ticket}">`,
+      `<a class="main" target="_blank" rel="opener" href="${app}/#connect=${ticket}">`,
     );
-    expect(html).toContain('name="code"');
+    expect(html).not.toMatch(/<form|<input|<button|pairing code/i);
+    expect(html).toContain(`<img src="${app}/logo.png" alt=""`);
+    expect(csp).toContain(`img-src ${app};`);
     expect(html).not.toContain("<b>");
     const [, nonce, script] = html.match(
       /<script nonce="([^"]+)">(.*?)<\/script>/,
     );
     expect(csp).toContain(`script-src 'nonce-${nonce}'`);
+    expect(csp).toContain(`style-src 'nonce-${nonce}'`);
+    expect(html).toContain(`<style nonce="${nonce}">`);
     expect(csp).toContain("frame-ancestors 'none'");
 
     let listener;
@@ -251,17 +255,16 @@ describe("offering the app", () => {
       "n",
     );
 
-  it("leaves only the pairing code when the sign-in cannot be stored", async () => {
+  it("offers nothing when the sign-in cannot be stored", async () => {
     const stored = async () => new Response(null, { status: 204 });
     expect(await offer(stored)).toContain(app + "/#connect=");
-    expect(await offer(stored, "")).toBe("");
-    expect(await offer(async () => new Response(null, { status: 500 }))).toBe(
-      "",
-    );
+    expect(await offer(stored, "")).toBeNull();
+    const failing = async () => new Response(null, { status: 500 });
+    expect(await offer(failing)).toBeNull();
     const broken = async () => {
       throw new Error("object unavailable");
     };
-    expect(await offer(broken)).toBe("");
+    expect(await offer(broken)).toBeNull();
   });
 });
 

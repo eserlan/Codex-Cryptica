@@ -22,7 +22,7 @@ async function askRequest(env, ticket, path) {
  * Ties a session to the client that asked, and finishes the sign-in. Returns
  * where the client's page goes next, or null when the code is refused.
  */
-export async function grantAccess(env, { request, name, code, scope }) {
+async function grantAccess(env, { request, name, code, scope }) {
   const client = { id: request.clientId, name, canWrite: true };
   const session = await claimSession(env, code, client);
   if (!session) return null;
@@ -74,12 +74,12 @@ export async function declineRequest(env, { request: ticket }) {
 function handoff(env, ticket, nonce) {
   const literal = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   return (
-    '<p><a target="_blank" rel="opener" href="' +
+    '<a class="main" target="_blank" rel="opener" href="' +
     env.APP_ORIGIN +
     "/#connect=" +
     ticket +
-    '">Open Codex Cryptica to allow this</a></p>' +
-    "<p>Keep this page open. It continues by itself when you click Allow there.</p>" +
+    '">Open Codex Cryptica to allow this</a>' +
+    '<p class="muted">Keep this page open. It continues by itself when you click Allow there.</p>' +
     '<script nonce="' +
     nonce +
     '">addEventListener("message",(event)=>{' +
@@ -92,17 +92,27 @@ function handoff(env, ticket, nonce) {
   );
 }
 
-/** Offers the app as the easy way. Empty when only the code can be used. */
+/** The app's default theme, light and dark, see THEMES.workspace in `schema`. */
+export const STYLE =
+  ":root{color-scheme:light dark;--bg:#fafaf9;--surface:#fff;--border:#e7e5e4;--text:#1c1917;--muted:#57534e;--primary:#57534e;--on-primary:#fafaf9}" +
+  "@media(prefers-color-scheme:dark){:root{--bg:#1c1917;--surface:#292524;--border:#44403c;--text:#f5f5f4;--muted:#d6d3d1;--primary:#d6d3d1;--on-primary:#1c1917}}" +
+  "*{box-sizing:border-box}" +
+  "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem 1rem;background:var(--bg);color:var(--text);font:1rem/1.6 Inter,system-ui,sans-serif}" +
+  "main{width:100%;max-width:32rem;padding:2rem;background:var(--surface);border:1px solid var(--border);border-top:3px solid #c8973a;border-radius:8px}" +
+  "header{display:flex;align-items:center;gap:.75rem;font:600 1.125rem Fraunces,Georgia,serif}header img{border-radius:8px}" +
+  "h1{margin:1.5rem 0 .5rem;font:600 1.625rem/1.25 Fraunces,Georgia,serif}h2{margin:2rem 0 .5rem;font-size:1rem}" +
+  "p{margin:.5rem 0}ul{margin:0;padding-left:1.25rem}li{margin:.375rem 0}.muted,ul{color:var(--muted);font-size:.875rem}" +
+  ".main{display:block;margin:1.5rem 0 .75rem;padding:1.125rem 1.5rem;border-radius:8px;background:var(--primary);color:var(--on-primary);font-size:1.125rem;font-weight:700;text-align:center;text-decoration:none}" +
+  ".main:hover{text-decoration:underline}.main:focus-visible{outline:3px solid var(--text);outline-offset:3px}" +
+  "input,button{font:inherit;padding:.5rem}";
+
+/** The button that opens the app, or null when the sign-in cannot be stored. */
 export async function offerApp(env, request, name, nonce) {
-  if (!env.APP_ORIGIN) return "";
+  if (!env.APP_ORIGIN) return null;
   try {
     const ticket = await openRequest(env, request, name);
-    return (
-      handoff(env, ticket, nonce) +
-      "<p>If Codex Cryptica is on another device or in another browser, get a pairing code there under Settings, AI, and enter it here."
-    );
+    return handoff(env, ticket, nonce);
   } catch {
-    // The pairing code does not need the ticket, so the page must still open.
-    return "";
+    return null;
   }
 }
