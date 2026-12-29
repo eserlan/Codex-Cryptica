@@ -258,23 +258,26 @@ describe("Relay", () => {
     expect(names(tab)).toEqual(["awake"]);
   });
 
-  it("probes before sending update_entity_labels and never re-sends after send", async () => {
-    const { relay, pair, addTab, makeTab, adopt, hold, names } = setup();
-    await pair();
-    const first = addTab(false);
-    const held = hold("update_entity_labels");
-    await tick();
-    expect(names(first)).toEqual(["awake"]);
-    first.answer(first.asked[0]);
-    await tick();
-    expect(names(first)).toEqual(["awake", "update_entity_labels"]);
-    first.readyState = 3;
-    relay.webSocketClose(first);
-    const second = makeTab();
-    adopt(second);
-    expect((await held).status).toBe(504);
-    expect(second.asked).toEqual([]);
-  });
+  it.each(["update_entity_labels", "move_entity"])(
+    "probes before sending %s and never re-sends after send",
+    async (toolName) => {
+      const { relay, pair, addTab, makeTab, adopt, hold, names } = setup();
+      await pair();
+      const first = addTab(false);
+      const held = hold(toolName);
+      await tick();
+      expect(names(first)).toEqual(["awake"]);
+      first.answer(first.asked[0]);
+      await tick();
+      expect(names(first)).toEqual(["awake", toolName]);
+      first.readyState = 3;
+      relay.webSocketClose(first);
+      const second = makeTab();
+      adopt(second);
+      expect((await held).status).toBe(504);
+      expect(second.asked).toEqual([]);
+    },
+  );
 
   it("sends a held write once, to the tab that wakes", async () => {
     const { pair, addTab, makeTab, adopt, hold, names } = setup();
@@ -430,6 +433,7 @@ describe("a write the tab did not report on", () => {
     for (const write of [
       { name: "update_entity", value: "x" },
       { name: "update_entity_labels", value: "x" },
+      { name: "move_entity", value: "x" },
     ]) {
       fetch.mockClear();
       expect((await readThrough(env, props, write)).status).toBe(504);
@@ -469,7 +473,11 @@ describe("a write the tab did not report on", () => {
       "list_entity_images",
     ]);
 
-    for (const name of ["update_entity", "update_entity_labels"]) {
+    for (const name of [
+      "update_entity",
+      "update_entity_labels",
+      "move_entity",
+    ]) {
       const denied = await send("/read", {
         client: chatgpt.id,
         command: { name, value: "{}" },
@@ -567,37 +575,54 @@ describe("a write the tab did not report on", () => {
     });
   });
 
-  it("refuses update_entity_labels in mcp.js when vault:write scope is missing even if props.canWrite is true", async () => {
-    const fetch = vi.fn();
-    const env = {
-      SESSIONS: { idFromName: () => "id", get: () => ({ fetch }) },
-    };
-    const request = new Request("https://relay/mcp", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "update_entity_labels",
-          arguments: {
-            id: "voice",
-            revision: "rev-1",
-            requestId: "req-1",
-            add: ["publishing"],
+  it.each([
+    [
+      "update_entity_labels",
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-1",
+        add: ["publishing"],
+      },
+    ],
+    [
+      "move_entity",
+      {
+        id: "voice",
+        newParentId: "ashford",
+        revision: "rev-1",
+        requestId: "req-move-1",
+      },
+    ],
+  ])(
+    "refuses %s in mcp.js when vault:write scope is missing even if props.canWrite is true",
+    async (name, args) => {
+      const fetch = vi.fn();
+      const env = {
+        SESSIONS: { idFromName: () => "id", get: () => ({ fetch }) },
+      };
+      const request = new Request("https://relay/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name,
+            arguments: args,
           },
-        },
-      }),
-    });
-    const ctx = {
-      auth: { scope: ["vault:read"] },
-      props: { session: "s", client: chatgpt.id, canWrite: true },
-    };
-    const reply = await (await apiHandler.fetch(request, env, ctx)).json();
-    expect(reply.error).toEqual({ code: -32602, message: "Unknown tool" });
-    expect(fetch).not.toHaveBeenCalled();
-  });
+        }),
+      });
+      const ctx = {
+        auth: { scope: ["vault:read"] },
+        props: { session: "s", client: chatgpt.id, canWrite: true },
+      };
+      const reply = await (await apiHandler.fetch(request, env, ctx)).json();
+      expect(reply.error).toEqual({ code: -32602, message: "Unknown tool" });
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 
   it("says the connection has ended after 410", async () => {
     const result = await answer(status(410));

@@ -45,6 +45,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "export_entity_image",
         "update_entity",
         "update_entity_labels",
+        "move_entity",
         "create_entity",
         "create_relationship",
         "request_image_transfer",
@@ -88,6 +89,15 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
             revision: "rev-1",
             requestId: "ro-lbl",
             add: ["publishing"],
+          },
+        ],
+        [
+          "move_entity",
+          {
+            id: "etsy-listing-checklist",
+            newParentId: "the-crooked-copper",
+            revision: "rev-1",
+            requestId: "ro-move",
           },
         ],
         ["create_entity", fixture.plan.newDeliverable],
