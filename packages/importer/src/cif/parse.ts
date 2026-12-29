@@ -5,6 +5,7 @@ import {
   type CifManifest,
 } from "./package";
 import type { CifValidationError } from "./package";
+import { findPrivateFieldErrors } from "./private-fields";
 import { readCifZip, DEFAULT_CIF_ZIP_LIMITS, type CifZipLimits } from "./zip";
 
 export interface CifFileInput {
@@ -231,6 +232,11 @@ function parseManifestText(text: string): CifParseResult {
         message: `${issue.path.join(".") || "(root)"}: ${issue.message}`,
       })),
     };
+  }
+
+  const privateFieldErrors = findPrivateFieldErrors(parsed, result.data);
+  if (privateFieldErrors.length > 0) {
+    return { ok: false, errors: privateFieldErrors };
   }
 
   return { ok: true, manifest: result.data };

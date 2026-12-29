@@ -12,9 +12,16 @@ export type VisibilitySettings = {
   defaultVisibility: "visible" | "hidden";
 };
 
+/** True when the entity's own `visibility` field keeps it from players. */
+function hasHiddenVisibility(entity: { visibility?: unknown }): boolean {
+  if (typeof entity.visibility !== "string") return false;
+  const visibility = entity.visibility.trim().toLowerCase();
+  return visibility === "hidden" || visibility === "gm-only";
+}
+
 /**
  * Core visibility check logic for Fog of War.
- * Precedence Rule: 'hidden' tag/label > 'revealed' tag/label > defaultVisibility.
+ * Precedence Rule: hidden `visibility` field > 'hidden' tag/label > 'revealed' tag/label > defaultVisibility.
  * Checks legacy tags as a fallback and current labels.
  *
  * @param entity The entity to check
@@ -29,6 +36,8 @@ export function isEntityVisible(
   if (!settings.sharedMode) {
     return true;
   }
+
+  if (hasHiddenVisibility(entity)) return false;
 
   // Optimization: Use imperative loops and simple string comparison
   // to avoid regex execution overhead on hot paths (~10x faster).
@@ -91,10 +100,7 @@ export function revealEntityPatch(
   if (tags?.some(isHiddenMarker)) {
     patch.tags = tags.filter((t) => !isHiddenMarker(t));
   }
-  const visibility = (entity as { visibility?: string }).visibility
-    ?.trim()
-    .toLowerCase();
-  if (visibility === "hidden" || visibility === "gm-only") {
+  if (hasHiddenVisibility(entity)) {
     patch.visibility = "visible";
   }
   return patch;
@@ -127,11 +133,7 @@ export function isPlayerSafeEntity(
   if (!entity) return false;
   if (entity.status === "draft" || entity.kind === "report") return false;
   if (entity.id && authorizedEntityIds?.has(entity.id)) return true;
-  const visibility =
-    typeof entity.visibility === "string"
-      ? entity.visibility.trim().toLowerCase()
-      : undefined;
-  if (visibility === "hidden" || visibility === "gm-only") return false;
+  if (hasHiddenVisibility(entity)) return false;
   if (hasHiddenLabelOrTag(entity)) return false;
   return isEntityVisible(entity as Entity, {
     sharedMode: true,
