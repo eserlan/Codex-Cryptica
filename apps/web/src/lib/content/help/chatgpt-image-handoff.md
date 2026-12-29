@@ -16,7 +16,7 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 ## Prerequisites
 
 - Open the vault you want to work on (Guest mode cannot start a ChatGPT pairing).
-- Start a ChatGPT connection with read-and-write access in **Settings → AI** (when the ChatGPT bridge feature is enabled).
+- Start a ChatGPT connection with read-and-write access (when the ChatGPT bridge feature is enabled). Add Codex Cryptica in ChatGPT, choose **Open Codex Cryptica to allow this** on the page that opens, check the vault name and choose **Allow**. If Codex Cryptica is on another device or in another browser, get a pairing code there in **Settings → AI** instead.
 - Keep the active vault open while working with images; switching vaults or disconnecting cancels pending handoffs and clears any staged bytes.
 
 ## Discovering and transferring images

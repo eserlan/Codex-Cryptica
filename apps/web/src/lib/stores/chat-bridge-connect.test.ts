@@ -1,0 +1,240 @@
+import type { BridgeState } from "chat-bridge-engine";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ChatBridgeConnect,
+  type ChatBridgeConnectDependencies,
+} from "./chat-bridge-connect.svelte";
+
+const address = "https://chatgpt.com/callback?code=c";
+const off: BridgeState = {
+  status: "off",
+  grant: null,
+  pairingCode: null,
+  codeExpiresAt: null,
+  client: null,
+  endReason: null,
+};
+const sharing: BridgeState = {
+  ...off,
+  status: "connecting",
+  grant: { vaultId: "a", expiresAt: 1 },
+  pairingCode: "code",
+  codeExpiresAt: 1,
+};
+type Requests = ChatBridgeConnectDependencies["requests"];
+
+function setup({
+  afterStart = sharing,
+  obstacle = null as string | null,
+  requests: answers = {} as Partial<Requests>,
+} = {}) {
+  const bridge = {
+    state: off,
+    get isActive() {
+      return this.state.status !== "off" && this.state.status !== "ended";
+    },
+    start: vi.fn(async (_password?: string) => {
+      bridge.state = afterStart;
+    }),
+    disconnect: vi.fn(() => {
+      bridge.state = { ...off, status: "ended", endReason: "disconnected" };
+    }),
+  };
+  const requests = {
+    show: vi.fn<Requests["show"]>(async () => ({
+      ok: true,
+      value: { client: "ChatGPT", expiresAt: 9 },
+    })),
+    approve: vi.fn<Requests["approve"]>(async () => ({
+      ok: true,
+      value: address,
+    })),
+    decline: vi.fn<Requests["decline"]>(async () => ({
+      ok: true,
+      value: address + "&error=access_denied",
+    })),
+    ...answers,
+  };
+  const sendToSignInPage = vi.fn();
+  const setOpen = vi.fn();
+  const enterApp = vi.fn();
+  const open = { id: "a" as string | null, name: "Dalespire" };
+  const connect = new ChatBridgeConnect({
+    requests,
+    bridge,
+    obstacle: () => obstacle,
+    vault: () => open,
+    sendToSignInPage,
+    setOpen,
+    enterApp,
+  });
+  return {
+    connect,
+    bridge,
+    requests,
+    sendToSignInPage,
+    setOpen,
+    enterApp,
+    vault: open,
+  };
+}
+
+describe("ChatBridgeConnect", () => {
+  it("asks first, and shares nothing until the user allows it", async () => {
+    const { connect, bridge, requests, setOpen, enterApp, sendToSignInPage } =
+      setup();
+    await connect.open("t");
+    // The welcome page loads no vault, so there would be nothing to share.
+    expect(enterApp).toHaveBeenCalledTimes(1);
+    expect(setOpen).toHaveBeenCalledWith(true);
+    expect(connect.step).toEqual({
+      name: "asking",
+      client: "ChatGPT",
+      error: null,
+    });
+    expect(bridge.start).not.toHaveBeenCalled();
+    expect(requests.approve).not.toHaveBeenCalled();
+    expect(sendToSignInPage).not.toHaveBeenCalled();
+  });
+
+  it("shares the vault and lets the sign-in page continue", async () => {
+    const { connect, bridge, requests, sendToSignInPage } = setup();
+    await connect.open("t");
+    await connect.allow("secret");
+    expect(bridge.start).toHaveBeenCalledExactlyOnceWith("secret");
+    expect(requests.approve).toHaveBeenCalledExactlyOnceWith("t", "code");
+    expect(sendToSignInPage).toHaveBeenCalledExactlyOnceWith(address);
+    expect(connect.step).toEqual({
+      name: "done",
+      client: "ChatGPT",
+      vaultName: "Dalespire",
+      address,
+    });
+    expect(bridge.disconnect).not.toHaveBeenCalled();
+  });
+
+  it("allows once when clicked twice", async () => {
+    const { connect, bridge, requests } = setup();
+    await connect.open("t");
+    await Promise.all([connect.allow(), connect.allow()]);
+    expect(bridge.start).toHaveBeenCalledTimes(1);
+    expect(requests.approve).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the request when the vault could not be shared", async () => {
+    const refused = { ...off, status: "ended", endReason: "refused" } as const;
+    const { connect, bridge, requests } = setup({ afterStart: refused });
+    await connect.open("t");
+    await connect.allow("wrong");
+    expect(requests.approve).not.toHaveBeenCalled();
+    expect(connect.step).toMatchObject({
+      name: "asking",
+      error: "The relay refused that password.",
+    });
+    bridge.start.mockImplementation(async () => {
+      bridge.state = sharing;
+    });
+    await connect.allow("right");
+    expect(connect.step.name).toBe("done");
+  });
+
+  it("does not approve when another vault got shared", async () => {
+    const { connect, requests } = setup({
+      afterStart: { ...sharing, grant: { vaultId: "b", expiresAt: 1 } },
+    });
+    await connect.open("t");
+    await connect.allow();
+    expect(requests.approve).not.toHaveBeenCalled();
+    expect(connect.step.name).toBe("asking");
+  });
+
+  it.each(["expired", "refused", "unreachable"] as const)(
+    "stops sharing when the approval is %s",
+    async (reason) => {
+      const { connect, bridge, sendToSignInPage } = setup({
+        requests: { approve: async () => ({ ok: false, reason }) },
+      });
+      await connect.open("t");
+      await connect.allow();
+      expect(bridge.disconnect).toHaveBeenCalledTimes(1);
+      expect(sendToSignInPage).not.toHaveBeenCalled();
+      expect(connect.step.name).toBe("failed");
+    },
+  );
+
+  it("does not say it is connected when the share ended meanwhile", async () => {
+    const { connect, bridge, sendToSignInPage } = setup({
+      requests: {
+        approve: async () => {
+          bridge.state = {
+            ...off,
+            status: "ended",
+            endReason: "vault-changed",
+          };
+          return { ok: true, value: address };
+        },
+      },
+    });
+    await connect.open("t");
+    await connect.allow();
+    expect(connect.step).toEqual({
+      name: "failed",
+      message: "ChatGPT was disconnected because you changed vault.",
+    });
+    expect(sendToSignInPage).not.toHaveBeenCalled();
+  });
+
+  it("shares nothing while something stands in the way", async () => {
+    const { connect, bridge } = setup({ obstacle: "AI is off" });
+    await connect.open("t");
+    await connect.allow();
+    expect(connect.obstacle).toBe("AI is off");
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("shares nothing without an open vault", async () => {
+    const { connect, bridge, vault } = setup();
+    vault.id = null;
+    await connect.open("t");
+    await connect.allow();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("tells the client when the user cancels", async () => {
+    const { connect, bridge, requests, setOpen, sendToSignInPage } = setup();
+    await connect.open("t");
+    await connect.decline();
+    expect(requests.decline).toHaveBeenCalledExactlyOnceWith("t");
+    expect(sendToSignInPage).toHaveBeenCalledExactlyOnceWith(
+      address + "&error=access_denied",
+    );
+    expect(setOpen).toHaveBeenLastCalledWith(false);
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("closing leaves the request open", async () => {
+    const { connect, requests, setOpen } = setup();
+    await connect.open("t");
+    connect.close();
+    expect(setOpen).toHaveBeenLastCalledWith(false);
+    expect(requests.decline).not.toHaveBeenCalled();
+    await connect.allow();
+    expect(requests.approve).not.toHaveBeenCalled();
+  });
+
+  it("explains an expired request, and ignores an answer that is late", async () => {
+    const { connect } = setup({
+      requests: { show: async () => ({ ok: false, reason: "expired" }) },
+    });
+    await connect.open("t");
+    expect(connect.step).toMatchObject({
+      name: "failed",
+      message: expect.stringContaining("expired"),
+    });
+    const late = setup();
+    const opening = late.connect.open("t");
+    late.connect.close();
+    await opening;
+    expect(late.connect.step.name).toBe("loading");
+  });
+});

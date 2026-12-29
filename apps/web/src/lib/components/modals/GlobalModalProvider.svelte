@@ -338,6 +338,14 @@
       {/await}
     {/if}
 
+    {#if modalUIStore.showChatConnect}
+      {#await loadModal(() => import("./ChatConnectModal.svelte"), "ChatConnectModal") then ChatConnectModal}
+        {#if ChatConnectModal}
+          <ChatConnectModal />
+        {/if}
+      {/await}
+    {/if}
+
     {#if modalUIStore.generatorWorkflow.open}
       {#await loadModal(() => import("#lib/components/generators/CampaignGeneratorModal.svelte"), "CampaignGeneratorModal") then CampaignGeneratorModal}
         {#if CampaignGeneratorModal}

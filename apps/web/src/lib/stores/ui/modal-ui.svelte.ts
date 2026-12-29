@@ -198,6 +198,9 @@ export class ModalUIStore {
     instructions: "",
   });
 
+  /** A chat client asks to use a vault. Set by `chatBridgeConnect`. */
+  showChatConnect = $state(false);
+
   imageTransferDialog = $state<{
     open: boolean;
     transferId: string | null;
@@ -647,6 +650,7 @@ export class ModalUIStore {
       this.soundBite.show,
       this.revisionDialog.open,
       this.imageTransferDialog.open,
+      this.showChatConnect,
       this.generatorWorkflow.open,
       this.statBlockImport.open,
       this.showIntentCreateMenu,
