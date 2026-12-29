@@ -127,11 +127,25 @@ describe("P2PStatus", () => {
 
   it("gives guests a status pill, not a Share button", () => {
     mocks.sessionModeStore.isGuestMode = true;
+    mocks.p2pGuestService.state = {
+      status: "connected",
+      latencyMs: 42,
+      peerId: "guest-peer-123",
+      remotePeerId: "host-peer-456",
+      retryCount: 1,
+    };
     render(P2PStatus);
 
     const guestStatus = screen.getByRole("button", {
-      name: "P2P Status: idle: show diagnostics",
+      name: "P2P Connected as Guest (42ms): show diagnostics",
     });
+    const diagnosticsId = guestStatus.getAttribute("aria-describedby");
+    expect(diagnosticsId).toBeTruthy();
+    const diagnostics = document.getElementById(diagnosticsId!);
+    expect(diagnostics?.textContent).toContain("Status: connected");
+    expect(diagnostics?.textContent).toContain("42 ms");
+    expect(diagnostics?.textContent).toContain("guest-peer-123");
+    expect(diagnostics?.textContent).toContain("host-peer-456");
     expect(
       guestStatus.querySelector("[class*='group-focus-within:opacity-100']"),
     ).not.toBeNull();
