@@ -370,21 +370,21 @@ refuses everything when neither is set:
 
 Limits a minute, after which the answer is 429:
 
-| Path                                                     | Counted by         | Limit |
-| -------------------------------------------------------- | ------------------ | ----- |
-| /pair                                                    | address            | 10    |
-| /authorize, /request, /approve, /decline                 | address            | 20    |
-| /connect, /revoke, /push-key, /subscribe, /take, /answer | address            | 120   |
-| /token                                                   | connection         | 10    |
-| /mcp                                                     | connection         | 120   |
-| /register, /fixture                                      | everybody together | 10    |
+| Path                                                                           | Counted by         | Limit |
+| ------------------------------------------------------------------------------ | ------------------ | ----- |
+| /pair                                                                          | address            | 10    |
+| /authorize, /request, /approve, /decline                                       | address            | 20    |
+| /connect, /revoke, /push-key, /subscribe, /take, /answer, /transfer, /outbound | address            | 120   |
+| /token                                                                         | connection         | 10    |
+| /mcp                                                                           | connection         | 120   |
+| /register, /fixture                                                            | everybody together | 10    |
 
 An IPv6 /64 network counts as one address. /mcp answers with an error that the
 model can read, not a 429. Cloudflare counts per location, and approximately.
 
 `MAX_NEW_PER_DAY` caps new connections for everybody together, per UTC day. Set
-`ACCEPT_NEW = "false"` and deploy to stop them all. /pair then answers 503, and
-existing connections keep working.
+`ACCEPT_NEW = "false"` and deploy to stop them all. /pair then answers 503 with
+`{reason}`, which is `full` or `closed`, and existing connections keep working.
 
 ## Allowed app
 

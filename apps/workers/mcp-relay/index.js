@@ -6,7 +6,7 @@ import {
   STYLE,
   showRequest,
 } from "./consent.js";
-import { hasLimiters, mayStartConnection, overLimit } from "./limits.js";
+import { hasLimiters, overLimit, refuseNewConnection } from "./limits.js";
 import { apiHandler } from "./mcp.js";
 import {
   askSession,
@@ -142,8 +142,9 @@ async function pair(r, env) {
       ? await passesTurnstile(env, body.turnstile, address)
       : isPassword(body.secret, env));
   if (!allowed) return shareWithApp(r, env, deny());
-  if (!(await mayStartConnection(env)))
-    return shareWithApp(r, env, new Response(null, { status: 503 }));
+  const reason = await refuseNewConnection(env);
+  if (reason)
+    return shareWithApp(r, env, Response.json({ reason }, { status: 503 }));
   const session = Response.json(await openSession(env), {
     headers: { "Cache-Control": "no-store" },
   });
@@ -256,6 +257,9 @@ async function openFixture(r, env) {
     );
   if (!fromSelf(r, env) || !isPassword(await field(r, "secret"), env))
     return deny();
+  const reason = await refuseNewConnection(env);
+  if (reason)
+    return new Response("No new connections: " + reason, { status: 503 });
   const nonce = crypto.randomUUID();
   const { browserKey, pairingCode } = await openSession(env);
   return page(

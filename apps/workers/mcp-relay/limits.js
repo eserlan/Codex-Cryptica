@@ -11,6 +11,8 @@ const BROWSER_PATHS = new Map([
   ["/subscribe", "CONNECTION_LIMITER"],
   ["/take", "CONNECTION_LIMITER"],
   ["/answer", "CONNECTION_LIMITER"],
+  ["/transfer", "CONNECTION_LIMITER"],
+  ["/outbound", "CONNECTION_LIMITER"],
 ]);
 /** One count for everybody: strangers could otherwise fill the client store. */
 const SHARED_PATHS = new Set(["/register", "/fixture"]);
@@ -56,10 +58,12 @@ export async function overLimit(r, env) {
   if (SHARED_PATHS.has(pathname)) return isOver(env.LIMITER, pathname);
   if (pathname === "/token")
     return isOver(env.LIMITER, "/token " + (await tokenCaller(r)));
-  const limiter = BROWSER_PATHS.get(pathname);
+  // /transfer/<id> and /outbound/<id> count without their ID.
+  const route = /^\/[^/]*/.exec(pathname)[0];
+  const limiter = BROWSER_PATHS.get(route);
   if (!limiter) return false;
   const caller = callerOf(r.headers.get("CF-Connecting-IP"));
-  return isOver(env[limiter], pathname + " " + caller);
+  return isOver(env[limiter], route + " " + caller);
 }
 
 /** Tool calls, for one connection. index.js never runs without the limiter. */
@@ -71,17 +75,18 @@ export const overToolLimit = async (env, session) =>
 const COUNTER = "new-connections";
 
 /**
- * Whether one more connection may start today. The limiters above count per
- * Cloudflare location, but one object counts for the whole world.
+ * Counts one more connection. Returns why it may not start, or null. The
+ * limiters above count per Cloudflare location, but one object counts for the
+ * whole world.
  */
-export async function mayStartConnection(env) {
-  if (env.ACCEPT_NEW === "false") return false;
+export async function refuseNewConnection(env) {
+  if (env.ACCEPT_NEW === "false") return "closed";
   const counter = env.SESSIONS.get(env.SESSIONS.idFromName(COUNTER));
   const response = await counter.fetch("https://relay/count", {
     method: "POST",
     body: JSON.stringify({ max: Number(env.MAX_NEW_PER_DAY) }),
   });
-  return response.ok;
+  return response.ok ? null : "full";
 }
 
 /** Part of `Relay` rather than a class of its own: a new class needs a

@@ -124,11 +124,32 @@ describe("a relay without a password", () => {
     expect(other.status).toBe(200);
   });
 
+  it("counts transfers by caller, whatever their ID", async () => {
+    const flood = async (path, method, address) => {
+      const replies = await Promise.all(
+        Array.from({ length: 260 }, () =>
+          fetch(relay.base + path + randomBytes(16).toString("hex"), {
+            method,
+            headers: { origin: app, "CF-Connecting-IP": address },
+          }),
+        ),
+      );
+      return replies.some(({ status }) => status === 429);
+    };
+    expect(await flood("/transfer/tr_", "GET", "192.0.2.7")).toBe(true);
+    expect(await flood("/outbound/ex_", "POST", "192.0.2.7")).toBe(true);
+    const other = await fetch(relay.base + "/transfer/tr_" + "a".repeat(32), {
+      headers: { origin: app, "CF-Connecting-IP": "192.0.2.8" },
+    });
+    expect(other.status).toBe(403);
+  });
+
   it("stops new connections at the daily cap, and keeps the existing ones", async () => {
     const last = await relay.pair({ turnstile: token() }, "192.0.2.5");
     const { browserKey } = await last.json();
     const over = await relay.pair({ turnstile: token() }, "192.0.2.6");
     expect(over.status).toBe(503);
+    expect(await over.json()).toEqual({ reason: "full" });
     expect(over.headers.get("access-control-allow-origin")).toBe(app);
     // Only the holder of a live session may end it.
     const ended = await fetch(relay.base + "/revoke", {
@@ -154,6 +175,26 @@ describe("configuration", () => {
 
   it("starts no connections while that is switched off", async () => {
     expect(await statusOf({ ACCEPT_NEW: "false" })).toEqual([404, 503]);
+  }, 60_000);
+
+  it("holds the test page to the same switch and cap", async () => {
+    const password = randomBytes(32).toString("hex");
+    const open = async (vars) => {
+      const relay = await startRelay({ PILOT_SECRET: password, ...vars });
+      try {
+        const page = await fetch(relay.base + "/fixture", {
+          method: "POST",
+          headers: { origin: relay.base },
+          body: new URLSearchParams({ secret: password }),
+        });
+        return page.status;
+      } finally {
+        await relay.stop();
+      }
+    };
+    expect(await open({})).toBe(200);
+    expect(await open({ ACCEPT_NEW: "false" })).toBe(503);
+    expect(await open({ MAX_NEW_PER_DAY: "0" })).toBe(503);
   }, 60_000);
 
   it("answers nobody without a way to check callers, or with a weak password", async () => {
