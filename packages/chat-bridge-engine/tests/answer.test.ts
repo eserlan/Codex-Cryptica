@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { computeImageRevision, type EntityImageAttachment } from "schema";
 import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
 import { storedVault } from "../src/background";
+import { addRevision } from "../src/edits";
 import { connectionsOf, toSharedNote, type VaultEntry } from "../src/entries";
 import { formatListEntityImagesPage } from "../src/image-discovery";
 import { aggregateLabels, formatListLabelsPage } from "../src/labels";
@@ -213,6 +214,46 @@ describe("answerCommand", () => {
     const orphan = JSON.parse((await ask("get_entity", "orphan"))!);
     expect(orphan.parentId).toBe("missing-district");
     expect(orphan.connections).toEqual([]);
+  });
+
+  it("returns a bounded overflow response instead of looping when fixed metadata such as parentId exceeds the reply budget", async () => {
+    const hugeParent = "a".repeat(MAX_REPLY_CHARS);
+    const oversizedPublic: SharedNote = {
+      ...voice,
+      id: "oversized-public",
+      parentId: hugeParent,
+      content: "Short body.",
+    };
+    const oversizedHidden: SharedNote = {
+      ...king,
+      id: "oversized-hidden",
+      parentId: hugeParent,
+      content: "Secret body.",
+    };
+    const { ask } = setup([oversizedPublic, oversizedHidden]);
+
+    const rawPublic = (await ask("get_entity", "oversized-public"))!;
+    expect(JSON.stringify(rawPublic).length).toBeLessThanOrEqual(
+      MAX_REPLY_CHARS - 200,
+    );
+    expect(JSON.parse(rawPublic)).toEqual({
+      id: "oversized-public",
+      error: "reply_too_large",
+      message: "Entity metadata exceeds the reply size limit.",
+    });
+    // Overflow replies have no text, so addRevision leaves them non-editable.
+    expect(await addRevision(rawPublic)).toBe(rawPublic);
+
+    const rawHidden = (await ask("get_entity", "oversized-hidden"))!;
+    expect(JSON.stringify(rawHidden).length).toBeLessThanOrEqual(
+      MAX_REPLY_CHARS - 200,
+    );
+    expect(JSON.parse(rawHidden)).toEqual({
+      id: "oversized-hidden",
+      hiddenFromPlayers: true,
+      error: "reply_too_large",
+      message: "Entity metadata exceeds the reply size limit.",
+    });
   });
 
   it("finds GM-only lore and marks where the excerpt came from", async () => {
