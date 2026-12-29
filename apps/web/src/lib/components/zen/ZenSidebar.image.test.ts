@@ -314,13 +314,27 @@ describe("ZenSidebar artwork on phones (#6663)", () => {
   });
 
   it.each([
-    ["portrait", 1024, 1536],
-    ["square", 1024, 1024],
-    ["unreadable", 0, 0],
-  ])("keeps the small frame for %s artwork", async (_name, width, height) => {
+    ["portrait", 768, 1024, "0.75"],
+    ["square", 1024, 1024, "1"],
+  ])(
+    "frames %s artwork at its own shape, up to half the screen",
+    async (_name, width, height, ratio) => {
+      const view = renderSidebar("images/current.png");
+
+      const artwork = await loadArtwork(view, width, height);
+
+      expect(artwork.style.getPropertyValue("--artwork-ratio")).toBe(ratio);
+      expect(artwork.style.getPropertyValue("--artwork-width")).toBe(
+        `calc(50svh * ${ratio})`,
+      );
+      expect(artwork.className).not.toContain("max-md:-mx-4");
+    },
+  );
+
+  it("keeps the small square frame for artwork without a size", async () => {
     const view = renderSidebar("images/current.png");
 
-    const artwork = await loadArtwork(view, width, height);
+    const artwork = await loadArtwork(view, 0, 0);
 
     expect(artwork.style.getPropertyValue("--artwork-ratio")).toBe("");
     expect(artwork.className).toContain("max-w-64");
