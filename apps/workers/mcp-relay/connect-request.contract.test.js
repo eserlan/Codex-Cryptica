@@ -7,7 +7,7 @@ import { ChatBridgeConnection, ConnectRequests } from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { unstable_dev } from "wrangler";
 import { ConnectRequest } from "./connect-request.js";
-import { offerApp } from "./consent.js";
+import { codeForm, offerApp } from "./consent.js";
 
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const app = "https://app.example.org";
@@ -206,14 +206,18 @@ describe("the sign-in page", () => {
   it("goes on only when the app sends the client's own address", async () => {
     const { html, ticket, csp } = await signInPage();
     expect(html).toContain(
-      `<a target="_blank" rel="opener" href="${app}/#connect=${ticket}">`,
+      `<a class="main" target="_blank" rel="opener" href="${app}/#connect=${ticket}">`,
     );
-    expect(html).toContain('name="code"');
+    // The app comes first, and the code is folded away behind a question.
+    expect(html).toMatch(/class="main".*<details><summary>.*name="code"/s);
+    expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).not.toContain("<b>");
     const [, nonce, script] = html.match(
       /<script nonce="([^"]+)">(.*?)<\/script>/,
     );
     expect(csp).toContain(`script-src 'nonce-${nonce}'`);
+    expect(csp).toContain(`style-src 'nonce-${nonce}'`);
+    expect(html).toContain(`<style nonce="${nonce}">`);
     expect(csp).toContain("frame-ancestors 'none'");
 
     let listener;
@@ -262,6 +266,8 @@ describe("offering the app", () => {
       throw new Error("object unavailable");
     };
     expect(await offer(broken)).toBe("");
+    expect(codeForm(false)).toContain('name="code"');
+    expect(codeForm(false)).not.toContain("<details>");
   });
 });
 

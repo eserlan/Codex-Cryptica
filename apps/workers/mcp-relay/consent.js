@@ -74,7 +74,7 @@ export async function declineRequest(env, { request: ticket }) {
 function handoff(env, ticket, nonce) {
   const literal = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   return (
-    '<p><a target="_blank" rel="opener" href="' +
+    '<p><a class="main" target="_blank" rel="opener" href="' +
     env.APP_ORIGIN +
     "/#connect=" +
     ticket +
@@ -92,15 +92,32 @@ function handoff(env, ticket, nonce) {
   );
 }
 
+export const STYLE =
+  ":root{color-scheme:light dark}" +
+  "body{font:1rem/1.5 system-ui,sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem}" +
+  "h1{font-size:1.25rem}h2{font-size:1rem}" +
+  ".main{display:block;padding:.9rem 1rem;border-radius:.5rem;background:#1d4ed8;color:#fff;font-weight:600;text-align:center;text-decoration:none}" +
+  ".main:focus-visible{outline:3px solid;outline-offset:3px}" +
+  "summary{cursor:pointer;padding:.75rem 0}input,button{font:inherit;padding:.5rem}";
+
+/** Folded away when the app can answer, so that nobody looks for a code. */
+export function codeForm(hasButton) {
+  const form =
+    "<p>Get a pairing code in Codex Cryptica under Settings, AI, and enter it here.</p>" +
+    '<form method="post"><label>Pairing code <input type="password" name="code" autocomplete="off" required></label> <button>Connect with this code</button></form>';
+  return hasButton
+    ? "<details><summary>Codex Cryptica is on another device or in another browser</summary>" +
+        form +
+        "</details>"
+    : form;
+}
+
 /** Offers the app as the easy way. Empty when only the code can be used. */
 export async function offerApp(env, request, name, nonce) {
   if (!env.APP_ORIGIN) return "";
   try {
     const ticket = await openRequest(env, request, name);
-    return (
-      handoff(env, ticket, nonce) +
-      "<p>If Codex Cryptica is on another device or in another browser, get a pairing code there under Settings, AI, and enter it here."
-    );
+    return handoff(env, ticket, nonce);
   } catch {
     // The pairing code does not need the ticket, so the page must still open.
     return "";

@@ -207,7 +207,7 @@ Unlinks the attachment without deleting vault files and clears primary cover fie
 
 ### Staging Live-Client Verification Checklist (5 minutes, before closing Epic #6590)
 
-1. Deploy the staging Worker and `apps/web` build together; open a disposable staging vault with `chatBridge` enabled, pair ChatGPT with `vault:read` + `vault:write`, and confirm the consent screen says **Allow reading and editing**.
+1. Deploy the staging Worker and `apps/web` build together; open a disposable staging vault with `chatBridge` enabled, pair ChatGPT with `vault:read` + `vault:write`, and confirm the consent screen leads with **Open Codex Cryptica to allow this**.
 2. Enable **Allow direct image transfers from ChatGPT** in **Settings → AI**; verify `tools/list` exposes `list_entity_images`, `request_image_transfer`, `get_image_transfer_status`, `add_entity_image`, `update_entity_image`, and `detach_entity_image`.
 3. On a throwaway tavern entity, upload/generate an exterior image via direct `fileParams` transfer, attach 2 floorplans via Path B handoff (testing one across tab sleep/wake), edit a caption, replace 1 floorplan (confirm `provenanceReset: true` and unchanged prose/other floors), and detach 1 attachment (confirm the 12-second **Undo** toast and reload persistence).
 4. Turn direct transfer off (verify `consent_required` and Path B fallback), switch vaults (verify every tool reports the pause, and works again after switching back), and confirm a read-only connector sees zero image write tools.

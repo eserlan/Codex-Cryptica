@@ -3,7 +3,9 @@ import {
   approveRequest,
   declineRequest,
   grantAccess,
+  codeForm,
   offerApp,
+  STYLE,
   showRequest,
 } from "./consent.js";
 import { apiHandler } from "./mcp.js";
@@ -49,7 +51,11 @@ const escapeHtml = (value) =>
   value.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 function page(body, env, nonce = crypto.randomUUID()) {
   return new Response(
-    "<!doctype html><title>CC relay pilot</title><h1>Codex Cryptica · ChatGPT trial</h1>" +
+    '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Connect to Codex Cryptica</title><style nonce="' +
+      nonce +
+      '">' +
+      STYLE +
+      "</style><h1>Codex Cryptica · ChatGPT trial</h1>" +
       body,
     {
       headers: {
@@ -58,6 +64,8 @@ function page(body, env, nonce = crypto.randomUUID()) {
         "Referrer-Policy": "same-origin",
         "Content-Security-Policy":
           "default-src 'none'; script-src 'nonce-" +
+          nonce +
+          "'; style-src 'nonce-" +
           nonce +
           "'; connect-src 'self' " +
           env.ORIGIN.replace(/^http/, "ws") +
@@ -195,19 +203,18 @@ async function authorize(r, env) {
   if (r.method === "GET") {
     const nonce = crypto.randomUUID();
     const byButton = await offerApp(env, request, name, nonce);
-    return form(
-      env,
-      "<strong>" +
+    return page(
+      "<p><strong>" +
         escapeHtml(name) +
-        "</strong> wants to read this vault, create entries and relationships, and rename entries and change their text and GM lore immediately without individual review." +
-        " If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds." +
-        " If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client." +
-        " This lasts until you disconnect it in Codex Cryptica or delete the vault, or until it goes unused for 30 days. It pauses while another vault is open there." +
-        " Continue only if you started this from your own ChatGPT." +
-        byButton,
-      "Pairing code",
-      "code",
-      "Allow reading and editing",
+        "</strong> wants to read and edit your vault. Continue only if you started this from your own ChatGPT.</p>" +
+        byButton +
+        "<h2>What this allows</h2><ul>" +
+        "<li>It can read this vault, create entries and relationships, and rename or move entries and change their text and GM lore immediately without individual review.</li>" +
+        "<li>This lasts until you disconnect it in Codex Cryptica or delete the vault, or until it goes unused for 30 days. It pauses while another vault is open there.</li>" +
+        "<li>If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds.</li>" +
+        "<li>If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client.</li></ul>" +
+        codeForm(byButton !== ""),
+      env,
       nonce,
     );
   }

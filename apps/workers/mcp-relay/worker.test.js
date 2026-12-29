@@ -237,7 +237,7 @@ describe("pairing", () => {
 
   it("shows the client's own name safely on the consent page", async () => {
     const page = await (await fetch(base + authorizePath().path)).text();
-    expect(page).toContain("Allow reading and editing");
+    expect(page).toContain("wants to read and edit your vault");
     expect(page).toContain("Test &#60;b&#62;");
     expect(page).not.toContain("Test <b>");
   });
