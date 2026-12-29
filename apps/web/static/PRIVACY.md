@@ -4,9 +4,9 @@ Codex Cryptica is designed with a **privacy-first, local-first** philosophy. We 
 
 ## 1. Data Storage
 
-By default, all data you create in Codex Cryptica (lore, chronicles, images, maps, and world configuration) is stored exclusively in your browser's **Origin Private File System (OPFS)** — a private storage area built into your browser, similar to a folder on your hard drive, but one only Codex Cryptica can open. It never leaves your device unless you explicitly export it, sync it to a folder, or use an AI feature.
+By default, all data you create in Codex Cryptica (lore, chronicles, images, maps, and world configuration) is stored exclusively in your browser's **Origin Private File System (OPFS)** — a private storage area built into your browser, similar to a folder on your hard drive, but one only Codex Cryptica can open. It never leaves your device unless you explicitly export it, sync it to a folder, back it up, publish or share it, connect ChatGPT, or use an AI feature.
 
-- **No Server Storage:** We do not host your campaign data on our servers.
+- **No Server Storage by Default:** We do not host your campaign data on our servers unless you turn on Cloud Backup, join a shared vault, or publish or share something yourself.
 - **User Control:** You have full control over your data. Clearing your browser cache or deleting the application storage will remove your data.
 
 ## 2. Local Folder Synchronization (Optional)
@@ -14,7 +14,23 @@ By default, all data you create in Codex Cryptica (lore, chronicles, images, map
 You may choose to synchronize your campaign with a folder on your computer.
 
 - **Direct Access:** This mirrors your internal data to a directory you select using the Web File System Access API.
-- **Third-Party Providers:** If you choose a folder managed by a third-party service (like Google Drive, Dropbox, or iCloud), those providers will handle the transmission of your data according to their own privacy policies. Codex Cryptica does not directly communicate with these cloud providers.
+- **Third-Party Providers:** If you choose a folder managed by a third-party service (like Google Drive, Dropbox, or iCloud), those providers will handle the transmission of your data according to their own privacy policies. With this option, Codex Cryptica does not communicate with these providers itself.
+
+### Google Drive (Optional)
+
+You can also connect your own Google Drive. Your browser then sends a copy of the vault straight to your Drive when you choose to save. We do not receive or store that copy. Google handles it under your agreement with them.
+
+### Codex Cryptica Cloud Backup (Optional)
+
+Cloud Backup is off until you turn it on for a vault and agree to the consent screen. After that, changes are saved to the backup automatically.
+
+- **What we store:** the vault's entries and notes, including hidden entries and GM-only lore, its labels, maps, canvases and session journals, and the images they use. Adventures and their kept illustrations are included only if you agree to that separately.
+- **Where:** on Cloudflare, our hosting provider.
+- **Who can read it:** the backup is **not end-to-end encrypted**, so we and our hosting provider are technically able to read it. We do not sell it, pass it on to anyone else, or use it to train AI.
+- **Keep your key and links private:** anyone with your recovery key or group link can reach the stored copy.
+- **What we look at:** we see a list of backups with each vault's title, size, number of entries and last backup time. We use it to run the service and to help you find a lost backup. Support opens the contents only if you give us your recovery key.
+- **How long:** until you delete it. **Turning Cloud Backup off stops new saves but keeps the stored copy.** To remove it, choose **Delete backup** in Settings → Vault.
+- **Shared vaults:** if you share a vault with a group, everyone with the link can read and change all of it. We also store the names that members type, and an ID for each member's device. Deleted entries stay in the group's trash, and restore points are kept, for 30 days. They are removed the next time the vault is saved after that.
 
 ## 3. AI Features (Optional)
 
