@@ -7,7 +7,13 @@ import {
   type Creation,
   type ImageTransferRequestInput,
 } from "schema";
-import { parseEdit, revisionOf, type Edit, type Snapshot } from "./edits";
+import {
+  normalizeParentId,
+  parseEdit,
+  revisionOf,
+  type Edit,
+  type Snapshot,
+} from "./edits";
 import { toSharedNote, type VaultEntry } from "./entries";
 import {
   createTransferId,
@@ -19,6 +25,15 @@ import {
   parseLabelEdit,
   type LabelEdit,
 } from "./label-edits";
+import {
+  canonicalMoveEditPayload,
+  isSubdirectoryBacked,
+  parseMoveEdit,
+  parseMoveEditDetailed,
+  wouldCreateCycle,
+  type MoveEdit,
+  type MoveRefusalReason,
+} from "./move-edits";
 import type { BridgeCommand } from "./types";
 
 type NewEntry = Extract<Creation, { name: "create_entity" }>;
@@ -37,6 +52,13 @@ export type StoredChange = {
 } & (
   | { kind: "edit"; before: Snapshot; edit: Edit }
   | { kind: "labels"; before: Snapshot; edit: LabelEdit; afterLabels: string[] }
+  | {
+      kind: "move";
+      before: Snapshot;
+      edit: MoveEdit;
+      oldParentId: string | null;
+      newParentId: string | null;
+    }
   | { kind: "entry"; id: string; command: NewEntry }
   | { kind: "link"; command: NewLink }
   | {
@@ -121,6 +143,15 @@ function applyLabels({ edit }: Kind<"labels">, byId: Entries) {
   });
 }
 
+function applyMove({ edit }: Kind<"move">, byId: Entries) {
+  const entry = byId.get(edit.id);
+  if (!entry) return;
+  byId.set(edit.id, {
+    ...entry,
+    parent: edit.newParentId ?? undefined,
+  });
+}
+
 function applyEntry(
   { id, command }: Kind<"entry">,
   byId: Entries,
@@ -160,6 +191,7 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
     if (change.problem) continue;
     if (change.kind === "edit") applyEdit(change, byId, newTexts);
     else if (change.kind === "labels") applyLabels(change, byId);
+    else if (change.kind === "move") applyMove(change, byId);
     else if (change.kind === "entry") applyEntry(change, byId, newTexts);
     else if (change.kind === "link") applyLink(change, byId);
   }
@@ -167,14 +199,20 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
 }
 
 type View = ReturnType<typeof withChanges>;
-type Refusal = { status: "invalid" | "conflict"; message: string };
+type Refusal = {
+  status: "invalid" | "conflict";
+  message: string;
+  reason?: MoveRefusalReason;
+};
 
-const invalid = (message: string): Refusal => ({
+const invalid = (message: string, reason?: MoveRefusalReason): Refusal => ({
   status: "invalid",
+  ...(reason ? { reason } : {}),
   message: NOTHING + message,
 });
-const conflict = (message: string): Refusal => ({
+const conflict = (message: string, reason?: MoveRefusalReason): Refusal => ({
   status: "conflict",
+  ...(reason ? { reason } : {}),
   message: NOTHING + message,
 });
 const sortedJson = (value: object) =>
@@ -235,6 +273,62 @@ async function planLabels(
     before,
     edit,
     afterLabels: applyLabelMutation(before.labels, edit),
+  };
+}
+
+function validateMoveTarget(
+  entry: VaultEntry,
+  edit: MoveEdit,
+  byId: View["byId"],
+): Refusal | null {
+  if (edit.newParentId === null) {
+    return isSubdirectoryBacked(entry)
+      ? invalid(
+          "Entries stored in a subfolder cannot be moved to the vault root.",
+          "subdirectory_root",
+        )
+      : null;
+  }
+  const hasTarget =
+    byId.has(edit.newParentId) &&
+    sanitizeId(edit.newParentId) === edit.newParentId;
+  if (!hasTarget) {
+    return invalid("The target parent entry does not exist.", "missing_parent");
+  }
+  return wouldCreateCycle(edit.id, edit.newParentId, byId)
+    ? invalid("That move would create a containment cycle.", "cycle")
+    : null;
+}
+
+async function planMove(
+  value: string,
+  view: View,
+): Promise<StoredChange | Refusal> {
+  const parsed = parseMoveEditDetailed(value);
+  if (!parsed.ok) {
+    return invalid(
+      parsed.reason === "self_parent"
+        ? "An entry cannot be moved inside itself."
+        : "The move is not valid.",
+      parsed.reason,
+    );
+  }
+  const { edit } = parsed;
+  const entry = view.byId.get(edit.id);
+  if (!entry) return invalid("That entry does not exist.", "missing_entity");
+  const before = await readBefore(edit.id, edit.revision, view);
+  if ("status" in before) return { ...before, reason: "stale_revision" };
+  const targetRefusal = validateMoveTarget(entry, edit, view.byId);
+  if (targetRefusal) return targetRefusal;
+  return {
+    kind: "move",
+    requestId: edit.requestId,
+    payload: canonicalMoveEditPayload(edit),
+    title: before.title,
+    before,
+    edit,
+    oldParentId: normalizeParentId(entry.parent),
+    newParentId: edit.newParentId,
   };
 }
 
@@ -308,7 +402,12 @@ function parseJson(value: string): unknown {
 /** The entry that a relationship or edit belongs to, or the new one. */
 const idOf = (change: StoredChange) => {
   if (change.kind === "entry") return change.id;
-  if (change.kind === "edit" || change.kind === "labels") return change.edit.id;
+  if (
+    change.kind === "edit" ||
+    change.kind === "labels" ||
+    change.kind === "move"
+  )
+    return change.edit.id;
   if (change.kind === "image-transfer") return change.command.entityId;
   return change.command.sourceId;
 };
@@ -324,6 +423,12 @@ const stored = (change: StoredChange) =>
         status: "stored",
         id: idOf(change),
         ...(change.kind === "labels" ? { labels: change.afterLabels } : {}),
+        ...(change.kind === "move"
+          ? {
+              oldParentId: change.oldParentId,
+              newParentId: change.newParentId,
+            }
+          : {}),
         message: STORED,
       });
 
@@ -342,6 +447,7 @@ function planCommand(
   if (command.name === "update_entity") return planEdit(command.value, view);
   if (command.name === "update_entity_labels")
     return planLabels(command.value, view);
+  if (command.name === "move_entity") return planMove(command.value, view);
   if (command.name === "request_image_transfer")
     return planImageTransfer(command.value, view, now, appOrigin);
   return planCreation(command, view);
@@ -384,23 +490,34 @@ export async function storeChange(
   return null;
 }
 
+const CANONICAL_PAYLOADS: Record<string, (value: string) => string | null> = {
+  update_entity_labels: (value) => {
+    const edit = parseLabelEdit(value);
+    return edit ? canonicalLabelEditPayload(edit) : null;
+  },
+  move_entity: (value) => {
+    const edit = parseMoveEdit(value);
+    return edit ? canonicalMoveEditPayload(edit) : null;
+  },
+  update_entity: (value) => {
+    const sent = parseJson(value) as object | null;
+    return sent ? sortedJson(sent) : null;
+  },
+  request_image_transfer: (value) => {
+    const parsed = parseImageTransferRequest(parseJson(value));
+    return parsed ? sortedJson(parsed) : null;
+  },
+};
+
 /** The answer to a request ID that is already waiting. */
 function repeat(known: StoredChange, { name, value }: BridgeCommand) {
-  let payload: string | null;
-  if (name === "update_entity_labels") {
-    const edit = parseLabelEdit(value);
-    payload = edit ? canonicalLabelEditPayload(edit) : null;
-  } else if (name === "update_entity") {
-    const sent = parseJson(value) as object | null;
-    payload = sent ? sortedJson(sent) : null;
-  } else if (name === "request_image_transfer") {
-    const parsed = parseImageTransferRequest(parseJson(value));
-    payload = parsed ? sortedJson(parsed) : null;
-  } else {
-    const sent = parseJson(value);
-    const normalized = parseCreation(name, sent);
-    payload = normalized ? sortedJson(normalized) : null;
-  }
+  const canonicalize = CANONICAL_PAYLOADS[name];
+  const payload = canonicalize
+    ? canonicalize(value)
+    : (() => {
+        const normalized = parseCreation(name, parseJson(value));
+        return normalized ? sortedJson(normalized) : null;
+      })();
   if (payload !== null && payload === known.payload && !known.problem)
     return { text: stored(known) };
   return {

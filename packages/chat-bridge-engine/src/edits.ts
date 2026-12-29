@@ -1,6 +1,32 @@
 import { isEntryTitle, normalizeEntityLabels, sanitizeId } from "schema";
 import type { NoteSource, SharedNote } from "./types";
 
+const CONTROL_CHAR_RE = /[\r\n\0]/;
+
+/** Validates a bridge identifier, revision, or request token. */
+export function isValidBridgeKey(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 300 &&
+    value.trim() === value &&
+    !CONTROL_CHAR_RE.test(value)
+  );
+}
+
+/** Parses a JSON string when it represents a non-null plain object. */
+export function parseJsonObject(value: string): Record<string, unknown> | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  return raw && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : null;
+}
+
 /** Normalises any stored or missing parent ID into a canonical ID or null. */
 export function normalizeParentId(parent?: string | null): string | null {
   return typeof parent === "string" ? sanitizeId(parent) || null : null;
@@ -173,6 +199,76 @@ export class NoteEdits {
     const { id, title, content, lore, labels, parentId } = note;
     // This checks the entry against `before` again, just before it saves.
     return this.commit(
+      {
+        id,
+        title,
+        content,
+        gmOnlyLore: lore,
+        labels: normalizeEntityLabels(labels),
+        parentId: normalizeParentId(parentId),
+      },
+      edit,
+      current,
+    );
+  }
+}
+
+export interface StructuredEditHandlers<
+  TEdit extends { id: string; revision: string; requestId: string },
+  TResult,
+> {
+  parse: (
+    payload: string,
+  ) => { ok: true; edit: TEdit } | { ok: false; refusal: string };
+  canonical: (edit: TEdit) => string;
+  onMissing: () => TResult;
+  onStale: () => TResult;
+  commit: (
+    before: Snapshot,
+    edit: TEdit,
+    current: () => boolean,
+  ) => Promise<TResult>;
+}
+
+/** Shared idempotency + revision-verified commit runner for structured edits. */
+export class StructuredNoteEdits<
+  TEdit extends { id: string; revision: string; requestId: string },
+  TResult,
+> {
+  private receipts = new Receipts();
+  constructor(
+    private handlers: StructuredEditHandlers<TEdit, TResult>,
+    private source: Pick<NoteSource, "readNote">,
+  ) {}
+
+  async apply(payload: string, current: () => boolean): Promise<string> {
+    if (!current()) return status("unavailable");
+    const parsed = this.handlers.parse(payload);
+    if (!parsed.ok) return parsed.refusal;
+    const { edit } = parsed;
+    const canonical = this.handlers.canonical(edit);
+    return (
+      this.receipts.find(edit.requestId, canonical) ??
+      this.receipts.add(
+        edit.requestId,
+        canonical,
+        this.save(edit, current).then(
+          (result) => JSON.stringify(result),
+          () => status("unknown"),
+        ),
+      )
+    );
+  }
+
+  private async save(edit: TEdit, current: () => boolean): Promise<TResult> {
+    const note = await this.source.readNote(edit.id);
+    if (!current()) return { status: "unavailable" } as TResult;
+    if (!note || note.id !== edit.id) return this.handlers.onMissing();
+    if ((await revisionOf(note)) !== edit.revision) {
+      return this.handlers.onStale();
+    }
+    const { id, title, content, lore, labels, parentId } = note;
+    return this.handlers.commit(
       {
         id,
         title,

@@ -84,6 +84,7 @@ function setup({
   const notify = vi.fn();
   const notifyEdit = vi.fn();
   const writeLabels = vi.fn();
+  const writeMove = vi.fn();
   const write = vi.fn();
   const create = vi.fn();
   let commits: BridgeDependencies;
@@ -144,6 +145,7 @@ function setup({
     notify,
     notifyEdit,
     writeLabels,
+    writeMove,
     write,
     create,
     tabStorage,
@@ -156,6 +158,7 @@ function setup({
     notify,
     notifyEdit,
     writeLabels,
+    writeMove,
     write,
     create,
     commits: commits!,
@@ -192,14 +195,36 @@ describe("ChatBridgeStore", () => {
   });
 
   it("reports saved edits apart from notices that must always show", async () => {
-    const { notify, notifyEdit, writeLabels, write, create, commits } = setup();
+    const {
+      notify,
+      notifyEdit,
+      writeLabels,
+      writeMove,
+      write,
+      create,
+      commits,
+    } = setup();
     const before = { title: "Harbour" } as never;
     writeLabels.mockResolvedValueOnce({ status: "conflict" });
     await commits.commitLabels!(before, {} as never, () => true);
+    writeMove.mockResolvedValueOnce({
+      status: "saved",
+      id: "harbour",
+      oldParentId: "ashford",
+      newParentId: "ashford",
+    });
+    await commits.commitMove!(before, {} as never, () => true);
     expect(notifyEdit).not.toHaveBeenCalled();
 
     writeLabels.mockResolvedValueOnce({ status: "saved" });
     await commits.commitLabels!(before, {} as never, () => true);
+    writeMove.mockResolvedValueOnce({
+      status: "saved",
+      id: "harbour",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+    await commits.commitMove!(before, {} as never, () => true);
     write.mockResolvedValueOnce("saved");
     await commits.commitNote!(before, {} as never, () => true);
     create.mockResolvedValueOnce({ status: "saved" });
@@ -209,6 +234,7 @@ describe("ChatBridgeStore", () => {
     );
     expect(notifyEdit.mock.calls).toEqual([
       ["ChatGPT updated labels on Harbour."],
+      ["ChatGPT moved Harbour."],
       ["ChatGPT saved changes to Harbour."],
       ["ChatGPT created Pier."],
     ]);

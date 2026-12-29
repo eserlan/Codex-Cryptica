@@ -12,6 +12,7 @@ import {
   type TransferSessionStore,
 } from "./image-transfers";
 import { NoteLabelEdits } from "./label-edits";
+import { NoteMoves } from "./move-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
   BridgeCommand,
@@ -94,6 +95,7 @@ interface Attempt {
   /** Set once the client may write. */
   edits?: NoteEdits;
   labelEdits?: NoteLabelEdits;
+  moves?: NoteMoves;
   creations?: Creations;
   imageTransfers?: ImageTransfers;
   imageMutations?: ImageMutations;
@@ -456,6 +458,7 @@ export class ChatBridgeConnection {
     const {
       commitNote,
       commitLabels,
+      commitMove,
       createRecord,
       commitEntityImage,
       source,
@@ -478,6 +481,11 @@ export class ChatBridgeConnection {
       canWrite && !!commitLabels,
       attempt.labelEdits,
       () => new NoteLabelEdits(commitLabels!, source),
+    );
+    attempt.moves = keep(
+      canWrite && !!commitMove,
+      attempt.moves,
+      () => new NoteMoves(commitMove!, source),
     );
     attempt.creations = keep(
       canWrite && !!createRecord,
@@ -536,6 +544,8 @@ export class ChatBridgeConnection {
       return attempt.edits.apply(value, current);
     if (name === "update_entity_labels" && attempt.labelEdits)
       return attempt.labelEdits.apply(value, current);
+    if (name === "move_entity" && attempt.moves)
+      return attempt.moves.apply(value, current);
     return answerCommand(
       command,
       attempt.share.grant,
@@ -716,7 +726,7 @@ export class ChatBridgeConnection {
     command: BridgeCommand,
   ): Promise<object | null> {
     const { name } = command;
-    const { edits, labelEdits, imageMutations, pauses } = attempt;
+    const { edits, labelEdits, moves, imageMutations, pauses } = attempt;
     // Also false after switching away and back, when part of what was loaded
     // meanwhile can come from the other vault.
     const neverPaused = () =>
@@ -725,11 +735,12 @@ export class ChatBridgeConnection {
       this.isLive(attempt, socket) &&
       attempt.edits === edits &&
       attempt.labelEdits === labelEdits &&
+      attempt.moves === moves &&
       attempt.imageMutations === imageMutations &&
       this.current.status === "paired" &&
       neverPaused();
     let text = await this.dispatch(attempt, command, current);
-    if (name === "get_entity" && text && (edits || labelEdits))
+    if (name === "get_entity" && text && (edits || labelEdits || moves))
       text = await addRevision(text);
     if (!this.isLive(attempt, socket)) return null;
     // A write may have been saved just before the pause, so claim nothing. The
