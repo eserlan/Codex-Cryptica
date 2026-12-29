@@ -1,9 +1,13 @@
-import { normalizeEntityLabels } from "schema";
+import { normalizeEntityLabels, sanitizeId } from "schema";
 import {
   applyLabelMutation,
+  isSubdirectoryBacked,
   normalizeParentId,
+  wouldCreateCycle,
   type CommitLabels,
+  type CommitMove,
   type CommitNote,
+  type MoveEditResult,
 } from "chat-bridge-engine";
 import type { LocalEntity } from "./vault/types";
 import type { vault } from "./vault.svelte";
@@ -116,6 +120,130 @@ export function vaultLabelWriter(
       status: "saved",
       id: before.id,
       labels: normalizeEntityLabels(persisted?.labels ?? nextLabels),
+    };
+  };
+}
+
+function checkMoveInvariants(
+  entities: Target["entities"],
+  id: string,
+  live: LiveNote,
+  newParentId: string | null,
+): MoveEditResult | null {
+  if (newParentId === null) {
+    return isSubdirectoryBacked(live)
+      ? { status: "invalid", reason: "subdirectory_root" }
+      : null;
+  }
+  if (sanitizeId(newParentId) !== newParentId) {
+    return { status: "invalid", reason: "missing_parent" };
+  }
+  if (newParentId === sanitizeId(id)) {
+    return { status: "invalid", reason: "self_parent" };
+  }
+  if (!Object.hasOwn(entities, newParentId)) {
+    return { status: "invalid", reason: "missing_parent" };
+  }
+  if (wouldCreateCycle(id, newParentId, entities)) {
+    return { status: "invalid", reason: "cycle" };
+  }
+  return null;
+}
+
+type PreparedMove =
+  | { ok: true; live: LiveNote }
+  | { ok: false; result: MoveEditResult };
+
+async function prepareMove(
+  notes: Target,
+  editing: (id: string) => boolean,
+  before: Parameters<CommitMove>[0],
+  newParentId: string | null,
+  current: () => boolean,
+): Promise<PreparedMove> {
+  const id = before.id;
+  const vaultAvailable = () =>
+    current() && notes.isInitialized && !notes.isGuest;
+  if (!vaultAvailable()) {
+    return { ok: false, result: { status: "unavailable" } };
+  }
+  if (!Object.hasOwn(notes.entities, id)) {
+    return {
+      ok: false,
+      result: { status: "invalid", reason: "missing_entity" },
+    };
+  }
+  if (editing(id)) return { ok: false, result: { status: "editing" } };
+
+  const preCheck = checkMoveInvariants(
+    notes.entities,
+    id,
+    notes.entities[id],
+    newParentId,
+  );
+  if (preCheck) return { ok: false, result: preCheck };
+
+  await notes.loadEntityContent(id);
+  if (!vaultAvailable()) {
+    return { ok: false, result: { status: "unavailable" } };
+  }
+  if (!Object.hasOwn(notes.entities, id)) {
+    return {
+      ok: false,
+      result: { status: "invalid", reason: "missing_entity" },
+    };
+  }
+  if (!notes.isContentVerified(id)) {
+    return { ok: false, result: { status: "unavailable" } };
+  }
+  if (editing(id)) return { ok: false, result: { status: "editing" } };
+
+  const live = notes.entities[id];
+  if (!matchesBefore(live, before)) {
+    return {
+      ok: false,
+      result: { status: "conflict", reason: "stale_revision" },
+    };
+  }
+  const postCheck = checkMoveInvariants(notes.entities, id, live, newParentId);
+  return postCheck ? { ok: false, result: postCheck } : { ok: true, live };
+}
+
+export function vaultMover(
+  notes: Target,
+  editing: (id: string) => boolean,
+): CommitMove {
+  return async (before, edit, current) => {
+    const prep = await prepareMove(
+      notes,
+      editing,
+      before,
+      edit.newParentId,
+      current,
+    );
+    if (!prep.ok) return prep.result;
+
+    const oldParentId = normalizeParentId(prep.live.parent);
+    if (oldParentId === edit.newParentId) {
+      return {
+        status: "saved",
+        id: before.id,
+        oldParentId,
+        newParentId: edit.newParentId,
+      };
+    }
+
+    // Include verified content so the ordinary update path saves immediately.
+    const ok = await notes.updateEntity(before.id, {
+      parent: edit.newParentId ?? undefined,
+      content: prep.live.content ?? "",
+    });
+    if (!ok) return { status: "unavailable" };
+    return {
+      status: "saved",
+      id: before.id,
+      oldParentId,
+      newParentId: edit.newParentId,
     };
   };
 }

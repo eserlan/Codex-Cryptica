@@ -19,7 +19,14 @@
   const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
   let copied = $state("");
   const button =
-    "min-h-11 rounded border border-chrome-border px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent";
+    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent";
+
+  const MOVE_EXPLAIN: Record<string, string> = {
+    missing: "This entry or the destination it moves into no longer exists.",
+    cycle: "This move would create a containment cycle.",
+    subdirectory:
+      "Entries stored in a subfolder cannot be moved to the vault root.",
+  };
 
   function explain(change: StoredChange): string {
     const isMissing = change.problem === "missing";
@@ -31,6 +38,11 @@
       return isMissing
         ? "This entry no longer exists."
         : "You changed this entry too, so your labels were kept.";
+    if (change.kind === "move")
+      return (
+        MOVE_EXPLAIN[change.problem ?? ""] ??
+        "You changed this entry too, so your version was kept."
+      );
     if (change.kind === "entry")
       return isMissing
         ? "The entry it belongs inside no longer exists."
@@ -40,12 +52,22 @@
     return "One of the entries it links no longer exists.";
   }
 
+  function canRetry(change: StoredChange): boolean {
+    if (change.kind === "move") return change.problem === "cycle";
+    return change.kind !== "edit" && change.kind !== "labels";
+  }
+
   function textOf(change: StoredChange): string {
     if (change.kind === "edit") return change.edit.body;
     if (change.kind === "labels") {
       const added = (change.edit.add ?? []).map((label) => `+${label}`);
       const removed = (change.edit.remove ?? []).map((label) => `-${label}`);
       return [...added, ...removed].join("\n");
+    }
+    if (change.kind === "move") {
+      const from = change.oldParentId ?? "vault root";
+      const to = change.newParentId ?? "vault root";
+      return `Move from ${from} to ${to}`;
     }
     if (change.kind !== "entry") return "";
     const { content, gmOnlyLore } = change.command;
@@ -60,10 +82,14 @@
     if (change.kind === "image-transfer")
       return "Image request: " + change.title;
     if (change.kind === "labels") return `${change.title} (labels)`;
+    if (change.kind === "move") return `${change.title} (move)`;
     return `${change.title} (${FIELDS[change.edit.field]})`;
   }
 
   function applyLabelFor(change: StoredChange): string | null {
+    if (change.kind === "move") {
+      return change.problem === "conflict" ? "Apply move" : null;
+    }
     if (change.problem === "missing") return null;
     if (change.kind === "labels") return "Apply label change";
     if (change.kind === "edit") return "Replace mine with this";
@@ -118,7 +144,7 @@
                 onclick={() => void changes.useTheirs(change)}
                 >{applyLabel}</button
               >
-            {:else if change.kind !== "edit" && change.kind !== "labels"}
+            {:else if canRetry(change)}
               <button
                 type="button"
                 class={button}

@@ -12,6 +12,7 @@ import {
   type TransferSessionStore,
 } from "./image-transfers";
 import { NoteLabelEdits } from "./label-edits";
+import { NoteMoves } from "./move-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import type {
   BridgeCommand,
@@ -78,6 +79,7 @@ interface Attempt {
   /** Set once the client may write. */
   edits?: NoteEdits;
   labelEdits?: NoteLabelEdits;
+  moves?: NoteMoves;
   creations?: Creations;
   imageTransfers?: ImageTransfers;
   imageMutations?: ImageMutations;
@@ -397,6 +399,7 @@ export class ChatBridgeConnection {
     const {
       commitNote,
       commitLabels,
+      commitMove,
       createRecord,
       commitEntityImage,
       source,
@@ -419,6 +422,11 @@ export class ChatBridgeConnection {
       canWrite && !!commitLabels,
       attempt.labelEdits,
       () => new NoteLabelEdits(commitLabels!, source),
+    );
+    attempt.moves = keep(
+      canWrite && !!commitMove,
+      attempt.moves,
+      () => new NoteMoves(commitMove!, source),
     );
     attempt.creations = keep(
       canWrite && !!createRecord,
@@ -477,6 +485,8 @@ export class ChatBridgeConnection {
       return attempt.edits.apply(value, current);
     if (name === "update_entity_labels" && attempt.labelEdits)
       return attempt.labelEdits.apply(value, current);
+    if (name === "move_entity" && attempt.moves)
+      return attempt.moves.apply(value, current);
     return answerCommand(
       command,
       attempt.share.grant,
@@ -643,17 +653,19 @@ export class ChatBridgeConnection {
     const command: BridgeCommand = { name, value };
     const edits = attempt.edits;
     const labelEdits = attempt.labelEdits;
+    const moves = attempt.moves;
     const imageMutations = attempt.imageMutations;
     const current = () =>
       this.attempt === attempt &&
       attempt.socket === socket &&
       attempt.edits === edits &&
       attempt.labelEdits === labelEdits &&
+      attempt.moves === moves &&
       attempt.imageMutations === imageMutations &&
       this.current.status === "paired" &&
       this.stillShared(attempt);
     let text = await this.dispatch(attempt, command, current);
-    if (name === "get_entity" && text && (edits || labelEdits))
+    if (name === "get_entity" && text && (edits || labelEdits || moves))
       text = await addRevision(text);
     // The share may have ended, or the socket changed, while the note loaded.
     if (this.attempt !== attempt || !this.stillShared(attempt)) return;

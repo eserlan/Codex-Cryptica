@@ -14,6 +14,7 @@ import type {
 } from "./image-transfers";
 import type { ValidatedImageMeta } from "./image-validation";
 import type { CommitLabels } from "./label-edits";
+import type { CommitMove } from "./move-edits";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
 
@@ -202,6 +203,7 @@ export type PreviewImageEncoder = (
 export interface BridgeDependencies {
   commitNote?: CommitNote;
   commitLabels?: CommitLabels;
+  commitMove?: CommitMove;
   createRecord?: CreateRecord;
   commitEntityImage?: CommitEntityImage;
   transfers?: TransferSessionStore;

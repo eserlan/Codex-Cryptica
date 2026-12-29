@@ -63,6 +63,28 @@ const labelsChange: StoredChange = {
   },
   afterLabels: ["publishing"],
 };
+const moveChange: StoredChange = {
+  kind: "move",
+  requestId: "m",
+  payload: "",
+  title: "The Crooked Copper",
+  problem: "conflict",
+  before: {
+    id: "crooked-copper",
+    title: "The Crooked Copper",
+    content: "Old",
+    labels: [],
+    parentId: "ashford",
+  },
+  edit: {
+    id: "crooked-copper",
+    newParentId: "winebridge",
+    revision: "r",
+    requestId: "m",
+  },
+  oldParentId: "ashford",
+  newParentId: "winebridge",
+};
 
 function setup(problems: StoredChange[]) {
   const changes = {
@@ -157,5 +179,60 @@ describe("ChatBridgeChanges", () => {
     expect(screen.queryByRole("button", { name: "Copy text" })).toBeNull();
     await click("Try again");
     expect(changes.tryAgain).toHaveBeenCalledWith(imageTransfer);
+  });
+
+  it("renders clashing move rows with Apply move, Copy text, and Discard", async () => {
+    const conflictRun = setup([moveChange]);
+    expect(screen.getByText("The Crooked Copper (move)")).toBeTruthy();
+    expect(screen.getByText(/your version was kept/)).toBeTruthy();
+    expect(screen.getByText("Move from ashford to winebridge")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toContain("border-chrome-muted");
+      expect(button.className).not.toContain("border-chrome-border");
+    }
+    await conflictRun.click("Apply move");
+    expect(conflictRun.changes.useTheirs).toHaveBeenCalledWith(moveChange);
+    await conflictRun.click("Copy text");
+    expect(conflictRun.writeText).toHaveBeenCalledWith(
+      "Move from ashford to winebridge",
+    );
+    await conflictRun.click("Discard");
+    expect(conflictRun.changes.discard).toHaveBeenCalledWith(moveChange);
+  });
+
+  it("renders cycle-blocked, missing, and subdirectory-blocked move rows", async () => {
+    const cycleMove: StoredChange = { ...moveChange, problem: "cycle" };
+    const cycleRun = setup([cycleMove]);
+    expect(screen.getByText(/containment cycle/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply move" })).toBeNull();
+    await cycleRun.click("Try again");
+    expect(cycleRun.changes.tryAgain).toHaveBeenCalledWith(cycleMove);
+  });
+
+  it("renders missing move rows with Copy text and Discard only", () => {
+    setup([{ ...moveChange, problem: "missing" }]);
+    expect(screen.getByText(/no longer exists/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply move" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
+  });
+
+  it("renders subdirectory-blocked root move rows with Copy text and Discard only", () => {
+    setup([
+      {
+        ...moveChange,
+        problem: "subdirectory",
+        newParentId: null,
+        edit: { ...moveChange.edit, newParentId: null },
+      },
+    ]);
+    expect(screen.getByText(/stored in a subfolder/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply move" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Move from ashford to vault root")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
   });
 });

@@ -1012,6 +1012,295 @@ describe("changes in the background", () => {
     expect(chainedById.r5.hiddenFromPlayers).toBeUndefined();
     expect(chainedById.r5.labels).toEqual(["nobility", "publishing"]);
   });
+
+  it("stores move_entity in background, reflects parentId/connections, enforces cycle/subdir/drift guards, and replays idempotently", async () => {
+    const worldEntries = [
+      { id: "ashford", title: "Ashford", type: "location" },
+      {
+        id: "winebridge",
+        title: "Winebridge District",
+        type: "location",
+        parent: "ashford",
+      },
+      {
+        id: "crooked-copper",
+        title: "The Crooked Copper",
+        type: "location",
+        parent: "ashford",
+        labels: ["tavern"],
+        connections: [{ target: "ashford", type: "located_in" }],
+      },
+      {
+        id: "malkin-stables",
+        title: "Malkin's Stables",
+        type: "location",
+        parent: "ashford",
+      },
+      {
+        id: "copper-cellar",
+        title: "Copper Cellar",
+        type: "location",
+        parent: "crooked-copper",
+        visibility: "hidden",
+      },
+      {
+        id: "nested-subdir",
+        title: "Nested Subdir",
+        type: "note",
+        parent: "ashford",
+        _path: ["ashford", "nested-subdir.md"],
+      },
+    ];
+    const worldTexts = new Map(
+      worldEntries.map((entry) => [
+        entry.id,
+        { content: `${entry.title} text.`, lore: `${entry.title} lore.` },
+      ]),
+    );
+    const worldSecret = (entry: { visibility?: string }) =>
+      entry.visibility === "hidden";
+
+    const sharedChanges: StoredChange[] = [];
+    const setupWorld = (batches: (object | number)[]) => {
+      const all = setup(batches);
+      return {
+        ...all,
+        runWorld: () =>
+          all.run(
+            async () => ({
+              entries: worldEntries,
+              texts: worldTexts,
+              changes: [...sharedChanges],
+              isSecret: worldSecret,
+            }),
+            async (_share, change) => {
+              sharedChanges.push(change);
+              return "added";
+            },
+          ),
+      };
+    };
+
+    const init = setupWorld([
+      batch(
+        [],
+        [
+          read("g1", "get_entity", "crooked-copper"),
+          read("g2", "get_entity", "malkin-stables"),
+          read("g3", "get_entity", "winebridge"),
+          read("g4", "get_entity", "nested-subdir"),
+        ],
+      ),
+    ]);
+    await init.runWorld();
+    const byInit = Object.fromEntries(
+      init.calls.map((c) => [c.fields.id, JSON.parse(c.fields.text)]),
+    );
+    const copperRev = byInit.g1.revision as string;
+    const stablesRev = byInit.g2.revision as string;
+    const winebridgeRev = byInit.g3.revision as string;
+    const subdirRev = byInit.g4.revision as string;
+
+    const moveCopper = send("m1", "move_entity", {
+      id: "crooked-copper",
+      newParentId: "winebridge",
+      revision: copperRev,
+      requestId: "mv-copper",
+    });
+    const replayCopper = send("m2", "move_entity", {
+      requestId: "mv-copper",
+      newParentId: "winebridge",
+      revision: copperRev,
+      id: "crooked-copper",
+    });
+    const conflictReplay = send("m3", "move_entity", {
+      requestId: "mv-copper",
+      newParentId: null,
+      revision: copperRev,
+      id: "crooked-copper",
+    });
+    const moveStables = send("m4", "move_entity", {
+      id: "malkin-stables",
+      newParentId: "winebridge",
+      revision: stablesRev,
+      requestId: "mv-stables",
+    });
+    // Cycle across two queued moves: copper is now under winebridge, so moving winebridge under copper-cellar cycles.
+    const cyclicWinebridge = send("m5", "move_entity", {
+      id: "winebridge",
+      newParentId: "copper-cellar",
+      revision: winebridgeRev,
+      requestId: "mv-cycle",
+    });
+    const missingParent = send("m6", "move_entity", {
+      id: "malkin-stables",
+      newParentId: "nonexistent",
+      revision: stablesRev,
+      requestId: "mv-missing-parent",
+    });
+    const subdirRoot = send("m7", "move_entity", {
+      id: "nested-subdir",
+      newParentId: null,
+      revision: subdirRev,
+      requestId: "mv-subdir-root",
+    });
+    // Create a new district and immediately move stables into it in one offline batch.
+    const createSouthGate = send("c1", "create_entity", {
+      requestId: "cr-south",
+      title: "South Gate",
+      parentId: "ashford",
+    });
+
+    const first = setupWorld([
+      batch([
+        moveCopper,
+        replayCopper,
+        conflictReplay,
+        missingParent,
+        moveStables,
+        cyclicWinebridge,
+        subdirRoot,
+        createSouthGate,
+      ]),
+      batch(
+        [],
+        [
+          read("r1", "get_entity", "crooked-copper"),
+          read("r2", "get_entity", "ashford"),
+          read("r3", "get_entity", "winebridge"),
+          read("r4", "get_entity", "copper-cellar"),
+          read("r5", "get_entity", "malkin-stables"),
+        ],
+      ),
+    ]);
+    await first.runWorld();
+    const res = Object.fromEntries(
+      first.calls.map((c) => [c.fields.id, JSON.parse(c.fields.text)]),
+    );
+
+    expect(res.m1).toMatchObject({
+      status: "stored",
+      id: "crooked-copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+    expect(res.m2).toEqual(res.m1);
+    expect(res.m3.status).toBe("conflict");
+    expect(res.m4).toMatchObject({
+      status: "stored",
+      id: "malkin-stables",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+    expect(res.m5).toMatchObject({ status: "invalid", reason: "cycle" });
+    expect(res.m6).toMatchObject({
+      status: "invalid",
+      reason: "missing_parent",
+    });
+    expect(res.m7).toMatchObject({
+      status: "invalid",
+      reason: "subdirectory_root",
+    });
+    expect(res.c1).toMatchObject({ status: "stored", id: "south-gate" });
+
+    // Immediate readback reflects moved parentId, connections, preserved child & located_in.
+    expect(res.r1).toMatchObject({
+      id: "crooked-copper",
+      parentId: "winebridge",
+      labels: ["tavern"],
+    });
+    expect(res.r1.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "winebridge",
+          direction: "to",
+          relation: "is inside",
+        }),
+        expect.objectContaining({
+          id: "ashford",
+          direction: "to",
+          relation: "located_in",
+        }),
+        expect.objectContaining({
+          id: "copper-cellar",
+          direction: "from",
+          relation: "is inside",
+          hiddenFromPlayers: true,
+        }),
+      ]),
+    );
+    expect(res.r1.connections).not.toContainEqual(
+      expect.objectContaining({
+        id: "ashford",
+        direction: "to",
+        relation: "is inside",
+      }),
+    );
+    expect(res.r2.connections).not.toContainEqual(
+      expect.objectContaining({ id: "crooked-copper", relation: "is inside" }),
+    );
+    expect(res.r3.connections).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "crooked-copper",
+          direction: "from",
+          relation: "is inside",
+        }),
+        expect.objectContaining({
+          id: "malkin-stables",
+          direction: "from",
+          relation: "is inside",
+        }),
+      ]),
+    );
+    expect(res.r4.parentId).toBe("crooked-copper");
+
+    // Move stables into the newly-created South Gate using its post-move revision, plus root move on copper.
+    const movedCopperRev = res.r1.revision as string;
+    const movedStablesRev = res.r5.revision as string;
+    const second = setupWorld([
+      batch([
+        send("m8", "move_entity", {
+          id: "malkin-stables",
+          newParentId: "south-gate",
+          revision: movedStablesRev,
+          requestId: "mv-to-created",
+        }),
+        send("m9", "move_entity", {
+          id: "crooked-copper",
+          newParentId: null,
+          revision: movedCopperRev,
+          requestId: "mv-root",
+        }),
+        // Stale revision from initial read conflicts.
+        send("m10", "move_entity", {
+          id: "crooked-copper",
+          newParentId: "ashford",
+          revision: copperRev,
+          requestId: "mv-stale",
+        }),
+      ]),
+      batch([], [read("r6", "get_entity", "crooked-copper")]),
+    ]);
+    await second.runWorld();
+    const res2 = Object.fromEntries(
+      second.calls.map((c) => [c.fields.id, JSON.parse(c.fields.text)]),
+    );
+    expect(res2.m8).toMatchObject({
+      status: "stored",
+      id: "malkin-stables",
+      oldParentId: "winebridge",
+      newParentId: "south-gate",
+    });
+    expect(res2.m9).toMatchObject({
+      status: "stored",
+      id: "crooked-copper",
+      oldParentId: "winebridge",
+      newParentId: null,
+    });
+    expect(res2.m10.status).toBe("conflict");
+    expect(res2.r6.parentId).toBeNull();
+  });
 });
 
 describe("storedVault", () => {

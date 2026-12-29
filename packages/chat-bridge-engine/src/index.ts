@@ -69,6 +69,14 @@ export {
   type LabelEditResult,
 } from "./label-edits";
 export {
+  isSubdirectoryBacked,
+  wouldCreateCycle,
+  type CommitMove,
+  type MoveEdit,
+  type MoveEditResult,
+  type MoveRefusalReason,
+} from "./move-edits";
+export {
   canonicalAddImagePayload,
   ImageMutations,
   type CommitEntityImage,
