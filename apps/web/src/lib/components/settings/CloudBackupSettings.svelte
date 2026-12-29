@@ -452,7 +452,7 @@
         {/if}
       </p>
     {/if}
-    {#if (status === "error" || autoState === "retrying") && cloudBackupStore.errorMessage}
+    {#if (status === "error" || (autoState === "retrying" && status !== "syncing")) && cloudBackupStore.errorMessage}
       <p class="text-sm text-theme-danger" role="alert">
         {cloudBackupStore.errorMessage}
       </p>
