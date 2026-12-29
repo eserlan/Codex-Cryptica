@@ -12,6 +12,11 @@ export {
   type StoredChange,
   type StoredVault,
 } from "./changes";
+export {
+  ConnectRequests,
+  type ConnectRequest,
+  type ConnectRequestFailure,
+} from "./connect-request";
 export { ChatBridgeConnection } from "./connection";
 export {
   connectionsOf,

@@ -237,6 +237,26 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
    `state` message with it. Either way
    the browser gets `{type:"ended", reason}` and the socket closes with 4001.
 
+### Allowing without a code (#6644)
+
+When the app is in the same browser, step 3 needs no code. The consent page links
+to `APP_ORIGIN/#connect=<ticket>`. The ticket stands for this one sign-in. It
+lasts ten minutes and is used up by the first answer. The three routes below
+accept APP_ORIGIN only and take the ticket in the form field `request`. They
+answer 410 once it is used up, expired or unknown.
+
+- POST /request returns `{client, expiresAt}`, so that the app can name who asks.
+- POST /approve with `code`, a pairing code from POST /pair, pairs that session
+  and returns `{redirectTo}`, the address the sign-in continues at. A refused code
+  uses up the ticket too.
+- POST /decline returns `{redirectTo}` with the error `access_denied`.
+
+The app sends `{codexConnect: redirectTo}` to the window that opened it, addressed
+to ORIGIN. The consent page goes there if it comes from APP_ORIGIN and points at
+CALLBACK. The page must never fetch the answer itself: whoever sent somebody a
+ticket could then collect access to that person's vault. Deploy the web build
+before the Worker, because an older app ignores the link.
+
 Each session is its own Durable Object holding hashes, expiry and the client's
 name, never note text. It serves one
 tab, eight requests in flight and a 25-second hold, because a phone freezes a

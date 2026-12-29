@@ -1,8 +1,15 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
+import {
+  approveRequest,
+  declineRequest,
+  grantAccess,
+  handoff,
+  openRequest,
+  showRequest,
+} from "./consent.js";
 import { apiHandler } from "./mcp.js";
 import {
   askSession,
-  claimSession,
   connectBrowser,
   IDLE_MS,
   openSession,
@@ -60,7 +67,7 @@ function page(body, env, nonce = crypto.randomUUID()) {
     },
   );
 }
-const form = (env, intro, label, name, action) =>
+const form = (env, intro, label, name, action, nonce) =>
   page(
     "<p>" +
       intro +
@@ -72,9 +79,11 @@ const form = (env, intro, label, name, action) =>
       action +
       "</button></form>",
     env,
+    nonce,
   );
 
-// The CC app may call /pair, /revoke, /connect and the service worker routes.
+// The CC app may call /pair, /request, /approve, /decline, /revoke, /connect and
+// the service worker routes.
 // Only our own pages may post to /authorize and /fixture.
 const fromApp = (r, env) =>
   Boolean(env.APP_ORIGIN) && r.headers.get("Origin") === env.APP_ORIGIN;
@@ -184,7 +193,12 @@ async function authorize(r, env) {
     (await env.OAUTH_PROVIDER.lookupClient(request.clientId)) ?? {};
   // The client chooses its own name, so it is a label and not proof.
   const name = (clientName || "Unnamed client").slice(0, 80);
-  if (r.method === "GET")
+  if (r.method === "GET") {
+    const nonce = crypto.randomUUID();
+    const byButton = env.APP_ORIGIN
+      ? handoff(env, await openRequest(env, request, name), nonce) +
+        "<p>If Codex Cryptica is on another device or in another browser, get a pairing code there under Settings, AI, and enter it here."
+      : "";
     return form(
       env,
       "<strong>" +
@@ -193,24 +207,32 @@ async function authorize(r, env) {
         " If you also turn on direct image transfers in Codex Cryptica, images sent from ChatGPT pass temporarily through our Cloudflare relay in memory for up to 120 seconds." +
         " If you turn on outbound image previews or exports in Codex Cryptica, selected vault images also pass temporarily through our Cloudflare relay in memory (for up to 120 seconds for exports) to the connected client." +
         " This lasts until you disconnect it in Codex Cryptica or open another vault there, or until it goes unused for 30 days." +
-        " Continue only if you started this from your own ChatGPT.",
+        " Continue only if you started this from your own ChatGPT." +
+        byButton,
       "Pairing code",
       "code",
       "Allow reading and editing",
+      nonce,
     );
+  }
   if (!fromSelf(r, env)) return deny();
-  const client = { id: request.clientId, name, canWrite: true };
-  const session = await claimSession(env, await field(r, "code"), client);
-  if (!session) return deny();
-  const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+  const redirectTo = await grantAccess(env, {
     request,
-    userId: session,
-    metadata: {},
+    name,
+    code: await field(r, "code"),
     scope: pairingScopes,
-    props: { session, client: client.id, canWrite: true },
   });
-  return Response.redirect(redirectTo, 303);
+  return redirectTo ? Response.redirect(redirectTo, 303) : deny();
 }
+/** The app's answer to a sign-in that is waiting for the user. */
+const answerRequest = (answer) => async (r, env) => {
+  const body = fromApp(r, env) ? await fields(r) : null;
+  return shareWithApp(
+    r,
+    env,
+    body ? await answer(env, body, pairingScopes) : deny(),
+  );
+};
 async function openFixture(r, env) {
   if (r.method === "GET")
     return form(
@@ -339,6 +361,9 @@ async function pullTransfer(r, env, transferId) {
 const routes = new Map([
   ["/connect", connect],
   ["/authorize", authorize],
+  ["/request", answerRequest(showRequest)],
+  ["/approve", answerRequest(approveRequest)],
+  ["/decline", answerRequest(declineRequest)],
   ["/fixture", openFixture],
   ["/pair", pair],
   ["/revoke", revoke],
