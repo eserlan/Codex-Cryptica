@@ -7,6 +7,7 @@ import { ChatBridgeConnection, ConnectRequests } from "chat-bridge-engine";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { unstable_dev } from "wrangler";
 import { ConnectRequest } from "./connect-request.js";
+import { offerApp } from "./consent.js";
 
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const app = "https://app.example.org";
@@ -234,6 +235,33 @@ describe("the sign-in page", () => {
     expect(replace).not.toHaveBeenCalled();
     listener({ origin: app, data: { codexConnect: good } });
     expect(replace).toHaveBeenCalledExactlyOnceWith(good);
+  });
+});
+
+describe("offering the app", () => {
+  const offer = (answer, origin = app) =>
+    offerApp(
+      {
+        APP_ORIGIN: origin,
+        CALLBACK: callback,
+        SESSIONS: { idFromName: (id) => id, get: () => ({ fetch: answer }) },
+      },
+      {},
+      "Chat",
+      "n",
+    );
+
+  it("leaves only the pairing code when the sign-in cannot be stored", async () => {
+    const stored = async () => new Response(null, { status: 204 });
+    expect(await offer(stored)).toContain(app + "/#connect=");
+    expect(await offer(stored, "")).toBe("");
+    expect(await offer(async () => new Response(null, { status: 500 }))).toBe(
+      "",
+    );
+    const broken = async () => {
+      throw new Error("object unavailable");
+    };
+    expect(await offer(broken)).toBe("");
   });
 });
 
