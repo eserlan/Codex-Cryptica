@@ -199,6 +199,7 @@ const DONE = {
   entry: "created",
   link: "linked",
   labels: "updated labels on",
+  move: "moved",
   "image-transfer": "requested an image for",
 };
 const describe = (change: StoredChange) => {

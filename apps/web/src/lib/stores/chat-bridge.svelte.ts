@@ -14,7 +14,7 @@ import {
   type DetachedEntityImageUndoInfo,
   type UpdatedEntityImageUndoInfo,
 } from "./chat-bridge-images";
-import { vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
+import { vaultLabelWriter, vaultMover, vaultWriter } from "./chat-bridge-write";
 import {
   createVaultOutboundImageReader,
   encodeOutboundPreviewImage,
@@ -23,6 +23,7 @@ import { entityEditingRegistry } from "./entity-editing-registry";
 import type {
   CommitEntityImage,
   CommitLabels,
+  CommitMove,
   CommitNote,
   OutboundImageReader,
   PreviewImageEncoder,
@@ -102,6 +103,7 @@ export interface ChatBridgeStoreDependencies {
   source: NoteSource;
   write: CommitNote;
   writeLabels: CommitLabels;
+  writeMove: CommitMove;
   create: NonNullable<BridgeDependencies["createRecord"]>;
   writeEntityImage: (callbacks?: {
     onAdded?: (undo: AddedEntityImageUndoInfo) => void;
@@ -263,6 +265,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   writeLabels: vaultLabelWriter(vault, (id) =>
     entityEditingRegistry.isEditing(id),
   ),
+  writeMove: vaultMover(vault, (id) => entityEditingRegistry.isEditing(id)),
   writeEntityImage: (callbacks) => {
     const editing = (id: string) => entityEditingRegistry.isEditing(id);
     return {
@@ -582,6 +585,17 @@ export class ChatBridgeStore {
           this.deps.notifyEdit(
             "ChatGPT updated labels on " + before.title + ".",
           );
+        return result;
+      },
+      commitMove: async (before, edit, current) => {
+        const allowed = () => this.deps.isAllowed() && current();
+        const result = await this.deps.writeMove(before, edit, allowed);
+        if (
+          result.status === "saved" &&
+          result.oldParentId !== result.newParentId
+        ) {
+          this.deps.notifyEdit("ChatGPT moved " + before.title + ".");
+        }
         return result;
       },
       onChange: (state) => this.handleChange(state),

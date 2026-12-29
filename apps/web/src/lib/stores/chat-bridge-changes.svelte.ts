@@ -3,6 +3,7 @@ import {
   applyLabelMutation,
   normalizeParentId,
   normalTitle,
+  type MoveRefusalReason,
   type StoredChange,
 } from "chat-bridge-engine";
 import {
@@ -14,7 +15,12 @@ import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { vaultCreator } from "./chat-bridge-create";
-import { sameLabels, vaultLabelWriter, vaultWriter } from "./chat-bridge-write";
+import {
+  sameLabels,
+  vaultLabelWriter,
+  vaultMover,
+  vaultWriter,
+} from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
 
 const LOCK = "codex-chat-bridge-changes";
@@ -22,7 +28,13 @@ const LOCK = "codex-chat-bridge-changes";
 const RETRY_MS = 15_000;
 
 /** "done", "later" to try again, or what the user has to decide about. */
-type Outcome = "done" | "later" | "conflict" | "missing";
+type Outcome =
+  | "done"
+  | "later"
+  | "conflict"
+  | "missing"
+  | "cycle"
+  | "subdirectory";
 type Kind<K extends StoredChange["kind"]> = Extract<StoredChange, { kind: K }>;
 
 export interface ChatBridgeChangesDependencies {
@@ -37,6 +49,7 @@ export interface ChatBridgeChangesDependencies {
   >;
   write: ReturnType<typeof vaultWriter>;
   writeLabels: ReturnType<typeof vaultLabelWriter>;
+  writeMove: ReturnType<typeof vaultMover>;
   create: ReturnType<typeof vaultCreator>;
   settings: typeof entityDb.appSettings;
   /** Runs this in one tab at a time, and not at all when another is busy. */
@@ -58,6 +71,7 @@ const defaults = (): ChatBridgeChangesDependencies => ({
   notes: vault,
   write: vaultWriter(vault, isEditing),
   writeLabels: vaultLabelWriter(vault, isEditing),
+  writeMove: vaultMover(vault, isEditing),
   create: vaultCreator(vault, isEditing),
   settings: entityDb.appSettings,
   alone: async (run) => {
@@ -159,19 +173,46 @@ export class ChatBridgeChanges {
     }
   }
 
-  /** Applies ChatGPT's text or additive label delta on top of the user's version. */
+  /** Applies ChatGPT's text, additive label delta, or move on top of the user's version. */
   async useTheirs(change: StoredChange): Promise<void> {
     const vaultId = this.openVault();
-    if (!vaultId || (change.kind !== "edit" && change.kind !== "labels"))
+    if (
+      !vaultId ||
+      (change.kind !== "edit" &&
+        change.kind !== "labels" &&
+        change.kind !== "move")
+    )
       return;
     const { notes, notify } = this.deps;
     const { id } = change.edit;
     await notes.loadEntityContent(id);
+    if (this.openVault() !== vaultId) return;
     const live = notes.entities[id];
-    const result = live
-      ? await this.applyTheirs(change, live, () => this.openVault() === vaultId)
-      : undefined;
-    if (result === "saved") return this.remove(vaultId, change.requestId);
+    if (!live) {
+      if (change.kind === "move") {
+        await this.setProblem(vaultId, change.requestId, "missing");
+      }
+      notify(
+        `Could not change ${change.title}. Close it if you are editing it, then try again.`,
+        "error",
+      );
+      return;
+    }
+    const result = await this.applyTheirs(
+      change,
+      live,
+      () => this.openVault() === vaultId,
+    );
+    if (result.status === "saved")
+      return this.remove(vaultId, change.requestId);
+    if (this.openVault() !== vaultId) return;
+    if (change.kind === "move" && result.status === "invalid") {
+      await this.setProblem(
+        vaultId,
+        change.requestId,
+        this.moveProblemFor(result.reason),
+      );
+    }
     notify(
       `Could not change ${change.title}. Close it if you are editing it, then try again.`,
       "error",
@@ -179,12 +220,12 @@ export class ChatBridgeChanges {
   }
 
   private async applyTheirs(
-    change: Kind<"edit"> | Kind<"labels">,
+    change: Kind<"edit"> | Kind<"labels"> | Kind<"move">,
     live: NonNullable<
       ChatBridgeChangesDependencies["notes"]["entities"][string]
     >,
     current: () => boolean,
-  ) {
+  ): Promise<{ status: string; reason?: MoveRefusalReason }> {
     const before = {
       id: change.edit.id,
       title: live.title,
@@ -193,9 +234,19 @@ export class ChatBridgeChanges {
       labels: normalizeEntityLabels(live.labels),
       parentId: normalizeParentId(live.parent),
     };
-    return change.kind === "edit"
-      ? this.deps.write(before, change.edit, current)
-      : (await this.deps.writeLabels(before, change.edit, current)).status;
+    if (change.kind === "edit") {
+      return { status: await this.deps.write(before, change.edit, current) };
+    }
+    if (change.kind === "labels") {
+      return this.deps.writeLabels(before, change.edit, current);
+    }
+    return this.deps.writeMove(before, change.edit, current);
+  }
+
+  private moveProblemFor(reason?: MoveRefusalReason): Outcome {
+    if (reason === "cycle" || reason === "self_parent") return "cycle";
+    if (reason === "subdirectory_root") return "subdirectory";
+    return "missing";
   }
 
   /** For after the user has cleared the way, such as by renaming an entry. */
@@ -282,6 +333,7 @@ export class ChatBridgeChanges {
     const current = () => this.openVault() === vaultId;
     if (change.kind === "edit") return this.saveEdit(change, current);
     if (change.kind === "labels") return this.saveLabels(change, current);
+    if (change.kind === "move") return this.saveMove(change, current);
     if (change.kind === "entry") return this.saveEntry(change, current);
     if (change.kind === "image-transfer")
       return this.adoptImageTransfer(change);
@@ -327,6 +379,29 @@ export class ChatBridgeChanges {
     return live && sameLabels(live.labels, expected) ? "done" : "conflict";
   }
 
+  private async saveMove(
+    { before, edit }: Kind<"move">,
+    current: () => boolean,
+  ): Promise<Outcome> {
+    const { notes, writeMove } = this.deps;
+    if (!Object.hasOwn(notes.entities, edit.id)) return "missing";
+    if (
+      edit.newParentId !== null &&
+      !Object.hasOwn(notes.entities, edit.newParentId)
+    ) {
+      return "missing";
+    }
+    const result = await writeMove(before, edit, current);
+    if (result.status === "saved") return "done";
+    if (result.status === "invalid") return this.moveProblemFor(result.reason);
+    if (result.status !== "conflict") return "later";
+    // It may have been saved just before the page was closed.
+    const live = notes.entities[edit.id];
+    return live && normalizeParentId(live.parent) === edit.newParentId
+      ? "done"
+      : "conflict";
+  }
+
   private async saveEntry(
     { id, command }: Kind<"entry">,
     current: () => boolean,
@@ -370,6 +445,18 @@ export class ChatBridgeChanges {
 
   private async show(vaultId: string): Promise<void> {
     this.problems = (await this.load(vaultId)).filter((c) => c.problem);
+  }
+
+  private setProblem(
+    vaultId: string,
+    requestId: string,
+    problem: Outcome,
+  ): Promise<void> {
+    return this.update(vaultId, (changes) =>
+      changes.map((change) =>
+        change.requestId === requestId ? { ...change, problem } : change,
+      ),
+    );
   }
 
   private remove(vaultId: string, requestId: string): Promise<void> {

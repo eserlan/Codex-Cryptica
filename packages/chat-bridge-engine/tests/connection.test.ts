@@ -876,4 +876,118 @@ describe("ChatBridgeConnection", () => {
       imageId: "img_renewed_1",
     });
   });
+
+  it("handles move_entity across reconnects, refuses RO/revocation, and replays requestId", async () => {
+    let parentId: string | null = "ashford";
+    const commitMove = vi.fn<import("../src/move-edits").CommitMove>(
+      async (before, edit) => {
+        const oldParentId = parentId;
+        parentId = edit.newParentId;
+        return {
+          status: "saved",
+          id: before.id,
+          oldParentId,
+          newParentId: edit.newParentId,
+        };
+      },
+    );
+    const { bridge, receive, sockets, readNote } = setup(undefined, {
+      commitNote: async () => "saved",
+      commitMove,
+    });
+    readNote.mockImplementation(async (id) => ({
+      id,
+      title: "Copper",
+      type: "location",
+      aliases: [],
+      labels: [],
+      parentId,
+      content: "Harbour",
+      lore: "",
+      hidden: false,
+    }));
+    const ask = async (name: string, value: string, at: number) => {
+      await receive({ type: "read", id: "1", name, value }, at);
+      for (let i = 0; i < 100 && !sockets[at].sent.length; i++)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      return JSON.parse(sockets[at].sent.pop()!);
+    };
+    const reconnect = async (at: number, canWrite = true) => {
+      sockets[at].onclose?.();
+      bridge.reconnect();
+      await receive({ type: "state", client: "ChatGPT", canWrite }, at + 1);
+    };
+
+    // Read-only refuses move_entity.
+    await bridge.start("password");
+    await receive({ type: "state", client: "ChatGPT", canWrite: false });
+    expect(
+      await ask(
+        "move_entity",
+        JSON.stringify({
+          id: "copper",
+          newParentId: "winebridge",
+          revision: "r",
+          requestId: "ro-mv",
+        }),
+        0,
+      ),
+    ).toEqual({ id: "1", refused: true });
+
+    await reconnect(0, true);
+    const readRes = JSON.parse((await ask("get_entity", "copper", 1)).text);
+    const sendMove = async (
+      requestId: string,
+      newParentId: string | null,
+      at: number,
+      revision = readRes.revision,
+    ) =>
+      JSON.parse(
+        (
+          await ask(
+            "move_entity",
+            JSON.stringify({ id: "copper", newParentId, revision, requestId }),
+            at,
+          )
+        ).text,
+      );
+
+    expect(await sendMove("mv-1", "winebridge", 1)).toEqual({
+      status: "saved",
+      id: "copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+    await reconnect(1, true);
+    // Replay returns saved outcome without calling commitMove again.
+    expect(await sendMove("mv-1", "winebridge", 2)).toEqual({
+      status: "saved",
+      id: "copper",
+      oldParentId: "ashford",
+      newParentId: "winebridge",
+    });
+    // Same requestId with different payload conflicts.
+    expect(await sendMove("mv-1", null, 2)).toEqual({ status: "conflict" });
+    // Fresh requestId with stale revision conflicts.
+    expect(await sendMove("mv-2", null, 2)).toEqual({
+      status: "conflict",
+      reason: "stale_revision",
+    });
+    expect(commitMove).toHaveBeenCalledOnce();
+
+    // Mid-flight write revocation stops move_entity cleanly.
+    await reconnect(2, false);
+    expect(
+      await ask(
+        "move_entity",
+        JSON.stringify({
+          id: "copper",
+          newParentId: null,
+          revision: readRes.revision,
+          requestId: "mv-revoked",
+        }),
+        3,
+      ),
+    ).toEqual({ id: "1", refused: true });
+  });
 });
