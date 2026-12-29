@@ -35,6 +35,7 @@ export interface ChatBridgeConnectDependencies {
   bridge: Pick<ChatBridgeStore, "state" | "isActive" | "start" | "disconnect">;
   /** Why this browser cannot share a vault right now, or null. */
   obstacle: () => string | null;
+  /** The open vault. `id` is null until its entries can be read. */
   vault: () => { id: string | null; name: string };
   /** Hands the address to the sign-in page that opened this one. */
   sendToSignInPage: (address: string) => void;
@@ -62,7 +63,10 @@ const defaults = (): ChatBridgeConnectDependencies => ({
   requests: new ConnectRequests({ relayUrl: CHAT_BRIDGE_RELAY_URL }),
   bridge: chatBridgeStore,
   obstacle,
-  vault: () => ({ id: vault.activeVaultId, name: vault.vaultName }),
+  vault: () => ({
+    id: vault.isInitialized ? vault.activeVaultId : null,
+    name: vault.vaultName,
+  }),
   // Addressed to the relay, so no other page that opened us can read it.
   sendToSignInPage: (address) =>
     (window.opener as Window | null)?.postMessage(
@@ -83,6 +87,12 @@ export class ChatBridgeConnect {
 
   constructor(deps: Partial<ChatBridgeConnectDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+  }
+
+  /** The vault that Allow would share, or null while it is still opening. */
+  get vaultName(): string | null {
+    const { id, name } = this.deps.vault();
+    return id ? name : null;
   }
 
   get obstacle(): string | null {

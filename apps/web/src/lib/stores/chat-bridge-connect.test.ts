@@ -1,5 +1,6 @@
 import type { BridgeState } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
+import { vault } from "./vault.svelte";
 import {
   ChatBridgeConnect,
   type ChatBridgeConnectDependencies,
@@ -192,9 +193,26 @@ describe("ChatBridgeConnect", () => {
     expect(bridge.start).not.toHaveBeenCalled();
   });
 
+  it("waits until the real vault can be read", () => {
+    const wasReady = vault.isInitialized;
+    const id = vi.spyOn(vault, "activeVaultId", "get").mockReturnValue("a");
+    const name = vi.spyOn(vault, "vaultName", "get").mockReturnValue("Dale");
+    try {
+      const connect = new ChatBridgeConnect();
+      vault.isInitialized = false;
+      expect(connect.vaultName).toBeNull();
+      vault.isInitialized = true;
+      expect(connect.vaultName).toBe("Dale");
+    } finally {
+      vault.isInitialized = wasReady;
+      id.mockRestore();
+      name.mockRestore();
+    }
+  });
+
   it("shares nothing without an open vault", async () => {
-    const { connect, bridge, vault } = setup();
-    vault.id = null;
+    const { connect, bridge, vault: open } = setup();
+    open.id = null;
     await connect.open("t");
     await connect.allow();
     expect(bridge.start).not.toHaveBeenCalled();

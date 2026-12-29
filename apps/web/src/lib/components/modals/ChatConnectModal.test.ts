@@ -17,11 +17,12 @@ function setup(
     obstacle = null as string | null,
     hasPassword = true,
     client = null as string | null,
-    activeVaultId = "a" as string | null,
+    vaultName = "Dalespire" as string | null,
   } = {},
 ) {
   const connect = {
     step,
+    vaultName,
     obstacle,
     allow: vi.fn(async (_password?: string) => {}),
     decline: vi.fn(async () => {}),
@@ -38,8 +39,7 @@ function setup(
       endReason: null,
     },
   };
-  const vault = { vaultName: "Dalespire", activeVaultId };
-  render(ChatConnectModal, { props: { connect, bridge, vault } });
+  render(ChatConnectModal, { props: { connect, bridge } });
   return connect;
 }
 const button = (name: string) =>
@@ -96,7 +96,7 @@ describe("ChatConnectModal", () => {
   });
 
   it("waits for a vault before it offers Allow", () => {
-    setup(asking, { activeVaultId: null });
+    setup(asking, { vaultName: null });
     expect(screen.getByText("Opening your vault…")).toBeTruthy();
     expect(button("Allow")).toBeNull();
   });

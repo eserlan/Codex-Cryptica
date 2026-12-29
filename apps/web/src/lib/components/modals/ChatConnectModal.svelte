@@ -8,20 +8,17 @@
     chatBridgeStore,
     type ChatBridgeStore,
   } from "#lib/stores/chat-bridge.svelte.js";
-  import { vault as defaultVault } from "#lib/stores/vault.svelte.js";
   import ChatConnectForm from "./ChatConnectForm.svelte";
 
   let {
     connect = chatBridgeConnect,
     bridge = chatBridgeStore,
-    vault = defaultVault,
   }: {
     connect?: Pick<
       ChatBridgeConnect,
-      "step" | "obstacle" | "allow" | "decline" | "close"
+      "step" | "vaultName" | "obstacle" | "allow" | "decline" | "close"
     >;
     bridge?: Pick<ChatBridgeStore, "state" | "hasPassword">;
-    vault?: Pick<typeof defaultVault, "vaultName" | "activeVaultId">;
   } = $props();
 
   let heading: HTMLElement | undefined = $state();
@@ -35,7 +32,7 @@
   });
   const asking = $derived(
     !problem &&
-      vault.activeVaultId &&
+      connect.vaultName !== null &&
       (step.name === "asking" || step.name === "working")
       ? step
       : null,
@@ -96,7 +93,7 @@
     {:else if asking}
       <ChatConnectForm
         client={asking.client}
-        vaultName={vault.vaultName}
+        vaultName={connect.vaultName ?? ""}
         {replaced}
         {error}
         needsPassword={!bridge.hasPassword}
