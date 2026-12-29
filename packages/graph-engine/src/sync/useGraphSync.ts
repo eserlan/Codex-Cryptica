@@ -146,6 +146,26 @@ function registerAddedNode(
 }
 
 /**
+ * A link is marked as waiting when an end has no saved position. Only a layout
+ * clears that mark, and none runs for a link alone, so one added between nodes
+ * that are already on screen would stay invisible.
+ */
+function revealBetweenPlacedNodes(
+  edge: GraphEdge,
+  elementMap: Map<string, any>,
+): GraphEdge {
+  const { isPendingLayout, ...data } = edge.data as GraphEdge["data"] & {
+    isPendingLayout?: boolean;
+  };
+  if (!isPendingLayout) return edge;
+  const waits = [data.source, data.target].some((id) => {
+    const node = elementMap.get(id!);
+    return node.data("isPendingLayout") || node.hasClass("pending-layout");
+  });
+  return waits ? edge : { ...edge, data, classes: undefined };
+}
+
+/**
  * Pass 2 — Add elements present in the target set but absent from cy.
  * New nodes are tagged `pending-layout` and seeded with any supplied position;
  * edges are only added once both endpoints exist. Newly added elements are
@@ -199,7 +219,9 @@ function addNewElements(
       );
     });
     if (validEdges.length > 0) {
-      cy.add(validEdges).forEach((e) => {
+      cy.add(
+        validEdges.map((edge) => revealBetweenPlacedNodes(edge, elementMap)),
+      ).forEach((e) => {
         const id =
           typeof e.id === "function"
             ? e.id()

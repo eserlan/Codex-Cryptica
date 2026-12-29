@@ -12,6 +12,8 @@ export interface ConnectionListItem {
   isChild?: boolean;
   isParent?: boolean;
   strength?: number;
+  /** Kept off the graph and the Connections diagram. */
+  hidden?: boolean;
 }
 
 export type VisibilityChecker = (targetId: string) => boolean;
@@ -48,6 +50,7 @@ export function getOutboundConnections(
         type: c.type,
         isOutbound: true,
         strength: c.strength,
+        hidden: c.hidden === true,
       });
     }
   }
@@ -74,6 +77,7 @@ export function getInboundConnections(
         type: item.connection.type,
         isOutbound: false,
         strength: item.connection.strength,
+        hidden: item.connection.hidden === true,
       });
     }
   }

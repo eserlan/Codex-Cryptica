@@ -12,6 +12,7 @@ import { setCentralNode } from "./layouts/orbit";
 import type { GraphNode } from "./transformer";
 import { isLayoutCollinear } from "./geometry";
 import { applyFit, fitCamera } from "./fit-bounds";
+import { placeNewNodes, spreadStacked } from "./node-placement";
 
 export interface LayoutOptions {
   timelineMode: boolean;
@@ -577,45 +578,17 @@ export class LayoutManager {
     this.cy.resize();
 
     const unplacedNodes = this.cy.nodes("node[isPendingLayout]");
-    if (unplacedNodes.nonempty()) {
-      // Snap new nodes to sensible positions before revealing them so the
-      // viewport doesn't jump to include their far-away spiral seed positions.
-      const placedNodes = this.cy.nodes().not(unplacedNodes);
-      let fallbackX = 0;
-      let fallbackY = 0;
-      if (placedNodes.nonempty()) {
-        placedNodes.forEach((n) => {
-          const p = n.position();
-          fallbackX += p.x;
-          fallbackY += p.y;
-        });
-        fallbackX /= placedNodes.length;
-        fallbackY /= placedNodes.length;
-      }
-
-      unplacedNodes.forEach((node) => {
-        const neighbors = node.neighborhood().nodes().not(unplacedNodes);
-        if (neighbors.nonempty()) {
-          let sumX = 0;
-          let sumY = 0;
-          neighbors.forEach((n) => {
-            const p = n.position();
-            sumX += p.x;
-            sumY += p.y;
-          });
-          node.position({
-            x: sumX / neighbors.length,
-            y: sumY / neighbors.length,
-          });
-        } else if (placedNodes.nonempty()) {
-          node.position({ x: fallbackX, y: fallbackY });
-        }
-        // If all nodes are new (initial load), keep spiral seed positions
-      });
-    }
+    // Give new nodes sensible positions before revealing them so the viewport
+    // doesn't jump to include their far-away spiral seed positions.
+    const separated = this.settleNodes();
 
     this.cy.batch(() => this.clearPendingLayout());
     if (unplacedNodes.nonempty()) this.persistPositions(unplacedNodes, options);
+    if (separated.size > 0) {
+      const nodes = this.cy.nodes().filter((node) => separated.has(node.id()));
+      // These already had a saved position, which has to be replaced.
+      this.persistPositions(nodes, options, true);
+    }
 
     if (options.viewportPolicy === "preserve") {
       // Halt any in-flight fit animation from a previous layout pass —
@@ -626,6 +599,34 @@ export class LayoutManager {
     } else {
       this.animateFitAndStop(options, "ease-out-cubic");
     }
+  }
+
+  /**
+   * Places new nodes and separates any that share a spot exactly. Returns the
+   * ones that were separated. When every node is new, their seeds are kept.
+   */
+  private settleNodes(): ReadonlyMap<string, unknown> {
+    const newIds: string[] = [];
+    const placed = new Map<string, { x: number; y: number }>();
+    this.cy.nodes().forEach((node) => {
+      if (node.data("isPendingLayout")) newIds.push(node.id());
+      else placed.set(node.id(), { ...node.position() });
+    });
+    const separated = spreadStacked(placed);
+    for (const [id, position] of separated) placed.set(id, position);
+
+    const added = placeNewNodes(placed, newIds, (id) =>
+      this.cy
+        .$id(id)
+        .neighborhood()
+        .nodes()
+        .map((node) => node.id()),
+    );
+    this.cy.batch(() => {
+      for (const [id, position] of [...separated, ...added])
+        this.cy.$id(id).position(position);
+    });
+    return separated;
   }
 
   // fallow-ignore-next-line complexity

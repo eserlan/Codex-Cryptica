@@ -26,6 +26,7 @@ function renderRow(overrides: Record<string, unknown> = {}) {
     onOpenChild: vi.fn(),
     onDelete: vi.fn(),
     onNavigate: vi.fn(),
+    onShow: vi.fn(),
     ...overrides,
   };
   render(ZenConnectionRow, { props });
