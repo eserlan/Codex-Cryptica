@@ -42,6 +42,14 @@
 
   let fileInput = $state<HTMLInputElement | null>(null);
   let imageUploadError = $state("");
+  // On phones a landscape picture runs edge to edge at its own shape. Kept with
+  // its source, so a new picture never borrows the last one's shape. Nearly
+  // square pictures keep the square frame: full width would fill the screen.
+  const LANDSCAPE_RATIO = 1.1;
+  let artwork = $state({ src: "", ratio: 0 });
+  const isLandscape = $derived(
+    artwork.src === resolvedImageUrl && artwork.ratio >= LANDSCAPE_RATIO,
+  );
   // On phones the label field and suggestions stay folded, so the text is on
   // the first screen. Kept per entry: opening another one folds them again.
   let labelToolsFor = $state<string | null>(null);
@@ -166,7 +174,7 @@
   ]);
 </script>
 
-{#snippet imageMenu()}
+{#snippet imageMenu(iconOnlyOnPhone = false)}
   <EntityActionMenu
     items={imageActions}
     trigger={{
@@ -179,6 +187,7 @@
       menuLabel: "Image actions",
       testId: "zen-image-menu",
       busy: isVisualizing,
+      iconOnlyOnPhone,
     }}
   />
 {/snippet}
@@ -341,7 +350,16 @@
         />
       </div>
     {:else if entity?.image}
-      <div class="relative mx-auto w-full max-w-64 md:max-w-none">
+      <div
+        class={[
+          "relative",
+          isLandscape
+            ? "max-md:-mx-4"
+            : "mx-auto w-full max-w-64 md:max-w-none",
+        ]}
+        style:--artwork-ratio={isLandscape ? artwork.ratio : undefined}
+        data-testid="zen-artwork"
+      >
         <button
           type="button"
           disabled={!resolvedImageUrl}
@@ -355,10 +373,18 @@
               height: rect.height,
             });
           }}
-          class="w-full aspect-square rounded-lg border border-theme-border overflow-hidden relative group cursor-pointer hover:border-theme-primary transition block shadow-lg bg-theme-bg/50 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-wait"
+          class={[
+            "w-full aspect-square rounded-lg border border-theme-border overflow-hidden relative group cursor-pointer hover:border-theme-primary transition block shadow-lg bg-theme-bg/50 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-wait",
+            isLandscape &&
+              "max-md:aspect-(--artwork-ratio) max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:focus-visible:ring-inset",
+          ]}
           aria-label="View full size image"
         >
-          <PortraitImage src={resolvedImageUrl} alt={entity.title} />
+          <PortraitImage
+            src={resolvedImageUrl}
+            alt={entity.title}
+            onRatio={(src, ratio) => (artwork = { src, ratio })}
+          />
           <div
             class="absolute bottom-2 right-2 bg-theme-bg/70 text-theme-text text-xs font-header tracking-widest uppercase px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition"
           >
@@ -366,7 +392,11 @@
           </div>
         </button>
         {#if !vault.isGuest}
-          <div class="absolute right-2 top-2">{@render imageMenu()}</div>
+          <div
+            class="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-2"
+          >
+            {@render imageMenu(true)}
+          </div>
         {/if}
       </div>
     {:else if !vault.isGuest}
