@@ -97,7 +97,7 @@ do not reorder them.
 2. Tabs.
 3. Labels, with label editing and suggestions beside them.
 4. Image or silhouette, with its actions attached to it. In the full view they are one labelled "Edit image" menu in
-   the picture's top-right corner.
+   the picture's top-right corner. On phones, over a picture, that menu is a pencil icon with the same name.
 5. Description and entry details such as event dates, with "AI Revise" beside the text.
 6. Established connections, with their Add action.
 7. GM notes (private, collapsed unless the reader opened them).
@@ -112,6 +112,7 @@ Rules:
   first in the DOM and ignores the desktop "collapsed" choice.
 - On phones the full view puts Connections last, after GM notes, suggestions and creation tools, so the entry's text
   reads without a break. They also have their own tab. The label field and suggestions fold behind "Add label".
+- On phones a landscape picture runs edge to edge at its own shape, uncropped. Portrait and square ones stay smaller.
 - An entry without artwork gets one compact row, never a large empty frame.
 - With AI turned off, show the manual route (for example "Copy image prompt"), not a dead AI button. Guests see no
   editing, generation or GM-only content.

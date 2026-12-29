@@ -7,6 +7,7 @@ import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 const { mockVault } = vi.hoisted(() => ({
   mockVault: {
     isGuest: false,
+    defaultVisibility: "visible",
     allEntities: [],
     entities: {},
     inboundConnections: {},
@@ -281,5 +282,81 @@ describe("ZenSidebar overview order and image states (#5820)", () => {
     expect(queryByTestId("zen-silhouette-placeholder")).toBeNull();
     expect(queryByText("No image")).toBeNull();
     expect(queryByRole("button", { name: /image/i })).toBeNull();
+  });
+});
+
+describe("ZenSidebar artwork on phones (#6663)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVault.isGuest = false;
+    policy.aiDisabled = false;
+  });
+
+  async function loadArtwork(
+    view: ReturnType<typeof renderSidebar>,
+    width: number,
+    height: number,
+  ) {
+    const img = view.getByAltText("Test Entity");
+    Object.defineProperty(img, "naturalWidth", { value: width });
+    Object.defineProperty(img, "naturalHeight", { value: height });
+    await fireEvent.load(img);
+    return view.getByTestId("zen-artwork");
+  }
+
+  it("runs landscape artwork edge to edge at its own shape", async () => {
+    const view = renderSidebar("images/current.png");
+
+    const artwork = await loadArtwork(view, 1536, 1024);
+
+    expect(artwork.style.getPropertyValue("--artwork-ratio")).toBe("1.5");
+    expect(artwork.className).toContain("max-md:-mx-4");
+  });
+
+  it.each([
+    ["portrait", 1024, 1536],
+    ["square", 1024, 1024],
+    ["unreadable", 0, 0],
+  ])("keeps the small frame for %s artwork", async (_name, width, height) => {
+    const view = renderSidebar("images/current.png");
+
+    const artwork = await loadArtwork(view, width, height);
+
+    expect(artwork.style.getPropertyValue("--artwork-ratio")).toBe("");
+    expect(artwork.className).toContain("max-w-64");
+  });
+
+  it("forgets the shape when another picture is shown", async () => {
+    const view = renderSidebar("images/current.png");
+    const artwork = await loadArtwork(view, 1536, 1024);
+
+    await view.rerender({ resolvedImageUrl: "blob:next" });
+
+    expect(artwork.style.getPropertyValue("--artwork-ratio")).toBe("");
+  });
+
+  it("hides only the text of the edit button over a picture", () => {
+    const view = renderSidebar("images/current.png");
+
+    const trigger = view.getByRole("button", { name: "Edit image" });
+
+    expect(trigger.title).toBe("Edit image");
+    expect(view.getByText("Edit image").className).toContain("max-md:sr-only");
+  });
+
+  it("keeps the labelled button when there is no picture", () => {
+    const view = renderSidebar();
+
+    expect(view.getByText("Edit image").className).not.toContain("sr-only");
+  });
+
+  it("shows a guest the artwork without the edit button", async () => {
+    mockVault.isGuest = true;
+    const view = renderSidebar("images/current.png");
+
+    const artwork = await loadArtwork(view, 1536, 1024);
+
+    expect(artwork.className).toContain("max-md:-mx-4");
+    expect(view.queryByRole("button", { name: "Edit image" })).toBeNull();
   });
 });

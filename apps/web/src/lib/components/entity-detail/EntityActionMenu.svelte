@@ -15,6 +15,8 @@
       menuLabel: string;
       testId: string;
       busy?: boolean;
+      /** On phones, show only the icon; the label stays its accessible name. */
+      iconOnlyOnPhone?: boolean;
     };
   } = $props();
 
@@ -34,24 +36,37 @@
   const labelledClass =
     // ui-check-ignore: solid surface with a text-strength border, so it reads over artwork.
     "touch-target flex min-h-11 items-center gap-1.5 rounded border border-theme-text/60 bg-theme-surface px-2.5 text-xs font-semibold text-theme-text shadow-md transition hover:border-theme-primary focus-visible:outline-2 focus-visible:outline-theme-primary md:min-h-8";
+  const iconSize = $derived(
+    trigger?.iconOnlyOnPhone
+      ? "h-3.5 w-3.5 max-md:h-5 max-md:w-5"
+      : "h-3.5 w-3.5",
+  );
+  const phoneIconClass =
+    "max-md:w-11 max-md:justify-center max-md:rounded-full max-md:bg-theme-surface/85 max-md:px-0";
 
   const view = $derived(
     trigger
       ? {
-          class: labelledClass,
+          class: trigger.iconOnlyOnPhone
+            ? `${labelledClass} ${phoneIconClass}`
+            : labelledClass,
+          textClass: trigger.iconOnlyOnPhone ? "max-md:sr-only" : undefined,
           name: undefined,
+          title: trigger.iconOnlyOnPhone ? trigger.label : undefined,
           busy: trigger.busy,
           testId: trigger.testId,
           menuTestId: `${trigger.testId}-menu`,
           menuLabel: trigger.menuLabel,
           icon: trigger.busy
-            ? "icon-[lucide--loader-2] animate-spin h-3.5 w-3.5"
-            : `${trigger.icon} h-3.5 w-3.5`,
+            ? `icon-[lucide--loader-2] animate-spin ${iconSize}`
+            : `${trigger.icon} ${iconSize}`,
           text: trigger.label,
         }
       : {
           class: toolbarClass,
+          textClass: undefined,
           name: "More",
+          title: "More",
           busy: undefined,
           testId: "entity-actions-more-button",
           menuTestId: "entity-actions-menu",
@@ -187,11 +202,13 @@
       aria-expanded={isOpen}
       aria-busy={view.busy}
       aria-label={view.name}
-      title={view.name}
+      title={view.title}
       data-testid={view.testId}
     >
       <span aria-hidden="true" class={view.icon}></span>
-      {#if view.text}<span aria-live="polite">{view.text}</span>{/if}
+      {#if view.text}<span class={view.textClass} aria-live="polite"
+          >{view.text}</span
+        >{/if}
     </button>
 
     <div
