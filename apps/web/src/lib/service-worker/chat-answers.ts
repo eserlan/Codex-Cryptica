@@ -180,7 +180,12 @@ async function addChange(
       store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
     ]);
     const waiting = changesIn(saved);
-    if (disabled?.value === true || share?.value?.key !== key) return "ended";
+    if (
+      disabled?.value === true ||
+      share?.value?.key !== key ||
+      share.value.paused === true
+    )
+      return "ended";
     if (!sameChanges(waiting, seen)) return "changed";
     if (waiting.length >= MAX_STORED_CHANGES) return "full";
     await store.put({

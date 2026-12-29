@@ -182,13 +182,17 @@ class BackgroundRun {
       const work = share && (await this.take(share, limits));
       if (!work) return;
       limits = work.again ? QUICK_MS : WAITING_MS;
-      if (share.paused) {
-        await this.refusePaused(share, work);
+      // /take can wait while the app pauses this share during a vault switch.
+      // Use the persisted state after that wait before handling any work.
+      const current = await this.deps.loadShare();
+      if (current?.key === share.key && current.paused) {
+        await this.refusePaused(current, work);
         continue;
       }
+      const active = current?.key === share.key ? current : share;
       // In order and first, so that a read after a change shows it.
-      if (!(await this.storeChanges(share, work.changes ?? []))) return;
-      await this.handle(share, work);
+      if (!(await this.storeChanges(active, work.changes ?? []))) return;
+      await this.handle(active, work);
     }
   }
 
