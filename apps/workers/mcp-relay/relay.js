@@ -1,5 +1,6 @@
 import { ConnectRequest } from "./connect-request.js";
 import { fetchBoundedImage } from "./image-fetch.js";
+import { countToday } from "./limits.js";
 import {
   byteLengthBucket,
   bytesToBase64,
@@ -344,6 +345,7 @@ export class Relay {
     const binary = this.fetchHttpBinaryRoute(request, path);
     if (binary) return binary;
     const body = await request.json();
+    if (path === "/count") return countToday(this.ctx.storage, body);
     if (path === "/open") return this.open(body);
     if (path === "/claim") return this.claim(body);
     if (path === "/revoke") return this.revoke(body);

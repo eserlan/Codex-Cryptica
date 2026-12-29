@@ -23,6 +23,7 @@ import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
+import { overToolLimit } from "./limits.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import {
   updateTool,
@@ -203,6 +204,8 @@ const NOT_ANSWERING =
   "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
 const TOO_MANY =
   "Too many requests are waiting. Codex Cryptica is connected, so send this again once the others are done.";
+const TOO_FAST =
+  "Too many requests in a short time, so this one was not carried out. Wait a minute, then send it again.";
 const unavailable = (status) => ({
   isError: true,
   ...text(
@@ -776,6 +779,12 @@ function refuse(r, ctx) {
   return null;
 }
 
+/** A tool's own error reaches the model, which can then explain or wait. */
+const tooMany = ({ method }) =>
+  method === "tools/call"
+    ? { result: { ...text(TOO_FAST), isError: true } }
+    : failure(-32000, TOO_FAST);
+
 export const apiHandler = {
   async fetch(r, env, ctx) {
     const refused = refuse(r, ctx);
@@ -784,6 +793,8 @@ export const apiHandler = {
     if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
       return new Response(null, { status: 400 });
     if (msg.id === undefined) return new Response(null, { status: 202 });
+    if (await overToolLimit(env, ctx.props.session))
+      return Response.json({ jsonrpc: "2.0", id: msg.id, ...tooMany(msg) });
     const canWrite =
       ctx.props.canWrite === true && ctx.auth.scope.includes("vault:write");
     const outcome = await dispatch(

@@ -1,7 +1,9 @@
 import { apiHandler } from "./mcp.js";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 // Test only: proves the app's half and this Worker agree on the messages.
 // fallow-ignore-next-line boundary-violation
@@ -37,6 +39,18 @@ const pushKey = JSON.stringify(
   }),
 );
 
+// These tests make hundreds of tool calls on one connection. Past the real limit
+// each would fail for that reason, which limits.contract.test.js covers.
+const configFolder = mkdtempSync(join(tmpdir(), "cc-relay-"));
+function roomyConfig() {
+  const real = readFileSync(file("wrangler.toml"), "utf8");
+  const roomy = real.replace("limit = 120", "limit = 100000");
+  if (roomy === real) throw new Error("The tool limit has moved");
+  const path = join(configFolder, "wrangler.toml");
+  writeFileSync(path, roomy);
+  return path;
+}
+
 async function availablePort() {
   const server = createServer();
   await new Promise((resolve, reject) => {
@@ -59,7 +73,7 @@ beforeAll(async () => {
   const port = await availablePort();
   base = `http://127.0.0.1:${port}`;
   worker = await unstable_dev(file("index.js"), {
-    config: file("wrangler.toml"),
+    config: roomyConfig(),
     env: "staging",
     ip: "127.0.0.1",
     port,
@@ -86,6 +100,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const socket of sockets) socket.close();
   await worker?.stop();
+  rmSync(configFolder, { recursive: true, force: true });
 });
 
 const post = (path, body, headers = {}) =>
@@ -2617,7 +2632,7 @@ describe("rate limits", () => {
   it("limits the password and pairing pages as well", async () => {
     for (const path of ["/authorize", "/fixture", "/pair"]) {
       const replies = await Promise.all(
-        Array.from({ length: 25 }, () => submit(path, { secret: "wrong" })),
+        Array.from({ length: 45 }, () => submit(path, { secret: "wrong" })),
       );
       expect(replies.some((reply) => reply.status === 429)).toBe(true);
     }

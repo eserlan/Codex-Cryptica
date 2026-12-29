@@ -357,6 +357,35 @@ console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", k.privateKey)))'
   bunx wrangler secret put PUSH_KEY --env staging
 ```
 
+## Who may connect
+
+POST /pair starts a connection. It accepts either of these, and the Worker
+refuses everything when neither is set:
+
+- `turnstile`, a Cloudflare Turnstile token with the action `connect_client`,
+  made on APP_ORIGIN. Needs the managed secret TURNSTILE_SECRET_KEY, which must
+  belong to the site key that the app uses.
+- `secret`, the trial password in PILOT_SECRET. It also opens /fixture, which is
+  404 without it. Production must never have one.
+
+Limits a minute, after which the answer is 429:
+
+| Path                                                                           | Counted by         | Limit |
+| ------------------------------------------------------------------------------ | ------------------ | ----- |
+| /pair                                                                          | address            | 10    |
+| /authorize, /request, /approve, /decline                                       | address            | 20    |
+| /connect, /revoke, /push-key, /subscribe, /take, /answer, /transfer, /outbound | address            | 120   |
+| /token                                                                         | connection         | 10    |
+| /mcp                                                                           | connection         | 120   |
+| /register, /fixture                                                            | everybody together | 10    |
+
+An IPv6 /64 network counts as one address. /mcp answers with an error that the
+model can read, not a 429. Cloudflare counts per location, and approximately.
+
+`MAX_NEW_PER_DAY` caps new connections for everybody together, per UTC day. Set
+`ACCEPT_NEW = "false"` and deploy to stop them all. /pair then answers 503 with
+`{reason}`, which is `full` or `closed`, and existing connections keep working.
+
 ## Allowed app
 
 APP_ORIGIN is the only other site that may call /pair, /revoke, /connect and the
@@ -414,10 +443,7 @@ real Worker locally and runs the fixture script against an in-memory file.
 
 3. Set a random 32-byte password using
    `bunx wrangler secret put PILOT_SECRET --env staging`. Never enter the
-   password into chat. /register, /authorize, /fixture and /pair each accept about ten
-   requests a minute across all callers, then answer 429. Cloudflare counts per
-   location, so this slows a flood but is not an exact cap, and a flood can
-   also lock you out for a minute. Limit the trial window.
+   password into chat. See "Who may connect" for doing without one.
 4. Open a disposable vault in the staging app. In ChatGPT web add the HTTPS /mcp
    URL with OAuth and dynamic client registration. On the page that opens, choose
    **Open Codex Cryptica to allow this**, then **Allow** in the app.

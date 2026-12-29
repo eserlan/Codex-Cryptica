@@ -6,6 +6,7 @@ import {
   STYLE,
   showRequest,
 } from "./consent.js";
+import { hasLimiters, overLimit, refuseNewConnection } from "./limits.js";
 import { apiHandler } from "./mcp.js";
 import {
   askSession,
@@ -19,6 +20,7 @@ import {
   revokeSession,
 } from "./relay.js";
 import { parseExportSession } from "./outbound-export.js";
+import { passesTurnstile } from "./turnstile.js";
 import { publicPushKey } from "./wake.js";
 import script from "./fixture.txt";
 export { Relay } from "./relay.js";
@@ -37,14 +39,6 @@ const isLocalHttpOrigin = (origin) => {
     return false;
   }
 };
-// One shared count per path: the pilot has a single operator, and a count per
-// address would not stop many addresses filling the client store.
-const LIMITED = new Set(["/register", "/authorize", "/fixture", "/pair"]);
-async function overLimit(r, env) {
-  const { pathname } = new URL(r.url);
-  if (!LIMITED.has(pathname)) return false;
-  return !(await env.LIMITER.limit({ key: pathname })).success;
-}
 const escapeHtml = (value) =>
   value.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 function page(body, env, nonce = crypto.randomUUID(), status = 200) {
@@ -127,9 +121,8 @@ async function fields(r) {
   );
 }
 const field = async (r, name) => (await fields(r))?.[name] ?? null;
-async function passwordMatches(r, env) {
-  const value = await field(r, "secret");
-  if (value === null) return false;
+function isPassword(value, env) {
+  if (!value || !env.PILOT_SECRET) return false;
   const bytes = new TextEncoder();
   const secret = bytes.encode(env.PILOT_SECRET);
   const provided = bytes.encode(value);
@@ -139,9 +132,19 @@ async function passwordMatches(r, env) {
   );
 }
 
+/** The app proves itself with Turnstile. A password works where one is set. */
 async function pair(r, env) {
-  if (!fromApp(r, env) || !(await passwordMatches(r, env)))
-    return shareWithApp(r, env, deny());
+  const body = fromApp(r, env) ? await fields(r) : null;
+  const address = r.headers.get("CF-Connecting-IP");
+  const allowed =
+    body &&
+    (body.turnstile
+      ? await passesTurnstile(env, body.turnstile, address)
+      : isPassword(body.secret, env));
+  if (!allowed) return shareWithApp(r, env, deny());
+  const reason = await refuseNewConnection(env);
+  if (reason)
+    return shareWithApp(r, env, Response.json({ reason }, { status: 503 }));
   const session = Response.json(await openSession(env), {
     headers: { "Cache-Control": "no-store" },
   });
@@ -243,6 +246,7 @@ const answerRequest = (answer) => async (r, env) => {
   );
 };
 async function openFixture(r, env) {
+  if (!env.PILOT_SECRET) return new Response(null, { status: 404 });
   if (r.method === "GET")
     return form(
       env,
@@ -251,7 +255,11 @@ async function openFixture(r, env) {
       "secret",
       "Connect",
     );
-  if (!fromSelf(r, env) || !(await passwordMatches(r, env))) return deny();
+  if (!fromSelf(r, env) || !isPassword(await field(r, "secret"), env))
+    return deny();
+  const reason = await refuseNewConnection(env);
+  if (reason)
+    return new Response("No new connections: " + reason, { status: 503 });
   const nonce = crypto.randomUUID();
   const { browserKey, pairingCode } = await openSession(env);
   return page(
@@ -396,13 +404,16 @@ const defaultHandler = {
   },
 };
 
+/** Turnstile, a long password, or both. A short password is a mistake. */
+const hasWayIn = ({ PILOT_SECRET: password, TURNSTILE_SECRET_KEY: key }) =>
+  password ? password.length >= 32 : Boolean(key);
+
 export default {
   async fetch(r, env, ctx) {
     const origin = env.ORIGIN;
     if (
-      !env.LIMITER ||
-      !env.PILOT_SECRET ||
-      env.PILOT_SECRET.length < 32 ||
+      !hasLimiters(env) ||
+      !hasWayIn(env) ||
       !env.CALLBACK ||
       !/^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[a-zA-Z0-9_-]+)$/.test(
         env.CALLBACK,
