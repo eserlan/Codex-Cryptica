@@ -1,3 +1,5 @@
+import { attachVaultIdToReply, type ReceiptScope } from "./edits";
+import { makeScopedReceiptKey } from "./scope";
 import type { ShareGrant } from "./types";
 import type {
   ImageTransfersDependencies,
@@ -30,25 +32,37 @@ export class TransferReceipts {
     canonical: string,
     callerKind: "handoff" | "direct",
     now: number,
+    receiptScope?: ReceiptScope,
+    vaultId?: string,
+    grantId?: string,
   ): Promise<string> | null {
     this.pruneTransferReceipts(now);
-    const known = this.transferReceipts.get(requestId);
+    const key = makeScopedReceiptKey(requestId, receiptScope);
+    const responseVaultId = receiptScope?.scoped
+      ? receiptScope.vaultId
+      : undefined;
+    const known = this.transferReceipts.get(key);
     if (known) {
       return known.payload === canonical
         ? known.result
         : Promise.resolve(
-            statusReply(
-              "conflict",
-              "That requestId was used before with different arguments.",
+            attachVaultIdToReply(
+              statusReply(
+                "conflict",
+                "That requestId was used before with different arguments.",
+              ),
+              responseVaultId,
             ),
           );
     }
 
+    const resolvedVaultId = vaultId ?? this.currentGrant().vaultId;
     const persisted = this.deps.store.findByRequestId?.(
       this.deps.sessionKey,
-      this.currentGrant().vaultId,
+      resolvedVaultId,
       requestId,
       now,
+      grantId,
     );
     if (!persisted) return null;
     if (
@@ -56,9 +70,12 @@ export class TransferReceipts {
       persisted.requestPayload !== canonical
     ) {
       return Promise.resolve(
-        statusReply(
-          "conflict",
-          "That requestId was used before with different arguments.",
+        attachVaultIdToReply(
+          statusReply(
+            "conflict",
+            "That requestId was used before with different arguments.",
+          ),
+          responseVaultId,
         ),
       );
     }
@@ -68,7 +85,8 @@ export class TransferReceipts {
       requestId,
       canonical,
       persisted.record.expiresAt,
-      Promise.resolve(reply),
+      Promise.resolve(attachVaultIdToReply(reply, responseVaultId)),
+      receiptScope,
     );
   }
 
@@ -110,7 +128,9 @@ export class TransferReceipts {
     payload: string,
     expiresAt: number,
     result: Promise<string>,
+    receiptScope?: ReceiptScope,
   ): Promise<string> {
+    const key = makeScopedReceiptKey(requestId, receiptScope);
     this.pruneTransferReceipts(this.now());
     while (this.transferReceipts.size >= MAX_TRANSFER_RECEIPTS) {
       const before = this.transferReceipts.size;
@@ -123,7 +143,7 @@ export class TransferReceipts {
       expiresAt,
       settled: false,
     };
-    this.transferReceipts.set(requestId, entry);
+    this.transferReceipts.set(key, entry);
     void result.then(
       (answer) => {
         entry.settled = true;
@@ -134,14 +154,14 @@ export class TransferReceipts {
         } catch {
           accepted = false;
         }
-        if (!accepted && this.transferReceipts.get(requestId) === entry) {
-          this.transferReceipts.delete(requestId);
+        if (!accepted && this.transferReceipts.get(key) === entry) {
+          this.transferReceipts.delete(key);
         }
       },
       () => {
         entry.settled = true;
-        if (this.transferReceipts.get(requestId) === entry) {
-          this.transferReceipts.delete(requestId);
+        if (this.transferReceipts.get(key) === entry) {
+          this.transferReceipts.delete(key);
         }
       },
     );

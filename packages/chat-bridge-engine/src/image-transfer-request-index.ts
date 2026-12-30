@@ -13,6 +13,7 @@ interface RequestIndexEntry {
   expiresAt: number;
   sessionKey: string;
   vaultId: string;
+  grantId?: string;
   snapshot: TransferSessionRecord;
 }
 
@@ -31,8 +32,9 @@ export class TransferRequestIndex {
     sessionKey: string,
     vaultId: string,
     requestId: string,
+    grantId?: string,
   ): string {
-    return `${sessionKey}\0${vaultId}\0${requestId}`;
+    return `${sessionKey}\0${vaultId}\0${grantId ?? ""}\0${requestId}`;
   }
 
   hasActiveRequestConflict(
@@ -41,9 +43,10 @@ export class TransferRequestIndex {
     requestId: string | undefined,
     transferId: string,
     now: number,
+    grantId?: string,
   ): boolean {
     if (!requestId) return false;
-    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const key = this.requestKey(sessionKey, vaultId, requestId, grantId);
     const indexed = this.requestIndex.get(key);
     if (!indexed || now >= indexed.expiresAt) return false;
     if (indexed.transferId === transferId) return false;
@@ -70,17 +73,24 @@ export class TransferRequestIndex {
         requestId,
         record.transferId,
         now,
+        record.grantId,
       )
     ) {
       return;
     }
-    const key = this.requestKey(record.sessionKey, record.vaultId, requestId);
+    const key = this.requestKey(
+      record.sessionKey,
+      record.vaultId,
+      requestId,
+      record.grantId,
+    );
     this.requestIndex.set(key, {
       transferId: record.transferId,
       requestPayload,
       expiresAt: record.expiresAt,
       sessionKey: record.sessionKey,
       vaultId: record.vaultId,
+      ...(record.grantId !== undefined ? { grantId: record.grantId } : {}),
       snapshot: record,
     });
     this.trimRequestIndex();
@@ -99,9 +109,10 @@ export class TransferRequestIndex {
     vaultId: string,
     requestId: string | undefined,
     now: number,
+    grantId?: string,
   ): boolean {
     if (!requestId) return true;
-    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const key = this.requestKey(sessionKey, vaultId, requestId, grantId);
     if (this.requestIndex.has(key)) return true;
     this.trimRequestIndex(now);
     return this.requestIndex.size < MAX_REQUEST_INDEX;
@@ -121,8 +132,9 @@ export class TransferRequestIndex {
     vaultId: string,
     requestId: string,
     now: number,
+    grantId?: string,
   ): { record: TransferSessionRecord; requestPayload?: string } | null {
-    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const key = this.requestKey(sessionKey, vaultId, requestId, grantId);
     const indexed = this.requestIndex.get(key);
     if (!indexed) return null;
     if (now >= indexed.expiresAt) {
@@ -143,7 +155,7 @@ export class TransferRequestIndex {
   }
 
   purgeScope(
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
     now?: number,
   ): void {
     for (const [key, item] of this.requestIndex) {

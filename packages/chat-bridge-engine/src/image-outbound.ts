@@ -8,8 +8,10 @@ import {
   parseStageEntityImageExport,
   PREVIEW_IMAGE_MIME_TYPES,
   type OutboundImageErrorCode,
+  type RequestEnvelope,
 } from "schema";
 import { isGrantCurrent } from "./answer";
+import { attachVaultIdToReply } from "./edits";
 import {
   validateImageIntakeBytes,
   type ValidatedImageMeta,
@@ -41,6 +43,8 @@ export interface OutboundImageDependencies {
   readEntityImageForExport?: OutboundImageReader;
   encodePreviewImage?: PreviewImageEncoder;
   signal?: AbortSignal;
+  envelope?: RequestEnvelope;
+  includeVaultId?: boolean;
 }
 
 export interface StageOutboundExportDependencies extends OutboundImageDependencies {
@@ -51,12 +55,14 @@ export interface StageOutboundExportDependencies extends OutboundImageDependenci
 }
 
 function errorReply(
-  errorCode: OutboundImageErrorCode,
+  errorCode: OutboundImageErrorCode | "scope_mismatch",
   message: string,
+  vaultId?: string,
 ): string {
   return JSON.stringify({
     status: "unavailable",
     errorCode,
+    ...(vaultId ? { vaultId } : {}),
     message,
   });
 }
@@ -103,6 +109,10 @@ function createOutboundGuard(
     | "timeout"
     | "cancelled"
     | null = null;
+  const responseVaultId =
+    deps.envelope?.contractVersion === 2 || deps.includeVaultId
+      ? (deps.envelope?.vaultId ?? deps.getGrant().vaultId)
+      : undefined;
 
   const abortWith = (
     reason: "consent_required" | "tab_offline" | "timeout" | "cancelled",
@@ -124,7 +134,7 @@ function createOutboundGuard(
     }
     if (
       !deps.current() ||
-      !isGrantCurrent(deps.getGrant(), deps.source, deps.now())
+      !isGrantCurrent(deps.getGrant(), deps.source, deps.now(), deps.envelope)
     ) {
       abortWith("cancelled");
       return false;
@@ -161,20 +171,27 @@ function createOutboundGuard(
         return errorReply(
           "consent_required",
           OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+          responseVaultId,
         );
       }
       if (abortReason === "tab_offline") {
-        return errorReply("tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
+        return errorReply(
+          "tab_offline",
+          OUTBOUND_TAB_OFFLINE_MESSAGE,
+          responseVaultId,
+        );
       }
       if (abortReason === "timeout") {
         return errorReply(
           "unavailable",
           "Timed out while preparing the vault image.",
+          responseVaultId,
         );
       }
       return errorReply(
         "unavailable",
         "The vault share or outbound image request was cancelled.",
+        responseVaultId,
       );
     },
     dispose: () => {
@@ -189,6 +206,7 @@ async function readAndValidateOutboundAsset(
   imageId: string,
   deps: OutboundImageDependencies,
   guard: ReturnType<typeof createOutboundGuard>,
+  responseVaultId?: string,
 ): Promise<
   | { ok: true; asset: OutboundEntityImageAsset; validated: ValidatedImageMeta }
   | { ok: false; reply: string }
@@ -199,12 +217,19 @@ async function readAndValidateOutboundAsset(
       reply: errorReply(
         "unavailable",
         "Outbound image reading is not available on this device.",
+        responseVaultId,
       ),
     };
   }
 
+  const targetVaultId = deps.envelope?.vaultId ?? deps.getGrant().vaultId;
   const readStep = await raceWithAbort(
-    deps.readEntityImageForExport(entityId, imageId, guard.signal),
+    deps.readEntityImageForExport(
+      entityId,
+      imageId,
+      guard.signal,
+      targetVaultId,
+    ),
     guard.signal,
   );
   if (readStep.aborted || !guard.checkAllowed()) {
@@ -214,7 +239,7 @@ async function readAndValidateOutboundAsset(
   if (!readRes.ok) {
     return {
       ok: false,
-      reply: errorReply(readRes.errorCode, readRes.message),
+      reply: errorReply(readRes.errorCode, readRes.message, responseVaultId),
     };
   }
 
@@ -222,7 +247,11 @@ async function readAndValidateOutboundAsset(
   if (asset.bytes.byteLength > MAX_OUTBOUND_EXPORT_RAW_BYTES) {
     return {
       ok: false,
-      reply: errorReply("too_large", "Image exceeds the 10 MiB export limit."),
+      reply: errorReply(
+        "too_large",
+        "Image exceeds the 10 MiB export limit.",
+        responseVaultId,
+      ),
     };
   }
 
@@ -245,6 +274,7 @@ async function readAndValidateOutboundAsset(
             ? "invalid_magic_bytes"
             : validated.errorCode,
         validated.message,
+        responseVaultId,
       ),
     };
   }
@@ -259,11 +289,16 @@ export async function handleGetEntityImagePreview(
   rawValue: string,
   deps: OutboundImageDependencies,
 ): Promise<string> {
+  const responseVaultId =
+    deps.envelope?.contractVersion === 2 || deps.includeVaultId
+      ? (deps.envelope?.vaultId ?? deps.getGrant().vaultId)
+      : undefined;
   const parsed = parseGetEntityImagePreview(parseJson(rawValue));
   if (!parsed) {
     return errorReply(
       "invalid_image_source",
       "Invalid arguments for get_entity_image_preview.",
+      responseVaultId,
     );
   }
   const guard = createOutboundGuard(deps, OUTBOUND_EXPORT_TIMEOUT_MS);
@@ -273,6 +308,7 @@ export async function handleGetEntityImagePreview(
       return errorReply(
         "unavailable",
         "Outbound image preview encoding is not available on this device.",
+        responseVaultId,
       );
     }
 
@@ -281,6 +317,7 @@ export async function handleGetEntityImagePreview(
       parsed.imageId,
       deps,
       guard,
+      responseVaultId,
     );
     if (!loaded.ok) return loaded.reply;
 
@@ -294,7 +331,7 @@ export async function handleGetEntityImagePreview(
     }
     const encoded = encodeStep.value;
     if (!encoded.ok) {
-      return errorReply(encoded.errorCode, encoded.message);
+      return errorReply(encoded.errorCode, encoded.message, responseVaultId);
     }
 
     const { preview } = encoded;
@@ -311,6 +348,7 @@ export async function handleGetEntityImagePreview(
       return errorReply(
         "preview_too_large",
         "Image preview exceeded the 512 px / 32 KiB safety bound.",
+        responseVaultId,
       );
     }
 
@@ -319,11 +357,13 @@ export async function handleGetEntityImagePreview(
       return errorReply(
         "preview_too_large",
         "Encoded image preview exceeded the 44,000-character limit.",
+        responseVaultId,
       );
     }
 
     const reply = JSON.stringify({
       status: "ok",
+      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
       entityId: parsed.entityId,
       imageId: parsed.imageId,
       role: asset.role,
@@ -341,6 +381,7 @@ export async function handleGetEntityImagePreview(
       return errorReply(
         "preview_too_large",
         "Serialized image preview payload exceeded the WebSocket safety limit.",
+        responseVaultId,
       );
     }
     return reply;
@@ -398,11 +439,31 @@ export async function handleStageEntityImageExport(
   rawValue: string,
   deps: StageOutboundExportDependencies,
 ): Promise<string> {
+  const grant = deps.getGrant();
+  const targetVaultId = deps.envelope?.vaultId ?? grant.vaultId;
+  const targetGrantId = deps.envelope?.grantId ?? grant.grantId;
+  const responseVaultId =
+    deps.envelope?.contractVersion === 2 || deps.includeVaultId
+      ? targetVaultId
+      : undefined;
   const parsed = parseStageEntityImageExport(parseJson(rawValue));
   if (!parsed) {
     return errorReply(
       "invalid_image_source",
       "Invalid stage_entity_image_export payload.",
+      responseVaultId,
+    );
+  }
+  if (
+    (parsed.vaultId !== undefined && parsed.vaultId !== targetVaultId) ||
+    (parsed.grantId !== undefined &&
+      targetGrantId !== undefined &&
+      parsed.grantId !== targetGrantId)
+  ) {
+    return errorReply(
+      "scope_mismatch",
+      "Nothing was changed. Export scope did not match the authorised vault.",
+      responseVaultId,
     );
   }
   const guard = createOutboundGuard(
@@ -417,6 +478,7 @@ export async function handleStageEntityImageExport(
       parsed.imageId,
       deps,
       guard,
+      responseVaultId,
     );
     if (!loaded.ok) return loaded.reply;
 
@@ -428,6 +490,7 @@ export async function handleStageEntityImageExport(
       return errorReply(
         "too_large_for_resource",
         'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+        responseVaultId,
       );
     }
 
@@ -457,29 +520,33 @@ export async function handleStageEntityImageExport(
     if (!response.ok) {
       const bodyText = await response.text().catch(() => "");
       const mapped = mapUploadFailure(response.status, bodyText);
-      return errorReply(mapped.errorCode, mapped.message);
+      return errorReply(mapped.errorCode, mapped.message, responseVaultId);
     }
 
-    return JSON.stringify({
-      status: "staged",
-      exportId: parsed.exportId,
-      entityId: parsed.entityId,
-      imageId: parsed.imageId,
-      role: asset.role,
-      mimeType: validated.mimeType,
-      width: validated.width,
-      height: validated.height,
-      byteLength: validated.bytes,
-      sha256: validated.sourceSha256,
-      mode: parsed.mode,
-      ...(asset.fileName ? { fileName: asset.fileName } : {}),
-      ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
-    });
+    return attachVaultIdToReply(
+      JSON.stringify({
+        status: "staged",
+        exportId: parsed.exportId,
+        entityId: parsed.entityId,
+        imageId: parsed.imageId,
+        role: asset.role,
+        mimeType: validated.mimeType,
+        width: validated.width,
+        height: validated.height,
+        byteLength: validated.bytes,
+        sha256: validated.sourceSha256,
+        mode: parsed.mode,
+        ...(asset.fileName ? { fileName: asset.fileName } : {}),
+        ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+      }),
+      responseVaultId,
+    );
   } catch {
     if (guard.signal.aborted) return guard.abortReply();
     return errorReply(
       "unavailable",
       "Could not upload the vault image to the relay.",
+      responseVaultId,
     );
   } finally {
     uploadCopy?.fill(0);

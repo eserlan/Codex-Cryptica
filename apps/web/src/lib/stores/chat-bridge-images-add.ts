@@ -1,9 +1,11 @@
 import { validatePreCommitState } from "./chat-bridge-images-preparation";
 import {
   computeImageRevision,
+  computeScopedImageRevision,
   isPlayerSafeEntity,
   MAX_ENTITY_IMAGES,
   normalizeEntityImagesForWrite,
+  SCOPED_REVISION_PREFIX,
   type AddEntityImageErrorCode,
   type AddEntityImageInput,
   type EntityImageAttachment,
@@ -90,7 +92,20 @@ async function prepareAttachmentCommit(
   | { ok: false; reason: string }
 > {
   if (params.editing(params.entityId)) return { ok: false, reason: "editing" };
-  const liveRevision = await computeImageRevision(live);
+  if (
+    params.command.expectedVaultId !== undefined &&
+    params.notes.activeVaultId !== params.command.expectedVaultId
+  ) {
+    return { ok: false, reason: "unavailable" };
+  }
+  const useScoped = params.command.expectedImageRevision.startsWith(
+    SCOPED_REVISION_PREFIX,
+  );
+  const liveRevision = useScoped
+    ? params.notes.activeVaultId
+      ? await computeScopedImageRevision(params.notes.activeVaultId, live)
+      : ""
+    : await computeImageRevision(live);
   if (liveRevision !== params.command.expectedImageRevision.toLowerCase()) {
     return { ok: false, reason: "conflict" };
   }
@@ -166,7 +181,14 @@ async function finalizeCommittedAttachment(
 
   let imageRevision: string;
   try {
-    imageRevision = await computeImageRevision(persistedEntity);
+    imageRevision = params.command.expectedImageRevision.startsWith(
+      SCOPED_REVISION_PREFIX,
+    )
+      ? await computeScopedImageRevision(
+          params.startingVaultId,
+          persistedEntity,
+        )
+      : await computeImageRevision(persistedEntity);
   } catch {
     return UNKNOWN_SAVE_RESULT;
   }
@@ -317,6 +339,16 @@ export function createEntityImageAdder(
     staged: StagedTransferPayload,
     current: () => boolean,
   ): Promise<EntityImageMutationResult> {
+    if (
+      command.expectedVaultId !== undefined &&
+      notes.activeVaultId !== command.expectedVaultId
+    ) {
+      return {
+        outcome: "unavailable",
+        code: "persistence_failed",
+        message: "Nothing was changed because the target vault is not active.",
+      };
+    }
     const preError = validatePreCommitState(
       notes,
       editing,

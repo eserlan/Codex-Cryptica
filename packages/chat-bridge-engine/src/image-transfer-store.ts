@@ -62,6 +62,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         binding.vaultId,
         binding.requestId,
         now,
+        binding.grantId,
       ) ||
       this.requests.hasActiveRequestConflict(
         binding.sessionKey,
@@ -69,6 +70,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         binding.requestId,
         "",
         now,
+        binding.grantId,
       )
     ) {
       return null;
@@ -105,6 +107,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         record.vaultId,
         record.requestId,
         now,
+        record.grantId,
       ) ||
       this.requests.hasActiveRequestConflict(
         record.sessionKey,
@@ -112,6 +115,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
         record.requestId,
         record.transferId,
         now,
+        record.grantId,
       )
     ) {
       return null;
@@ -151,8 +155,15 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     vaultId: string,
     requestId: string,
     now: number,
+    grantId?: string,
   ) {
-    return this.requests.findByRequestId(sessionKey, vaultId, requestId, now);
+    return this.requests.findByRequestId(
+      sessionKey,
+      vaultId,
+      requestId,
+      now,
+      grantId,
+    );
   }
 
   get(transferId: string, now: number): TransferSessionRecord | null {
@@ -164,7 +175,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
 
   listActive(
     now: number,
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
   ): TransferSessionRecord[] {
     this.sweepExpired(now);
     const active: TransferSessionRecord[] = [];
@@ -253,7 +264,13 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
 
   consume(
     transferId: string,
-    scope: { sessionKey: string; vaultId: string; entityId: string },
+    scope: {
+      sessionKey: string;
+      vaultId: string;
+      entityId: string;
+      grantId?: string;
+      clientId?: string;
+    },
     now: number,
   ): ConsumeTransferResult {
     const entry = this.entries.get(transferId);
@@ -281,15 +298,31 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
 
   private checkConsumable(
     entry: InternalEntry,
-    scope: { sessionKey: string; vaultId: string; entityId: string },
+    scope: {
+      sessionKey: string;
+      vaultId: string;
+      entityId: string;
+      grantId?: string;
+      clientId?: string;
+    },
   ): ConsumeTransferResult | null {
     if (entry.state === "expired") {
       return { ok: false, reason: "expired", state: "expired" };
     }
+    const grantMatches =
+      entry.grantId === undefined && scope.grantId === undefined
+        ? true
+        : entry.grantId === scope.grantId;
+    const clientMatches =
+      entry.clientId === undefined || scope.clientId === undefined
+        ? true
+        : entry.clientId === scope.clientId;
     const sameScope =
       entry.sessionKey === scope.sessionKey &&
       entry.vaultId === scope.vaultId &&
-      entry.entityId === scope.entityId;
+      entry.entityId === scope.entityId &&
+      grantMatches &&
+      clientMatches;
     if (!sameScope) {
       return { ok: false, reason: "scope_mismatch", state: entry.state };
     }
@@ -300,7 +333,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
   }
 
   purgeScope(
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
     reason: "cancelled" | "expired" = "cancelled",
     now?: number,
   ): number {

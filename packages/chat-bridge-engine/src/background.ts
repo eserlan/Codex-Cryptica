@@ -1,4 +1,8 @@
-import { normalizeEntityLabels, parseImageTransferStatusQuery } from "schema";
+import {
+  normalizeEntityLabels,
+  parseImageTransferStatusQuery,
+  type RequestEnvelope,
+} from "schema";
 import { answerCommand, isGrantCurrent, rankNotes } from "./answer";
 import {
   storeChange,
@@ -7,7 +11,7 @@ import {
   type StoredChange,
   type StoredVault,
 } from "./changes";
-import { addRevision } from "./edits";
+import { addRevision, attachVaultIdToReply } from "./edits";
 import {
   connectionsOf,
   toEntityImageDiscoverySource,
@@ -16,6 +20,7 @@ import {
 } from "./entries";
 import { formatTransferStatusReply } from "./image-transfers";
 import { aggregateLabels } from "./labels";
+import { isEnvelopeCurrent } from "./scope";
 import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
 
 // A browser stops a service worker that runs for five minutes. Whatever comes
@@ -50,12 +55,16 @@ export interface BackgroundDependencies {
   /** Stores a new end for this share, unless the user has ended it. */
   renewShare(key: string, expiresAt: number): Promise<void>;
   /** Reads the vault as it is stored on this device now. */
-  openVault(share: BackgroundShare): Promise<OpenedVault>;
+  openVault(
+    share: BackgroundShare,
+    envelope?: RequestEnvelope,
+  ): Promise<OpenedVault>;
   /** Stores a change for the page. See `ChangeStore.add`. */
   addChange(
     share: BackgroundShare,
     change: StoredChange,
     seen: StoredChange[],
+    envelope?: RequestEnvelope,
   ): Promise<AddResult>;
   /** A change is stored, and so many are waiting for the page in all. */
   onStored(change: StoredChange, waiting: number): Promise<void>;
@@ -268,7 +277,7 @@ class BackgroundRun {
     if (pictures > 0) await this.deps.onWaitingPicture?.();
     if (writes > 0) await this.deps.onWaitingWrite();
     if (reads.length === 0) return;
-    const vault = await this.deps.openVault(share);
+    const vault = await this.deps.openVault(share, reads[0]?.envelope);
     if (vault.aiDisabled || (await this.isDisabled())) return;
     const { byId, texts } = withChanges(vault);
     const source = storedVault(
@@ -289,13 +298,29 @@ class BackgroundRun {
     changes: StoredChange[],
     { id, ...command }: Request,
   ) {
+    const envelope = command.envelope;
+    const isScoped = envelope?.contractVersion === 2;
     let text: string | null;
-    if (command.name === "get_image_transfer_status") {
-      text = this.answerTransferStatus(share, source, changes, command.value);
+    if (
+      envelope &&
+      (!isEnvelopeCurrent(envelope, this.now(), false) ||
+        envelope.vaultId !== share.grant.vaultId)
+    ) {
+      text = null;
+    } else if (command.name === "get_image_transfer_status") {
+      text = this.answerTransferStatus(
+        share,
+        source,
+        changes,
+        command.value,
+        envelope,
+      );
     } else {
       text = await answerCommand(command, share.grant, source, this.now)
         .then((found) =>
-          found && command.name === "get_entity" ? addRevision(found) : found,
+          found && command.name === "get_entity"
+            ? addRevision(found, isScoped ? share.grant.vaultId : undefined)
+            : found,
         )
         .catch(() => null);
     }
@@ -312,9 +337,10 @@ class BackgroundRun {
     source: NoteSource,
     changes: StoredChange[],
     rawValue: string,
+    envelope?: RequestEnvelope,
   ): string | null {
     const now = this.now();
-    if (!isGrantCurrent(share.grant, source, now)) return null;
+    if (!isGrantCurrent(share.grant, source, now, envelope)) return null;
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(rawValue);
@@ -329,30 +355,82 @@ class BackgroundRun {
         change.transferId === query.transferId,
     );
     if (!match) return null;
-    return formatTransferStatusReply({
-      transferId: match.transferId,
-      state: now >= match.expiresAt ? "expired" : "awaiting_upload",
-      entityId: match.command.entityId,
-      intent: match.command.intent,
-      expiresAt: match.expiresAt,
-    });
+    const isScoped = envelope?.contractVersion === 2;
+    if (
+      (match.vaultId !== undefined && match.vaultId !== share.grant.vaultId) ||
+      (envelope?.grantId &&
+        match.grantId !== undefined &&
+        match.grantId !== envelope.grantId)
+    ) {
+      return isScoped
+        ? JSON.stringify({
+            status: "unavailable",
+            errorCode: "scope_mismatch",
+            vaultId: share.grant.vaultId,
+            message:
+              "This image transfer belongs to a different vault or grant.",
+          })
+        : null;
+    }
+    return attachVaultIdToReply(
+      formatTransferStatusReply({
+        transferId: match.transferId,
+        state: now >= match.expiresAt ? "expired" : "awaiting_upload",
+        entityId: match.command.entityId,
+        intent: match.command.intent,
+        expiresAt: match.expiresAt,
+      }),
+      isScoped ? share.grant.vaultId : undefined,
+    );
   }
 
   private async store(share: BackgroundShare, { id, ...command }: Request) {
     const { openVault, addChange, onStored, appOrigin } = this.deps;
+    if (
+      command.envelope &&
+      (!isEnvelopeCurrent(command.envelope, this.now(), true) ||
+        command.envelope.vaultId !== share.grant.vaultId)
+    ) {
+      const errorCode =
+        this.now() >= command.envelope.expiresAt
+          ? "grant_expired"
+          : command.envelope.vaultId !== share.grant.vaultId
+            ? "vault_mismatch"
+            : "insufficient_scope";
+      await this.reply(
+        share,
+        id,
+        command.envelope.contractVersion === 2
+          ? JSON.stringify({
+              status:
+                errorCode === "vault_mismatch" ? "invalid" : "unavailable",
+              errorCode,
+              vaultId: share.grant.vaultId,
+              message: "Nothing was changed. The request scope is not valid.",
+            })
+          : null,
+      );
+      return;
+    }
     // An error means that it was not stored, which is what a refusal says.
     const answer = await storeChange(
       command,
       {
         open: async () => {
-          const vault = await openVault(share);
+          const vault = await openVault(share, command.envelope);
           if (vault.aiDisabled) throw new Error("AI disabled");
           if (await this.isPaused(share)) throw new Error("Paused");
           return vault;
         },
-        add: (change, seen) => addChange(share, change, seen),
+        add: (change, seen) => addChange(share, change, seen, command.envelope),
       },
-      { now: this.now, appOrigin },
+      {
+        now: this.now,
+        appOrigin,
+        grant: share.grant,
+        envelope: command.envelope,
+        sessionKey: share.key,
+      },
     ).catch(() => null);
     if (await this.isDisabled()) return;
     if (!answer && (await this.isPaused(share)))

@@ -1,3 +1,4 @@
+import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
 import { sanitizeId } from "schema/src/sanitize-id";
 import { changeInputs } from "./update.js";
 
@@ -8,7 +9,9 @@ const ALLOWED_MOVE_KEYS = new Set([
   "newParentId",
   "revision",
   "requestId",
+  "expectedVaultId",
 ]);
+const REQUIRED_MOVE_KEYS = ["id", "newParentId", "revision", "requestId"];
 
 export const moveEntityTool = {
   name: "move_entity",
@@ -33,6 +36,12 @@ export const moveEntityTool = {
       },
       revision: changeInputs.revision,
       requestId: changeInputs.requestId,
+      expectedVaultId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 128,
+        description: "Target vaultId assertion (required in multi-vault mode).",
+      },
     },
     required: ["id", "newParentId", "revision", "requestId"],
     additionalProperties: false,
@@ -54,13 +63,19 @@ export function encodeMove(args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return null;
   const keys = Object.keys(args);
   if (
-    keys.length !== ALLOWED_MOVE_KEYS.size ||
+    !REQUIRED_MOVE_KEYS.every((k) => Object.hasOwn(args, k)) ||
     !keys.every((k) => ALLOWED_MOVE_KEYS.has(k))
   ) {
     return null;
   }
   const { id, newParentId, revision, requestId } = args;
   if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId)) {
+    return null;
+  }
+  const expectedVaultId = Object.hasOwn(args, "expectedVaultId")
+    ? parseExpectedVaultId(args.expectedVaultId)
+    : undefined;
+  if (Object.hasOwn(args, "expectedVaultId") && expectedVaultId === null) {
     return null;
   }
   if (newParentId !== null) {
@@ -71,5 +86,11 @@ export function encodeMove(args) {
       return null;
     }
   }
-  return JSON.stringify({ id, newParentId, revision, requestId });
+  return JSON.stringify({
+    id,
+    newParentId,
+    revision,
+    requestId,
+    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
+  });
 }

@@ -1,4 +1,5 @@
 import { isEntryTitle } from "schema/src/chat-bridge-creation";
+import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
 import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
@@ -26,12 +27,27 @@ export const changeInputs = {
       "A new random value that you make up for this change, such as a UUID. Only used so that a repeated call does not make the change twice. Never ask the user for it, and put no personal information in it.",
   },
 };
+const expectedVaultIdSchema = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description: "Target vaultId assertion (required in multi-vault mode).",
+};
 const MAX_LABEL_MUTATION_ITEMS = 64;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
+const ALLOWED_EDIT_KEYS = new Set([
+  "id",
+  "revision",
+  "requestId",
+  "field",
+  "body",
+  "expectedVaultId",
+]);
 const ALLOWED_LABEL_EDIT_KEYS = new Set([
   "id",
   "revision",
   "requestId",
+  "expectedVaultId",
   "add",
   "remove",
 ]);
@@ -48,6 +64,7 @@ export const updateTool = {
     type: "object",
     properties: {
       ...changeInputs,
+      expectedVaultId: expectedVaultIdSchema,
       field: {
         type: "string",
         enum: ["content", "gmOnlyLore", "title"],
@@ -83,6 +100,7 @@ export const updateLabelsTool = {
     type: "object",
     properties: {
       ...changeInputs,
+      expectedVaultId: expectedVaultIdSchema,
       add: {
         ...labelListSchema,
         description:
@@ -100,7 +118,8 @@ export const updateLabelsTool = {
 };
 export function encodeEdit(args) {
   const keys = updateTool.inputSchema.required;
-  if (!args || Object.keys(args).length !== keys.length) return null;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  if (!Object.keys(args).every((k) => ALLOWED_EDIT_KEYS.has(k))) return null;
   for (const key of keys) {
     const value = args[key];
     if (
@@ -113,7 +132,16 @@ export function encodeEdit(args) {
   if (!updateTool.inputSchema.properties.field.enum.includes(args.field))
     return null;
   if (args.field === "title" && !isEntryTitle(args.body)) return null;
-  return JSON.stringify(Object.fromEntries(keys.map((k) => [k, args[k]])));
+  const expectedVaultId = Object.hasOwn(args, "expectedVaultId")
+    ? parseExpectedVaultId(args.expectedVaultId)
+    : undefined;
+  if (Object.hasOwn(args, "expectedVaultId") && expectedVaultId === null) {
+    return null;
+  }
+  return JSON.stringify({
+    ...Object.fromEntries(keys.map((k) => [k, args[k]])),
+    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
+  });
 }
 function isValidKey(value) {
   return (
@@ -138,6 +166,12 @@ export function encodeLabelEdit(args) {
   const { id, revision, requestId } = args;
   if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId))
     return null;
+  const expectedVaultId = Object.hasOwn(args, "expectedVaultId")
+    ? parseExpectedVaultId(args.expectedVaultId)
+    : undefined;
+  if (Object.hasOwn(args, "expectedVaultId") && expectedVaultId === null) {
+    return null;
+  }
   const add = Object.hasOwn(args, "add") ? parseLabelList(args.add) : [];
   const remove = Object.hasOwn(args, "remove")
     ? parseLabelList(args.remove)
@@ -150,6 +184,7 @@ export function encodeLabelEdit(args) {
     id,
     revision,
     requestId,
+    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
     ...(add.length > 0 ? { add } : {}),
     ...(remove.length > 0 ? { remove } : {}),
   });

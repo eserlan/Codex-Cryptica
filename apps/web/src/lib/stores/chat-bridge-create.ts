@@ -65,9 +65,14 @@ export function vaultCreator(notes: Target, editing: (id: string) => boolean) {
     wantedId?: string,
   ): ReturnType<CreateRecord> => {
     const vaultId = notes.activeVaultId;
+    if (cmd.expectedVaultId !== undefined && cmd.expectedVaultId !== vaultId) {
+      return { status: "unavailable" };
+    }
     const allowed = () =>
       !!vaultId &&
       notes.activeVaultId === vaultId &&
+      (cmd.expectedVaultId === undefined ||
+        notes.activeVaultId === cmd.expectedVaultId) &&
       notes.isInitialized &&
       !notes.isGuest &&
       current();

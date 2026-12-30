@@ -1,3 +1,4 @@
+import { parseRequestEnvelope, type RequestEnvelope } from "schema";
 import { Creations } from "./creations";
 import { addRevision, NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
@@ -14,6 +15,7 @@ import {
 import { NoteLabelEdits } from "./label-edits";
 import { NoteMoves } from "./move-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
+import { isEnvelopeCurrent, type ScopeContext } from "./scope";
 import type {
   BridgeCommand,
   BridgeDependencies,
@@ -73,6 +75,8 @@ interface RelayMessage {
   /** Moves forward while the client keeps using the share. */
   expiresAt?: number;
   canWrite?: boolean;
+  grantVersion?: number;
+  envelope?: RequestEnvelope;
   /** The relay answers pings, so silence means that the line is dead. */
   pings?: boolean;
   reason?: string;
@@ -550,18 +554,23 @@ export class ChatBridgeConnection {
     const transferReply = this.dispatchImageTransfer(attempt, command, current);
     if (transferReply !== undefined) return transferReply;
 
-    const { name, value } = command;
+    const { name, value, envelope } = command;
+    const scope: ScopeContext = {
+      envelope,
+      grant: attempt.share.grant,
+      now: this.now,
+    };
     if (
       (name === "create_entity" || name === "create_relationship") &&
       attempt.creations
     )
-      return attempt.creations.apply(name, value, current);
+      return attempt.creations.apply(name, value, current, scope);
     if (name === "update_entity" && attempt.edits)
-      return attempt.edits.apply(value, current);
+      return attempt.edits.apply(value, current, scope);
     if (name === "update_entity_labels" && attempt.labelEdits)
-      return attempt.labelEdits.apply(value, current);
+      return attempt.labelEdits.apply(value, current, scope);
     if (name === "move_entity" && attempt.moves)
-      return attempt.moves.apply(value, current);
+      return attempt.moves.apply(value, current, scope);
     return answerCommand(
       command,
       attempt.share.grant,
@@ -572,7 +581,7 @@ export class ChatBridgeConnection {
 
   private dispatchOutboundImage(
     attempt: Attempt,
-    { name, value }: BridgeCommand,
+    { name, value, envelope }: BridgeCommand,
     current: () => boolean,
   ): Promise<string | null> | undefined {
     if (!attempt.hasClient) return undefined;
@@ -604,6 +613,7 @@ export class ChatBridgeConnection {
       readEntityImageForExport: this.deps.readEntityImageForExport,
       encodePreviewImage: this.deps.encodePreviewImage,
       signal: controller.signal,
+      envelope,
     };
     const work =
       name === "get_entity_image_preview"
@@ -621,12 +631,12 @@ export class ChatBridgeConnection {
 
   private dispatchImageTransfer(
     attempt: Attempt,
-    { name, value }: BridgeCommand,
+    { name, value, envelope }: BridgeCommand,
     current: () => boolean,
   ): Promise<string | null> | undefined {
     if (!attempt.imageTransfers) return undefined;
     if (name === "request_image_transfer" && attempt.canWrite) {
-      return attempt.imageTransfers.request(value, current);
+      return attempt.imageTransfers.request(value, current, envelope);
     }
     if (name === "ingest_image_transfer" && attempt.canWrite) {
       if (!this.isDirectImageTransferAllowed()) {
@@ -635,6 +645,9 @@ export class ChatBridgeConnection {
             status: "unavailable",
             transferState: "failed",
             errorCode: "consent_required",
+            ...(envelope?.contractVersion === 2
+              ? { vaultId: envelope.vaultId }
+              : {}),
             message:
               "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again, or use browser-local handoff without file.",
           }),
@@ -656,26 +669,32 @@ export class ChatBridgeConnection {
         !controller.signal.aborted &&
         this.isDirectImageTransferAllowed();
       return attempt.imageTransfers
-        .ingestFromRelay(value, isAllowed, {
-          relayUrl: this.deps.relayUrl,
-          fetch: this.send,
-          signal: controller.signal,
-          isConsentAllowed: () => this.isDirectImageTransferAllowed(),
-          verifyPreparedImage: this.deps.verifyPreparedImage,
-          onTransferReady: this.deps.onTransferReady,
-        })
+        .ingestFromRelay(
+          value,
+          isAllowed,
+          {
+            relayUrl: this.deps.relayUrl,
+            fetch: this.send,
+            signal: controller.signal,
+            isConsentAllowed: () => this.isDirectImageTransferAllowed(),
+            verifyPreparedImage: this.deps.verifyPreparedImage,
+            onTransferReady: this.deps.onTransferReady,
+          },
+          envelope,
+        )
         .finally(() => {
           attempt.activeDirectIngests.delete(controller);
         });
     }
     if (name === "get_image_transfer_status") {
-      return Promise.resolve(attempt.imageTransfers.status(value));
+      return Promise.resolve(attempt.imageTransfers.status(value, envelope));
     }
     if (attempt.imageMutations) {
       const mutationReply = attempt.imageMutations.dispatch(
         name,
         value,
         current,
+        envelope,
       );
       if (mutationReply !== undefined) return mutationReply;
     }
@@ -720,13 +739,23 @@ export class ChatBridgeConnection {
   private async answer(
     attempt: Attempt,
     socket: BridgeSocket,
-    { id, name = "", value = "" }: RelayMessage,
+    { id, name = "", value = "", envelope: rawEnvelope }: RelayMessage,
   ): Promise<void> {
     if (!this.isLive(attempt, socket)) return;
+    const envelope =
+      rawEnvelope !== undefined
+        ? (parseRequestEnvelope(rawEnvelope) ?? undefined)
+        : undefined;
+    if (rawEnvelope !== undefined && !envelope) {
+      if (this.isLive(attempt, socket)) {
+        socket.send(JSON.stringify({ id, refused: true }));
+      }
+      return;
+    }
     // What is known at once goes out at once, as a probe does not wait long.
     const reply =
       this.replyAtOnce(attempt, name, value) ??
-      (await this.replyTo(attempt, socket, { name, value }));
+      (await this.replyTo(attempt, socket, { name, value, envelope }));
     // The share may have ended, or the socket changed, while the note loaded.
     if (reply && this.isLive(attempt, socket))
       socket.send(JSON.stringify({ id, ...reply }));
@@ -748,12 +777,28 @@ export class ChatBridgeConnection {
     socket: BridgeSocket,
     command: BridgeCommand,
   ): Promise<object | null> {
-    const { name } = command;
+    const { name, envelope } = command;
     const { edits, labelEdits, moves, imageMutations, pauses } = attempt;
+    const capturedVaultId = envelope?.vaultId ?? attempt.share.grant.vaultId;
+    const capturedGrantId = envelope?.grantId ?? attempt.share.grant.grantId;
+    if (envelope && envelope.vaultId !== attempt.share.grant.vaultId) {
+      return envelope.contractVersion === 2
+        ? {
+            text: JSON.stringify({
+              status: "invalid",
+              errorCode: "vault_mismatch",
+              vaultId: attempt.share.grant.vaultId,
+              message: "Nothing was changed. Request envelope vault mismatch.",
+            }),
+          }
+        : { refused: true };
+    }
     // Also false after switching away and back, when part of what was loaded
     // meanwhile can come from the other vault.
     const neverPaused = () =>
-      this.canUseVault(attempt) && attempt.pauses === pauses;
+      this.canUseVault(attempt) &&
+      attempt.pauses === pauses &&
+      attempt.share.grant.vaultId === capturedVaultId;
     const current = () =>
       this.isLive(attempt, socket) &&
       attempt.edits === edits &&
@@ -763,10 +808,19 @@ export class ChatBridgeConnection {
       this.current.status === "paired" &&
       (!this.deps.isGrantAllowed ||
         this.deps.isGrantAllowed(attempt.share, !READS.has(command.name))) &&
-      neverPaused();
+      neverPaused() &&
+      (!envelope ||
+        (isEnvelopeCurrent(envelope, this.now(), false) &&
+          (!capturedGrantId ||
+            !attempt.share.grant.grantId ||
+            attempt.share.grant.grantId === capturedGrantId)));
     let text = await this.dispatch(attempt, command, current);
-    if (name === "get_entity" && text && (edits || labelEdits || moves))
-      text = await addRevision(text);
+    if (name === "get_entity" && text && (edits || labelEdits || moves)) {
+      text = await addRevision(
+        text,
+        envelope?.contractVersion === 2 ? capturedVaultId : undefined,
+      );
+    }
     if (!this.isLive(attempt, socket)) return null;
     // A write may have been saved just before the pause, so claim nothing. The
     // relay then reports the outcome as unknown.
