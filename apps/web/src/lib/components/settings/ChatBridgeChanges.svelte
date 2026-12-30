@@ -38,34 +38,35 @@
     changes.problems.filter(({ problem }) => problem === "ended"),
   );
 
+  const MISSING_EXPLAIN: Record<string, string> = {
+    edit: "This entry no longer exists.",
+    labels: "This entry no longer exists.",
+    aliases: "This entry no longer exists.",
+    entry: "The entry it belongs inside no longer exists.",
+  };
+
+  const CONFLICT_EXPLAIN: Record<string, string> = {
+    edit: "You changed this entry too, so your version was kept.",
+    labels: "You changed this entry too, so your labels were kept.",
+    aliases: "You changed this entry too, so your aliases were kept.",
+    entry: "You already have an entry with this name.",
+  };
+
   function explain(change: StoredChange): string {
     const held = HELD_EXPLAIN[change.problem ?? ""];
     if (held) return held;
-    const isMissing = change.problem === "missing";
-    if (change.kind === "edit")
-      return isMissing
-        ? "This entry no longer exists."
-        : "You changed this entry too, so your version was kept.";
-    if (change.kind === "labels")
-      return isMissing
-        ? "This entry no longer exists."
-        : "You changed this entry too, so your labels were kept.";
-    if (change.kind === "aliases")
-      return isMissing
-        ? "This entry no longer exists."
-        : "You changed this entry too, so your aliases were kept.";
     if (change.kind === "move")
       return (
         MOVE_EXPLAIN[change.problem ?? ""] ??
         "You changed this entry too, so your version was kept."
       );
-    if (change.kind === "entry")
-      return isMissing
-        ? "The entry it belongs inside no longer exists."
-        : "You already have an entry with this name.";
     if (change.kind === "image-transfer")
       return "This image upload request could not be completed.";
-    return "One of the entries it links no longer exists.";
+    const table =
+      change.problem === "missing" ? MISSING_EXPLAIN : CONFLICT_EXPLAIN;
+    return (
+      table[change.kind] ?? "One of the entries it links no longer exists."
+    );
   }
 
   function canRetry(change: StoredChange): boolean {

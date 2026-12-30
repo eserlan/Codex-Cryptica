@@ -143,7 +143,9 @@ export function hasAliasBoundOverflow(
 }
 
 const byAliasKey = (a: string, b: string) =>
-  normalizeEntityAliasKey(a).localeCompare(normalizeEntityAliasKey(b));
+  (normalizeEntityAliasKey(a) ?? "").localeCompare(
+    normalizeEntityAliasKey(b) ?? "",
+  );
 
 /**
  * Produces a canonical payload string for `requestId` idempotency checks.
