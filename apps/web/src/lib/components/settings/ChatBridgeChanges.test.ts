@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { StoredChange } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
@@ -162,6 +162,29 @@ describe("ChatBridgeChanges", () => {
   it("never offers to replace text that is gone", () => {
     setup([{ ...edit, problem: "missing" }]);
     expect(screen.getByText(/no longer exists/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Replace/ })).toBeNull();
+  });
+
+  it("shows preserved alias text on rename conflicts and disables apply on invalid alias-limit failures", () => {
+    const renameEdit: StoredChange = {
+      ...edit,
+      requestId: "rename-alias",
+      before: { ...edit.before, title: "Old King" },
+      edit: {
+        id: "king",
+        revision: "r",
+        requestId: "rename-alias",
+        field: "title",
+        body: "New King",
+        preserveOldTitleAsAlias: true,
+      },
+    };
+    setup([renameEdit]);
+    expect(screen.getByText(/Also keep "Old King" as an alias\./)).toBeTruthy();
+
+    cleanup();
+    setup([{ ...renameEdit, problem: "invalid" }]);
+    expect(screen.getByText(/16-alias limit/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Replace/ })).toBeNull();
   });
 

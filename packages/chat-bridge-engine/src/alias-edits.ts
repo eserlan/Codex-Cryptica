@@ -142,6 +142,50 @@ export function hasAliasBoundOverflow(
   return applyAliasMutation(existing, edit).length > MAX_ENTITY_ALIASES;
 }
 
+export type TitleRenameAliasesResult =
+  | { ok: true; aliases: string[]; changed: boolean }
+  | {
+      ok: false;
+      errorCode: "invalid_old_title" | "alias_limit_exceeded";
+      message: string;
+    };
+
+/**
+ * Computes the next alias list when renaming an entity with optional
+ * `preserveOldTitleAsAlias`. Reuses `applyAliasMutation` so existing aliases
+ * and their display casing are preserved without duplication.
+ */
+export function planTitleRenameAliases(
+  before: { title: string; aliases?: readonly string[] },
+  newTitle: string,
+  preserveOldTitleAsAlias?: boolean,
+): TitleRenameAliasesResult {
+  const current = normalizeEntityAliases(before.aliases);
+  if (!preserveOldTitleAsAlias) {
+    return { ok: true, aliases: current, changed: false };
+  }
+  const oldAlias = normalizeEntityAlias(before.title);
+  if (oldAlias === null) {
+    return {
+      ok: false,
+      errorCode: "invalid_old_title",
+      message: "The previous title cannot be preserved as an alias.",
+    };
+  }
+  if (normalizeEntityAliasKey(oldAlias) === normalizeEntityAliasKey(newTitle)) {
+    return { ok: true, aliases: current, changed: false };
+  }
+  const next = applyAliasMutation(current, { add: [oldAlias] });
+  if (next.length > MAX_ENTITY_ALIASES) {
+    return {
+      ok: false,
+      errorCode: "alias_limit_exceeded",
+      message: `Adding the previous title would exceed the ${MAX_ENTITY_ALIASES}-alias limit.`,
+    };
+  }
+  return { ok: true, aliases: next, changed: next.length !== current.length };
+}
+
 const byAliasKey = (a: string, b: string) =>
   (normalizeEntityAliasKey(a) ?? "").localeCompare(
     normalizeEntityAliasKey(b) ?? "",

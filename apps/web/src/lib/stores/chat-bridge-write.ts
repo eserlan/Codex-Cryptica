@@ -8,6 +8,7 @@ import {
   applyLabelMutation,
   isSubdirectoryBacked,
   normalizeParentId,
+  planTitleRenameAliases,
   wouldCreateCycle,
   type CommitAliases,
   type CommitLabels,
@@ -136,8 +137,14 @@ export function vaultWriter(
       edit.expectedVaultId ?? expectedVaultId,
     );
     if (!prep.ok) return prep.status;
+    let patch = patchOf(edit, prep.live);
+    if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
+      const planned = planTitleRenameAliases(prep.live, edit.body, true);
+      if (!planned.ok) return "invalid";
+      patch = { ...patch, aliases: planned.aliases };
+    }
     // updateEntity patches memory synchronously before awaiting the immediate save.
-    return updateDurably(notes, before.id, patchOf(edit, prep.live));
+    return updateDurably(notes, before.id, patch);
   };
 }
 

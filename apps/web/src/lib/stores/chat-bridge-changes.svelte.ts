@@ -4,6 +4,7 @@ import {
   applyLabelMutation,
   normalizeParentId,
   normalTitle,
+  planTitleRenameAliases,
   type MoveRefusalReason,
   type StoredChange,
 } from "chat-bridge-engine";
@@ -43,7 +44,8 @@ type Outcome =
   | "conflict"
   | "missing"
   | "cycle"
-  | "subdirectory";
+  | "subdirectory"
+  | "invalid";
 type Kind<K extends StoredChange["kind"]> = Extract<StoredChange, { kind: K }>;
 
 export interface ChatBridgeChangesDependencies {
@@ -245,6 +247,13 @@ export class ChatBridgeChanges {
         change.requestId,
         this.moveProblemFor(result.reason),
       );
+    } else if (change.kind === "edit" && result.status === "invalid") {
+      await this.setProblem(vaultId, change.requestId, "invalid");
+      notify(
+        `Could not rename ${change.title} and keep its previous name as an alias. Remove an alias first, then try again.`,
+        "error",
+      );
+      return;
     }
     notify(COULD_NOT_ADD, "error");
   }
@@ -492,10 +501,18 @@ export class ChatBridgeChanges {
     if (!Object.hasOwn(notes.entities, edit.id)) return "missing";
     const result = await write(before, edit, current);
     if (result === "saved") return "done";
+    if (result === "invalid") return "invalid";
     if (result !== "conflict") return "later";
     // It may have been saved just before the page was closed.
-    const { title, content, lore } = notes.entities[edit.id];
+    const { title, content, lore, aliases } = notes.entities[edit.id];
     const live = { title, content, gmOnlyLore: lore };
+    if (edit.field === "title" && edit.preserveOldTitleAsAlias) {
+      const planned = planTitleRenameAliases(before, edit.body, true);
+      if (!planned.ok) return "invalid";
+      return live.title === edit.body && sameAliases(aliases, planned.aliases)
+        ? this.doneOnDisk(edit.id)
+        : "conflict";
+    }
     return live[edit.field] === edit.body
       ? this.doneOnDisk(edit.id)
       : "conflict";

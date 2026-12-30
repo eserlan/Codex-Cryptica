@@ -5,6 +5,7 @@ import {
   parseExpectedVaultId,
   sanitizeId,
 } from "schema";
+import { planTitleRenameAliases } from "./alias-edits";
 import {
   makeScopedReceiptKey,
   makeScopedRevision,
@@ -61,12 +62,15 @@ export interface Edit {
   field: "content" | "gmOnlyLore" | "title";
   body: string;
   expectedVaultId?: string;
+  preserveOldTitleAsAlias?: boolean;
 }
 export type CommitNote = (
   before: Snapshot,
   edit: Edit,
   current: () => boolean,
-) => Promise<"saved" | "editing" | "conflict" | "unavailable" | "unknown">;
+) => Promise<
+  "saved" | "editing" | "conflict" | "unavailable" | "unknown" | "invalid"
+>;
 
 const EDIT_KEYS = new Set([
   "id",
@@ -75,6 +79,7 @@ const EDIT_KEYS = new Set([
   "field",
   "body",
   "expectedVaultId",
+  "preserveOldTitleAsAlias",
 ]);
 
 function valid(edit: Edit) {
@@ -84,6 +89,13 @@ function valid(edit: Edit) {
   if (
     Object.hasOwn(edit, "expectedVaultId") &&
     parseExpectedVaultId(edit.expectedVaultId) === null
+  ) {
+    return false;
+  }
+  if (
+    Object.hasOwn(edit, "preserveOldTitleAsAlias") &&
+    (typeof edit.preserveOldTitleAsAlias !== "boolean" ||
+      edit.field !== "title")
   ) {
     return false;
   }
@@ -97,6 +109,22 @@ function valid(edit: Edit) {
     edit.body.length <= 32000 &&
     (edit.field !== "title" || isEntryTitle(edit.body))
   );
+}
+/** Canonical JSON payload for `update_entity` idempotency receipts. */
+export function canonicalEditPayload(edit: Edit): string {
+  return JSON.stringify({
+    body: edit.body,
+    ...(edit.expectedVaultId !== undefined
+      ? { expectedVaultId: edit.expectedVaultId }
+      : {}),
+    field: edit.field,
+    id: edit.id,
+    ...(edit.preserveOldTitleAsAlias === true
+      ? { preserveOldTitleAsAlias: true }
+      : {}),
+    requestId: edit.requestId,
+    revision: edit.revision,
+  });
 }
 /** The edit in a request, or null when it is not one. */
 export function parseEdit(value: string): Edit | null {
@@ -363,18 +391,22 @@ export class NoteEdits {
     if (!edit) return status("invalid", responseVaultId);
     const resolved = resolveScopeContext(scope, edit.expectedVaultId);
     if (!resolved.ok) return resolved.refusal;
+    const canonical = canonicalEditPayload(edit);
     return (
-      this.receipts.find(edit.requestId, payload, resolved.receiptScope) ??
+      this.receipts.find(edit.requestId, canonical, resolved.receiptScope) ??
       this.receipts.add(
         edit.requestId,
-        payload,
+        canonical,
         this.save(
           edit,
           current,
           resolved.targetVaultId ?? "",
           resolved.isScoped,
         ).then(
-          (outcome) => status(outcome, responseVaultId),
+          (res) =>
+            typeof res === "string"
+              ? status(res, responseVaultId)
+              : status(res.outcome, responseVaultId, res.errorCode),
           () => status("unknown", responseVaultId),
         ),
         resolved.receiptScope,
@@ -399,6 +431,17 @@ export class NoteEdits {
     });
     if (!revOk) return "conflict";
     const { id, title, content, lore, labels, aliases, parentId } = note;
+    const normalizedAliases = normalizeEntityAliases(aliases);
+    if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
+      const planned = planTitleRenameAliases(
+        { title, aliases: normalizedAliases },
+        edit.body,
+        true,
+      );
+      if (!planned.ok) {
+        return { outcome: "invalid" as const, errorCode: planned.errorCode };
+      }
+    }
     // This checks the entry against `before` again, just before it saves.
     return this.commit(
       {
@@ -407,7 +450,7 @@ export class NoteEdits {
         content,
         gmOnlyLore: lore,
         labels: normalizeEntityLabels(labels),
-        aliases: normalizeEntityAliases(aliases),
+        aliases: normalizedAliases,
         parentId: normalizeParentId(parentId),
       },
       edit,
