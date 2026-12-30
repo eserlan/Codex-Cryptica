@@ -7,6 +7,7 @@ const before = {
   gmOnlyLore: "Secret",
   title: "Voice",
   labels: ["guide"],
+  aliases: ["The Voice"],
   parentId: null as string | null,
 };
 const edit = {
@@ -24,6 +25,7 @@ function setup() {
     content: string;
     lore: string;
     labels: string[];
+    aliases: string[];
     parent?: string;
     _path?: string[];
     visibility?: string;
@@ -36,6 +38,7 @@ function setup() {
     type: "note",
     lore: "Secret",
     labels: ["guide"],
+    aliases: ["The Voice"],
     _path: ["voice.md"],
   };
   const updateEntity = vi.fn(async () => true);

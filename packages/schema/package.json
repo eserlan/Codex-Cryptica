@@ -23,6 +23,7 @@
     "./src/chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
     "./chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
     "./src/labels": "./src/labels.ts",
+    "./src/aliases": "./src/aliases.ts",
     "./src/sanitize-id": "./src/sanitize-id.ts"
   },
   "scripts": {

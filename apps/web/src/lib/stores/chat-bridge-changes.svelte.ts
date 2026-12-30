@@ -1,4 +1,8 @@
-import { normalizeEntityLabels, parseGrantRegistryState } from "schema";
+import {
+  normalizeEntityAliases,
+  normalizeEntityLabels,
+  parseGrantRegistryState,
+} from "schema";
 import {
   applyLabelMutation,
   normalizeParentId,
@@ -20,6 +24,7 @@ import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { vaultCreator } from "./chat-bridge-create";
 import {
+  sameAliases,
   sameLabels,
   vaultLabelWriter,
   vaultMover,
@@ -246,6 +251,7 @@ export class ChatBridgeChanges {
       content: live.content ?? "",
       gmOnlyLore: live.lore ?? "",
       labels: normalizeEntityLabels(live.labels),
+      aliases: normalizeEntityAliases(live.aliases),
       parentId: normalizeParentId(live.parent),
     };
     if (change.kind === "edit") {
@@ -473,7 +479,8 @@ export class ChatBridgeChanges {
       normalTitle(live.title) === normalTitle(command.title) &&
       (live.content ?? "") === (command.content ?? "") &&
       (live.lore ?? "") === (command.gmOnlyLore ?? "") &&
-      sameLabels(live.labels, command.labels);
+      sameLabels(live.labels, command.labels) &&
+      sameAliases(live.aliases, command.aliases);
     return isSame ? "done" : "conflict";
   }
 

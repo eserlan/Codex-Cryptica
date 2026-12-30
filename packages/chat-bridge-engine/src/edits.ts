@@ -1,5 +1,6 @@
 import {
   isEntryTitle,
+  normalizeEntityAliases,
   normalizeEntityLabels,
   parseExpectedVaultId,
   sanitizeId,
@@ -50,6 +51,7 @@ export interface Snapshot {
   content: string;
   gmOnlyLore?: string;
   labels: string[];
+  aliases: string[];
   parentId: string | null;
 }
 export interface Edit {
@@ -134,6 +136,7 @@ const isEditable = (
     text?: unknown;
     truncated?: boolean;
     labelsOmitted?: number;
+    aliasesOmitted?: number;
   },
   answer: string,
 ) =>
@@ -141,20 +144,21 @@ const isEditable = (
   typeof note.text === "string" &&
   !note.truncated &&
   !(typeof note.labelsOmitted === "number" && note.labelsOmitted > 0) &&
+  !(typeof note.aliasesOmitted === "number" && note.aliasesOmitted > 0) &&
   JSON.stringify(answer).length <= 63000;
 
 /**
- * Identifies an entry's exact text and labels. The page may answer a read and
- * the service worker the edit, or the page may have reconnected in between, so
- * this has to be the same wherever and whenever it is worked out.
+ * Identifies an entry's exact text, labels and aliases. The page may answer a
+ * read and the service worker the edit, or the page may have reconnected in
+ * between, so this has to be the same wherever and whenever it is worked out.
  */
 export async function revisionOf(
   note: Pick<
     SharedNote,
-    "id" | "title" | "content" | "lore" | "labels" | "parentId"
+    "id" | "title" | "content" | "lore" | "labels" | "aliases" | "parentId"
   >,
 ): Promise<string> {
-  const { id, title, content, lore, labels, parentId } = note;
+  const { id, title, content, lore, labels, aliases, parentId } = note;
   const bytes = new TextEncoder().encode(
     JSON.stringify([
       id,
@@ -162,6 +166,7 @@ export async function revisionOf(
       content,
       lore,
       normalizeEntityLabels(labels),
+      normalizeEntityAliases(aliases),
       normalizeParentId(parentId),
     ]),
   );
@@ -176,7 +181,7 @@ export async function revisionOfScoped(
   vaultId: string,
   note: Pick<
     SharedNote,
-    "id" | "title" | "content" | "lore" | "labels" | "parentId"
+    "id" | "title" | "content" | "lore" | "labels" | "aliases" | "parentId"
   >,
 ): Promise<string> {
   return makeScopedRevision(vaultId, await revisionOf(note));
@@ -196,6 +201,7 @@ export async function addRevision(
     text: content,
     gmOnlyLore: lore = "",
     labels = [],
+    aliases = [],
     parentId = null,
   } = answer;
   const noteFields = {
@@ -204,6 +210,7 @@ export async function addRevision(
     content,
     lore,
     labels,
+    aliases,
     parentId,
   };
   const revision = vaultId
@@ -391,7 +398,7 @@ export class NoteEdits {
       allowLegacyV1: !isScoped,
     });
     if (!revOk) return "conflict";
-    const { id, title, content, lore, labels, parentId } = note;
+    const { id, title, content, lore, labels, aliases, parentId } = note;
     // This checks the entry against `before` again, just before it saves.
     return this.commit(
       {
@@ -400,6 +407,7 @@ export class NoteEdits {
         content,
         gmOnlyLore: lore,
         labels: normalizeEntityLabels(labels),
+        aliases: normalizeEntityAliases(aliases),
         parentId: normalizeParentId(parentId),
       },
       edit,
@@ -504,7 +512,7 @@ export class StructuredNoteEdits<
     if (!revOk) {
       return this.handlers.onStale();
     }
-    const { id, title, content, lore, labels, parentId } = note;
+    const { id, title, content, lore, labels, aliases, parentId } = note;
     return this.handlers.commit(
       {
         id,
@@ -512,6 +520,7 @@ export class StructuredNoteEdits<
         content,
         gmOnlyLore: lore,
         labels: normalizeEntityLabels(labels),
+        aliases: normalizeEntityAliases(aliases),
         parentId: normalizeParentId(parentId),
       },
       edit,

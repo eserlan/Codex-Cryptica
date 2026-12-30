@@ -124,6 +124,46 @@ it("normalises initial labels when non-empty and omits them when empty", async (
     notes.entityStore.createEntity.mock.calls.at(-1)?.[2],
   ).not.toHaveProperty("labels");
 });
+
+it("normalises initial aliases when non-empty and omits them when empty", async () => {
+  const { create, notes } = setup();
+  expect(
+    await create(
+      {
+        name: "create_entity",
+        requestId: "als-1",
+        title: "Lord Vane",
+        aliases: ["  The  Regent ", "the regent", "Iron Hand"],
+      },
+      current,
+    ),
+  ).toEqual({ status: "saved", id: "lord-vane" });
+  expect(notes.entities["lord-vane"].aliases).toEqual([
+    "The Regent",
+    "Iron Hand",
+  ]);
+  expect(notes.entityStore.createEntity).toHaveBeenLastCalledWith(
+    "note",
+    "Lord Vane",
+    expect.objectContaining({ aliases: ["The Regent", "Iron Hand"] }),
+  );
+
+  expect(
+    await create(
+      {
+        name: "create_entity",
+        requestId: "als-2",
+        title: "Plain Keep",
+        aliases: [],
+      },
+      current,
+    ),
+  ).toEqual({ status: "saved", id: "plain-keep" });
+  expect(notes.entities["plain-keep"].aliases).toBeUndefined();
+  expect(
+    notes.entityStore.createEntity.mock.calls.at(-1)?.[2],
+  ).not.toHaveProperty("aliases");
+});
 it("adds a visible directed link once and preserves existing text", async () => {
   const { create, notes } = setup();
   expect((await create(link, current)).status).toBe("saved");
