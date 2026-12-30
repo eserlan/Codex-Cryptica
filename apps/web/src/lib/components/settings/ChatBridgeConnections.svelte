@@ -14,6 +14,10 @@
     type VaultAvailability,
   } from "./ChatBridgeGrantRow.svelte";
 
+  type ConnectionWithSelection = ClientConnectionRecord & {
+    selectedVaultId?: string | null;
+  };
+
   type GrantsStoreLike = Pick<
     ChatBridgeGrantsStore,
     | "activeConnections"
@@ -31,11 +35,18 @@
     grantsStore = chatBridgeGrantsStore,
     vaults = vaultRegistry,
     multiVaultEnabled = false,
+    selectedVaultByConnection,
+    vaultAvailability,
     onDisconnectConnection,
   }: {
     grantsStore?: GrantsStoreLike;
     vaults?: Pick<typeof vaultRegistry, "availableVaults">;
     multiVaultEnabled?: boolean;
+    selectedVaultByConnection?: Record<string, string | null>;
+    vaultAvailability?: Record<
+      string,
+      { availability: VaultAvailability; reason?: string }
+    >;
     onDisconnectConnection?: (connectionId: string) => Promise<void> | void;
   } = $props();
 
@@ -51,12 +62,34 @@
   function vaultDetailsFor(grant: VaultGrantRecord): {
     name: string;
     availability: VaultAvailability;
+    reason?: string;
   } {
     const record = vaultMap.get(grant.vaultId);
     if (!record) {
-      return { name: grant.vaultId, availability: "deleted" };
+      return {
+        name: grant.vaultId,
+        availability: "deleted",
+        reason: vaultAvailability?.[grant.vaultId]?.reason,
+      };
     }
-    return { name: record.name, availability: "ready" };
+    const override = vaultAvailability?.[grant.vaultId];
+    return {
+      name: record.name,
+      availability: override?.availability ?? "ready",
+      reason: override?.reason,
+    };
+  }
+
+  function selectedVaultIdFor(
+    conn: ClientConnectionRecord,
+  ): string | null | undefined {
+    if (
+      selectedVaultByConnection &&
+      Object.hasOwn(selectedVaultByConnection, conn.connectionId)
+    ) {
+      return selectedVaultByConnection[conn.connectionId];
+    }
+    return (conn as ConnectionWithSelection).selectedVaultId;
   }
 
   function ungrantedVaultsFor(connectionId: string) {
@@ -167,19 +200,56 @@
     {#each connections as conn (conn.connectionId)}
       {@const grants = grantsStore.grantsForConnection(conn.connectionId)}
       {@const isBusy = busyConnectionId === conn.connectionId}
+      {@const selectedVaultId = selectedVaultIdFor(conn)}
+      {@const selectedGrant = selectedVaultId
+        ? grants.find((g) => g.vaultId === selectedVaultId)
+        : undefined}
       <section
         aria-label="Connection {conn.clientName}"
         data-testid="chat-bridge-connection-{conn.connectionId}"
         class="space-y-3 rounded-lg border border-theme-border bg-theme-surface p-4 text-sm text-theme-text"
       >
         <div class="flex flex-wrap items-start justify-between gap-2">
-          <div>
+          <div class="space-y-1">
             <p class="font-semibold">
               <span class="break-words">{conn.clientName}</span>
             </p>
             <p class="text-xs text-theme-text">
               Connection expires {dateOf(conn.expiresAt)}
             </p>
+            <p
+              class="text-xs text-theme-text"
+              data-testid="chat-bridge-shared-count-{conn.connectionId}"
+            >
+              {`${grants.length} ${grants.length === 1 ? "vault" : "vaults"} shared`}
+            </p>
+            {#if multiVaultEnabled && selectedVaultId !== undefined}
+              {#if selectedGrant}
+                {@const selectedDetails = vaultDetailsFor(selectedGrant)}
+                <p
+                  class="flex flex-wrap items-center gap-2 text-xs text-theme-text"
+                  data-testid="chat-bridge-selected-vault-{conn.connectionId}"
+                >
+                  <span
+                    data-testid="chat-bridge-selected-badge-{selectedGrant.vaultId}"
+                    class="rounded border border-theme-text/75 px-2 py-0.5 font-semibold"
+                  >
+                    Selected
+                  </span>
+                  <span>{selectedDetails.name}</span>
+                  {#if selectedDetails.availability === "unavailable" && selectedDetails.reason}
+                    <span>({selectedDetails.reason})</span>
+                  {/if}
+                </p>
+              {:else if selectedVaultId === null}
+                <p
+                  class="text-xs font-semibold text-theme-text"
+                  data-testid="chat-bridge-selected-vault-{conn.connectionId}"
+                >
+                  No vault selected
+                </p>
+              {/if}
+            {/if}
           </div>
           <div class="flex flex-wrap items-center gap-2">
             {#if multiVaultEnabled}
@@ -227,6 +297,17 @@
               />
             {/each}
           </ul>
+          {#each grants as grant (grant.grantId)}
+            {@const details = vaultDetailsFor(grant)}
+            {#if details.availability === "unavailable" && details.reason}
+              <p
+                class="text-xs text-theme-text"
+                data-testid="chat-bridge-unavailable-reason-{grant.vaultId}"
+              >
+                {details.name}: {details.reason}
+              </p>
+            {/if}
+          {/each}
         {/if}
       </section>
     {/each}

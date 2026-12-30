@@ -3,6 +3,10 @@
   import type { ChatBridgeStore } from "#lib/stores/chat-bridge.svelte.js";
   import ChatBridgeBackground from "./ChatBridgeBackground.svelte";
 
+  type MultiVaultLiveState = BridgeState & {
+    selectedVaultId?: string | null;
+  };
+
   let {
     connection,
     vaultName,
@@ -10,14 +14,43 @@
     includesImages,
     onTurnOnBackground,
     onDisconnect,
+    multiVaultEnabled = false,
+    selectedVaultName = null,
+    selectedVaultAvailability = null,
+    selectedVaultReason = null,
   }: {
-    connection: BridgeState;
+    connection: MultiVaultLiveState;
     vaultName: string;
     background: ChatBridgeStore["background"];
     includesImages: boolean;
     onTurnOnBackground: () => void;
     onDisconnect: () => void;
+    multiVaultEnabled?: boolean;
+    selectedVaultName?: string | null;
+    selectedVaultAvailability?:
+      | "ready"
+      | "paused"
+      | "unavailable"
+      | "permission_required"
+      | null;
+    selectedVaultReason?: string | null;
   } = $props();
+
+  const isMultiVaultContext = $derived(
+    multiVaultEnabled &&
+      (connection.selectedVaultId !== undefined ||
+        selectedVaultAvailability !== null ||
+        selectedVaultName !== null),
+  );
+  const displaySelectedName = $derived(
+    selectedVaultName ?? connection.selectedVaultId ?? vaultName,
+  );
+  const effectiveMultiVaultState = $derived(
+    connection.selectedVaultId === null
+      ? "no_selection"
+      : (selectedVaultAvailability ??
+          (connection.paused ? "unavailable" : "ready")),
+  );
 
   const dateOf = (at: number) =>
     new Date(at).toLocaleDateString([], { day: "numeric", month: "long" });
@@ -27,7 +60,39 @@
   role="status"
   class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
 >
-  {#if connection.paused}
+  {#if isMultiVaultContext && connection.status === "paired"}
+    {#if effectiveMultiVaultState === "no_selection"}
+      <p class="font-semibold">Selected: no vault selected</p>
+      <span class="block text-xs text-chrome-muted">
+        Ask {connection.client ?? "ChatGPT"} to choose an authorised vault.
+      </span>
+    {:else if effectiveMultiVaultState === "ready"}
+      <p class="font-semibold">
+        Selected: <strong>{displaySelectedName}</strong> — ready
+      </p>
+      <strong>{connection.client}</strong> can read
+      {connection.canWrite ? "and edit " : ""}<strong
+        >{displaySelectedName}</strong
+      >
+      until {dateOf(connection.grant?.expiresAt ?? 0)}. Each use moves that date
+      forward.
+      {#if connection.canWrite}
+        <span class="block">
+          New entries, relationships and edits to entries and GM-only lore are
+          saved immediately.
+        </span>
+      {/if}
+    {:else}
+      <p class="font-semibold">
+        Selected: <strong>{displaySelectedName}</strong> — unavailable
+      </p>
+      {#if selectedVaultReason}
+        <span class="block text-xs text-chrome-muted">
+          {selectedVaultReason}
+        </span>
+      {/if}
+    {/if}
+  {:else if connection.paused}
     <strong>Paused.</strong> Another vault is open, and ChatGPT cannot use it.
     Open <strong>{vaultName}</strong> to continue.
     <span class="block text-xs text-chrome-muted">
@@ -69,7 +134,11 @@
 {/if}
 
 <p class="text-xs text-chrome-muted">
-  Opening another vault pauses ChatGPT until you open this one again.
+  {#if isMultiVaultContext}
+    ChatGPT can switch between authorised vaults from its session.
+  {:else}
+    Opening another vault pauses ChatGPT until you open this one again.
+  {/if}
 </p>
 <button
   type="button"

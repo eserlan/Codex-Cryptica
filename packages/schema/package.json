@@ -16,6 +16,8 @@
     "./chat-bridge-grants": "./src/chat-bridge-grants.ts",
     "./src/chat-bridge-scope": "./src/chat-bridge-scope.ts",
     "./chat-bridge-scope": "./src/chat-bridge-scope.ts",
+    "./src/chat-bridge-vaults": "./src/chat-bridge-vaults.ts",
+    "./chat-bridge-vaults": "./src/chat-bridge-vaults.ts",
     "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
     "./chat-bridge-images": "./src/chat-bridge-images.ts",
     "./src/chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
