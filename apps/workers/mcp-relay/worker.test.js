@@ -2075,6 +2075,7 @@ describe("the browser tab", () => {
           id: "voice",
           title: "Writing Voice",
           type: "note",
+          aliases: [],
           hiddenFromPlayers: true,
           labels: ["publishing"],
           gmOnlyExcerpt: "Secret.",

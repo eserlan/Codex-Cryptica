@@ -4,8 +4,8 @@ import type { SharedNote, VaultNoteSummary } from "./types";
 export const MAX_ENTITY_ALIASES = 16;
 export const MAX_SEARCH_ALIASES = 16;
 
-export const EXACT_TITLE_BONUS = 10;
-export const EXACT_ALIAS_BONUS = 8;
+const EXACT_TITLE_BONUS = 10;
+const EXACT_ALIAS_BONUS = 8;
 
 export interface BoundedAliases {
   aliases: string[];
