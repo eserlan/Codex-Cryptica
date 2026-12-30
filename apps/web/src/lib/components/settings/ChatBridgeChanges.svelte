@@ -26,7 +26,7 @@
   const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
   let copied = $state("");
   const button =
-    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed disabled:opacity-50";
+    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed";
 
   const MOVE_EXPLAIN: Record<string, string> = {
     missing: "This entry or the destination it moves into no longer exists.",
