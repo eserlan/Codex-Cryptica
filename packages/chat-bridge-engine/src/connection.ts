@@ -597,9 +597,7 @@ export class ChatBridgeConnection {
       new Set([attempt.share.grant.vaultId]);
     const provider =
       this.deps.vaultAccess ??
-      createActiveOnlyVaultAccessProvider({
-        getActiveVaultId: () => this.deps.source.activeVaultId(),
-      });
+      createActiveOnlyVaultAccessProvider(this.deps.source);
     return answerVaultAvailabilityProbe(
       rawPayload,
       allowedVaultIds,
