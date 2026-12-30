@@ -138,7 +138,7 @@
         <p
           class="font-header text-micro font-bold uppercase tracking-widest text-theme-primary"
         >
-          Kanka, Scabard, and Chronica
+          CIF, Kanka, Scabard, and Chronica
         </p>
         <p class="mt-0.5 leading-snug text-theme-muted">
           Structured exports use a deterministic review and import flow. No AI
@@ -173,7 +173,7 @@
     <p class="text-xs text-theme-text/70 leading-tight mb-2">
       Drag files (or a whole folder) from your computer, or choose them
       directly. Only new files are added — nothing already in this vault is ever
-      overwritten.
+      overwritten. You can also drop a CIF file here, on its own.
     </p>
     <VaultFilesDropzone onSelect={onVaultFilesSelect} {isStandalone} />
   </div>

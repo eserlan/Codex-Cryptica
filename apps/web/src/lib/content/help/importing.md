@@ -47,7 +47,7 @@ An AI assistant such as ChatGPT, Claude or Gemini can turn your campaign notes i
 1. Open the [CIF world file guide](/cif-import) and copy the prompt.
 2. Give the prompt and your notes to the assistant. Whatever you share goes to that provider, so leave out anything you want to keep private.
 3. Save its answer as a file called `world.cif.json`.
-4. On the Import page, drop the file on **Drag files here or paste content**, or choose it with **Browse Files**. The **Import Files** area above only takes Markdown files.
+4. On the Import page, drop the file on **Drag files here or paste content**, or choose it with **Browse Files**. The **Import Files** area above works too, if you drop the file on its own.
 5. Check the entries, links and warnings, then confirm. Nothing is written to your vault before that, and the import runs on your device.
 
 If the file can't be read, the importer tells you what is wrong. Paste that message back to the assistant and ask it to correct the file.

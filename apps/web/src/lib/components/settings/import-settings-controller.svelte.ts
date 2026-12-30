@@ -582,8 +582,19 @@ export class ImportSettingsController {
     }));
   }
 
-  handleVaultFiles = (items: DroppedItem[]) =>
-    this.vaultFilesProcessor.handleVaultFiles(items);
+  handleVaultFiles = async (items: DroppedItem[]) => {
+    // People drop these here too. Only formats that never need AI are passed
+    // on: `handleFiles` would send any other JSON to the Oracle.
+    const [only] = items;
+    if (
+      items.length === 1 &&
+      ((await this.looksLikeCifFile(only.file)) ||
+        (await this.looksLikeThreadWeaverFile(only.file)))
+    ) {
+      return this.handleFiles([only.file]);
+    }
+    return this.vaultFilesProcessor.handleVaultFiles(items);
+  };
 
   private prepareVaultFilesSession = () =>
     this.vaultFilesProcessor.prepareVaultFilesSession();

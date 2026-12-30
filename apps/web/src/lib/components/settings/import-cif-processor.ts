@@ -8,18 +8,18 @@ import {
   convertThreadWeaverJsonToCif,
 } from "@codex/importer";
 
+const CIF_FORMAT = "codex-world-interchange";
+
 export async function looksLikeCifFile(file: File): Promise<boolean> {
   if (/\.cif\.(json|zip)$/i.test(file.name)) return true;
   if (!file.name.toLowerCase().endsWith(".json")) return false;
+  const text = await file.text();
   try {
-    const parsed = JSON.parse(await file.text());
-    return (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      (parsed as Record<string, unknown>).format === "codex-world-interchange"
-    );
+    return JSON.parse(text)?.format === CIF_FORMAT;
   } catch {
-    return false;
+    // An assistant may leave its Markdown around the JSON. The CIF importer
+    // can then say what is wrong with the file.
+    return text.includes(`"${CIF_FORMAT}"`);
   }
 }
 

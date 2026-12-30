@@ -23,7 +23,7 @@ describe("ImportSourcePicker", () => {
   it("shows deterministic Kanka, Scabard, and Chronica guidance before file selection", () => {
     render(ImportSourcePicker, baseProps);
 
-    expect(screen.getByText("Kanka, Scabard, and Chronica")).toBeTruthy();
+    expect(screen.getByText("CIF, Kanka, Scabard, and Chronica")).toBeTruthy();
     expect(
       screen.getByText(
         /Structured exports use a deterministic review and import flow/,
