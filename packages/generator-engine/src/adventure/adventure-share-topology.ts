@@ -54,8 +54,11 @@ function truncateLabel(value: unknown, maxLen: number): string | undefined {
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   if (trimmed.length <= maxLen) return trimmed;
-  const sliced = trimmed.slice(0, maxLen).trimEnd();
-  return sliced.length > 0 ? sliced : undefined;
+  // Cut between words, or inside a single word too long to fit (#6451).
+  const room = trimmed.slice(0, maxLen);
+  const wordEnd = room.search(/\s+\S*$/);
+  const kept = wordEnd > 0 ? room.slice(0, wordEnd) : room.slice(0, -1);
+  return `${kept.replace(/[\s,;:.]+$/, "")}…`;
 }
 
 function boundedNumber(

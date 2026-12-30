@@ -187,7 +187,7 @@
   </div>
 
   <div
-    class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4"
+    class="bg-theme-bg/50 border border-theme-border p-4 rounded-lg space-y-4 max-md:panel-flat"
   >
     {#if !mirror?.supported}
       <div class="space-y-2 text-xs text-theme-text leading-relaxed">

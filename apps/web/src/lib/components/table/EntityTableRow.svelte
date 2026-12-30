@@ -115,7 +115,7 @@
 </script>
 
 <tr
-  class="grid grid-cols-[1fr_auto] items-start gap-x-2 gap-y-1 p-3 md:table-row md:p-0 group cursor-pointer border-b border-theme-border/60 transition-colors hover:bg-theme-primary/5 {selected
+  class="relative grid min-h-14 grid-cols-[auto_1fr_auto] content-center items-center gap-x-2.5 px-3 py-2 md:static md:table-row md:p-0 group cursor-pointer border-b border-theme-border/60 transition-colors hover:bg-theme-primary/5 {selected
     ? 'bg-theme-primary/10'
     : ''}"
   style:border-left-width={typeColor ? "3px" : null}
@@ -143,12 +143,13 @@
   </td>
 
   <!-- Name -->
-  <td class="col-span-1 p-0 md:table-cell md:px-3 md:py-2 align-top min-w-0">
+  <td class="p-0 md:table-cell md:px-3 md:py-2 align-top min-w-0">
+    <!-- On a phone the link covers the row, so a tap anywhere opens the entry. -->
     <a
       {href}
       onclick={handleTitleClick}
       class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-      "font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded flex min-h-11 items-center min-w-0 md:inline-flex md:min-h-6"}
+      "font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded flex items-center min-w-0 after:absolute after:inset-0 md:inline-flex md:min-h-6 md:after:hidden"}
       data-testid="entity-table-row-link"
     >
       <span class="truncate md:whitespace-normal md:overflow-visible">
@@ -159,8 +160,21 @@
 
   <!-- Type -->
   <td
-    class="col-span-1 p-0 md:table-cell md:px-3 md:py-2 align-top whitespace-nowrap justify-self-end md:justify-self-auto"
+    class="order-first p-0 md:table-cell md:px-3 md:py-2 align-top whitespace-nowrap"
   >
+    <span
+      class="flex md:hidden"
+      style:color={cat?.color}
+      data-testid="entity-table-row-type-icon"
+    >
+      <span
+        role="img"
+        aria-label={cat?.label ?? (entity.type || "note")}
+        class="{cat
+          ? getIconClass(cat.icon)
+          : 'icon-[lucide--file-text]'} h-4 w-4"
+      ></span>
+    </span>
     {#if onFilterType}
       <button
         type="button"
@@ -168,7 +182,7 @@
         title="Filter by {cat?.label ?? entity.type}"
         data-testid="entity-table-row-type-filter"
         class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-        "inline-flex min-h-11 md:min-h-6 items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded-full"}
+        "hidden md:inline-flex md:min-h-6 items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded-full"}
       >
         <span
           class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
@@ -192,7 +206,7 @@
       </button>
     {:else if cat}
       <span
-        class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
+        class="hidden md:inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium"
         style="border-color: {cat.color}55; color: {cat.color};"
       >
         <span class="{getIconClass(cat.icon)} h-3.5 w-3.5" aria-hidden="true"
@@ -200,18 +214,30 @@
         {cat.label}
       </span>
     {:else}
-      <span class="text-xs text-theme-muted">{entity.type}</span>
+      <span
+        class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+        "hidden text-xs text-theme-muted md:inline"}>{entity.type}</span
+      >
     {/if}
   </td>
 
   <!-- Connections -->
   <td
-    class="hidden md:table-cell px-3 py-2 align-top whitespace-nowrap text-xs text-theme-muted/90"
+    class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+    "p-0 md:table-cell md:px-3 md:py-2 align-top whitespace-nowrap text-xs text-theme-muted/90"}
     data-testid="entity-table-connections-{entity.id}"
   >
+    <span
+      role="img"
+      aria-label="Connections"
+      class="icon-[lucide--link] mr-0.5 inline-block h-3 w-3 align-[-1px] md:hidden"
+    ></span>
     {#if connectionSummary.total > 0}
       <span class="font-medium text-theme-text">{connectionSummary.total}</span>
-      <span class="text-theme-muted">
+      <span
+        class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+        "hidden text-theme-muted md:inline"}
+      >
         {connectionSummary.inbound} in · {connectionSummary.outbound} out
       </span>
     {:else if showIncompleteOnly}
@@ -225,9 +251,15 @@
   </td>
 
   <!-- Summary snippet -->
-  <td class="col-span-2 p-0 md:table-cell md:px-3 md:py-2 align-top">
+  <td
+    class="col-span-2 col-start-2 min-w-0 p-0 md:table-cell md:px-3 md:py-2 align-top"
+  >
     {#if snippet}
-      <span class="line-clamp-2 text-xs text-theme-muted/90">{snippet}</span>
+      <span
+        class={// ui-check-ignore: Existing colours preserved; phone layout change only.
+        "line-clamp-1 text-xs text-theme-muted/90 md:line-clamp-2"}
+        >{snippet}</span
+      >
     {:else if showIncompleteOnly}
       <span
         class="inline-block rounded bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400"

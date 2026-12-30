@@ -19,14 +19,25 @@ export interface AdventureHeaderStatusInput {
   elapsedLabel?: string | null;
 }
 
+const PHASE_LABELS: Record<AdventureState["phase"], string> = {
+  idle: "Idle",
+  starting: "Starting…",
+  ready: "Ready",
+  generating: "Generating…",
+  "awaiting-roll": "Awaiting roll",
+  "ready-to-resolve": "Ready to resolve",
+  offline: "Waiting for connection",
+  error: "Needs attention",
+  "package-unavailable": "Package unavailable",
+};
+
 function desktopStatusLabel(
   readOnly: boolean,
   phase: AdventureState["phase"],
 ): string {
-  if (phase === "package-unavailable") return "Package unavailable";
+  if (phase === "package-unavailable") return PHASE_LABELS[phase];
   if (readOnly) return "Read-only in this tab";
-  if (phase === "offline") return "Waiting for connection";
-  return phase;
+  return PHASE_LABELS[phase];
 }
 
 /**
@@ -109,8 +120,9 @@ export function deriveAdventureHeaderStatus({
     };
   }
 
+  const phaseLabel = PHASE_LABELS[phase];
   return {
-    phoneLabel: elapsedLabel ? `${phase} · ${elapsedLabel}` : phase,
+    phoneLabel: elapsedLabel ? `${phaseLabel} · ${elapsedLabel}` : phaseLabel,
     desktopLabel,
     tone: "neutral",
     icon: null,

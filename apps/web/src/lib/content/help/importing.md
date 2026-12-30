@@ -2,7 +2,7 @@
 id: importing
 title: Importing Notes
 description: Turn text, Word, and JSON notes into structured campaign entities and relationships.
-tags: [import, oracle, resume]
+tags: [import, oracle, resume, cif, json, ai, chatgpt, claude, gemini]
 rank: 8
 ---
 
@@ -39,6 +39,24 @@ See [The Shelf](/help#help/entity-shelf).
 For uninterrupted world-building, clicking **IMPORT** in the top menu or the Entity Palette opens a dedicated, distraction-free popout window.
 
 - **Seamless Sync**: Any entities you import or review in this popup are instantly saved and synchronized back to your main graph in real-time. No manual refresh required!
+
+## Import a World File Written by AI (CIF)
+
+An AI assistant such as ChatGPT, Claude or Gemini can turn your campaign notes into a **CIF** file (Codex Interchange Format): one JSON file holding your characters, places, factions and the links between them. Importing it needs no AI key.
+
+1. Open the [CIF world file guide](/cif-import) and copy the prompt.
+2. Give the prompt and your notes to the assistant. Whatever you share goes to that provider, so leave out anything you want to keep private.
+3. Save its answer as a file called `world.cif.json`.
+4. On the Import page, drop the file on **Drag files here or paste content**, or choose it with **Browse Files**. The **Import Files** area above only takes Markdown files.
+5. Check the entries, links and warnings, then confirm. Nothing is written to your vault before that, and the import runs on your device.
+
+If the file can't be read, the importer tells you what is wrong. Paste that message back to the assistant and ask it to correct the file.
+
+To bring in a newer version later, ask the assistant to keep the same `source` details and entry keys. Codex then recognises the entries it already has, and you choose **Skip**, **Update** or **Create** for each one. The prompt covers text only, so pictures are not included.
+
+CIF files can't mark entries or links as hidden, or text as GM-only, yet. A file that tries is refused, so nothing private comes in where players could see it.
+
+To convert a published adventure you own into something you can play, use the [Adventure JSON guide](/adventure-import) instead.
 
 ## Import a Kanka Campaign
 

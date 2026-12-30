@@ -114,7 +114,7 @@ Codex Cryptica provides multiple ways to visualize and interact with your lore, 
 
 ## 6. The Lore Oracle (AI Assistant)
 
-The Lore Oracle is your co-author and worldbuilding assistant, powered by OpenAI/Luna.
+The Lore Oracle is your co-author and worldbuilding assistant. It runs on the free shared AI, or on your own Google Gemini key.
 
 - **Context-Aware Chat**: Unlike generic AI chatbots, the Oracle retrieves relevant entities, notes, and local neighbor nodes from your graph to ground its responses in your specific world lore.
 - **Connection**: See **Settings → Intelligence** for system-proxy access or a personal key. See **Oracle AI Access and Personal Keys** for the provider and privacy details.
@@ -1766,7 +1766,7 @@ See [The Lore Oracle](/help#help/oracle-guide) for the wider chat workflow.
 Open **Settings → Intelligence**. **Connection Mode** shows whether you are using **Free shared AI** or **Direct Connection: Custom Key**.
 
 - **Free shared AI** uses the shared service (system proxy), subject to its usage limits. You do not need a personal key for this mode.
-- **Personal key** connects directly to the provider. The current personal-key text connection uses Google Gemini, even where the key field is labelled “OpenAI/Luna”. Keys from different providers are not interchangeable.
+- **Personal key** connects directly to the provider. It must be a Google Gemini key. Keys from other providers do not work here.
 
 ### What Free shared AI remembers
 
@@ -2452,7 +2452,7 @@ Sometimes duplicate entities appear, especially after importing content. The **M
 ### Merge Strategies
 
 - **Concatenate**: Simply appends the content of all source nodes into the target node.
-- **AI Merge**: Uses the Oracle (OpenAI/Luna) to intelligently rewrite and summarize the combined lore into a cohesive entry.
+- **AI Merge**: Uses the Oracle to intelligently rewrite and summarize the combined lore into a cohesive entry.
 
 **Warning**: The source nodes will be permanently deleted after merging. The target node will be updated.
 

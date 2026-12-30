@@ -484,6 +484,8 @@ RULES:
           clock: this.clock,
         });
         if (aborted) {
+          await context.chatHistory.cancelStreamUpdates?.(assistantMsg.id);
+          await context.chatHistory.setStreamingMessageId?.(null);
           const currentMsgs = (await context.chatHistory.getMessages?.()) ?? [
             ...context.chatHistory.messages,
           ];
@@ -498,6 +500,8 @@ RULES:
         }
 
         // Final persistence update
+        await context.chatHistory.flushStreamUpdates?.();
+        await context.chatHistory.setStreamingMessageId?.(null);
         const finalMsgs = (await context.chatHistory.getMessages?.()) ?? [
           ...context.chatHistory.messages,
         ];
@@ -516,12 +520,16 @@ RULES:
       });
     } catch (err: any) {
       console.error("[GuestChatExecutor] Execution failed:", err);
+      await context.chatHistory.flushStreamUpdates?.();
+      await context.chatHistory.setStreamingMessageId?.(null);
       await context.chatHistory.addMessage({
         id: this.idGenerator.uuid(),
         role: "system",
         content: `❌ Generation failed: ${err.message || err}`,
       });
     } finally {
+      await context.chatHistory.flushStreamUpdates?.();
+      await context.chatHistory.setStreamingMessageId?.(null);
       this.isExecuting = false;
     }
   }

@@ -2,9 +2,20 @@ import { BaseHandler } from "./base-handler";
 import type { GuestHandlerContext } from "./guest-handler-context";
 import type { P2PMessage } from "../p2p-protocol";
 import type { P2PConnection } from "../transport/transport-interface";
-import { soundBiteService } from "@codex/audio-engine";
+import type { SoundBiteService } from "@codex/audio-engine";
+
+export type SoundBiteServiceLoader = () => Promise<{
+  soundBiteService: SoundBiteService;
+}>;
 
 export class GuestSoundBiteHandler extends BaseHandler<GuestHandlerContext> {
+  constructor(
+    private readonly loadAudioEngine: SoundBiteServiceLoader = () =>
+      import("@codex/audio-engine"),
+  ) {
+    super();
+  }
+
   canHandle(message: P2PMessage): boolean {
     return message.type === "SOUND_BITE_PLAY";
   }
@@ -19,6 +30,8 @@ export class GuestSoundBiteHandler extends BaseHandler<GuestHandlerContext> {
     const { entityId } = message;
     const entity = context.vault.entities[entityId];
     if (!entity?.soundBite) return;
+
+    const { soundBiteService } = await this.loadAudioEngine();
 
     // Load the entity's sound bite into the service and flag auto-play,
     // then open the modal — the component will start playback on mount.

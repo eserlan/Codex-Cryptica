@@ -40,6 +40,19 @@ describe("OracleChatManager", () => {
     expect(manager.messages).toEqual([{ id: "m1", content: "hello" }]);
   });
 
+  it("exposes streamingMessageId from chatHistoryService and defaults to null when absent", () => {
+    expect(manager.streamingMessageId).toBeNull();
+
+    mockChatService.streamingMessageId = "assistant-99";
+    expect(manager.streamingMessageId).toBe("assistant-99");
+
+    mockChatService.streamingMessageId = null;
+    expect(manager.streamingMessageId).toBeNull();
+
+    mockStore.chatHistoryService = undefined;
+    expect(manager.streamingMessageId).toBeNull();
+  });
+
   it("provides a cancellable signal for the active execution context", async () => {
     let executionSignal: AbortSignal | undefined;
     mockStore.getExecutionContext.mockImplementation(() => ({

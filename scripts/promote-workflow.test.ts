@@ -53,3 +53,21 @@ describe("promote-to-prod staging run lookup", () => {
     expect(workflow).not.toContain("--limit 50");
   });
 });
+
+describe("promote-to-prod CDN perf header verification", () => {
+  test("verifies production CDN perf headers immediately after confirming promoted build", () => {
+    const verifyBuildIndex = workflow.indexOf(
+      "- name: Verify production serves the promoted build",
+    );
+    const verifyCdnIndex = workflow.indexOf(
+      "bun scripts/verify-cdn-perf-headers.mjs --base-url https://codexcryptica.com",
+    );
+    const recordCommitIndex = workflow.indexOf(
+      "- name: Record promoted commit",
+    );
+
+    expect(verifyBuildIndex).toBeGreaterThan(-1);
+    expect(verifyCdnIndex).toBeGreaterThan(verifyBuildIndex);
+    expect(recordCommitIndex).toBeGreaterThan(verifyCdnIndex);
+  });
+});

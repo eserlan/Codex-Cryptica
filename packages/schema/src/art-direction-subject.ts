@@ -81,12 +81,37 @@ const TITLE_COMMON_NOUNS = new Set([
   "hall",
   "fort",
   "temple",
-  "the",
-  "of",
-  "and",
+  ...(
+    "the of and for from with without into over under upon between beyond " +
+    "that this what when where who why how all any every some none not " +
+    "one two three four five six seven eight nine ten hundred thousand " +
+    "first second third last next new old lost"
+  ).split(" "),
 ]);
 
-function collectNameTokens(names: (string | undefined)[]): string[] {
+/**
+ * True when `text` uses `name` as a name. Titles are often ordinary words
+ * (`One Load, Two Receipts`), so a single word only counts when capitalised:
+ * `iron-grey hair` is not a mention of the `Iron Merchants`.
+ */
+export function mentionsName(text: string, name: string): boolean {
+  return Array.from(text.matchAll(namePattern(name))).some(([match]) =>
+    isNameUse(match),
+  );
+}
+
+function namePattern(name: string): RegExp {
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`,
+    "giu",
+  );
+}
+
+function isNameUse(match: string): boolean {
+  return /\s/.test(match) || !/^\p{Ll}/u.test(match);
+}
+
+export function collectNameTokens(names: (string | undefined)[]): string[] {
   const tokens = new Set<string>();
 
   for (const raw of names) {
@@ -129,15 +154,16 @@ export function prepareSubject(
   let subject = (rawSubject || "").trim();
   const removedNames: string[] = [];
 
+  const wholeNames = new Set(options.names?.map((name) => name?.trim()));
   const tokens = collectNameTokens(options.names || []);
   for (const token of tokens) {
-    const pattern = new RegExp(
-      `(?<![\\p{L}\\p{N}])${escapeRegExp(token)}(?![\\p{L}\\p{N}])`,
-      "giu",
+    const isName = (match: string) => wholeNames.has(token) || isNameUse(match);
+    const stripped = subject.replace(namePattern(token), (match) =>
+      isName(match) ? " " : match,
     );
-    if (!pattern.test(subject)) continue;
+    if (stripped === subject) continue;
     removedNames.push(token);
-    subject = subject.replace(pattern, " ");
+    subject = stripped;
   }
 
   if (options.stripFiller !== false) {

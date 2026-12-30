@@ -123,7 +123,7 @@ function harness(routes: Record<string, Reply | Error> = {}) {
     hydrate: async (id) => {
       hydrated.push(id);
     },
-    now: () => new Date("2026-09-01T00:00:00.000Z"),
+    clock: { now: () => Date.parse("2026-09-01T00:00:00.000Z") },
   };
   return {
     join: new SharedVaultJoin(deps),

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { vampireConfig } from "#lib/services/seo/generator-config.js";
+  import { vampireConfig } from "generator-engine/public-faction-constants";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

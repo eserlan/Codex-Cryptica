@@ -7,7 +7,11 @@ import {
   restoreVaultFromCloudBackup,
   type CloudBackupRuntime,
 } from "@codex/cloud-backup-sync";
-import type { StorageLike } from "#lib/utils/runtime-deps.js";
+import {
+  systemClock,
+  type Clock,
+  type StorageLike,
+} from "#lib/utils/runtime-deps.js";
 import type { CloudBackupBaseStore } from "./cloud-backup-base";
 import type { CloudBackupDirtyStore } from "./cloud-backup-dirty";
 import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
@@ -41,7 +45,7 @@ export interface SharedVaultJoinDeps {
   identity: SharedVaultIdentity;
   /** Starts pulls for the vault now open. */
   hydrate: (vaultId: string) => Promise<void>;
-  now?: () => Date;
+  clock?: Clock;
 }
 
 /** The worker's own words, unless it sent none. */
@@ -195,7 +199,7 @@ export class SharedVaultJoin {
     },
     link: { backupId: string; editorToken: string },
   ): Promise<void> {
-    const { runtime, base, dirty, storage, now } = this.deps;
+    const { runtime, base, dirty, storage, clock = systemClock } = this.deps;
     const { vaultId } = restored;
     await base.replaceVault(vaultId, listOf(material.bundle, "entities"), {
       maps: listOf(material.bundle, "maps"),
@@ -215,7 +219,7 @@ export class SharedVaultJoin {
       enabled: true,
       status: "idle",
       lastPushedAt: manifest.lastPushedAt ?? null,
-      consentedAt: (now?.() ?? new Date()).toISOString(),
+      consentedAt: new Date(clock.now()).toISOString(),
       vaultTitle: restored.vaultTitle,
       ...(typeof manifest.revision === "number"
         ? { revision: manifest.revision }

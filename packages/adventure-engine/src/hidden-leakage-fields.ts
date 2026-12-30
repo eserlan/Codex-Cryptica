@@ -66,16 +66,32 @@ export function playerFacingStrings(
       packageEvents: _packageEvents,
       actorEvents: _actorEvents,
       causalCommitments: _commitments,
+      clockAdvance: _clockAdvance,
+      reachedEndingId: _reachedEndingId,
+      provisionalFacts,
+      custodyUpdates,
       timeAdvance,
       ...visible
     } = proposal;
     const playerTimeAdvance = timeAdvance
       ? { minutes: timeAdvance.minutes, cause: timeAdvance.cause }
       : undefined;
-    return strings({
-      ...visible,
-      ...(playerTimeAdvance ? { timeAdvance: playerTimeAdvance } : {}),
-    });
+    return [
+      ...strings({
+        ...visible,
+        ...(playerTimeAdvance ? { timeAdvance: playerTimeAdvance } : {}),
+      }),
+      ...(provisionalFacts ?? []).flatMap((fact, index) =>
+        fact.visibility === "gm-only"
+          ? []
+          : strings(fact, `root.provisionalFacts[${index}]`),
+      ),
+      ...(custodyUpdates ?? []).flatMap((entry, index) =>
+        entry.visibility === "gm-only"
+          ? []
+          : strings(entry, `root.custodyUpdates[${index}]`),
+      ),
+    ];
   }
   return strings(proposal);
 }

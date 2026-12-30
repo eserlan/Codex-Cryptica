@@ -2,11 +2,26 @@ import type { TableColumnFilters } from "#lib/components/explorer/entityListFilt
 import type { VaultAuditPreset } from "#lib/components/table/vaultAudit.js";
 import type { ViewPreset } from "#lib/stores/view-presets.js";
 import {
+  UIPersistence as DefaultPersistence,
+  UI_STORAGE_KEYS,
+  type UIPersistence,
+} from "#lib/stores/ui/persistence.js";
+import {
+  DEFAULT_SORT_STATE,
   nextSortState,
+  parseSortState,
   type SortKey,
   type SortState,
 } from "#lib/components/table/entityTableSort.js";
 import type { PerformanceOperation } from "@codex/performance-observability";
+
+function parseStoredSort(raw: string): SortState {
+  const parsed = parseSortState(JSON.parse(raw));
+  if (!parsed) {
+    throw new Error("Invalid persisted table sort state");
+  }
+  return parsed;
+}
 
 function toggleValue(values: Set<string>, value: string) {
   const next = new Set(values);
@@ -31,14 +46,27 @@ export class TableFilters {
   showAuditPanel = $state(false);
   activeAuditPresetId = $state<string | null>(null);
   auditPanelTab = $state<"findings" | "distribution">("findings");
-  sort = $state<SortState>({ key: "title", direction: "asc" });
+  sort = $state<SortState>({ ...DEFAULT_SORT_STATE });
 
   constructor(
     private readonly measure: (
       operation: PerformanceOperation,
       update: () => void,
     ) => void = (_operation, update) => update(),
-  ) {}
+    private readonly persistence: UIPersistence = new DefaultPersistence(),
+  ) {
+    this.sort = this.loadSort();
+  }
+
+  private loadSort(): SortState {
+    return this.persistence.read(UI_STORAGE_KEYS.TABLE_SORT, parseStoredSort, {
+      ...DEFAULT_SORT_STATE,
+    });
+  }
+
+  private saveSort(sort: SortState) {
+    this.persistence.write(UI_STORAGE_KEYS.TABLE_SORT, sort);
+  }
 
   syncAuditMode(mode: string | null, audit: string | null) {
     this.showAuditPanel =
@@ -48,7 +76,27 @@ export class TableFilters {
   }
   handleSort = (key: SortKey) => {
     this.measure("table_sort", () => {
-      this.sort = nextSortState(this.sort, key);
+      const next = nextSortState(this.sort, key);
+      this.sort = next;
+      this.saveSort(next);
+    });
+  };
+
+  /**
+   * Picks a sort from the phone's menu. Counts and dates start with the
+   * largest, since that is what someone choosing from a list expects; picking
+   * the current sort again reverses it.
+   */
+  chooseSort = (key: SortKey) => {
+    const largestFirst = key === "connections" || key === "modified";
+    if (this.sort.key === key || !largestFirst) {
+      this.handleSort(key);
+      return;
+    }
+    this.measure("table_sort", () => {
+      const next: SortState = { key, direction: "desc" };
+      this.sort = next;
+      this.saveSort(next);
     });
   };
 
@@ -213,13 +261,19 @@ export class TableFilters {
     this.showIncompleteOnly = s.showIncompleteOnly ?? false;
     this.columnFilters = s.columnFilters ? { ...s.columnFilters } : {};
     if (s.tableSort) {
-      this.sort = { ...s.tableSort };
+      const next: SortState = {
+        key: s.tableSort.key,
+        direction: s.tableSort.direction,
+      };
+      this.sort = next;
+      this.saveSort(next);
     }
   };
 
   handleResetFilters = () => {
     this.resetFilterValues();
-    this.sort = { key: "title", direction: "asc" };
+    this.sort = { ...DEFAULT_SORT_STATE };
+    this.persistence.remove(UI_STORAGE_KEYS.TABLE_SORT);
   };
 
   private resetFilterValues() {

@@ -7,6 +7,7 @@ import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
 import {
   abortReason,
   createAdventureVaultToolExecutor,
+  createEligibleAdventureVaultToolExecutor,
   defaultGenerationService,
   defaultSummaryService,
   clearDefaultGenerationInteraction,
@@ -789,5 +790,166 @@ describe("createAdventureVaultToolExecutor", () => {
     expect(body).not.toContain("Malgor");
     expect(body).not.toContain("Future Siege");
     expect(body).not.toContain("evt-650");
+  });
+});
+
+describe("createEligibleAdventureVaultToolExecutor", () => {
+  const visibleEntity = {
+    id: "loc-harbour",
+    title: "North Harbour",
+    type: "location",
+    content: "Granite breakwater.",
+    connections: [],
+    visibility: "visible",
+    labels: [],
+    status: "active",
+  } as any;
+
+  it("returns undefined for uninitialized, mismatched, empty, secret-only, or future-only vaults", () => {
+    expect(
+      createEligibleAdventureVaultToolExecutor("vault-a", {
+        activeVaultId: "vault-a",
+        isInitialized: false,
+        entities: { "loc-harbour": visibleEntity },
+        allEntities: [visibleEntity],
+      }),
+    ).toBeUndefined();
+
+    expect(
+      createEligibleAdventureVaultToolExecutor("vault-a", {
+        activeVaultId: "vault-b",
+        isInitialized: true,
+        entities: { "loc-harbour": visibleEntity },
+        allEntities: [visibleEntity],
+      }),
+    ).toBeUndefined();
+
+    expect(
+      createEligibleAdventureVaultToolExecutor("vault-a", {
+        activeVaultId: "vault-a",
+        isInitialized: true,
+        entities: {},
+        allEntities: [],
+      }),
+    ).toBeUndefined();
+
+    const secretOnly = {
+      "hid-1": {
+        id: "hid-1",
+        title: "Secret Vault",
+        type: "location",
+        content: "Hidden.",
+        connections: [],
+        visibility: "hidden",
+        labels: ["hidden"],
+        status: "active",
+      } as any,
+      "gm-1": {
+        id: "gm-1",
+        title: "GM Plot",
+        type: "note",
+        content: "Secret.",
+        connections: [],
+        visibility: "gm-only",
+        labels: [],
+        status: "active",
+      } as any,
+      "draft-1": {
+        id: "draft-1",
+        title: "Draft Note",
+        type: "note",
+        content: "Unfinished.",
+        connections: [],
+        visibility: "visible",
+        labels: [],
+        status: "draft",
+      } as any,
+    };
+    expect(
+      createEligibleAdventureVaultToolExecutor("vault-a", {
+        activeVaultId: "vault-a",
+        isInitialized: true,
+        entities: secretOnly,
+        allEntities: Object.values(secretOnly),
+      }),
+    ).toBeUndefined();
+
+    const futureOnly = {
+      "evt-650": {
+        id: "evt-650",
+        title: "Future Event",
+        type: "event",
+        date: { year: 650 },
+        content: "Future siege.",
+        connections: [],
+        visibility: "visible",
+        labels: [],
+        status: "active",
+      } as any,
+    };
+    expect(
+      createEligibleAdventureVaultToolExecutor(
+        "vault-a",
+        {
+          activeVaultId: "vault-a",
+          isInitialized: true,
+          entities: futureOnly,
+          allEntities: Object.values(futureOnly),
+        },
+        undefined,
+        {
+          id: "sess-1",
+          vaultId: "vault-a",
+          worldEntry: {
+            at: { year: 618 },
+            location: { kind: "provisional", name: "Port" },
+          },
+          worldTime: { elapsedMinutes: 0 },
+        } as any,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("returns an executor for populated player-safe vaults and respects authorizedEntityIds", async () => {
+    const hiddenEntity = {
+      id: "hid-1",
+      title: "Authorised Clue",
+      type: "note",
+      content: "Player discovered clue.",
+      connections: [],
+      visibility: "hidden",
+      labels: [],
+      status: "active",
+    } as any;
+
+    const populatedExecutor = createEligibleAdventureVaultToolExecutor(
+      "vault-a",
+      {
+        activeVaultId: "vault-a",
+        isInitialized: true,
+        entities: { "loc-harbour": visibleEntity },
+        allEntities: [visibleEntity],
+      },
+    );
+    expect(populatedExecutor).toBeTypeOf("function");
+
+    const authorizedExecutor = createEligibleAdventureVaultToolExecutor(
+      "vault-a",
+      {
+        activeVaultId: "vault-a",
+        isInitialized: true,
+        entities: { "hid-1": hiddenEntity },
+        allEntities: [hiddenEntity],
+        defaultVisibility: "hidden",
+      },
+      new Set(["hid-1"]),
+    );
+    expect(authorizedExecutor).toBeTypeOf("function");
+    const res = await authorizedExecutor!({
+      name: "get_entity",
+      args: { id: "hid-1" },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.response.title).toBe("Authorised Clue");
   });
 });

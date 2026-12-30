@@ -71,6 +71,20 @@
     });
   });
 
+  /** Clears the box before saving, so that it can't wipe what is typed next. */
+  const addLabel = async (label: string) => {
+    const target = entityId;
+    inputValue = "";
+    showSuggestions = false;
+    selectedIndex = -1;
+    try {
+      await vault.addLabel(target, label);
+    } catch (error) {
+      if (!inputValue && entityId === target) inputValue = label;
+      throw error;
+    }
+  };
+
   const handleKeydown = async (e: KeyboardEvent) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -79,10 +93,7 @@
           ? suggestions[selectedIndex]
           : inputValue.trim();
       if (label) {
-        await vault.addLabel(entityId, label);
-        inputValue = "";
-        showSuggestions = false;
-        selectedIndex = -1;
+        await addLabel(label);
       }
     } else if (e.key === "Tab") {
       if (showSuggestions && suggestions.length > 0) {
@@ -92,10 +103,7 @@
           selectedIndex >= 0 && selectedIndex < suggestions.length
             ? suggestions[selectedIndex]
             : suggestions[0];
-        await vault.addLabel(entityId, label);
-        inputValue = "";
-        showSuggestions = false;
-        selectedIndex = -1;
+        await addLabel(label);
       }
     } else if (e.key === "ArrowDown") {
       if (showSuggestions && suggestions.length > 0) {
@@ -114,13 +122,6 @@
       showSuggestions = false;
       selectedIndex = -1;
     }
-  };
-
-  const selectSuggestion = async (label: string) => {
-    await vault.addLabel(entityId, label);
-    inputValue = "";
-    showSuggestions = false;
-    selectedIndex = -1;
   };
 </script>
 
@@ -163,7 +164,7 @@
           id="{id}-option-{i}"
           role="option"
           aria-selected={i === selectedIndex}
-          onclick={() => selectSuggestion(_label)}
+          onclick={() => addLabel(_label)}
           class="w-full px-2 py-2 text-left text-xs font-mono transition-colors border-b border-theme-border/50 last:border-0
             {i === selectedIndex
             ? 'bg-theme-primary/20 text-theme-primary'

@@ -9,10 +9,15 @@ import { AdventureLifecycle } from "./adventure-lifecycle";
 import { AdventureActions } from "./adventure-actions";
 import { AdventureRolls } from "./adventure-rolls";
 import { AdventureEsser } from "./adventure-esser";
+import { AdventureRewind } from "./adventure-rewind.svelte";
 import { AdventureTools } from "./adventure-tools";
 import type { AdventureScenarios } from "./adventure-scenarios";
 import type { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventure-artwork-session.js";
-import type { AdventureJsonV1 } from "@codex/adventure-engine";
+import type { EsserCheckBonusPreview } from "#lib/services/adventure/adventure-esser-port.js";
+import type {
+  AdventureJsonV1,
+  EsserCheckRequest,
+} from "@codex/adventure-engine";
 export type { AdventureManagerDependencies } from "./adventure-dependencies";
 export { hasCommittedOpening } from "./adventure-session";
 
@@ -24,8 +29,10 @@ export class AdventureManager extends AdventureState {
   private readonly actions: AdventureActions;
   private readonly rolls: AdventureRolls;
   private readonly esser: AdventureEsser;
+  private readonly rewind: AdventureRewind;
   private readonly tools: AdventureTools;
   private readonly scenarios: AdventureScenarios;
+  private pinnedPackageSyncSeq = 0;
 
   constructor(dependencies: AdventureManagerDependencies = {}) {
     super();
@@ -36,6 +43,11 @@ export class AdventureManager extends AdventureState {
     this.opening = new AdventureOpening(this.runtime);
     this.rolls = new AdventureRolls(this.runtime);
     this.esser = new AdventureEsser(this.runtime, this.rolls);
+    this.rewind = new AdventureRewind(this.runtime);
+    this.runtime.onTurnSaved = (previous, saved) =>
+      this.rewind.onTurnSaved(previous, saved);
+    this.esser.onEntryApplied = (entry, appliedDelta) =>
+      this.rewind.recordEsserDelta(entry, appliedDelta);
     this.rolls.onRollResolved = () => this.esser.settlePending();
     this.lifecycle = new AdventureLifecycle(this.runtime, () =>
       this.resolveRoll(),
@@ -51,10 +63,72 @@ export class AdventureManager extends AdventureState {
     this.runtime.background.setGenerator(generator);
   }
 
-  start(
+  private clearPinnedSourcePackage(): void {
+    this.pinnedPackageSyncSeq += 1;
+    this.pinnedSourcePackageHash = null;
+    this.pinnedSourcePackage = null;
+  }
+
+  private commitPinnedPackage(
+    sessionId: string,
+    hash: string,
+    seq: number,
+    pkg: AdventureJsonV1 | null,
+  ): void {
+    if (
+      seq !== this.pinnedPackageSyncSeq ||
+      this.session?.id !== sessionId ||
+      this.session?.sourcePackage?.hash !== hash
+    ) {
+      return;
+    }
+    this.pinnedSourcePackageHash = pkg ? hash : null;
+    this.pinnedSourcePackage = pkg;
+  }
+
+  private peekPinnedPackage(
+    session: NonNullable<AdventureManager["session"]>,
+  ): AdventureJsonV1 | null {
+    const packages = this.runtime.deps.packages;
+    return typeof packages.peek === "function"
+      ? (packages.peek(session) ?? null)
+      : null;
+  }
+
+  private syncPinnedSourcePackage(): void {
+    const session = this.session;
+    const hash = session?.sourcePackage?.hash ?? null;
+    if (!session || !hash) {
+      this.clearPinnedSourcePackage();
+      return;
+    }
+    if (this.pinnedSourcePackageHash === hash && this.pinnedSourcePackage) {
+      return;
+    }
+    const peeked = this.peekPinnedPackage(session);
+    if (peeked) {
+      this.pinnedPackageSyncSeq += 1;
+      this.pinnedSourcePackageHash = hash;
+      this.pinnedSourcePackage = peeked;
+      return;
+    }
+    this.pinnedSourcePackageHash = null;
+    this.pinnedSourcePackage = null;
+    void this.loadSourcePackage();
+  }
+
+  async start(
     ...args: Parameters<AdventureOpening["start"]>
   ): ReturnType<AdventureOpening["start"]> {
-    return this.opening.start(...args);
+    try {
+      return await this.opening.start(...args);
+    } finally {
+      this.syncPinnedSourcePackage();
+    }
+  }
+
+  cancelStart(): void {
+    this.opening.cancelStart();
   }
 
   retryOpening(signal?: AbortSignal): Promise<void> {
@@ -65,14 +139,18 @@ export class AdventureManager extends AdventureState {
     ...args: Parameters<AdventureLifecycle["open"]>
   ): ReturnType<AdventureLifecycle["open"]> {
     await this.lifecycle.open(...args);
+    this.syncPinnedSourcePackage();
+    await this.rewind.refresh();
     // Finishes any Strike change a closed tab left pending; settled ones never repeat.
     await this.esser.settlePending();
   }
 
-  retryPackageCheck(
+  async retryPackageCheck(
     ...args: Parameters<AdventureLifecycle["retryPackageCheck"]>
   ): ReturnType<AdventureLifecycle["retryPackageCheck"]> {
-    return this.lifecycle.retryPackageCheck(...args);
+    const recovered = await this.lifecycle.retryPackageCheck(...args);
+    this.syncPinnedSourcePackage();
+    return recovered;
   }
 
   async tryTakeControl(
@@ -80,53 +158,117 @@ export class AdventureManager extends AdventureState {
   ): ReturnType<AdventureLifecycle["tryTakeControl"]> {
     const took = await this.lifecycle.tryTakeControl(...args);
     // Changes waiting from a read-only open can now be written.
-    if (took) await this.esser.settlePending();
+    if (took) {
+      this.syncPinnedSourcePackage();
+      await this.rewind.refresh();
+      await this.esser.settlePending();
+    }
     return took;
   }
 
-  openActive(
+  async openActive(
     ...args: Parameters<AdventureLifecycle["openActive"]>
   ): ReturnType<AdventureLifecycle["openActive"]> {
-    return this.lifecycle.openActive(...args);
+    const opened = await this.lifecycle.openActive(...args);
+    this.syncPinnedSourcePackage();
+    return opened;
   }
 
-  switchTo(
+  async switchTo(
     ...args: Parameters<AdventureLifecycle["switchTo"]>
   ): ReturnType<AdventureLifecycle["switchTo"]> {
-    return this.lifecycle.switchTo(...args);
+    const changing =
+      this.session?.vaultId !== args[0] || this.session?.id !== args[1];
+    if (changing) this.rewind.clearLocalState();
+    await this.lifecycle.switchTo(...args);
+    this.syncPinnedSourcePackage();
+    await this.rewind.refresh();
   }
 
-  end(
+  async end(
     ...args: Parameters<AdventureLifecycle["end"]>
   ): ReturnType<AdventureLifecycle["end"]> {
-    return this.lifecycle.end(...args);
+    await this.lifecycle.end(...args);
+    this.rewind.clearLocalState();
   }
 
-  close(
+  async close(
     ...args: Parameters<AdventureLifecycle["close"]>
   ): ReturnType<AdventureLifecycle["close"]> {
-    return this.lifecycle.close(...args);
+    try {
+      return await this.lifecycle.close(...args);
+    } finally {
+      this.clearPinnedSourcePackage();
+      this.rewind.clearLocalState();
+    }
   }
 
-  forceEnd(
+  async forceEnd(
     ...args: Parameters<AdventureLifecycle["forceEnd"]>
   ): ReturnType<AdventureLifecycle["forceEnd"]> {
-    return this.lifecycle.forceEnd(...args);
+    try {
+      return await this.lifecycle.forceEnd(...args);
+    } finally {
+      this.clearPinnedSourcePackage();
+      this.rewind.clearLocalState();
+    }
   }
 
-  resumeArchived(
+  async resumeArchived(
     ...args: Parameters<AdventureLifecycle["resumeArchived"]>
   ): ReturnType<AdventureLifecycle["resumeArchived"]> {
-    return this.lifecycle.resumeArchived(...args);
+    const resumed = await this.lifecycle.resumeArchived(...args);
+    this.syncPinnedSourcePackage();
+    return resumed;
   }
 
   destroy(
     ...args: Parameters<AdventureLifecycle["destroy"]>
   ): ReturnType<AdventureLifecycle["destroy"]> {
+    this.clearPinnedSourcePackage();
+    this.rewind.clearLocalState();
     if (!args[0]) {
       this.runtime.dispose();
     }
     return this.lifecycle.destroy(...args);
+  }
+
+  get canRewindLatestTurn(): boolean {
+    return this.rewind.canRewindLatestTurn;
+  }
+
+  get rewinding(): boolean {
+    return this.rewind.rewinding;
+  }
+
+  undoLatestTurn(): Promise<boolean> {
+    return this.rewind.restore(null);
+  }
+
+  async editAndRerunLatestTurn(editedAction: string): Promise<boolean> {
+    const trimmed = editedAction.trim();
+    if (!trimmed) return false;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.phase = "offline";
+      return false;
+    }
+    const restored = await this.rewind.restore(trimmed);
+    if (!restored) return false;
+    await this.submitAction(trimmed, true);
+    return true;
+  }
+
+  async regenerateLatestTurn(): Promise<boolean> {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      this.phase = "offline";
+      return false;
+    }
+    const restored = await this.rewind.restore(null);
+    if (!restored) return false;
+    const action = this.draft;
+    if (!action.trim()) return false;
+    await this.submitAction(action, true);
+    return true;
   }
 
   submitAction(
@@ -174,6 +316,10 @@ export class AdventureManager extends AdventureState {
   /** True when the vault plays ESSER, so checks and Strikes are native. */
   get esserActive(): boolean {
     return this.esser.active;
+  }
+
+  previewEsserCheck(check: EsserCheckRequest): EsserCheckBonusPreview | null {
+    return this.esser.previewCheck(check);
   }
 
   rollEsserCheck(): Promise<void> {
@@ -296,13 +442,32 @@ export class AdventureManager extends AdventureState {
     return this.scenarios.launchContinuation(...args);
   }
 
+  /**
+   * The active session's pinned package once it is loaded, or null. Reads
+   * reactive state, so a view derived from it updates after a reload.
+   */
+  peekSourcePackage(): AdventureJsonV1 | null {
+    if (!this.session) return null;
+    return (
+      this.effectivePinnedSourcePackage ?? this.peekPinnedPackage(this.session)
+    );
+  }
+
   /** The session's pinned package, or null without one or when it cannot load. Read-only. */
   async loadSourcePackage(): Promise<AdventureJsonV1 | null> {
     const session = this.session;
-    if (!session?.sourcePackage) return null;
+    const hash = session?.sourcePackage?.hash ?? null;
+    if (!session || !hash) {
+      this.clearPinnedSourcePackage();
+      return null;
+    }
+    const seq = ++this.pinnedPackageSyncSeq;
     try {
-      return await this.runtime.deps.packages.load(session);
+      const pkg = await this.runtime.deps.packages.load(session);
+      this.commitPinnedPackage(session.id, hash, seq, pkg ?? null);
+      return pkg;
     } catch {
+      this.commitPinnedPackage(session.id, hash, seq, null);
       return null;
     }
   }

@@ -3,12 +3,76 @@ import type {
   EntityDiscoveryMode,
   OracleAutomationPolicy,
 } from "@codex/oracle-engine";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_RELAY_URL,
+  CHAT_BRIDGE_SHARE_KEY,
+} from "#lib/config/chat-bridge.js";
 import type { ActivityEvent } from "#lib/types/activity.js";
 import type { UIPersistence } from "./persistence";
 import {
   UIPersistence as DefaultPersistence,
   UI_STORAGE_KEYS,
 } from "./persistence";
+
+// Uses raw IndexedDB instead of Dexie/entityDb because marketing routes import this store.
+function writeAiDisabledSetting(
+  db: IDBDatabase,
+  enabled: boolean,
+  resolve: (synced: boolean) => void,
+): void {
+  db.onversionchange = () => db.close();
+  if (!db.objectStoreNames.contains("appSettings")) {
+    db.close();
+    resolve(true);
+    return;
+  }
+  const finish = (synced: boolean) => {
+    db.close();
+    resolve(synced);
+  };
+  try {
+    const tx = db.transaction("appSettings", "readwrite");
+    const store = tx.objectStore("appSettings");
+    store.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: enabled,
+      updatedAt: Date.now(),
+    });
+    if (enabled) {
+      store.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+    }
+    tx.oncomplete = () => finish(true);
+    tx.onerror = () => finish(false);
+    tx.onabort = () => finish(false);
+  } catch {
+    finish(false);
+  }
+}
+
+export function syncAiDisabledToIndexedDb(enabled: boolean): Promise<boolean> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = indexedDB.open("CodexEntityDb");
+    } catch {
+      resolve(false);
+      return;
+    }
+    let upgradeAborted = false;
+    request.onupgradeneeded = () => {
+      upgradeAborted = true;
+      // Never create CodexEntityDb with an empty schema; wait until the app initializes it.
+      request.transaction?.abort();
+    };
+    request.onerror = () => resolve(upgradeAborted);
+    request.onblocked = () => resolve(false);
+    request.onsuccess = () =>
+      writeAiDisabledSetting(request.result, enabled, resolve);
+  });
+}
 
 function isEntityDiscoveryMode(
   value: string | null,
@@ -22,18 +86,116 @@ function isConnectionDiscoveryMode(
   return value === "off" || value === "suggest";
 }
 
+const AI_DISABLED_SYNC_FAIL_MESSAGE =
+  "Could not save AI Disabled to background storage. Background ChatGPT sharing may remain active until storage is available or disconnected.";
+const AI_ENABLED_SYNC_FAIL_MESSAGE =
+  "Could not update background storage for AI Disabled.";
+
+export interface RevokeShareFallbackDependencies {
+  storage?: Pick<Storage, "getItem"> | null;
+  fetch?: typeof fetch | null;
+}
+
+function defaultTabStorage(): Pick<Storage, "getItem"> | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort relay revocation when persisting `aiDisabled = true` to
+ * IndexedDB fails, so any active background relay session is severed.
+ */
+export async function revokeActiveChatBridgeShare(
+  deps: RevokeShareFallbackDependencies = {},
+): Promise<void> {
+  const storage =
+    deps.storage !== undefined ? deps.storage : defaultTabStorage();
+  const fetchImpl =
+    deps.fetch !== undefined
+      ? deps.fetch
+      : typeof fetch === "undefined"
+        ? null
+        : fetch;
+  if (!storage || !fetchImpl) return;
+
+  let key: string | undefined;
+  try {
+    const raw = storage.getItem(CHAT_BRIDGE_SHARE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { key?: unknown } | null;
+    if (typeof parsed?.key === "string" && parsed.key.length > 0) {
+      key = parsed.key;
+    }
+  } catch {
+    return;
+  }
+  if (!key) return;
+
+  try {
+    await fetchImpl(CHAT_BRIDGE_RELAY_URL + "/revoke", {
+      method: "POST",
+      body: new URLSearchParams({ key }),
+      credentials: "omit",
+      keepalive: true,
+    });
+  } catch {
+    // Best-effort fallback; never surface network errors.
+  }
+}
+
 export class DiscoveryPolicyStore {
   private persistence: UIPersistence;
+  private syncAiDisabled: (enabled: boolean) => Promise<boolean | void>;
+  private revokeActiveShare: () => Promise<void> | void;
+  private aiDisabledSyncSeq = 0;
 
   aiDisabled = $state(false);
+  aiDisabledSyncError = $state<string | null>(null);
   autoArchive = $state(false);
   entityDiscoveryMode = $state<EntityDiscoveryMode>("suggest");
   connectionDiscoveryMode = $state<ConnectionDiscoveryMode>("suggest");
   archiveActivityLog = $state<ActivityEvent[]>([]);
 
-  constructor(persistence: UIPersistence = new DefaultPersistence()) {
-    this.persistence = persistence;
+  constructor(
+    persistence?: UIPersistence,
+    syncAiDisabled?: (enabled: boolean) => Promise<boolean | void>,
+    revokeActiveShare?: () => Promise<void> | void,
+  ) {
+    this.persistence = persistence ?? new DefaultPersistence();
+    this.syncAiDisabled =
+      syncAiDisabled ??
+      (persistence ? async () => true : syncAiDisabledToIndexedDb);
+    this.revokeActiveShare =
+      revokeActiveShare ?? (() => revokeActiveChatBridgeShare());
     this.loadFromPersistence();
+  }
+
+  private async runAiDisabledSync(enabled: boolean): Promise<boolean> {
+    const seq = ++this.aiDisabledSyncSeq;
+    let ok: boolean;
+    try {
+      ok = (await this.syncAiDisabled(enabled)) !== false;
+    } catch {
+      ok = false;
+    }
+    if (seq === this.aiDisabledSyncSeq) {
+      this.aiDisabledSyncError = ok
+        ? null
+        : enabled
+          ? AI_DISABLED_SYNC_FAIL_MESSAGE
+          : AI_ENABLED_SYNC_FAIL_MESSAGE;
+      if (!ok && enabled) {
+        try {
+          await this.revokeActiveShare();
+        } catch {
+          // Best-effort fallback; never fail toggleAiDisabled.
+        }
+      }
+    }
+    return ok;
   }
 
   private loadFromPersistence() {
@@ -44,6 +206,7 @@ export class DiscoveryPolicyStore {
     );
     if (aiDisabled !== null) {
       this.aiDisabled = aiDisabled;
+      void this.runAiDisabledSync(aiDisabled);
     } else {
       const lite = this.persistence.read(
         UI_STORAGE_KEYS.LITE_MODE,
@@ -54,6 +217,7 @@ export class DiscoveryPolicyStore {
         this.aiDisabled = lite;
         this.persistence.write(UI_STORAGE_KEYS.AI_DISABLED, lite, String);
         this.persistence.remove(UI_STORAGE_KEYS.LITE_MODE);
+        void this.runAiDisabledSync(lite);
       }
     }
 
@@ -100,6 +264,7 @@ export class DiscoveryPolicyStore {
     }
   }
 
+  // fallow-ignore-next-line unused-class-member -- Read dynamically via oracle context-manager store reference.
   get oracleAutomationPolicy(): OracleAutomationPolicy {
     return {
       entityDiscovery: this.entityDiscoveryMode,
@@ -107,11 +272,13 @@ export class DiscoveryPolicyStore {
     };
   }
 
-  toggleAiDisabled(enabled: boolean) {
+  toggleAiDisabled(enabled: boolean): Promise<boolean> {
     this.aiDisabled = enabled;
     this.persistence.write(UI_STORAGE_KEYS.AI_DISABLED, enabled, String);
+    return this.runAiDisabledSync(enabled);
   }
 
+  // fallow-ignore-next-line unused-class-member -- Pre-existing legacy helper retained on DiscoveryPolicyStore.
   toggleAutoArchive(enabled: boolean) {
     this.setEntityDiscoveryMode(enabled ? "suggest" : "off");
   }

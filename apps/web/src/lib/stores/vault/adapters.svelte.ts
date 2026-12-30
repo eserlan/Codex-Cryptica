@@ -26,7 +26,11 @@ import { withVaultMirrorLock } from "@codex/runtime";
 import { getDB } from "../../utils/idb";
 import { readOpfsBlob, getDirHandle } from "../../utils/opfs";
 import { pickDirectory } from "../../utils/fs";
-import { convertToWebP, generateThumbnail } from "../../utils/image-processing";
+import {
+  convertToWebP,
+  generateThumbnail,
+  getImageDimensions,
+} from "../../utils/image-processing";
 import { DEFAULT_ENTITY_TYPE } from "schema";
 import type { LocalEntity } from "./types";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -47,6 +51,9 @@ export const fileIOAdapter: IFileIOAdapter = {
   getCachedEntity: async (vaultId, path) => {
     const cached = await cacheService.get(`${vaultId}:${path}`);
     return cached as any;
+  },
+  getCachedEntitiesBulk: async (vaultId) => {
+    return await cacheService.getVaultEntries(vaultId);
   },
   setCachedEntity: async (vaultId, path, lastModified, entity) => {
     await cacheService.set(`${vaultId}:${path}`, lastModified, entity);
@@ -237,6 +244,7 @@ export const assetIOAdapter: IAssetIOAdapter = {
 export const imageProcessor: IImageProcessor = {
   convertToWebP,
   generateThumbnail,
+  getImageDimensions,
 };
 
 export async function createSyncEngine(): Promise<ISyncEngine> {

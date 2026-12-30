@@ -54,10 +54,12 @@ export class CloudBackupStore {
   knownBackups = $state<KnownCloudBackup[]>([]);
   /** Media the last save could not read. Non-empty means a partial copy. */
   skippedAssets = $state<string[]>([]);
+  /** The skipped ones the backup still holds an earlier copy of. */
+  keptAssets = $state<string[]>([]);
   /** Entity ids whose markdown body could not be read for the last backup. */
   skippedEntities = $state<string[]>([]);
   /**
-   * Files sent so far in the current save, and how many there are. Media goes
+   * Files sent so far in the current save, and how many need sending. Media goes
    * up one request at a time, so a large vault takes long enough that silence
    * would read as a hang.
    */
@@ -154,6 +156,9 @@ export class CloudBackupStore {
     this.errorMessage = null;
     this.mergeNotice = null;
     this.keptLocal = false;
+    this.skippedAssets = [];
+    this.keptAssets = [];
+    this.skippedEntities = [];
     this.changes.clearTimer();
     this.pulls.stop();
     this.sync.reset();

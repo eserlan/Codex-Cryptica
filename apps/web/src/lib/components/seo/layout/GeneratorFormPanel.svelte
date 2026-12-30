@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { basePath } from "#lib/utils/base-path.js";
   import GeneratorIntroPanel from "../GeneratorIntroPanel.svelte";
   import GeneratorOfflineNotice from "./GeneratorOfflineNotice.svelte";
@@ -88,7 +88,29 @@
 
   $effect(() => {
     void canonicalPath;
-    formSurpriseButton = findFormSurpriseButton(formElement);
+    const form = formElement;
+    let active = true;
+    const syncFormSurpriseButton = () => {
+      if (!active) return;
+      const next = findFormSurpriseButton(form);
+      if (next !== untrack(() => formSurpriseButton)) {
+        formSurpriseButton = next;
+      }
+    };
+    syncFormSurpriseButton();
+    if (!form || typeof MutationObserver === "undefined") {
+      return () => {
+        active = false;
+      };
+    }
+    const observer = new MutationObserver(() => {
+      syncFormSurpriseButton();
+    });
+    observer.observe(form, { childList: true, subtree: true });
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   });
 
   const hasQuickRoll = $derived(

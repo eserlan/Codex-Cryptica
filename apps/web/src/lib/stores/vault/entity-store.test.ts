@@ -23,7 +23,10 @@ vi.mock("./entities", () => ({
   createEntity: vi.fn(),
   updateEntity: vi.fn(),
   deleteEntity: vi.fn(),
+  deleteEntityDocument: vi.fn(),
+  deleteUnreferencedEntityMedia: vi.fn(),
   deleteEntityFiles: vi.fn(),
+  collectSurvivingMediaPaths: vi.fn(() => new Set()),
   applyBatchDelete: vi.fn(),
   addConnection: vi.fn(),
   updateConnection: vi.fn(),
@@ -322,7 +325,10 @@ describe("EntityStore", () => {
   });
 
   it("uses one batch delete path and reports missing IDs", async () => {
-    vi.mocked(vaultEntities.deleteEntityFiles).mockResolvedValue(undefined);
+    vi.mocked(vaultEntities.deleteEntityDocument).mockResolvedValue(undefined);
+    vi.mocked(vaultEntities.deleteUnreferencedEntityMedia).mockResolvedValue(
+      undefined,
+    );
     vi.mocked(vaultEntities.applyBatchDelete).mockReturnValue({
       entities: { place: repository.entities.place },
       deletedIds: ["hero"],
@@ -333,7 +339,10 @@ describe("EntityStore", () => {
 
     expect(result.succeededIds).toEqual(["hero"]);
     expect(result.skippedIds).toEqual(["missing"]);
-    expect(vaultEntities.deleteEntityFiles).toHaveBeenCalledTimes(1);
+    expect(vaultEntities.deleteEntityDocument).toHaveBeenCalledTimes(1);
+    expect(vaultEntities.deleteUnreferencedEntityMedia).toHaveBeenCalledTimes(
+      1,
+    );
     expect(vaultEntities.applyBatchDelete).toHaveBeenCalledWith(
       expect.anything(),
       ["hero"],
@@ -1283,9 +1292,35 @@ describe("EntityStore", () => {
   });
 
   describe("inboundConnections", () => {
-    it("should derive inbound connections from entities", () => {
-      // vaultRelationships.rebuildInboundMap is mocked, so we just verify the derived state exists
-      expect(store.inboundConnections).toBeDefined();
+    const link = { target: "place", type: "knows", strength: 1 };
+
+    it("includes links saved together with an entry", async () => {
+      const hero = { ...repository.entities.hero, connections: [link] };
+      vi.mocked(vaultEntities.updateEntity).mockReturnValue({
+        entities: { ...repository.entities, hero },
+        updated: hero,
+      } as any);
+
+      await store.updateEntity("hero", { connections: [link] } as any);
+
+      expect(store.inboundConnections.place).toEqual([
+        { sourceId: "hero", connection: link },
+      ]);
+    });
+
+    it("is current before a slow save finishes", async () => {
+      const hero = { ...repository.entities.hero, connections: [link] };
+      vi.mocked(vaultEntities.addConnection).mockReturnValue({
+        entities: { ...repository.entities, hero },
+        updatedSource: hero,
+      } as any);
+      repository.saveQueue.enqueue.mockReturnValue(new Promise(() => {}));
+
+      void store.addConnection("hero", "place", "knows");
+
+      await vi.waitFor(() =>
+        expect(store.inboundConnections.place).toHaveLength(1),
+      );
     });
   });
 

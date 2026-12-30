@@ -48,13 +48,13 @@ describe("foundation and cast checks", () => {
     expect(
       checkFoundation(
         foundation,
-        resolveMystery({ mysteryType: "Murder", avoidNames: ["Mara Quill"] }),
+        resolveMystery({ mysteryType: "Murder", avoidNames: ["Agatha Quill"] }),
       ).hard.some((issue) => issue.includes('kind "method"')),
     ).toBe(true);
     expect(
       checkFoundation(
         foundation,
-        resolveMystery({ avoidNames: ["Mara Quill"] }),
+        resolveMystery({ avoidNames: ["Agatha Quill"] }),
       ).hard.length,
     ).toBeGreaterThan(0);
   });

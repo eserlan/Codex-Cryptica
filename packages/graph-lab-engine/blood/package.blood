@@ -1,0 +1,6 @@
+Package {
+    name: "graphlab"
+    entry: "graphlab.tick"
+    caps: []
+    ffi: Ffi { symbols: ["cc_*"] }
+}

@@ -1,0 +1,234 @@
+namespace graphlab
+
+// The same algorithm as `src/typescript-kernel.ts`. Both do their arithmetic in
+// f64 and in the same order, so they must produce identical positions.
+//
+// After a change, with Blood 0.0.25 and from this directory:
+//   blood test && blood build graphlab.tick --release \
+//     --target wasm32-unknown-unknown --emit cdylib -o ../wasm/layout.wasm
+
+const LEAF: u32 = 0x80000000u32
+const MAX_DEPTH: u32 = 24u32
+const REPULSION: f64 = 9000.0
+const SOFTENING: f64 = 400.0
+const THETA2: f64 = 0.81
+const LINK_LENGTH: f64 = 170.0
+const GRAVITY: f64 = 0.012
+const DAMPING: f64 = 0.6
+const MAX_STEP: f64 = 120.0
+
+@inline
+priv fn mass_of(deg: [f32], i: u64) -> f64 { 1.0 + deg[i].to_f64() * 0.25 }
+
+@inline
+priv fn quad(x: f64, y: f64, cx: f64, cy: f64) -> u64 {
+    let q: u64 = 0
+    if x >= cx { q += 1 }
+    if y >= cy { q += 2 }
+    q
+}
+
+@inline
+priv fn add_mass(mut cells: [f64], c: u64, m: f64, x: f64, y: f64) {
+    cells[c * 4] += m
+    cells[c * 4 + 1] += m * x
+    cells[c * 4 + 2] += m * y
+}
+
+/// Opens cell `c` with an empty body.
+@inline
+priv fn open_cell(mut kids: [u32], mut cells: [f64], c: u64, size: f64) {
+    for k in 0..4 {
+        kids[c * 4 + k] = 0u32
+        cells[c * 4 + k] = 0.0
+    }
+    cells[c * 4 + 3] = size
+}
+
+/// Builds a quadtree over the first `n` nodes and returns its cell count.
+priv fn build(xy: [f32], deg: [f32], n: u64, mut kids: [u32], mut cells: [f64]) -> u64 {
+    let x0 = xy[0].to_f64()
+    let x1 = x0
+    let y0 = xy[1].to_f64()
+    let y1 = y0
+    for i in 1..n {
+        let x = xy[i * 2].to_f64()
+        let y = xy[i * 2 + 1].to_f64()
+        if x < x0 { x0 = x }
+        if x > x1 { x1 = x }
+        if y < y0 { y0 = y }
+        if y > y1 { y1 = y }
+    }
+    let span = x1 - x0
+    if y1 - y0 > span { span = y1 - y0 }
+    let size = span + 1.0
+    let rx = (x0 + x1) / 2.0
+    let ry = (y0 + y1) / 2.0
+    let cap = kids.len() / 4
+    open_cell(mut kids, mut cells, 0, size)
+    let count: u64 = 1
+
+    for i in 0..n {
+        let x = xy[i * 2].to_f64()
+        let y = xy[i * 2 + 1].to_f64()
+        let m = mass_of(deg, i)
+        let c: u64 = 0
+        let cx = rx
+        let cy = ry
+        let half = size / 2.0
+        let depth: u32 = 0u32
+        loop {
+            add_mass(mut cells, c, m, x, y)
+            if depth == MAX_DEPTH { break }
+            let q = quad(x, y, cx, cy)
+            let slot = c * 4 + q
+            let kid = kids[slot]
+            if kid == 0u32 {
+                kids[slot] = LEAF | i.to_u32()
+                break
+            }
+            half = half / 2.0
+            if x >= cx { cx += half } else { cx -= half }
+            if y >= cy { cy += half } else { cy -= half }
+            depth += 1u32
+            if (kid & LEAF) != 0u32 {
+                // Full tree: this node still counts towards the cells above it.
+                if count == cap { break }
+                let j = (kid & 0x7FFFFFFFu32).to_u64()
+                let jx = xy[j * 2].to_f64()
+                let jy = xy[j * 2 + 1].to_f64()
+                open_cell(mut kids, mut cells, count, half * 2.0)
+                add_mass(mut cells, count, mass_of(deg, j), jx, jy)
+                if depth < MAX_DEPTH { kids[count * 4 + quad(jx, jy, cx, cy)] = kid }
+                kids[slot] = count.to_u32()
+                c = count
+                count += 1
+            } else {
+                c = kid.to_u64()
+            }
+        }
+    }
+    count
+}
+
+priv fn repel(xy: [f32], deg: [f32], n: u64, kids: [u32], cells: [f64], mut stack: [u32], mut vel: [f32], alpha: f64) {
+    for i in 0..n {
+        let x = xy[i * 2].to_f64()
+        let y = xy[i * 2 + 1].to_f64()
+        let fx: f64 = 0.0
+        let fy: f64 = 0.0
+        stack[0] = 0u32
+        let top: u64 = 1
+        while top > 0 {
+            top -= 1
+            let c = stack[top].to_u64()
+            let m = cells[c * 4]
+            let dx = x - cells[c * 4 + 1] / m
+            let dy = y - cells[c * 4 + 2] / m
+            let d2 = dx * dx + dy * dy
+            let size = cells[c * 4 + 3]
+            if size * size < THETA2 * d2 {
+                let f = m / (d2 + SOFTENING)
+                fx += dx * f
+                fy += dy * f
+            } else {
+                for k in 0..4 {
+                    let kid = kids[c * 4 + k]
+                    if kid == 0u32 { continue }
+                    if (kid & LEAF) == 0u32 {
+                        stack[top] = kid
+                        top += 1
+                    } else {
+                        let j = (kid & 0x7FFFFFFFu32).to_u64()
+                        if j != i {
+                            let ex = x - xy[j * 2].to_f64()
+                            let ey = y - xy[j * 2 + 1].to_f64()
+                            let g = mass_of(deg, j) / (ex * ex + ey * ey + SOFTENING)
+                            fx += ex * g
+                            fy += ey * g
+                        }
+                    }
+                }
+            }
+        }
+        vel[i * 2] = (vel[i * 2].to_f64() + fx * REPULSION * alpha / 100.0).to_f32()
+        vel[i * 2 + 1] = (vel[i * 2 + 1].to_f64() + fy * REPULSION * alpha / 100.0).to_f32()
+    }
+}
+
+priv fn attract(xy: [f32], deg: [f32], edges: [u32], mut vel: [f32], alpha: f64) {
+    for e in 0..edges.len() / 2 {
+        let a = edges[e * 2].to_u64()
+        let b = edges[e * 2 + 1].to_u64()
+        let dx = xy[b * 2].to_f64() - xy[a * 2].to_f64()
+        let dy = xy[b * 2 + 1].to_f64() - xy[a * 2 + 1].to_f64()
+        let da = deg[a].to_f64()
+        let db = deg[b].to_f64()
+        let low = if da < db { da } else { db }
+        let len = (dx * dx + dy * dy + 0.01).sqrt()
+        let f = (len - LINK_LENGTH) / len * alpha / low
+        let share = da / (da + db)
+        vel[b * 2] = (vel[b * 2].to_f64() - dx * f * share).to_f32()
+        vel[b * 2 + 1] = (vel[b * 2 + 1].to_f64() - dy * f * share).to_f32()
+        vel[a * 2] = (vel[a * 2].to_f64() + dx * f * (1.0 - share)).to_f32()
+        vel[a * 2 + 1] = (vel[a * 2 + 1].to_f64() + dy * f * (1.0 - share)).to_f32()
+    }
+}
+
+@inline
+priv fn limit(v: f64) -> f64 {
+    if v > MAX_STEP { return MAX_STEP }
+    if v < -MAX_STEP { return -MAX_STEP }
+    v
+}
+
+priv fn advance(mut xy: [f32], mut vel: [f32], n: u64, alpha: f64, pinned: u32) {
+    for i in 0..n {
+        if i.to_u32() == pinned {
+            vel[i * 2] = 0.0f32
+            vel[i * 2 + 1] = 0.0f32
+            continue
+        }
+        let x = xy[i * 2].to_f64()
+        let y = xy[i * 2 + 1].to_f64()
+        let vx = limit((vel[i * 2].to_f64() - x * GRAVITY * alpha) * DAMPING)
+        let vy = limit((vel[i * 2 + 1].to_f64() - y * GRAVITY * alpha) * DAMPING)
+        vel[i * 2] = vx.to_f32()
+        vel[i * 2 + 1] = vy.to_f32()
+        xy[i * 2] = (x + vx).to_f32()
+        xy[i * 2 + 1] = (y + vy).to_f32()
+    }
+}
+
+/// Moves the graph one step and returns the number of quadtree cells used.
+@export("cc_tick")
+pub fn tick(mut xy: [f32], mut vel: [f32], deg: [f32], edges: [u32], mut kids: [u32], mut cells: [f64], mut stack: [u32], alpha: f64, pinned: u32) -> u32 {
+    let n = deg.len()
+    if n == 0 { return 0u32 }
+    let count = build(xy, deg, n, mut kids, mut cells)
+    repel(xy, deg, n, kids, cells, mut stack, mut vel, alpha)
+    attract(xy, deg, edges, mut vel, alpha)
+    advance(mut xy, mut vel, n, alpha, pinned)
+    count.to_u32()
+}
+
+test "unlinked nodes move apart" {
+    let xy: Vec<f32> = [0.0f32, 0.0f32, 10.0f32, 0.0f32]
+    let vel = Vec.filled<f32>(4, 0.0f32)
+    let deg: Vec<f32> = [0.0f32, 0.0f32]
+    let kids = Vec.filled<u32>(256, 0u32)
+    let cells = Vec.filled<f64>(256, 0.0)
+    let stack = Vec.filled<u32>(128, 0u32)
+    let used = tick(mut xy, mut vel, deg, [], mut kids, mut cells, mut stack, 1.0, 0xFFFFFFFFu32)
+    assert used >= 1u32
+    assert xy[2] - xy[0] > 10.0f32
+}
+
+test "an empty graph does nothing" {
+    let none: Vec<f32> = []
+    let vel: Vec<f32> = []
+    let kids = Vec.filled<u32>(4, 0u32)
+    let cells = Vec.filled<f64>(4, 0.0)
+    let stack = Vec.filled<u32>(4, 0u32)
+    assert tick(mut none, mut vel, [], [], mut kids, mut cells, mut stack, 1.0, 0u32) == 0u32
+}

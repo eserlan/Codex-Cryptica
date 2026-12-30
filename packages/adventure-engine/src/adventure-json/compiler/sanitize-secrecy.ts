@@ -1,5 +1,6 @@
 import { REDACTABLE_FIELDS_BY_COLLECTION } from "../reference-contract";
 import type { AdventureJsonV1 } from "../schema";
+import { createBoundaryMatcher } from "../term-matcher";
 import type { CompilableAdventureScenarioDocument } from "./types";
 
 type GuardedRecord = {
@@ -119,13 +120,6 @@ function isPlainRecord(value: unknown): value is PlainRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isFieldVisible(record: GuardedRecord, field: string): boolean {
-  return (
-    record.visibility !== "gm-only" &&
-    record.fieldVisibility?.[field] !== "gm-only"
-  );
-}
-
 function addSecretPhrase(phrases: Set<string>, phrase: string): void {
   if (phrases.has(phrase)) return;
   if (phrases.size >= MAX_SECRET_MATCHERS) {
@@ -136,21 +130,54 @@ function addSecretPhrase(phrases: Set<string>, phrase: string): void {
   phrases.add(phrase);
 }
 
+function collectObjectLeaves(
+  record: PlainRecord,
+  out: Array<string | undefined>,
+  shouldSkipTopKey?: (key: string) => boolean,
+): void {
+  for (const [key, child] of Object.entries(record)) {
+    if (!isTextKey(key) || NON_SECRET_LABEL_KEYS.has(key)) continue;
+    if (shouldSkipTopKey?.(key)) continue;
+    collectTextLeaves(child, out);
+  }
+}
+
 /** Every prose string under `value`, skipping identifier and enum keys at any depth. */
 function collectTextLeaves(
   value: unknown,
   out: Array<string | undefined>,
+  shouldSkipTopKey?: (key: string) => boolean,
 ): void {
   if (typeof value === "string") {
     out.push(value);
-  } else if (Array.isArray(value)) {
+    return;
+  }
+  if (Array.isArray(value)) {
     for (const item of value) collectTextLeaves(item, out);
-  } else if (isPlainRecord(value)) {
-    for (const [key, child] of Object.entries(value)) {
-      if (isTextKey(key) && !NON_SECRET_LABEL_KEYS.has(key)) {
-        collectTextLeaves(child, out);
-      }
-    }
+    return;
+  }
+  if (isPlainRecord(value)) {
+    collectObjectLeaves(value, out, shouldSkipTopKey);
+  }
+}
+
+function collectRecordGmOnlyValues(
+  record: GuardedRecord & PlainRecord,
+  out: Array<string | undefined>,
+  skipLabels: boolean,
+): void {
+  if (record.visibility === "gm-only") {
+    collectTextLeaves(
+      record,
+      out,
+      skipLabels ? (key) => LABEL_KEYS.has(key) : undefined,
+    );
+    return;
+  }
+  for (const [field, visibility] of Object.entries(
+    record.fieldVisibility ?? {},
+  )) {
+    if (visibility === "gm-only") collectTextLeaves(record[field], out);
   }
 }
 
@@ -172,17 +199,12 @@ function collectGmOnlyPackageValues(
   pkg: AdventureJsonV1,
 ): Array<string | undefined> {
   const out: Array<string | undefined> = [];
-  for (const [, records] of visibleCollections(pkg)) {
+  for (const [collection, records] of visibleCollections(pkg)) {
+    // Whole-record gm-only actor/encounter labels are guarded by word-boundary
+    // collision handling in `protectCollidingGmRecords` instead of substring scrubbing.
+    const skipLabels = collection === "encounters" || collection === "actors";
     for (const record of records) {
-      if (record.visibility === "gm-only") {
-        collectTextLeaves(record, out);
-        continue;
-      }
-      for (const [field, visibility] of Object.entries(
-        record.fieldVisibility ?? {},
-      )) {
-        if (visibility === "gm-only") collectTextLeaves(record[field], out);
-      }
+      collectRecordGmOnlyValues(record, out, skipLabels);
     }
   }
   collectTextLeaves(pkg.secrets, out);
@@ -501,7 +523,8 @@ function protectCollidingGmRecords<T extends GuardedRecord>(
     if (
       record.visibility === "gm-only" &&
       label &&
-      playerVisibleBlob.includes(label.toLowerCase())
+      playerVisibleBlob.includes(label.toLowerCase()) &&
+      createBoundaryMatcher([label])(playerVisibleBlob)
     ) {
       record.visibility = "player-visible";
       record.fieldVisibility = { ...record.fieldVisibility, ...gmFields };
@@ -509,50 +532,33 @@ function protectCollidingGmRecords<T extends GuardedRecord>(
   }
 }
 
-function pushVisibleFields(
-  parts: string[],
-  records: ReadonlyArray<GuardedRecord & Record<string, unknown>>,
-  fields: readonly string[],
-): void {
-  for (const rec of records) {
-    if (rec.visibility === "gm-only") continue;
-    for (const field of fields) {
-      const value = rec[field];
-      if (typeof value === "string" && isFieldVisible(rec, field)) {
-        parts.push(value);
-      }
-    }
-  }
-}
-
 function buildPlayerVisibleBlob(pkg: AdventureJsonV1): string {
-  const parts: string[] = [
-    pkg.title,
-    pkg.description ?? "",
-    pkg.premise.background,
-    pkg.premise.hook,
-    ...(pkg.premise.theme ?? []),
-    pkg.premise.tone ?? "",
-  ];
-  pushVisibleFields(parts, pkg.locations, ["name", "summary", "description"]);
-  pushVisibleFields(parts, pkg.factions, ["name", "summary", "description"]);
-  pushVisibleFields(parts, pkg.scenes, ["title", "summary", "body"]);
-  for (const scene of pkg.scenes) {
-    if (scene.readAloud && isFieldVisible(scene, "readAloud")) {
-      parts.push(
-        typeof scene.readAloud === "string"
-          ? scene.readAloud
-          : scene.readAloud.join(" "),
+  const parts: Array<string | undefined> = [];
+  collectTextLeaves(
+    {
+      title: pkg.title,
+      description: pkg.description,
+      premise: pkg.premise,
+      source: pkg.source,
+      system: pkg.system,
+    },
+    parts,
+  );
+  for (const [collection, records] of visibleCollections(pkg)) {
+    if (collection === "unresolved") continue;
+    for (const rec of records) {
+      if (rec.visibility === "gm-only") continue;
+      collectTextLeaves(
+        rec,
+        parts,
+        (key) => rec.fieldVisibility?.[key] === "gm-only",
       );
     }
   }
-  pushVisibleFields(parts, pkg.encounters, ["title", "description"]);
-  pushVisibleFields(parts, pkg.actors, ["name", "summary"]);
-  pushVisibleFields(parts, pkg.clues, ["text"]);
-  pushVisibleFields(parts, pkg.rumours, ["text"]);
-  pushVisibleFields(parts, pkg.items, ["name", "summary"]);
-  pushVisibleFields(parts, pkg.endings, ["title"]);
-  return parts.join(" ").toLowerCase();
+  return parts
+    .filter((p): p is string => Boolean(p))
+    .join(" ")
+    .toLowerCase();
 }
 
 /**

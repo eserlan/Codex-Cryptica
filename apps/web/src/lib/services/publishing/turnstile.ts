@@ -117,6 +117,8 @@ async function solveInvisibleChallenge(
   action: string,
   retryPhrase: string,
   notConfiguredMessage: string,
+  /** Where a check that needs a click appears. Must be reachable from a dialog. */
+  host?: () => HTMLElement | null,
 ): Promise<string> {
   // Production site keys are bound to their allowed hostnames. Running that
   // challenge on localhost produces an error callback and then Turnstile's
@@ -133,7 +135,7 @@ async function solveInvisibleChallenge(
   const turnstile = await loadTurnstile();
   const container = document.createElement("div");
   // Managed widgets must remain accessible if verification needs interaction.
-  document.body.appendChild(container);
+  (host?.() ?? document.body).appendChild(container);
 
   return new Promise((resolve, reject) => {
     let widgetId = "";
@@ -216,5 +218,18 @@ export async function getSessionTurnstileToken(): Promise<string> {
     "llm_session",
     "generating",
     "Session verification is not configured.",
+  );
+}
+
+/** The element in the connect dialog that shows a check that needs a click. */
+export const CONNECT_CHALLENGE_ID = "chat-connect-challenge";
+
+/** Proves to the ChatGPT relay that a browser on this site wants to connect. */
+export async function getConnectTurnstileToken(): Promise<string> {
+  return solveInvisibleChallenge(
+    "connect_client",
+    "connecting",
+    "Connection verification is not configured.",
+    () => document.getElementById(CONNECT_CHALLENGE_ID),
   );
 }

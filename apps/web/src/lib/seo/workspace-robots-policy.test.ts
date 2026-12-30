@@ -45,6 +45,7 @@ describe("workspace robots policy", () => {
       "/canvas*",
       "/decks*",
       "/dice*",
+      "/graph-lab*",
       "/guest*",
       "/help*",
       "/import",

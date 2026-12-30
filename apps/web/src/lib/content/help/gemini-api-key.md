@@ -11,7 +11,7 @@ rank: 6
 Open **Settings → Intelligence**. **Connection Mode** shows whether you are using **Free shared AI** or **Direct Connection: Custom Key**.
 
 - **Free shared AI** uses the shared service (system proxy), subject to its usage limits. You do not need a personal key for this mode.
-- **Personal key** connects directly to the provider. The current personal-key text connection uses Google Gemini, even where the key field is labelled “OpenAI/Luna”. Keys from different providers are not interchangeable.
+- **Personal key** connects directly to the provider. It must be a Google Gemini key. Keys from other providers do not work here.
 
 ### What Free shared AI remembers
 

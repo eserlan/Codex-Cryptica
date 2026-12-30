@@ -74,7 +74,7 @@
     use:focusTrap
   >
     <h2 id="solo-setup-title" class="font-header text-lg text-theme-text">
-      Start Solo Session
+      Start Solo Tabletop Companion
     </h2>
 
     <!-- A big campaign means a long party list. The body scrolls so the title

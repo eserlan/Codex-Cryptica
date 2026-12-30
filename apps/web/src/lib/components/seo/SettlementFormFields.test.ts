@@ -4,7 +4,7 @@ import { render, screen, fireEvent } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import SettlementFormFields from "./SettlementFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-settlement-constants", () => ({
   settlementConfig: {
     sizesByGenre: {
       Fantasy: [
@@ -25,21 +25,9 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
       Fantasy: ["Succession crisis", "Trade route cut off"],
     },
   },
-  pickFrom: <T>(arr: readonly T[]) => arr[0],
-  // Distinguishable from every prop fixture in this file, so a test can tell
-  // whether Surprise Me actually ran resolveSmart rather than the old flat
-  // pickFrom draws.
-  resolveSmart: () => ({
-    values: {
-      size: "Hamlet",
-      environment: "River crossing",
-      primaryFunction: "Border checkpoint",
-      tone: "Mysterious and secretive",
-      mainTension: "Trade route cut off",
-    },
-    axes: [],
-    relaxations: [],
-  }),
+}));
+
+vi.mock("generator-engine/public-settlement-presets", () => ({
   SETTLEMENT_PRESETS: [
     {
       id: "merchant-port",
@@ -56,10 +44,33 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
       set: { tone: "Neon-soaked and decadent" },
     },
   ],
+}));
+
+vi.mock("generator-engine/public-settlement-lexicon", () => ({
+  SETTLEMENT_LEXICON: [],
+}));
+
+vi.mock("generator-engine/public-settlement-schema", () => ({
+  settlementSchema: { id: "settlement", axes: [] },
+}));
+
+vi.mock("generator-engine/smart", () => ({
+  // Distinguishable from every prop fixture in this file, so a test can tell
+  // whether Surprise Me actually ran resolveSmart rather than the old flat
+  // pickFrom draws.
+  resolveSmart: () => ({
+    values: {
+      size: "Hamlet",
+      environment: "River crossing",
+      primaryFunction: "Border checkpoint",
+      tone: "Mysterious and secretive",
+      mainTension: "Trade route cut off",
+    },
+    axes: [],
+    relaxations: [],
+  }),
   presetsFor: (presets: { genres?: string[] }[], genre: string): unknown[] =>
     presets.filter((p) => p.genres === undefined || p.genres.includes(genre)),
-  SETTLEMENT_LEXICON: [],
-  settlementSchema: { id: "settlement", axes: [] },
   // Stand-ins for the engine's matcher, which has its own tests. What matters
   // here is what the form does with an inference, not how one is reached.
   analyseIntent: (text: string) => (text.trim() ? [{ trait: "coastal" }] : []),

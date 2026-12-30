@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import cytoscape from "cytoscape";
+import { imageFocusBackgroundPosition } from "schema";
 import { GraphContextMenuController } from "./graph-context-menu-controller.svelte";
 
 describe("GraphContextMenuController", () => {
@@ -118,7 +120,7 @@ describe("GraphContextMenuController", () => {
     );
   });
 
-  it("should update entity image focus, patch the live node and force a redraw, then close the menu", async () => {
+  it("should update entity image focus, patch only the live node data without full graph restyle, then close the menu", async () => {
     const nodeData = vi.fn();
     cy.getElementById.mockReturnValue({ length: 1, data: nodeData });
     const styleUpdate = vi.fn();
@@ -134,9 +136,124 @@ describe("GraphContextMenuController", () => {
     });
     expect(cy.getElementById).toHaveBeenCalledWith("node-1");
     expect(nodeData).toHaveBeenCalledWith("imageFocus", "bottom");
-    expect(styleUpdate).toHaveBeenCalled();
+    expect(cy.style).not.toHaveBeenCalled();
+    expect(styleUpdate).not.toHaveBeenCalled();
     expect(controller.imagePickerOpen).toBe(false);
     expect(controller.contextMenuOpen).toBe(false);
+  });
+
+  it("updates real Cytoscape crop position on the target node without dirtying untouched nodes or writing inline styles", async () => {
+    const realCy = cytoscape({
+      headless: true,
+      styleEnabled: true,
+      elements: [
+        { data: { id: "target", imageFocus: "top" } },
+        { data: { id: "untouched", imageFocus: "top" } },
+      ],
+      style: [
+        {
+          selector: "node",
+          style: {
+            "background-position-x": (ele: any) =>
+              imageFocusBackgroundPosition(ele.data("imageFocus")).x,
+            "background-position-y": (ele: any) =>
+              imageFocusBackgroundPosition(ele.data("imageFocus")).y,
+          },
+        },
+      ],
+    });
+    const target = realCy.$id("target");
+    const untouched = realCy.$id("untouched");
+    expect(target.style("background-position-y")).toBe("0%");
+    expect(untouched.style("background-position-y")).toBe("0%");
+    expect((target as any)._private.styleDirty).toBe(false);
+    expect((untouched as any)._private.styleDirty).toBe(false);
+
+    const styleUpdate = vi.spyOn(realCy.style(), "update");
+    const styleEvents: string[] = [];
+    realCy.on("style", "node", (evt) => styleEvents.push(evt.target.id()));
+
+    const realController = new GraphContextMenuController(() => realCy, deps);
+    realController.selectedNodes = ["target"];
+    realController.imagePickerOpen = true;
+    realController.contextMenuOpen = true;
+
+    await realController.handleSetImageFocus("bottom");
+
+    expect(deps.vault.updateEntity).toHaveBeenCalledWith("target", {
+      imageFocus: "bottom",
+    });
+    expect(styleUpdate).not.toHaveBeenCalled();
+    expect(styleEvents).toEqual(["target"]);
+    expect((untouched as any)._private.styleDirty).toBe(false);
+    expect(target.style("background-position-x")).toBe("50%");
+    expect(target.style("background-position-y")).toBe("100%");
+
+    // Must survive NodeHighlight.pulse()/clear() calling node.removeStyle().
+    target.removeStyle();
+    expect(target.style("background-position-y")).toBe("100%");
+    expect(realController.imagePickerOpen).toBe(false);
+    expect(realController.contextMenuOpen).toBe(false);
+    realCy.destroy();
+  });
+
+  it("completes cleanly without writing node data or restyling when the node is missing from the graph (negative)", async () => {
+    const nodeData = vi.fn();
+    cy.getElementById.mockReturnValue({ length: 0, data: nodeData });
+    controller.selectedNodes = ["missing-node"];
+    controller.imagePickerOpen = true;
+    controller.contextMenuOpen = true;
+
+    await controller.handleSetImageFocus("bottom");
+
+    expect(deps.vault.updateEntity).toHaveBeenCalledWith("missing-node", {
+      imageFocus: "bottom",
+    });
+    expect(cy.getElementById).toHaveBeenCalledWith("missing-node");
+    expect(nodeData).not.toHaveBeenCalled();
+    expect(cy.style).not.toHaveBeenCalled();
+    expect(controller.imagePickerOpen).toBe(false);
+    expect(controller.contextMenuOpen).toBe(false);
+  });
+
+  it("returns without querying or restyling when the graph instance is destroyed or absent (negative)", async () => {
+    cy.destroyed = vi.fn().mockReturnValue(true);
+    controller.selectedNodes = ["node-1"];
+
+    await controller.handleSetImageFocus("bottom");
+
+    expect(deps.vault.updateEntity).toHaveBeenCalledWith("node-1", {
+      imageFocus: "bottom",
+    });
+    expect(cy.getElementById).not.toHaveBeenCalled();
+    expect(cy.style).not.toHaveBeenCalled();
+
+    const nullCyController = new GraphContextMenuController(
+      () => null as any,
+      deps,
+    );
+    nullCyController.selectedNodes = ["node-1"];
+    await nullCyController.handleSetImageFocus("top");
+    expect(deps.notificationStore.notify).not.toHaveBeenCalled();
+  });
+
+  it("notifies and does not mutate the live node when vault.updateEntity rejects (negative)", async () => {
+    const nodeData = vi.fn();
+    cy.getElementById.mockReturnValue({ length: 1, data: nodeData });
+    deps.vault.updateEntity.mockRejectedValue(new Error("save failed"));
+    controller.selectedNodes = ["node-1"];
+    controller.imagePickerOpen = true;
+    controller.contextMenuOpen = true;
+
+    await controller.handleSetImageFocus("bottom");
+
+    expect(deps.notificationStore.notify).toHaveBeenCalledWith(
+      "Failed to update image focus: save failed",
+      "error",
+    );
+    expect(cy.getElementById).not.toHaveBeenCalled();
+    expect(nodeData).not.toHaveBeenCalled();
+    expect(cy.style).not.toHaveBeenCalled();
   });
 
   it("should not update image focus for a multi-node selection", async () => {

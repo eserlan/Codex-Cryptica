@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    villainSchemeConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { villainSchemeConfig } from "generator-engine/public-villain-scheme";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

@@ -243,19 +243,28 @@ describe("EntityIndexMaintainer rebuild threshold for large batches", () => {
     expect(index.graphStructureVersion).toBe(before + 1);
   });
 
-  it("keeps a small batch incremental (negative: the list is not rebuilt)", () => {
+  it("keeps a small batch incremental: replaces array reference while preserving order, untouched identities, and delta", () => {
     const { entities, index } = build(40);
+    const baseline = index.getMutationDeltaSince();
     const listBefore = index.allEntities;
+    const activeBefore = index.allActiveEntities;
+    const untouchedBefore = listBefore.find((e) => e.id === "e30");
     const next = edit(entities, ["e1", "e2"], (e) => ({
       title: `Renamed ${e.id}`,
     }));
 
     index.handleEntitiesUpdate(entities, next);
 
-    expect(index.allEntities).toBe(listBefore);
+    expect(index.allEntities).not.toBe(listBefore);
+    expect(index.allActiveEntities).not.toBe(activeBefore);
+    expect(index.allEntities.map((e) => e.id)).toEqual(Object.keys(entities));
+    expect(index.allEntities.find((e) => e.id === "e30")).toBe(untouchedBefore);
     expect(index.allEntities.find((e) => e.id === "e1")?.title).toBe(
       "Renamed e1",
     );
+    const delta = index.getMutationDeltaSince(baseline.revision);
+    expect(delta.reset).toBeUndefined();
+    expect(delta.dirtyIds).toEqual(new Set(["e1", "e2"]));
   });
 
   it("does not rebuild for many edits that leave the indexes alone (negative)", () => {
@@ -322,5 +331,161 @@ describe("EntityIndexMaintainer rebuild threshold for large batches", () => {
     index.handleEntitiesUpdate(edited, remaining);
     const afterDelete = index.getMutationDeltaSince(afterLazyLoad.revision);
     expect(afterDelete.reset).toBe(true);
+  });
+});
+
+describe("EntityIndexMaintainer immutable reference semantics & edge cases", () => {
+  it("keeps allEntities and graphEntities as independent array instances after rebuild and add", () => {
+    const { entities, index } = build(5);
+    expect(index.allEntities).not.toBe(index.graphEntities);
+
+    const next = {
+      ...entities,
+      e5: entity("e5", { title: "Fifth" }),
+    };
+    index.handleEntitiesUpdate(entities, next);
+
+    expect(index.allEntities).not.toBe(index.graphEntities);
+    expect(index.allEntities).toHaveLength(6);
+    expect(index.graphEntities).toHaveLength(6);
+  });
+
+  it("preserves allActiveEntities reference on draft-only prose edits", () => {
+    const { entities, index } = build(6, (i) =>
+      i === 2 ? { status: "draft" } : {},
+    );
+    const allBefore = index.allEntities;
+    const activeBefore = index.allActiveEntities;
+    const graphBefore = index.graphEntities;
+
+    index.handleEntitiesUpdate(
+      entities,
+      edit(entities, ["e2"], () => ({ content: "draft prose edit" })),
+    );
+
+    expect(index.allEntities).not.toBe(allBefore);
+    expect(index.allActiveEntities).toBe(activeBefore);
+    expect(index.graphEntities).toBe(graphBefore);
+  });
+
+  it("preserves allActiveEntities reference on draft-to-draft title edits", () => {
+    const { entities, index } = build(6, (i) =>
+      i === 2 ? { status: "draft" } : {},
+    );
+    const allBefore = index.allEntities;
+    const activeBefore = index.allActiveEntities;
+    const titlesBefore = index.titleAndAliasIndex;
+
+    index.handleEntitiesUpdate(
+      entities,
+      edit(entities, ["e2"], () => ({ title: "Renamed Draft" })),
+    );
+
+    expect(index.allEntities).not.toBe(allBefore);
+    expect(index.allActiveEntities).toBe(activeBefore);
+    expect(index.titleAndAliasIndex).not.toBe(titlesBefore);
+    expect(
+      index.titleAndAliasIndex.find((t) => t.entityId === "e2")?.actualTitle,
+    ).toBe("Renamed Draft");
+  });
+
+  it("replaces titleAndAliasIndex once per add/update and keeps descending length sort", () => {
+    const { entities, index } = build(4);
+    const titlesAfterRebuild = index.titleAndAliasIndex;
+
+    const withAdded = {
+      ...entities,
+      e4: entity("e4", {
+        title: "Very Long Character Title",
+        aliases: ["X"],
+      }),
+    };
+    index.handleEntitiesUpdate(entities, withAdded);
+
+    const titlesAfterAdd = index.titleAndAliasIndex;
+    expect(titlesAfterAdd).not.toBe(titlesAfterRebuild);
+    for (let i = 1; i < titlesAfterAdd.length; i++) {
+      expect(titlesAfterAdd[i - 1].lowercaseText.length).toBeGreaterThanOrEqual(
+        titlesAfterAdd[i].lowercaseText.length,
+      );
+    }
+
+    const withCleared = edit(withAdded, ["e4"], () => ({
+      title: "",
+      aliases: [],
+    }));
+    index.handleEntitiesUpdate(withAdded, withCleared);
+
+    expect(index.titleAndAliasIndex).not.toBe(titlesAfterAdd);
+    expect(index.titleAndAliasIndex.some((t) => t.entityId === "e4")).toBe(
+      false,
+    );
+  });
+
+  it("appends cleanly via replaceOrAppendById when an updated entity ID is absent from index lists", () => {
+    const { entities, index } = build(4);
+    const filteredAll = index.allEntities.filter((e) => e.id !== "e1");
+    const filteredActive = index.allActiveEntities.filter((e) => e.id !== "e1");
+    index.allEntities = filteredAll;
+    index.allActiveEntities = filteredActive;
+
+    index.handleEntitiesUpdate(
+      entities,
+      edit(entities, ["e1"], () => ({ title: "Recovered Title" })),
+    );
+
+    expect(index.allEntities).not.toBe(filteredAll);
+    expect(index.allActiveEntities).not.toBe(filteredActive);
+    expect(index.allEntities.find((e) => e.id === "e1")?.title).toBe(
+      "Recovered Title",
+    );
+    expect(index.allActiveEntities.find((e) => e.id === "e1")?.title).toBe(
+      "Recovered Title",
+    );
+  });
+
+  it("does not leak pending replacements or graph patches after a mid-batch failure", () => {
+    const { entities, index } = build(8);
+
+    const badTarget: Record<string, LocalEntity> = {
+      ...entities,
+      e0: { ...entities.e0, content: "leaked prose" },
+      e1: {
+        ...entities.e1,
+        connections: [{ target: "e7", type: "related", strength: 1 }],
+      } as unknown as LocalEntity,
+    };
+
+    let aliasReads = 0;
+    const poison = { ...entities.e2, title: "Trigger" } as LocalEntity;
+    Object.defineProperty(poison, "aliases", {
+      enumerable: true,
+      get() {
+        aliasReads += 1;
+        // Throws inside incrementalUpdate after exceedsRebuildThreshold and indexFieldsChanged
+        if (aliasReads >= 3) {
+          throw new Error("mid-batch boom");
+        }
+        return [];
+      },
+    });
+    badTarget.e2 = poison;
+
+    expect(() => index.handleEntitiesUpdate(entities, badTarget)).toThrow(
+      "mid-batch boom",
+    );
+
+    // Next valid batch must not apply leaked e0 replacement or e1 graph patch
+    const cleanNext = edit(entities, ["e3"], () => ({ content: "clean" }));
+    index.handleEntitiesUpdate(entities, cleanNext);
+
+    expect(index.allEntities.find((e) => e.id === "e0")?.content).toBe("");
+    expect(index.allActiveEntities.find((e) => e.id === "e0")?.content).toBe(
+      "",
+    );
+    expect(index.graphEntities.find((e) => e.id === "e1")?.connections).toEqual(
+      [],
+    );
+    expect(index.allEntities.find((e) => e.id === "e3")?.content).toBe("clean");
   });
 });

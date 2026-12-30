@@ -11,7 +11,7 @@ type DebugLogger = {
   error: (...args: any[]) => void;
 };
 import type { SearchProgressCoordinator } from "./search-progress-coordinator";
-import { systemClock } from "./runtime";
+import { systemClock, type Clock } from "./runtime";
 import {
   performanceRecorder,
   type PerformanceRecorder,
@@ -86,6 +86,7 @@ export interface SearchIndexPersistenceDeps {
   coordinator: SearchProgressCoordinator;
   getApi: () => Promise<Comlink.Remote<PersistenceApi> | PersistenceApi>;
   performanceRecorder?: PerformanceRecorder;
+  measureClock?: Clock;
 }
 
 export class SearchIndexPersistence {
@@ -96,6 +97,7 @@ export class SearchIndexPersistence {
     Comlink.Remote<PersistenceApi> | PersistenceApi
   >;
   private performanceRecorder: PerformanceRecorder;
+  private measureClock: Clock;
   private saveGenerations = new Map<string, number>();
   private idleCallbacks = new Map<
     string,
@@ -109,6 +111,7 @@ export class SearchIndexPersistence {
     this.coordinator = deps.coordinator;
     this.getApi = deps.getApi;
     this.performanceRecorder = deps.performanceRecorder ?? performanceRecorder;
+    this.measureClock = deps.measureClock ?? { now: () => performance.now() };
   }
 
   setPerformanceRecorder(performance: PerformanceRecorder): void {
@@ -340,7 +343,7 @@ export class SearchIndexPersistence {
       this.debug.log(
         `[SearchIndexPersistence] Save started: Exporting index for ${vaultId}...`,
       );
-      const start = performance.now();
+      const start = this.measureClock.now();
 
       const compressedApi = api as PersistenceApi;
       if (typeof compressedApi.exportIndexCompressed === "function") {
@@ -369,7 +372,7 @@ export class SearchIndexPersistence {
           }
           saveSpan.complete(() => ({ indexedInputCount: payload.keyCount }));
           this.debug.log(
-            `[SearchIndexPersistence] Save finished: Persisted worker-compressed index for ${vaultId} (${payload.keyCount} keys) in ${(performance.now() - start).toFixed(2)}ms`,
+            `[SearchIndexPersistence] Save finished: Persisted worker-compressed index for ${vaultId} (${payload.keyCount} keys) in ${(this.measureClock.now() - start).toFixed(2)}ms`,
           );
           return;
         } catch (compressionError) {
@@ -497,7 +500,7 @@ export class SearchIndexPersistence {
           indexedInputCount: keyCount,
         }));
         this.debug.log(
-          `[SearchIndexPersistence] Save finished: Persisted index for ${vaultId} (${keyCount} keys) in ${(performance.now() - start).toFixed(2)}ms`,
+          `[SearchIndexPersistence] Save finished: Persisted index for ${vaultId} (${keyCount} keys) in ${(this.measureClock.now() - start).toFixed(2)}ms`,
         );
       }
     } catch (err: any) {

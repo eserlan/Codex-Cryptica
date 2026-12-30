@@ -221,6 +221,7 @@ describe("/explore route", () => {
       "/blog",
       "/responsible-ai-worldbuilding",
       "/migrations",
+      "/cif-import",
     ]);
     expect(learnSection?.querySelector('a[href="/my-stuff"]')).toBeNull();
     expect(learnSection?.querySelectorAll('a[href^="/topics/"]')).toHaveLength(

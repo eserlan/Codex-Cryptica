@@ -23,7 +23,7 @@ import {
   esserCheckRequestSchema,
   esserStrikeDeclarationSchema,
 } from "./esser-adjudication";
-import { timeAdvanceSchema } from "./world-time-schemas";
+import { clockAdvanceSchema, timeAdvanceSchema } from "./world-time-schemas";
 import { placeMoveSchema, placeCuesSchema } from "./place-schemas";
 import {
   packageEventProposalSchema,
@@ -51,12 +51,22 @@ const threadOutcomeProposalSchema = z
   })
   .strict();
 
+const custodyUpdateProposalSchema = z
+  .object({
+    item: z.string().trim().min(1).max(120),
+    action: z.enum(["set", "clear"]),
+    custodian: z.string().trim().min(1).max(120).optional(),
+    visibility: z.enum(["player-visible", "gm-only"]),
+  })
+  .strict();
+
 // Package-authored secret IDs are opaque keys, including leading/trailing spaces.
 const secretIdSchema = z.string().min(1);
 const completeProposalSchema = z.object({
   kind: z.literal("complete"),
   narration,
   timeAdvance: timeAdvanceSchema.optional(),
+  clockAdvance: clockAdvanceSchema.optional(),
   moveTo: placeMoveSchema.optional(),
   placeCues: placeCuesSchema,
   personRefs: z.array(id).max(8).optional(),
@@ -75,6 +85,7 @@ const completeProposalSchema = z.object({
     .max(8)
     .optional(),
   provisionalFacts: z.array(newProvisionalFactSchema),
+  custodyUpdates: z.array(custodyUpdateProposalSchema).max(8).optional(),
   causalCommitments: z.array(newCausalCommitmentSchema).max(4).optional(),
   sourceRecordIds: z.array(id),
   suggestedActions: z.array(text).length(3).optional(),
@@ -82,6 +93,7 @@ const completeProposalSchema = z.object({
   actorEvents: z.array(actorEventProposalSchema).max(8).optional(),
   threadOutcomes: z.array(threadOutcomeProposalSchema).max(4).optional(),
   esserStrikes: z.array(esserStrikeDeclarationSchema).max(4).optional(),
+  reachedEndingId: z.string().min(1).optional(),
 });
 
 const rollProposalSchema = z.object({
@@ -267,6 +279,11 @@ export const persistedTurnSchema = z.object({
   timeAdvance: timeAdvanceSchema
     .pick({ minutes: true, cause: true })
     .optional(),
+  clockAdvance: z
+    .object({ steps: z.number().int().min(1).max(4) })
+    .strict()
+    .optional(),
+  reachedEndingId: z.string().min(1).optional(),
   suggestedActions: z.array(text).length(3).optional(),
   dropped: z.array(z.string().max(240)).max(24).optional(),
 });

@@ -9,7 +9,13 @@ import {
 } from "generator-engine";
 import { buildReadyAdventureScenario } from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
 
-export type SoloThemeId = "fantasy" | "modern" | "scifi" | "horror";
+export type SoloThemeId =
+  | "fantasy"
+  | "modern"
+  | "scifi"
+  | "horror"
+  | "cyberpunk"
+  | "western";
 export type SoloRulesId = "story-first" | "classic-d20" | "powered-2d6";
 
 export interface SoloReadyCharacterPreset {
@@ -18,6 +24,8 @@ export interface SoloReadyCharacterPreset {
   tagline: string;
   description: string;
   defaultThemeId: SoloThemeId;
+  matchKeywords?: readonly string[];
+  isNeutralFallback?: boolean;
 }
 
 export interface SoloThemeOption {
@@ -92,6 +100,39 @@ export const SOLO_READY_CHARACTERS: readonly SoloReadyCharacterPreset[] = [
       "Quiet tracker who keeps watch on fog-bound roads and listens before drawing steel.",
     defaultThemeId: "horror",
   },
+  {
+    id: "rin-sato",
+    name: "Rin Sato",
+    tagline: "Grid Courier",
+    description:
+      "Agile street courier who slips past corporate ICE, reads dead-drops, and keeps a backup deck in her coat.",
+    defaultThemeId: "cyberpunk",
+  },
+  {
+    id: "caleb-rye",
+    name: "Caleb Rye",
+    tagline: "Dustland Outrider",
+    description:
+      "Weathered trail rider who reads tracks in alkali dust, keeps cool in standoffs, and knows every dry waterhole.",
+    defaultThemeId: "western",
+  },
+  {
+    id: "lyra-thorn",
+    name: "Lyra Thorn",
+    tagline: "Arcane Wayfarer",
+    description:
+      "Quick-witted spell-scholar who carries chalk, ward charms, and field notes on forgotten sigils.",
+    defaultThemeId: "fantasy",
+  },
+  {
+    id: "rowan-hale",
+    name: "Rowan Hale",
+    tagline: "Adaptable Wayfarer",
+    description:
+      "Observant wanderer who reads a room quickly, packs light, and adapts when plans unravel.",
+    defaultThemeId: "modern",
+    isNeutralFallback: true,
+  },
 ];
 
 export const SOLO_THEME_OPTIONS: readonly SoloThemeOption[] = [
@@ -134,11 +175,13 @@ export function createDefaultSoloStartDraft(): SoloStartDraft {
   };
 }
 
-function clamp(text: string, max = MAX_TEXT_CHARS): string {
+export function clampSoloText(text: string, max = MAX_TEXT_CHARS): string {
   const trimmed = text.trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max - 1).trimEnd()}…`;
 }
+
+const clamp = clampSoloText;
 
 function themeOptionFor(themeId: SoloThemeId): SoloThemeOption {
   return (

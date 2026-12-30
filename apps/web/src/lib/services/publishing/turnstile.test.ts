@@ -36,8 +36,15 @@ async function productionChallenge() {
       remove,
     },
   });
-  const { getSessionTurnstileToken: solve } = await import("./turnstile");
-  return { remove, options: () => options, container: () => container, solve };
+  const { getSessionTurnstileToken: solve, getConnectTurnstileToken } =
+    await import("./turnstile");
+  return {
+    remove,
+    options: () => options,
+    container: () => container,
+    solve,
+    solveConnect: getConnectTurnstileToken,
+  };
 }
 
 describe("getSessionTurnstileToken", () => {
@@ -344,4 +351,23 @@ describe("getSessionTurnstileToken", () => {
     ]);
     expect(document.head.querySelector("#codex-turnstile-script")).toBeNull();
   });
+});
+
+describe("getConnectTurnstileToken", () => {
+  it.each([true, false])(
+    "proves a connection, inside the dialog if it is open (%s)",
+    async (isOpen) => {
+      if (isOpen)
+        document.body.innerHTML = '<div id="chat-connect-challenge"></div>';
+      const widget = await productionChallenge();
+      const pending = widget.solveConnect();
+      await Promise.resolve();
+      // The relay refuses a token that was made for anything else.
+      expect(widget.options().action).toBe("connect_client");
+      const parent = document.getElementById("chat-connect-challenge");
+      expect(widget.container().parentElement).toBe(parent ?? document.body);
+      widget.options().callback("token");
+      await expect(pending).resolves.toBe("token");
+    },
+  );
 });

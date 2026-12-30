@@ -108,6 +108,33 @@ describe("AssetStore", () => {
     expect(fetchMock).toHaveBeenCalledWith("/vault-samples/sample.png");
   });
 
+  it("uses an explicit options.vaultHandle without re-reading the active handle", async () => {
+    const explicitHandle = { kind: "directory", name: "explicit" } as any;
+    const getActiveVaultHandle = vi.fn().mockResolvedValue(vaultHandle);
+    store = new AssetStore({
+      assetManager: assetManager as any,
+      getActiveVaultHandle,
+      getActiveFolderHandle: vi.fn().mockResolvedValue(syncHandle),
+      isGuest: vi.fn().mockReturnValue(false),
+    });
+
+    const blob = new Blob(["img"]);
+    await store.saveImageToVault(blob, "tavern", undefined, {
+      uniqueSuffix: "img_1",
+      includeMetadata: true,
+      vaultHandle: explicitHandle,
+    });
+
+    expect(getActiveVaultHandle).not.toHaveBeenCalled();
+    expect(assetManager.saveImageToVault).toHaveBeenCalledWith(
+      explicitHandle,
+      blob,
+      "tavern",
+      undefined,
+      { uniqueSuffix: "img_1", includeMetadata: true },
+    );
+  });
+
   it("delegates release and clear operations to the asset manager", () => {
     store.releaseImageUrl("images/test.png");
     store.clear();

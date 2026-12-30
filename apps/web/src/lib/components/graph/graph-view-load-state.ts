@@ -7,6 +7,7 @@ import type { GraphViewDependencies, GraphViewHost } from "./graph-view-types";
 export class GraphViewLoadState {
   savedCoordsDegenerate = false;
   private lastVaultId: string | null | undefined = undefined;
+  private hasCheckedVault = false;
   private slashRecoveryDone = false;
   private slashGuardTimer: number | null = null;
 
@@ -19,9 +20,7 @@ export class GraphViewLoadState {
   reconcile = () => {
     if (this.activity.deferWhileSuspended()) return;
     const { status, allEntities, activeVaultId } = this.deps.vault;
-    const vaultChanged =
-      this.host.cy != null && activeVaultId !== this.lastVaultId;
-    this.lastVaultId = activeVaultId;
+    const vaultChanged = this.recordVault(activeVaultId);
     if (vaultChanged || (status === "loading" && allEntities.length === 0)) {
       this.resetLoad();
       return;
@@ -30,6 +29,21 @@ export class GraphViewLoadState {
       this.finalizeLoad();
     if (this.shouldScheduleRecovery()) this.scheduleSlashGuard();
   };
+
+  /**
+   * Records the vault and says whether it changed since the last check. The
+   * first check is never a change: a graph that starts covered syncs its
+   * elements before this runs, and a reset would discard that load.
+   */
+  private recordVault(vaultId: string | null | undefined) {
+    const changed =
+      this.host.cy != null &&
+      this.hasCheckedVault &&
+      vaultId !== this.lastVaultId;
+    this.lastVaultId = vaultId;
+    this.hasCheckedVault = true;
+    return changed;
+  }
 
   private resetLoad() {
     this.host.loadPhase = "idle";

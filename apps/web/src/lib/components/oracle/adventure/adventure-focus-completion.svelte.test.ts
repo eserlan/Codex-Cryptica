@@ -1,6 +1,9 @@
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { parseAdventureSession } from "@codex/adventure-engine";
+import {
+  parseAdventureSession,
+  type AdventureJsonV1,
+} from "@codex/adventure-engine";
 import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
 import { AdventureFocusCompletion } from "./adventure-focus-completion.svelte.js";
 
@@ -235,5 +238,81 @@ describe("AdventureFocusCompletion derived state", () => {
       ],
     };
     expect(completion.pending?.eventId).toBe("emergent:thread-1:turn-1");
+  });
+
+  it("threads peekSourcePackage into selectPendingAdventureCompletion so pkg.endings[] auto-surface (#6446)", () => {
+    const base = completedSession();
+    const pkg = {
+      locations: [],
+      actors: [],
+      factions: [],
+      scenes: [],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      unresolved: [],
+      endings: [
+        {
+          id: "ending-1",
+          title: "The Eastern Gate Opens",
+          description: "Dawn spills across the eastern road.",
+          conditions: ["Resolution of objective: Open the gate"],
+          epistemicStatus: "explicit",
+        },
+      ],
+    } as unknown as AdventureJsonV1;
+    const pkgSession = parseAdventureSession({
+      ...base,
+      emergentThreads: [],
+      sourcePackage: {
+        packageId: "pkg-gate",
+        hash: "a".repeat(64),
+        version: "1.0.0",
+        formatVersion: "1.0.0",
+      },
+      packageProgress: {
+        version: 1,
+        sceneId: "scene-1",
+        records: [],
+        events: [],
+        reachedEndingIds: ["ending-1"],
+      },
+      turns: [
+        {
+          ...base.turns[0]!,
+          reachedEndingId: "ending-1",
+        },
+      ],
+    });
+    const manager = $state({
+      session: pkgSession,
+      phase: "ready",
+      streamedNarration: "",
+      readOnly: false,
+      peekSourcePackage: () => pkg,
+      acknowledgeCompletion: vi.fn().mockResolvedValue(undefined),
+    });
+    let completion!: AdventureFocusCompletion;
+    disposers.push(
+      $effect.root(() => {
+        completion = new AdventureFocusCompletion(
+          () => manager as unknown as AdventureManager,
+          vi.fn(),
+          { notify: vi.fn() },
+        );
+        $effect(() => {
+          void completion.pending;
+        });
+      }),
+    );
+    flushSync();
+
+    expect(completion.pending).toMatchObject({
+      source: "ending",
+      heading: "The Eastern Gate Opens",
+      epilogue: "Dawn spills across the eastern road.",
+    });
   });
 });

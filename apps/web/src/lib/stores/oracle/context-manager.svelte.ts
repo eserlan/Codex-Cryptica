@@ -6,7 +6,7 @@ import { oracleBridge } from "../../cloud-bridge/oracle-bridge";
 import * as Comlink from "comlink";
 import { appEventBus } from "@codex/events";
 import { interactionSessions } from "@codex/ai-engine/interaction-session";
-import { getConnectionProposer } from "./hooks";
+import { proposeConnectionsForEntity } from "./proposer-loader";
 import { withLoreTemplate } from "./lore-template";
 import type { OracleUiSnapshot, IOracleStore } from "./types";
 import { createRandomSourceOracleAdapter } from "#lib/features/random/oracle-adapter.svelte.js";
@@ -150,7 +150,10 @@ export class OracleContextManager {
       uiStore: this.createUiStoreSnapshot(),
       chatHistory: {
         messages: $state.snapshot(s.chatHistoryService.messages),
-        getMessages: wrap(() => [...s.chatHistoryService.messages]),
+        getMessages: wrap(() => {
+          s.chatHistoryService.flushStreamUpdates?.();
+          return [...s.chatHistoryService.messages];
+        }),
         addMessage: wrap(
           s.chatHistoryService.addMessage?.bind(s.chatHistoryService),
         ),
@@ -169,6 +172,17 @@ export class OracleContextManager {
         addProposal: wrap(
           s.chatHistoryService.addProposal?.bind(s.chatHistoryService),
         ),
+        flushStreamUpdates: wrap(
+          s.chatHistoryService.flushStreamUpdates?.bind(s.chatHistoryService),
+        ),
+        cancelStreamUpdates: wrap(
+          s.chatHistoryService.cancelStreamUpdates?.bind(s.chatHistoryService),
+        ),
+        setStreamingMessageId: wrap(
+          s.chatHistoryService.setStreamingMessageId?.bind(
+            s.chatHistoryService,
+          ),
+        ),
       },
       contextRetrieval: {
         retrieveContext: wrap(
@@ -177,10 +191,16 @@ export class OracleContextManager {
         getConsolidatedContext: wrap(
           s.contextRetrieval.getConsolidatedContext?.bind(s.contextRetrieval),
         ),
+        buildEntityImageContext: wrap(
+          s.contextRetrieval.buildEntityImageContext?.bind(s.contextRetrieval),
+        ),
       },
       imageGeneration: {
         distillVisualSubject: wrap(
           s.imageGeneration.distillVisualSubject?.bind(s.imageGeneration),
+        ),
+        authorImagePrompt: wrap(
+          s.imageGeneration.authorImagePrompt?.bind(s.imageGeneration),
         ),
         generateImage: wrap(
           s.imageGeneration.generateImage?.bind(s.imageGeneration),
@@ -409,20 +429,7 @@ export class OracleContextManager {
         async (
           entityId: string,
           options?: { apply?: boolean; analysisText?: string },
-        ) => {
-          const proposerStore = getConnectionProposer();
-          if (options?.apply) {
-            return proposerStore.analyzeAndApplyEntityById(
-              entityId,
-              options.analysisText,
-            );
-          }
-          return proposerStore.analyzeEntityById(
-            entityId,
-            false,
-            options?.analysisText,
-          );
-        },
+        ) => proposeConnectionsForEntity(entityId, options),
       ),
       logActivity: wrap((event: any) =>
         s.sessionActivity.addEvent?.({

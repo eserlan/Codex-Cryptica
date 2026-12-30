@@ -3,7 +3,10 @@ import type { Entity, StatSheetField } from "schema";
 import { ESSER_CHARACTER_TEMPLATE_ID } from "@codex/stat-sheet-engine";
 import type { AdventureSession } from "@codex/adventure-engine";
 import { EsserCheckService } from "#lib/services/esser/esser-check-service.js";
-import { createAdventureEsserPort } from "./adventure-esser-port";
+import {
+  createAdventureEsserPort,
+  inactiveAdventureEsserPort,
+} from "./adventure-esser-port";
 
 const num = (id: string, value: number): StatSheetField => ({
   id,
@@ -274,6 +277,81 @@ describe("applying Strikes to the sheet", () => {
     const { port: p } = port(10, undefined);
     expect(await p.applyLedgerEntry(session, entry("strike"))).toMatchObject({
       ok: false,
+    });
+  });
+});
+
+describe("previewCheck", () => {
+  it("returns resolved player bonus for standard and opposed checks", () => {
+    const pc = entity({ agility: 2, mind: 1 }, [
+      { skill: "Stealth", tier: "2", attribute: "agility", alias: "" },
+    ]);
+    const { port: p } = port(10, pc);
+    expect(
+      p.previewCheck?.(session, {
+        mode: "standard",
+        attribute: "Agility",
+        skill: "Stealth",
+        label: "Slip past",
+      }),
+    ).toEqual({
+      ok: true,
+      bonus: 4,
+      attributeLabel: "Agility",
+      skillLabel: "Stealth",
+    });
+    expect(
+      p.previewCheck?.(session, {
+        mode: "opposed",
+        attribute: "Agility",
+        skill: "Stealth",
+        label: "Shadow the guard",
+        opponent: { name: "Guard", bonus: 3 },
+      }),
+    ).toEqual({
+      ok: true,
+      bonus: 4,
+      attributeLabel: "Agility",
+      skillLabel: "Stealth",
+    });
+  });
+
+  it("falls back to Untrained for unknown skills and rejects missing sheets, bad attributes, or inactive ports", () => {
+    const { port: activePort } = port(10, entity({ might: 2 }));
+    expect(
+      activePort.previewCheck?.(
+        session,
+        standard({ skill: "Archery" }) as never,
+      ),
+    ).toEqual({
+      ok: true,
+      bonus: 2,
+      attributeLabel: "Might",
+      skillLabel: "Untrained",
+    });
+    expect(
+      activePort.previewCheck?.(
+        session,
+        standard({ attribute: "Luck" }) as never,
+      ),
+    ).toMatchObject({ ok: false });
+
+    const { port: missingSheet } = port(10, undefined);
+    expect(missingSheet.previewCheck?.(session, standard())).toEqual({
+      ok: false,
+      reason: "The player character has no ESSER sheet.",
+    });
+
+    const { port: disabledPort } = port(10, entity({ might: 2 }), false);
+    expect(disabledPort.previewCheck?.(session, standard())).toEqual({
+      ok: false,
+      reason: "This vault does not use ESSER.",
+    });
+    expect(
+      inactiveAdventureEsserPort.previewCheck?.(session, standard()),
+    ).toEqual({
+      ok: false,
+      reason: "This vault does not use ESSER.",
     });
   });
 });

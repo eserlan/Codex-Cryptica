@@ -28,10 +28,10 @@ import {
 import { themeToQuestGenre } from "#lib/services/seo/generator-config.js";
 import { resolveWorldThemeId } from "../components/seo/generator-page-identity";
 import {
-  resolveGeneratorBootstrapConfig,
   resolveInitialActiveTheme,
   resolveOneShotGenre,
 } from "../components/seo/generator-page-hub-state";
+import { resolveGeneratorBootstrapConfig } from "../components/seo/generator-page-bootstrap";
 import { createCharacterDefaults } from "../components/seo/generator-page-character-defaults";
 import { createSettingDefaults } from "../components/seo/generator-page-setting-defaults";
 import { createAdventureDefaults } from "../components/seo/generator-page-adventure-defaults";
@@ -361,7 +361,7 @@ describe("First-paint theme & font contract", () => {
       .map((entry) => entry.name)
       .sort();
 
-    expect(marketingSubdirs.length).toBe(31);
+    expect(marketingSubdirs.length).toBe(32);
 
     for (const dir of marketingSubdirs) {
       const samplePaths =

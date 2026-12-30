@@ -1,0 +1,238 @@
+/** @vitest-environment jsdom */
+
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import type { StoredChange } from "chat-bridge-engine";
+import { describe, expect, it, vi } from "vitest";
+import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
+
+const edit: StoredChange = {
+  kind: "edit",
+  requestId: "e",
+  payload: "",
+  title: "King",
+  problem: "conflict",
+  before: {
+    id: "king",
+    title: "King",
+    content: "Old",
+    labels: [],
+    parentId: null,
+  },
+  edit: {
+    id: "king",
+    revision: "r",
+    requestId: "e",
+    field: "gmOnlyLore",
+    body: "Their lore",
+  },
+};
+const entry: StoredChange = {
+  kind: "entry",
+  requestId: "c",
+  payload: "",
+  title: "Queen",
+  problem: "conflict",
+  id: "queen",
+  command: {
+    name: "create_entity",
+    requestId: "c",
+    title: "Queen",
+    content: "Rules",
+    gmOnlyLore: "Secret",
+  },
+};
+const labelsChange: StoredChange = {
+  kind: "labels",
+  requestId: "l",
+  payload: "",
+  title: "King",
+  problem: "conflict",
+  before: {
+    id: "king",
+    title: "King",
+    content: "Old",
+    labels: ["draft"],
+    parentId: null,
+  },
+  edit: {
+    id: "king",
+    revision: "r",
+    requestId: "l",
+    add: ["publishing"],
+    remove: ["draft"],
+  },
+  afterLabels: ["publishing"],
+};
+const moveChange: StoredChange = {
+  kind: "move",
+  requestId: "m",
+  payload: "",
+  title: "The Crooked Copper",
+  problem: "conflict",
+  before: {
+    id: "crooked-copper",
+    title: "The Crooked Copper",
+    content: "Old",
+    labels: [],
+    parentId: "ashford",
+  },
+  edit: {
+    id: "crooked-copper",
+    newParentId: "winebridge",
+    revision: "r",
+    requestId: "m",
+  },
+  oldParentId: "ashford",
+  newParentId: "winebridge",
+};
+
+function setup(problems: StoredChange[]) {
+  const changes = {
+    problems,
+    useTheirs: vi.fn(async () => {}),
+    tryAgain: vi.fn(async () => {}),
+    discard: vi.fn(async () => {}),
+  };
+  const writeText = vi.fn(async (_: string) => {});
+  render(ChatBridgeChanges, { props: { changes, clipboard: { writeText } } });
+  const click = (name: string) =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  return { changes, writeText, click };
+}
+
+describe("ChatBridgeChanges", () => {
+  it("takes no space when nothing needs the user", () => {
+    setup([]);
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("shows a clashing edit and offers each way out", async () => {
+    const { changes, writeText, click } = setup([edit]);
+    expect(screen.getByText("King (GM-only lore)")).toBeTruthy();
+    expect(screen.getByText(/your version was kept/)).toBeTruthy();
+    expect(screen.getByText("Their lore")).toBeTruthy();
+    await click("Replace mine with this");
+    expect(changes.useTheirs).toHaveBeenCalledWith(edit);
+    await click("Discard");
+    expect(changes.discard).toHaveBeenCalledWith(edit);
+    await click("Copy text");
+    expect(writeText).toHaveBeenCalledWith("Their lore");
+  });
+
+  it("never offers to replace text that is gone", () => {
+    setup([{ ...edit, problem: "missing" }]);
+    expect(screen.getByText(/no longer exists/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Replace/ })).toBeNull();
+  });
+
+  it("lets a new entry be tried again, and copies both its texts", async () => {
+    const { changes, writeText, click } = setup([entry]);
+    await click("Try again");
+    expect(changes.tryAgain).toHaveBeenCalledWith(entry);
+    await click("Copy text");
+    expect(writeText).toHaveBeenCalledWith("Rules\n\nGM-only lore:\nSecret");
+  });
+
+  it("shows a clashing label change with Apply label change and Copy text", async () => {
+    const first = setup([labelsChange]);
+    expect(screen.getByText("King (labels)")).toBeTruthy();
+    expect(screen.getByText(/your labels were kept/)).toBeTruthy();
+    expect(screen.getByText(/\+publishing/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await first.click("Apply label change");
+    expect(first.changes.useTheirs).toHaveBeenCalledWith(labelsChange);
+    await first.click("Copy text");
+    expect(first.writeText).toHaveBeenCalledWith("+publishing\n-draft");
+    await first.click("Discard");
+    expect(first.changes.discard).toHaveBeenCalledWith(labelsChange);
+  });
+
+  it("never offers to apply a label change for an entry that is gone", () => {
+    setup([{ ...labelsChange, problem: "missing" }]);
+    expect(screen.getByText(/no longer exists/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Apply label change" }),
+    ).toBeNull();
+  });
+
+  it("renders image-transfer problems without text-copy or edit actions", async () => {
+    const imageTransfer: StoredChange = {
+      kind: "image-transfer",
+      requestId: "img-1",
+      payload: "",
+      title: "Dragon Map",
+      problem: "failed",
+      transferId: "tx-1",
+      expiresAt: 1_700_000_000_000,
+      command: {
+        name: "request_image_transfer",
+        requestId: "img-1",
+        entityId: "dragon",
+        targetField: "portrait",
+      },
+    };
+    const { changes, click } = setup([imageTransfer]);
+    expect(screen.getByText("Image request: Dragon Map")).toBeTruthy();
+    expect(
+      screen.getByText("This image upload request could not be completed."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Copy text" })).toBeNull();
+    await click("Try again");
+    expect(changes.tryAgain).toHaveBeenCalledWith(imageTransfer);
+  });
+
+  it("renders clashing move rows with Apply move, Copy text, and Discard", async () => {
+    const conflictRun = setup([moveChange]);
+    expect(screen.getByText("The Crooked Copper (move)")).toBeTruthy();
+    expect(screen.getByText(/your version was kept/)).toBeTruthy();
+    expect(screen.getByText("Move from ashford to winebridge")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button.className).toContain("border-chrome-muted");
+      expect(button.className).not.toContain("border-chrome-border");
+    }
+    await conflictRun.click("Apply move");
+    expect(conflictRun.changes.useTheirs).toHaveBeenCalledWith(moveChange);
+    await conflictRun.click("Copy text");
+    expect(conflictRun.writeText).toHaveBeenCalledWith(
+      "Move from ashford to winebridge",
+    );
+    await conflictRun.click("Discard");
+    expect(conflictRun.changes.discard).toHaveBeenCalledWith(moveChange);
+  });
+
+  it("renders cycle-blocked, missing, and subdirectory-blocked move rows", async () => {
+    const cycleMove: StoredChange = { ...moveChange, problem: "cycle" };
+    const cycleRun = setup([cycleMove]);
+    expect(screen.getByText(/containment cycle/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply move" })).toBeNull();
+    await cycleRun.click("Try again");
+    expect(cycleRun.changes.tryAgain).toHaveBeenCalledWith(cycleMove);
+  });
+
+  it("renders missing move rows with Copy text and Discard only", () => {
+    setup([{ ...moveChange, problem: "missing" }]);
+    expect(screen.getByText(/no longer exists/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply move" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
+  });
+
+  it("renders subdirectory-blocked root move rows with Copy text and Discard only", () => {
+    setup([
+      {
+        ...moveChange,
+        problem: "subdirectory",
+        newParentId: null,
+        edit: { ...moveChange.edit, newParentId: null },
+      },
+    ]);
+    expect(screen.getByText(/stored in a subfolder/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Apply move" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("Move from ashford to vault root")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy text" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
+  });
+});

@@ -30,6 +30,8 @@
     buildGraphSummary,
     buildSelectionAnnouncement,
   } from "./graph/graph-a11y";
+  import type { GraphViewDependencies } from "./graph/graph-view-types";
+  import { loadThreeRenderer } from "./graph-three/load-three-renderer";
   import { GraphViewLifecycle } from "./graph/graph-view-lifecycle.svelte";
   import {
     connectGraphRendering,
@@ -44,8 +46,14 @@
 
   let {
     selectedId = $bindable(null),
+    loadRenderer = () => loadThreeRenderer(),
+    coveredByWorldPage = true,
   }: {
     selectedId: string | null;
+    /** How the graph is drawn. Three.js where it runs well, else Cytoscape. */
+    loadRenderer?: GraphViewDependencies["loadRenderer"];
+    /** Off where the landing and world pages are never shown on top. */
+    coveredByWorldPage?: boolean;
   } = $props();
 
   const dependencies = {
@@ -59,6 +67,7 @@
     categories,
     notificationStore,
     preloadGraphCore,
+    loadRenderer: untrack(() => loadRenderer),
     trackGraphOpened: () => onboardingFunnel.track("graph_opened"),
   };
   const controller = new GraphViewController(
@@ -69,11 +78,12 @@
   const lifecycle = new GraphViewLifecycle(controller, dependencies);
 
   const surfaceCovered = $derived(
-    onboardingStore.isLandingPageVisible ||
+    (coveredByWorldPage && onboardingStore.isLandingPageVisible) ||
       modalUIStore.isAnyModalOpen ||
       (layoutUIStore.isEntityExplorerWorkspace &&
         !!layoutUIStore.focusedEntityId) ||
-      (vault.isInitialized &&
+      (coveredByWorldPage &&
+        vault.isInitialized &&
         onboardingStore.skipWelcomeScreen &&
         !onboardingStore.dismissedWorldPage &&
         !vault.selectedEntityId),

@@ -1,13 +1,11 @@
 <script lang="ts">
-  import {
-    factionConfig,
-    tomeConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { tomeConfig } from "generator-engine/public-tome-constants";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     tomeType = $bindable(tomeConfig.tomeTypes[0]),
     format = $bindable(tomeConfig.formats[0]),
     rarity = $bindable(tomeConfig.rarities[0]),
@@ -52,7 +50,7 @@
   id="tome-theme-select"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

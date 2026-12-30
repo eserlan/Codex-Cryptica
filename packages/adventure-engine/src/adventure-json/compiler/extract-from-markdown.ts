@@ -10,6 +10,11 @@ import {
   parseSections,
   stripMarkdownTables,
 } from "./extract-markdown-sections";
+import {
+  mergeTopologyFallback,
+  parseClockTableFromSection,
+  parseRoutesTableFromSection,
+} from "./extract-markdown-tables";
 import type {
   CompilableAdventureScenarioDocument,
   CompilableLegacyMarkdownInput,
@@ -56,7 +61,10 @@ function splitGmBriefing(body: string): GmBriefingParsed {
 function cleanObjectiveProse(rawObjective: string): string {
   const stripped = stripMarkdownTables(rawObjective);
   return stripped
-    .replace(/\n+\*(?:Fastest route|Quickest way into)\b[^*\n]*\*\s*$/i, "")
+    .replace(
+      /(?:^|\n+)\*(?:Fastest route|Quickest way into)\b[^*\n]*\*\s*$/i,
+      "",
+    )
     .trim();
 }
 
@@ -138,6 +146,14 @@ function wireLinearLocations(
   }
 }
 
+function findFirstSection(
+  primary: Map<string, string>,
+  secondary: Map<string, string>,
+  keywords: readonly string[],
+): string {
+  return findSection(primary, keywords) || findSection(secondary, keywords);
+}
+
 /** Extract a compilable scenario document from Phase 1 or legacy markdown. */
 export function extractScenarioFromMarkdown(
   input: CompilableLegacyMarkdownInput,
@@ -151,6 +167,11 @@ export function extractScenarioFromMarkdown(
     "primary objective",
     "objective",
   ]);
+  const { clockSpec, routeSummary } = mergeTopologyFallback(
+    parseClockTableFromSection(rawObjective),
+    parseRoutesTableFromSection(rawObjective),
+    input.adventureTopology,
+  );
   const objective = cleanObjectiveProse(rawObjective);
   const locations = buildLocations(
     findSection(contentSections, ["key locations", "locations"]),
@@ -177,9 +198,10 @@ export function extractScenarioFromMarkdown(
   );
   const listLines = (kw: readonly string[], primary = loreSections) =>
     parseBulletBlocks(findSection(primary, kw)).map((b) => b.header);
-  const hooksBody =
-    findSection(contentSections, ["adventure hooks", "hooks"]) ||
-    findSection(loreSections, ["adventure hooks", "hooks"]);
+  const hooksBody = findFirstSection(contentSections, loreSections, [
+    "adventure hooks",
+    "hooks",
+  ]);
   wireLinearLocations(locations, Boolean(input.adventureGraph));
 
   const trimmedSummary = input.summary?.trim() || "";
@@ -200,6 +222,8 @@ export function extractScenarioFromMarkdown(
       coldOpen,
       initialSituation,
       primaryObjective: objective || trimmedSummary || title,
+      ...(clockSpec ? { clockSpec } : {}),
+      ...(routeSummary ? { routeSummary } : {}),
       hiddenTruth,
       ...(villainMotive ? { villainMotive } : {}),
       midpointTurn,
@@ -216,10 +240,11 @@ export function extractScenarioFromMarkdown(
     discoveries: buildDiscoveries(
       findSection(contentSections, ["clues", "discoveries", "secrets"]),
     ),
-    escalationBeats: buildEscalation(findSection(loreSections, ["escalation"])),
+    escalationBeats: buildEscalation(
+      findFirstSection(loreSections, contentSections, ["escalation"]),
+    ),
     climaxSetPieces: buildClimaxes(
-      findSection(loreSections, ["climax"]) ||
-        findSection(contentSections, ["climax"]),
+      findFirstSection(loreSections, contentSections, ["climax"]),
     ),
     complications: listLines(["complications"]),
     rewards: listLines(["rewards"]),

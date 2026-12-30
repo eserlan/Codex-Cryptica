@@ -42,6 +42,19 @@
 
   let fileInput = $state<HTMLInputElement | null>(null);
   let imageUploadError = $state("");
+  // On phones a picture is framed at its own shape: landscape runs edge to
+  // edge, anything taller stops at half the screen so the text stays in view.
+  // Kept with its source, so a new picture never borrows the last one's shape.
+  const LANDSCAPE_RATIO = 1.1;
+  let artwork = $state({ src: "", ratio: 0 });
+  const artworkRatio = $derived(
+    artwork.src === resolvedImageUrl ? artwork.ratio : 0,
+  );
+  const isLandscape = $derived(artworkRatio >= LANDSCAPE_RATIO);
+  // On phones the label field and suggestions stay folded, so the text is on
+  // the first screen. Kept per entry: opening another one folds them again.
+  let labelToolsFor = $state<string | null>(null);
+  const labelToolsOpen = $derived(!!entity && labelToolsFor === entity.id);
 
   async function handleFileInputChange(event: Event) {
     if (!entity) return;
@@ -162,7 +175,7 @@
   ]);
 </script>
 
-{#snippet imageMenu()}
+{#snippet imageMenu(iconOnlyOnPhone = false)}
   <EntityActionMenu
     items={imageActions}
     trigger={{
@@ -175,13 +188,14 @@
       menuLabel: "Image actions",
       testId: "zen-image-menu",
       busy: isVisualizing,
+      iconOnlyOnPhone,
     }}
   />
 {/snippet}
 
 <div
   style="background-image: var(--bg-texture-overlay)"
-  class="w-full border-b md:border-b-0 md:w-80 lg:w-96 md:border-r border-theme-border p-4 md:p-5 md:overflow-y-auto custom-scrollbar bg-theme-surface shrink-0"
+  class="w-full border-b md:border-b-0 md:w-80 lg:w-96 md:border-r border-theme-border px-4 py-2 md:p-5 md:overflow-y-auto custom-scrollbar bg-theme-surface shrink-0"
   data-testid="zen-sidebar"
 >
   <!-- Guest Character Chat -->
@@ -201,14 +215,19 @@
   {/if}
 
   <!-- Labels -->
-  <div class="mb-4 space-y-4">
+  <div class="mb-2 md:mb-4 space-y-4">
     {#if !editState.isEditing}
       <div class="space-y-2">
         {#if entity?.labels?.length || !vault.isGuest}
           <div class="space-y-1">
-            {#if entity?.labels?.length}
-              <div class="flex flex-wrap gap-1.5">
-                {#each entity.labels as label}
+            {#if entity?.labels?.length || !vault.isGuest}
+              <div
+                class={[
+                  "flex flex-wrap items-center gap-1.5",
+                  !entity?.labels?.length && "md:hidden",
+                ]}
+              >
+                {#each entity?.labels ?? [] as label}
                   <LabelBadge
                     {label}
                     removable={!vault.isGuest}
@@ -223,14 +242,41 @@
                     }}
                   />
                 {/each}
+                {#if !vault.isGuest}
+                  <button
+                    type="button"
+                    onclick={() =>
+                      (labelToolsFor = labelToolsOpen
+                        ? null
+                        : (entity?.id ?? null))}
+                    aria-expanded={labelToolsOpen}
+                    aria-controls="zen-label-tools"
+                    class="touch-target inline-flex items-center gap-1.5 px-2 text-xs font-bold text-theme-text focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none md:hidden"
+                    data-testid="zen-label-tools-toggle"
+                  >
+                    <span
+                      aria-hidden="true"
+                      class="{labelToolsOpen
+                        ? 'icon-[lucide--chevron-up]'
+                        : 'icon-[lucide--plus]'} h-3.5 w-3.5"
+                    ></span>
+                    {labelToolsOpen ? "Done" : "Add label"}
+                  </button>
+                {/if}
               </div>
             {/if}
             {#if !vault.isGuest}
-              <LabelInput
-                entityId={entity?.id || ""}
-                ariaLabel="Quick add label"
-              />
-              <EntityLabelSuggestions entityId={entity?.id || ""} />
+              <div
+                id="zen-label-tools"
+                class={["space-y-1", !labelToolsOpen && "max-md:hidden"]}
+                data-testid="zen-label-tools"
+              >
+                <LabelInput
+                  entityId={entity?.id || ""}
+                  ariaLabel="Quick add label"
+                />
+                <EntityLabelSuggestions entityId={entity?.id || ""} />
+              </div>
             {/if}
           </div>
         {/if}
@@ -263,7 +309,7 @@
   </div>
 
   <!-- Image -->
-  <div class="relative mb-4 rounded-lg">
+  <div class="relative md:mb-4 rounded-lg">
     {#if !editState.isEditing && !vault.isGuest}
       <input
         bind:this={fileInput}
@@ -305,7 +351,19 @@
         />
       </div>
     {:else if entity?.image}
-      <div class="relative mx-auto w-full max-w-64 md:max-w-none">
+      <div
+        class={[
+          "relative",
+          isLandscape ? "max-md:-mx-4" : "mx-auto w-full md:max-w-none",
+          !isLandscape &&
+            (artworkRatio ? "max-w-(--artwork-width)" : "max-w-64"),
+        ]}
+        style:--artwork-ratio={artworkRatio || undefined}
+        style:--artwork-width={artworkRatio
+          ? `calc(50svh * ${artworkRatio})`
+          : undefined}
+        data-testid="zen-artwork"
+      >
         <button
           type="button"
           disabled={!resolvedImageUrl}
@@ -319,10 +377,19 @@
               height: rect.height,
             });
           }}
-          class="w-full aspect-square rounded-lg border border-theme-border overflow-hidden relative group cursor-pointer hover:border-theme-primary transition block shadow-lg bg-theme-bg/50 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-wait"
+          class={[
+            "w-full aspect-square rounded-lg border border-theme-border overflow-hidden relative group cursor-pointer hover:border-theme-primary transition block shadow-lg bg-theme-bg/50 focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-wait",
+            artworkRatio && "max-md:aspect-(--artwork-ratio)",
+            isLandscape &&
+              "max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:focus-visible:ring-inset",
+          ]}
           aria-label="View full size image"
         >
-          <PortraitImage src={resolvedImageUrl} alt={entity.title} />
+          <PortraitImage
+            src={resolvedImageUrl}
+            alt={entity.title}
+            onRatio={(src, ratio) => (artwork = { src, ratio })}
+          />
           <div
             class="absolute bottom-2 right-2 bg-theme-bg/70 text-theme-text text-xs font-header tracking-widest uppercase px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition"
           >
@@ -330,7 +397,11 @@
           </div>
         </button>
         {#if !vault.isGuest}
-          <div class="absolute right-2 top-2">{@render imageMenu()}</div>
+          <div
+            class="absolute right-[max(0.5rem,env(safe-area-inset-right))] top-2"
+          >
+            {@render imageMenu(true)}
+          </div>
         {/if}
       </div>
     {:else if !vault.isGuest}

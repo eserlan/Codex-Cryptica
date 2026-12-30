@@ -47,3 +47,8 @@
 
 **Learning:** The entity image intake replaced the old image-block drop zone with panel-wide drag and paste handling.
 **Action:** E2E image-drop tests should dispatch onto the entity panel and assert the resulting entity image, not target a removed drop zone.
+
+## 2026-12-28 - Seed IndexedDB before app startup
+
+**Learning:** Deleting a database while the app is open can race its connection-close handler; the database may reopen at the app's current version before a legacy fixture is seeded.
+**Action:** Seed same-origin IndexedDB fixtures from a static page before navigating into the app, then verify migration through the app.

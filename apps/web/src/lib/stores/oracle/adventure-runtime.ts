@@ -26,7 +26,10 @@ import {
   type GenerationThreadMode,
   type LocalSaveOperation,
 } from "@codex/adventure-engine";
-import type { AdventureGenerationInfo } from "@codex/ai-engine";
+import type {
+  AdventureGenerationInfo,
+  AdventureTurnGenerationRequest,
+} from "@codex/ai-engine";
 import type { AdventureManagerDependencies } from "./adventure-dependencies";
 import type { AdventureState } from "./adventure-state.svelte";
 import { AdventureBackground } from "./adventure-background";
@@ -41,6 +44,21 @@ import { AdventureArtworkSession } from "#lib/services/adventure/artwork/adventu
 import { assignCommittedPlaceArtwork } from "#lib/services/adventure/artwork/committed-place-artwork.js";
 import { artworkPreferences } from "#lib/services/adventure/artwork/artwork-preferences.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+
+function hasPreviewLeak(
+  session: AdventureSession,
+  text: string,
+  guardMeta: ReturnType<AdventureRuntime["packageMetadata"]>,
+  revealSecretIds?: readonly string[],
+): boolean {
+  const context = revealSecretIds
+    ? { revealSecretIds: [...revealSecretIds] }
+    : undefined;
+  return (
+    detectHiddenTextLeakage(session, text, context).length > 0 ||
+    detectPackageTextLeakage(text, guardMeta, session, context).length > 0
+  );
+}
 
 /**
  * #5112: builds the committed-turn generation descriptor from the actual
@@ -165,6 +183,7 @@ export class AdventureRuntime {
       | "packageRecordKinds"
       | "packageSceneBranches"
       | "packageActorIds"
+      | "packageEndingIds"
     >;
   } | null = null;
   private cachedScopedPackageMetadata: {
@@ -178,6 +197,7 @@ export class AdventureRuntime {
       | "packageRecordKinds"
       | "packageSceneBranches"
       | "packageActorIds"
+      | "packageEndingIds"
     >;
     scopeKey: string;
     metadata: ReturnType<AdventureRuntime["packageMetadata"]>;
@@ -188,6 +208,10 @@ export class AdventureRuntime {
   readonly summarizer: AdventureSummarizer;
   readonly placeLinker: AdventurePlaceLinker;
   readonly artwork: AdventureArtworkSession;
+  onTurnSaved?: (
+    previous: AdventureSession,
+    saved: AdventureSession,
+  ) => Promise<void>;
   constructor(
     readonly state: AdventureState,
     readonly deps: Required<AdventureManagerDependencies>,
@@ -202,24 +226,32 @@ export class AdventureRuntime {
     const groundedGeneration = grounding.wrap(deps.generation);
     deps.generation = {
       generate: (request, options) => {
+        const {
+          executeVaultTool: requestedVaultTool,
+          onToolStatus: requestedToolStatus,
+          ...baseRequest
+        } = request;
         const executeVaultTool =
-          request.executeVaultTool ??
+          requestedVaultTool ??
           deps.createVaultToolExecutor(
             request.session.vaultId,
             request.session,
           );
         const esserContext =
           request.esserContext ?? deps.esser.promptContext(request.session);
+        const onToolStatus =
+          requestedToolStatus ??
+          (executeVaultTool
+            ? (searching: boolean) => {
+                this.state.consultingVault = searching;
+              }
+            : undefined);
         return groundedGeneration.generate(
           {
-            ...request,
+            ...baseRequest,
             ...(esserContext ? { esserContext } : {}),
-            executeVaultTool,
-            onToolStatus:
-              request.onToolStatus ??
-              ((searching) => {
-                this.state.consultingVault = searching;
-              }),
+            ...(executeVaultTool ? { executeVaultTool } : {}),
+            ...(onToolStatus ? { onToolStatus } : {}),
           },
           options,
         );
@@ -302,7 +334,7 @@ export class AdventureRuntime {
     }
   }
 
-  private assertCurrentSession(session: AdventureSession): void {
+  assertCurrentSession(session: AdventureSession): void {
     const current = this.state.session;
     if (
       this.state.readOnly ||
@@ -315,7 +347,7 @@ export class AdventureRuntime {
       throw new Error("stale-adventure-context");
   }
 
-  private async verifySession(session: AdventureSession): Promise<void> {
+  async verifySession(session: AdventureSession): Promise<void> {
     this.assertCurrentSession(session);
     await this.verifyControl();
     this.assertCurrentSession(session);
@@ -405,23 +437,35 @@ export class AdventureRuntime {
     }
   }
 
-  narrationPreview(sessionId: string, signal?: AbortSignal) {
+  narrationPreview(
+    sessionId: string,
+    signal?: AbortSignal,
+  ): NonNullable<AdventureTurnGenerationRequest["onNarration"]> {
     const session = this.state.session;
     const guardMeta = session?.id === sessionId ? this.packageMetadata() : {};
     let suppressed = false;
-    return (text: string) => {
-      if (signal?.aborted || this.state.session?.id !== sessionId) return;
-      if (this.state.phase !== "generating" || suppressed) return;
+    return (text, meta) => {
       const currentSession = this.state.session;
       if (
-        detectHiddenTextLeakage(currentSession, text).length > 0 ||
-        detectPackageTextLeakage(text, guardMeta, currentSession).length > 0
+        signal?.aborted ||
+        !currentSession ||
+        currentSession.id !== sessionId ||
+        this.state.phase !== "generating" ||
+        suppressed
+      ) {
+        return;
+      }
+      if (!hasPreviewLeak(currentSession, text, guardMeta)) {
+        this.state.streamedNarration = text;
+        return;
+      }
+      if (
+        !meta?.revealSecretIds?.length ||
+        hasPreviewLeak(currentSession, text, guardMeta, meta.revealSecretIds)
       ) {
         suppressed = true;
         this.state.streamedNarration = "";
-        return;
       }
-      this.state.streamedNarration = text;
     };
   }
 
@@ -435,6 +479,7 @@ export class AdventureRuntime {
     const base = {
       ...packageProgressIndex(pkg),
       packageSceneIds: pkg.scenes.map((scene) => scene.id),
+      packageEndingIds: pkg.endings.map((ending) => ending.id),
       packageRecordIds:
         gmOnlyReferenceIds.length === 0
           ? hiddenRecordIds
@@ -461,6 +506,7 @@ export class AdventureRuntime {
     | "packageRecordKinds"
     | "packageSceneBranches"
     | "packageActorIds"
+    | "packageEndingIds"
   > {
     const session = this.state.session;
     const pkg = session && this.deps.packages.peek(session);
@@ -470,9 +516,10 @@ export class AdventureRuntime {
       session.sourcePackage?.hash ?? "",
     );
     const scope = authorisedPackageRevelationScope(session.packageProgress);
-    const scopeKey = scope.revealedReadAloudSceneIds
-      ? [...scope.revealedReadAloudSceneIds].sort().join("\0")
-      : "";
+    const scopeKey = [
+      [...(scope.revealedReadAloudSceneIds ?? [])].sort().join("\0"),
+      [...(scope.revealedEndingIds ?? [])].sort().join("\0"),
+    ].join("\x1f");
     const scopedCache = this.cachedScopedPackageMetadata;
     if (
       scopedCache &&
@@ -508,6 +555,11 @@ export class AdventureRuntime {
       revision: saved.session.revision,
       op: "turn-commit",
     };
+    try {
+      await this.onTurnSaved?.(previous, saved.session);
+    } catch {
+      // Sidecar persistence is supplementary and must never fail a committed turn.
+    }
     this.state.session = saved.session;
     this.lastLocalSave = {
       sessionId: saved.session.id,
@@ -602,6 +654,11 @@ export class AdventureRuntime {
       revision: saved.session.revision,
       op: "turn-commit",
     };
+    try {
+      await this.onTurnSaved?.(previous, saved.session);
+    } catch {
+      // Sidecar persistence is supplementary and must never fail a committed turn.
+    }
     // A provider reply is provisional until the OPFS write has succeeded.
     // A failed acknowledgement cannot undo a saved turn; discard the remote
     // optimization and reconstruct from saved local state on the next action.
@@ -646,6 +703,7 @@ export class AdventureRuntime {
     if (this.generationController?.signal === signal) {
       this.generationController = null;
       this.state.consultingVault = false;
+      this.state.streamedNarration = "";
       if (signal.aborted && this.state.phase === "generating") {
         this.state.phase = this.recoverablePhaseFor(this.state.session);
       }

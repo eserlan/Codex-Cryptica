@@ -179,6 +179,18 @@ const newProvisionalFactSchema = {
   },
 } as const;
 
+const custodyUpdateSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["item", "action", "visibility"],
+  properties: {
+    item: { type: "string", minLength: 1, maxLength: 120 },
+    action: { type: "string", enum: ["set", "clear"] },
+    custodian: { type: "string", minLength: 1, maxLength: 120 },
+    visibility: { type: "string", enum: ["player-visible", "gm-only"] },
+  },
+} as const;
+
 const newCausalCommitmentSchema = {
   type: "object",
   required: ["kind", "commitmentClass", "subject", "summary"],
@@ -310,6 +322,8 @@ export const adventureTurnResponseSchema = {
         "actorEvents",
         "elaborateScenarios",
         "threadOutcomes",
+        "reachedEndingId",
+        "clockAdvance",
         "narration",
         "timeAdvance",
         "moveTo",
@@ -317,6 +331,7 @@ export const adventureTurnResponseSchema = {
         "personRefs",
         "visiblePatch",
         "provisionalFacts",
+        "custodyUpdates",
         "causalCommitments",
         "esserStrikes",
         "sourceRecordIds",
@@ -340,6 +355,15 @@ export const adventureTurnResponseSchema = {
                 properties: { threadId: idSchema, text: textSchema },
               },
             },
+          },
+        },
+        clockAdvance: {
+          type: "object",
+          additionalProperties: false,
+          required: ["steps", "cause"],
+          properties: {
+            steps: { type: "integer", minimum: 1, maximum: 4 },
+            cause: { ...textSchema, maxLength: 240 },
           },
         },
         moveTo: {
@@ -457,7 +481,13 @@ export const adventureTurnResponseSchema = {
           maxItems: 4,
           items: threadOutcomeProposalSchema,
         },
+        reachedEndingId: idSchema,
         provisionalFacts: { type: "array", items: newProvisionalFactSchema },
+        custodyUpdates: {
+          type: "array",
+          maxItems: 8,
+          items: custodyUpdateSchema,
+        },
         causalCommitments: {
           type: "array",
           maxItems: 4,
@@ -547,6 +577,7 @@ export interface SchemaContractOptions {
   hasPackage?: boolean;
   directorEnabled?: boolean;
   hasScenariosOrThreads?: boolean;
+  hasEventClock?: boolean;
   /** ESSER vaults: the model may name a check and declare Strikes (#5841). */
   esser?: boolean;
 }
@@ -560,6 +591,7 @@ export function formatAdventureTurnResponseSchemaContract(
     hasPackage = true,
     directorEnabled = true,
     hasScenariosOrThreads = true,
+    hasEventClock = false,
     esser = false,
   } = options;
   const includeRoll = phase !== "roll-resolution";
@@ -601,13 +633,20 @@ export function formatAdventureTurnResponseSchemaContract(
           `  packageEvents?: Array<{ recordId: Id; kind: "scene" | "encounter" | "clue" | "secret"; to: "unvisited" | "available" | "active" | "resolved" | "altered" | "skipped"; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
           `  actorEvents?: Array<{ actorId: Id; status?: "present" | "absent" | "dead"; disposition?: "hostile" | "wary" | "neutral" | "friendly" | "allied"; fact?: string /* <=160 */; certainty: "claimed" | "confirmed"; note: string /* <=240 */; supersedes?: Id }>; // <=8`,
           `  sceneTransition?: { sceneId?: Id; title?: string /* <=120 */ };`,
+          `  reachedEndingId?: Id;`,
         ]
       : []),
     `  timeAdvance?: { minutes: number /* int 1..43200 */; cause: Str; developments: Array<{ threadId: Id; text: Str }> /* <=3 */ };`,
+    ...(hasEventClock
+      ? [
+          `  clockAdvance?: { steps: number /* int 1..4 */; cause: string /* <=240 */ };`,
+        ]
+      : []),
     `  moveTo?: { placeId?: Id; name?: string /* <=120 */; relation?: Str; cues?: PlaceCues };`,
     `  placeCues?: PlaceCues;`,
     `  personRefs?: Id[]; // <=8`,
     `  provisionalFacts: Array<{ kind: "person" | "place" | "faction" | "item" | "event" | "clue" | "other"; name: Str; summary: Str; visibility: "player-visible" | "gm-only"; scenarioId?: Id }>;`,
+    `  custodyUpdates?: Array<{ item: string /* <=120 */; action: "set" | "clear"; custodian?: string /* <=120 */; visibility: "player-visible" | "gm-only" }>; // <=8`,
     ...(directorEnabled
       ? [
           `  causalCommitments?: Array<{ kind: "motive" | "mechanism" | "identity" | "action" | "link"; commitmentClass: "supporting-explanation" | "belief-testimony" | "speculative-plan"; subject: Str; summary: Str; actorRef?: { tier: "source-record" | "provisional-fact" | "name"; value: Str }; scenarioId?: Id; contested?: boolean }>; // <=4`,

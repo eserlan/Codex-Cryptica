@@ -27,11 +27,13 @@
     graph,
     projection: projectionProp,
     title,
+    compact = false,
   }: {
     scenario?: AdventureScenarioDocument;
     graph?: AdventureScenarioGraph;
     projection?: AdventureScenarioMapProjection | null;
     title?: string;
+    compact?: boolean;
   } = $props();
 
   const projection = $derived<AdventureScenarioMapProjection | null>(
@@ -44,6 +46,16 @@
   );
   const layout = $derived(
     projection ? buildAdventureScenarioMapLayout(projection) : null,
+  );
+  const isPlayMap = $derived(
+    Boolean(
+      projection?.nodes.some(
+        (n) => n.playState !== undefined || n.isCurrent || n.isGmOnly,
+      ),
+    ),
+  );
+  const hasGmOnlyNodes = $derived(
+    Boolean(projection?.nodes.some((n) => n.isGmOnly)),
   );
 
   let selectedNodeId = $state<string | null>(null);
@@ -268,7 +280,29 @@
     return `Route from ${fromTitle} ${dir} ${toTitle}${cost}, ${edgeStatusLabel(edge).toLowerCase()}${gate}`;
   }
 
-  function nodeAriaLabel(node: AdventureScenarioMapLayoutNode): string {
+  function truncateWordBoundary(value: string, maxLen: number): string {
+    const trimmed = value.trim();
+    if (trimmed.length <= maxLen) return trimmed;
+    const room = trimmed.slice(0, maxLen);
+    const wordEnd = room.search(/\s+\S*$/);
+    const kept = wordEnd > 0 ? room.slice(0, wordEnd) : room.slice(0, -1);
+    return `${kept.replace(/[\s,;:.]+$/, "")}…`;
+  }
+
+  function playNodeAriaLabel(node: AdventureScenarioMapLayoutNode): string {
+    const status = node.isCurrent
+      ? "current location"
+      : node.playState === "visited"
+        ? "visited"
+        : "unexplored";
+    const tags = [status];
+    if (node.isGmOnly) tags.push("GM-only");
+    if (node.gatedBy) tags.push(`gated by ${node.gatedBy}`);
+    else if (node.isLocked) tags.push("locked");
+    return `${node.title} (${tags.join(", ")})`;
+  }
+
+  function designNodeAriaLabel(node: AdventureScenarioMapLayoutNode): string {
     const tags: string[] = [`Act ${node.act}`];
     if (node.isEntry) tags.push("entry");
     if (node.isCrucible) tags.push("climax");
@@ -277,20 +311,135 @@
     return `${node.title} (${tags.join(", ")})`;
   }
 
-  function nodeStrokeClass(node: AdventureScenarioMapLayoutNode): string {
-    if (selectedNodeId === node.id || node.isEntry)
-      return "stroke-theme-primary";
-    if (node.isCrucible) return "stroke-theme-accent";
-    return "stroke-theme-border";
+  function nodeAriaLabel(node: AdventureScenarioMapLayoutNode): string {
+    return isPlayMap ? playNodeAriaLabel(node) : designNodeAriaLabel(node);
   }
 
-  function nodeSubtitle(node: AdventureScenarioMapLayoutNode): string {
+  function nodeStrokeClass(node: AdventureScenarioMapLayoutNode): string {
+    if (isPlayMap) {
+      if (selectedNodeId === node.id || node.isCurrent)
+        return "stroke-theme-primary";
+      return node.isGmOnly ? "stroke-theme-accent" : "stroke-theme-border";
+    }
+    if (selectedNodeId === node.id || node.isEntry)
+      return "stroke-theme-primary";
+    return node.isCrucible ? "stroke-theme-accent" : "stroke-theme-border";
+  }
+
+  function playNodeSubtitle(node: AdventureScenarioMapLayoutNode): string {
+    if (node.isCurrent) {
+      return node.isGmOnly ? "Current location · GM-only" : "Current location";
+    }
+    if (node.isGmOnly) {
+      return node.isLocked || node.gatedBy ? "GM-only · Locked" : "GM-only";
+    }
+    if (node.playState === "visited") return "Visited";
+    if (node.gatedBy) {
+      return `Locked · ${truncateWordBoundary(node.gatedBy, 18)}`;
+    }
+    return node.isLocked ? "Unexplored · Locked" : "Unexplored";
+  }
+
+  function designNodeSubtitle(node: AdventureScenarioMapLayoutNode): string {
     if (node.detailState === "horizon")
       return `Horizon sketch — Act ${node.act}`;
-    if (node.gatedBy) return `Locked · ${node.gatedBy.slice(0, 22)}`;
+    if (node.gatedBy)
+      return `Locked · ${truncateWordBoundary(node.gatedBy, 22)}`;
     if (node.isEntry) return `Entry · Act ${node.act}`;
     if (node.isCrucible) return `Climax · Act ${node.act}`;
     return `Act ${node.act}`;
+  }
+
+  function nodeSubtitle(node: AdventureScenarioMapLayoutNode): string {
+    return isPlayMap ? playNodeSubtitle(node) : designNodeSubtitle(node);
+  }
+
+  function nodeStrokeWidth(
+    node: AdventureScenarioMapLayoutNode,
+    selected: boolean,
+    hasMarker: boolean,
+  ): number {
+    if (isPlayMap) {
+      if (node.isCurrent) return 2.6;
+      return selected ? 2 : 1.2;
+    }
+    return selected || hasMarker ? 2 : 1.2;
+  }
+
+  function isNodeDashed(node: AdventureScenarioMapLayoutNode): boolean {
+    if (isPlayMap) {
+      return node.playState === "frontier" || Boolean(node.isGmOnly);
+    }
+    return node.detailState === "horizon";
+  }
+
+  function nodeRenderMeta(node: AdventureScenarioMapLayoutNode) {
+    const showPin = isPlayMap ? Boolean(node.isCurrent) : node.isEntry;
+    const showFlame = !isPlayMap && node.isCrucible;
+    const hasMarker = showPin || showFlame;
+    const showLock =
+      Boolean(node.gatedBy) || (isPlayMap && Boolean(node.isLocked));
+    return {
+      showPin,
+      showFlame,
+      hasMarker,
+      showLock,
+      strokeWidth: nodeStrokeWidth(node, selectedNodeId === node.id, hasMarker),
+      dashArray: isNodeDashed(node) ? "5 4" : undefined,
+    };
+  }
+
+  const BADGE_CLASSES = {
+    primary: "border-theme-primary/50 bg-theme-primary/10",
+    accent: "border-theme-accent/50 bg-theme-accent/10",
+    neutral: "border-theme-border/60",
+  } as const;
+
+  function designNodeInspectorBadges(
+    node: AdventureScenarioMapLayoutNode,
+  ): Array<{ label: string; className: string }> {
+    const badges: Array<{ label: string; className: string }> = [
+      { label: `Act ${node.act}`, className: BADGE_CLASSES.neutral },
+    ];
+    if (node.isEntry) {
+      badges.push({ label: "Entry", className: BADGE_CLASSES.primary });
+    }
+    if (node.isCrucible) {
+      badges.push({ label: "Climax", className: BADGE_CLASSES.accent });
+    }
+    if (node.detailState === "horizon") {
+      badges.push({
+        label: `Horizon sketch — Act ${node.act}`,
+        className: BADGE_CLASSES.neutral,
+      });
+    }
+    return badges;
+  }
+
+  function playNodeInspectorBadges(
+    node: AdventureScenarioMapLayoutNode,
+  ): Array<{ label: string; className: string }> {
+    const statusBadge = node.isCurrent
+      ? { label: "Current", className: BADGE_CLASSES.primary }
+      : node.playState === "visited"
+        ? { label: "Visited", className: BADGE_CLASSES.neutral }
+        : { label: "Unexplored", className: BADGE_CLASSES.neutral };
+    const badges: Array<{ label: string; className: string }> = [statusBadge];
+    if (node.isGmOnly) {
+      badges.push({ label: "GM-only", className: BADGE_CLASSES.accent });
+    }
+    if (node.isLocked && !node.gatedBy) {
+      badges.push({ label: "Locked", className: BADGE_CLASSES.accent });
+    }
+    return badges;
+  }
+
+  function nodeInspectorBadges(
+    node: AdventureScenarioMapLayoutNode,
+  ): Array<{ label: string; className: string }> {
+    return isPlayMap
+      ? playNodeInspectorBadges(node)
+      : designNodeInspectorBadges(node);
   }
 
   const toolbarButtons = $derived([
@@ -348,29 +497,64 @@
     class="flex flex-wrap items-center gap-x-4 gap-y-1 text-micro text-theme-text"
     aria-label="Map legend"
   >
-    <li class="flex items-center gap-1">
-      <span
-        class="icon-[lucide--map-pin] h-3.5 w-3.5 text-theme-text"
-        aria-hidden="true"
-      ></span>Entry
-    </li>
-    <li class="flex items-center gap-1">
-      <span
-        class="icon-[lucide--flame] h-3.5 w-3.5 text-theme-text"
-        aria-hidden="true"
-      ></span>Climax
-    </li>
-    <li class="flex items-center gap-1">
-      <span
-        class="icon-[lucide--lock] h-3.5 w-3.5 text-theme-text"
-        aria-hidden="true"
-      ></span>Locked
-    </li>
-    <li class="flex items-center gap-1.5">
-      <span
-        class="inline-block h-0 w-4 border-t border-dashed border-theme-border"
-      ></span>Horizon / Shortcut
-    </li>
+    {#if isPlayMap}
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--map-pin] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Current
+      </li>
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--check] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Visited
+      </li>
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--circle-dashed] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Unexplored
+      </li>
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--lock] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Locked
+      </li>
+      {#if hasGmOnlyNodes}
+        <li class="flex items-center gap-1">
+          <span
+            class="icon-[lucide--eye-off] h-3.5 w-3.5 text-theme-text"
+            aria-hidden="true"
+          ></span>GM-only
+        </li>
+      {/if}
+    {:else}
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--map-pin] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Entry
+      </li>
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--flame] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Climax
+      </li>
+      <li class="flex items-center gap-1">
+        <span
+          class="icon-[lucide--lock] h-3.5 w-3.5 text-theme-text"
+          aria-hidden="true"
+        ></span>Locked
+      </li>
+      <li class="flex items-center gap-1.5">
+        <span
+          class="inline-block h-0 w-4 border-t border-dashed border-theme-border"
+        ></span>Horizon / Shortcut
+      </li>
+    {/if}
   </ul>
 {/snippet}
 
@@ -436,11 +620,11 @@
 
 {#snippet mapNode(node: AdventureScenarioMapLayoutNode)}
   {@const lines = splitTitleLines(node.title)}
-  {@const hasMarker = node.isEntry || node.isCrucible}
+  {@const meta = nodeRenderMeta(node)}
   <g
     data-node-id={node.id}
-    data-act={node.act}
-    data-detail-state={node.detailState}
+    data-act={isPlayMap ? undefined : node.act}
+    data-detail-state={isPlayMap ? undefined : node.detailState}
     role="button"
     tabindex="0"
     aria-pressed={selectedNodeId === node.id}
@@ -457,10 +641,10 @@
       height={node.height}
       rx="10"
       class="fill-theme-surface {nodeStrokeClass(node)}"
-      stroke-width={selectedNodeId === node.id || hasMarker ? 2 : 1.2}
-      stroke-dasharray={node.detailState === "horizon" ? "5 4" : undefined}
+      stroke-width={meta.strokeWidth}
+      stroke-dasharray={meta.dashArray}
     />
-    {#if node.isEntry}
+    {#if meta.showPin}
       <path
         d="M {node.x + 14} {node.y +
           18} a 3.5 3.5 0 1 1 7 0 c 0 2.8 -3.5 6.2 -3.5 6.2 s -3.5 -3.4 -3.5 -6.2 z"
@@ -468,7 +652,7 @@
         class="stroke-theme-primary"
         stroke-width="1.4"
       />
-    {:else if node.isCrucible}
+    {:else if meta.showFlame}
       <path
         d="M {node.x + 17.5} {node.y +
           12} c 2.2 2.5 3.5 4.4 3.5 6.5 a 3.5 3.5 0 1 1 -7 0 c 0 -1.8 1.2 -3.6 3.5 -6.5 z"
@@ -477,7 +661,7 @@
         stroke-width="1.4"
       />
     {/if}
-    {#if node.gatedBy}
+    {#if meta.showLock}
       <path
         d="M {node.x + node.width - 19} {node.y +
           17} v -2.5 a 2.5 2.5 0 0 1 5 0 v 2.5 m -6.5 0 h 8 v 6 h -8 z"
@@ -488,7 +672,7 @@
     {/if}
     {#each lines as line, row (row)}
       <text
-        x={node.x + (hasMarker ? 28 : 12)}
+        x={node.x + (meta.hasMarker ? 28 : 12)}
         y={node.y + (lines.length === 1 ? 26 : 21 + row * 14)}
         class="fill-theme-text font-header font-semibold"
         font-size="11"
@@ -588,32 +772,13 @@
   >
     <div class="flex flex-wrap items-center gap-2 font-header font-bold">
       <span>{node.title}</span>
-      <span
-        class="rounded-full border border-theme-border/60 px-2 py-0.5 text-nano"
-      >
-        Act {node.act}
-      </span>
-      {#if node.isEntry}
+      {#each nodeInspectorBadges(node) as badge (badge.label)}
         <span
-          class="rounded-full border border-theme-primary/50 bg-theme-primary/10 px-2 py-0.5 text-nano text-theme-text"
+          class="rounded-full border px-2 py-0.5 text-nano text-theme-text {badge.className}"
         >
-          Entry
+          {badge.label}
         </span>
-      {/if}
-      {#if node.isCrucible}
-        <span
-          class="rounded-full border border-theme-accent/50 bg-theme-accent/10 px-2 py-0.5 text-nano text-theme-text"
-        >
-          Climax
-        </span>
-      {/if}
-      {#if node.detailState === "horizon"}
-        <span
-          class="rounded-full border border-theme-border/60 px-2 py-0.5 text-nano text-theme-text"
-        >
-          Horizon sketch — Act {node.act}
-        </span>
-      {/if}
+      {/each}
     </div>
     {#if node.gatedBy}
       <p class="mt-1 text-theme-text">Gated by: {node.gatedBy}</p>
@@ -656,7 +821,9 @@
 
 {#if projection && layout}
   <section
-    class="mb-6 w-full rounded-2xl border border-theme-border/50 bg-theme-surface/40 p-4"
+    class="{compact
+      ? 'mb-0 rounded-xl p-2.5'
+      : 'mb-6 rounded-2xl p-4'} w-full border border-theme-border/50 bg-theme-surface/40"
     aria-label="Adventure scenario map"
     data-testid="adventure-scenario-map"
   >

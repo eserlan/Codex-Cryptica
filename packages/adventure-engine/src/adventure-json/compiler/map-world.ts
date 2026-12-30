@@ -19,8 +19,11 @@ import {
 } from "./map-actors-items";
 import type {
   CompilableAdventureScenarioDocument,
+  CompilableCompiledRouteEntry,
+  CompilableCompiledRouteSummary,
   CompilableLocationCard,
   CompilableNpcCard,
+  CompilableRouteSummary,
 } from "./types";
 import { pushHorizonNotice, pushUnresolvedLink } from "./unresolved-helpers";
 
@@ -36,6 +39,7 @@ export interface WorldCompilationResult {
   locationRecordsByCompiledId: Map<string, CompilableLocationCard>;
   npcRecordsByCompiledId: Map<string, CompilableNpcCard>;
   actorLocationById: Map<string, string>;
+  routeSummary?: CompilableCompiledRouteSummary;
 }
 
 function sortLocations(
@@ -50,6 +54,143 @@ function sortLocations(
   return [...locations].sort((a, b) => rank(a) - rank(b));
 }
 
+interface CompiledRouteLookup {
+  compiledRouteSummary?: CompilableCompiledRouteSummary;
+  edgeMap: Map<string, CompilableCompiledRouteEntry>;
+  extraTargetsByFromId: Map<string, string[]>;
+}
+
+function edgeLookupKey(fromId: string, toId: string): string {
+  return `${fromId}\0${toId}`;
+}
+
+function compileRouteSummary(
+  routeSummary: CompilableRouteSummary | undefined,
+  nameIndex: NameIndex,
+): CompiledRouteLookup {
+  const edgeMap = new Map<string, CompilableCompiledRouteEntry>();
+  const extraTargetsByFromId = new Map<string, string[]>();
+  if (!routeSummary) return { edgeMap, extraTargetsByFromId };
+
+  const addExtraTarget = (fromId: string, toId: string) => {
+    const list = extraTargetsByFromId.get(fromId) ?? [];
+    if (!list.includes(toId)) list.push(toId);
+    extraTargetsByFromId.set(fromId, list);
+  };
+
+  const entries: CompilableCompiledRouteEntry[] = [];
+  for (const entry of routeSummary.entries) {
+    const fromLocationId = nameIndex.resolveLocationId(entry.from);
+    const toLocationId = nameIndex.resolveLocationId(entry.to, fromLocationId);
+    if (!fromLocationId || !toLocationId) continue;
+
+    const compiledEntry: CompilableCompiledRouteEntry = {
+      ...entry,
+      fromLocationId,
+      toLocationId,
+    };
+    entries.push(compiledEntry);
+    const forward = edgeLookupKey(fromLocationId, toLocationId);
+    if (!edgeMap.has(forward)) edgeMap.set(forward, compiledEntry);
+    addExtraTarget(fromLocationId, toLocationId);
+
+    if (entry.twoWay) {
+      const reverse = edgeLookupKey(toLocationId, fromLocationId);
+      if (!edgeMap.has(reverse)) edgeMap.set(reverse, compiledEntry);
+      addExtraTarget(toLocationId, fromLocationId);
+    }
+  }
+
+  return {
+    compiledRouteSummary: {
+      ...routeSummary,
+      entries,
+    },
+    edgeMap,
+    extraTargetsByFromId,
+  };
+}
+
+function edgeStatusCondition(
+  routeEntry: CompilableCompiledRouteEntry,
+  gate: string | undefined,
+): string | undefined {
+  if (routeEntry.status === "locked" && !gate) {
+    return routeEntry.gatedBy
+      ? `Locked route: needs ${routeEntry.gatedBy}`
+      : "Locked route";
+  }
+  if (routeEntry.status === "closed-shortcut") {
+    return routeEntry.opensAt
+      ? `Closed shortcut until ${routeEntry.opensAt}`
+      : "Closed shortcut";
+  }
+  return undefined;
+}
+
+function travelCostCondition(
+  routeEntry: CompilableCompiledRouteEntry,
+  routeSummary: CompilableCompiledRouteSummary | undefined,
+): string | undefined {
+  const unit = routeEntry.unit ?? routeSummary?.unit;
+  if (!routeSummary?.hasTravelTimes || routeEntry.cost === undefined || !unit) {
+    return undefined;
+  }
+  return `Travel: ${routeEntry.cost} ${unit}`;
+}
+
+function buildTravelConditions(
+  gate: string | undefined,
+  routeEntry: CompilableCompiledRouteEntry | undefined,
+  routeSummary: CompilableCompiledRouteSummary | undefined,
+): string[] {
+  const conditions: string[] = [];
+  if (gate) conditions.push(`Gated by: ${gate}`);
+  if (!routeEntry) return conditions;
+  const statusCond = edgeStatusCondition(routeEntry, gate);
+  if (statusCond) conditions.push(statusCond);
+  const costCond = travelCostCondition(routeEntry, routeSummary);
+  if (costCond) conditions.push(costCond);
+  return conditions;
+}
+
+function collectLocationTargetIds(
+  loc: CompilableLocationCard,
+  id: string,
+  alloc: ScopedIdAllocator,
+  nameIndex: NameIndex,
+  unresolved: AdventureJsonUnresolved[],
+  extraTargets: readonly string[],
+): string[] {
+  const seenTargets = new Set<string>();
+  const orderedTargets: string[] = [];
+  const pushUnique = (targetId: string) => {
+    if (targetId === id || seenTargets.has(targetId)) return;
+    seenTargets.add(targetId);
+    orderedTargets.push(targetId);
+  };
+
+  for (const rawTarget of loc.connectsTo) {
+    if (!rawTarget.trim()) continue;
+    const targetId = nameIndex.resolveLocationId(rawTarget, id);
+    if (targetId) {
+      pushUnique(targetId);
+      continue;
+    }
+    if (normalizeLookupName(rawTarget) !== normalizeLookupName(loc.name)) {
+      pushUnresolvedLink(
+        unresolved,
+        alloc,
+        id,
+        rawTarget,
+        `locations[${id}].connectsTo`,
+      );
+    }
+  }
+  for (const targetId of extraTargets) pushUnique(targetId);
+  return orderedTargets;
+}
+
 function buildLocationConnections(
   loc: CompilableLocationCard,
   id: string,
@@ -58,35 +199,32 @@ function buildLocationConnections(
   unresolved: AdventureJsonUnresolved[],
   gateByLocId: Map<string, string>,
   locationRecordsByCompiledId: Map<string, CompilableLocationCard>,
+  routeLookup: CompiledRouteLookup,
 ): LocationConnection[] {
-  const seenTargets = new Set<string>();
-  const connections: LocationConnection[] = [];
-  for (const rawTarget of loc.connectsTo) {
-    if (!rawTarget.trim()) continue;
-    const targetId = nameIndex.resolveLocationId(rawTarget, id);
-    if (!targetId) {
-      if (normalizeLookupName(rawTarget) !== normalizeLookupName(loc.name)) {
-        pushUnresolvedLink(
-          unresolved,
-          alloc,
-          id,
-          rawTarget,
-          `locations[${id}].connectsTo`,
-        );
-      }
-      continue;
-    }
-    if (seenTargets.has(targetId)) continue;
-    seenTargets.add(targetId);
+  const orderedTargets = collectLocationTargetIds(
+    loc,
+    id,
+    alloc,
+    nameIndex,
+    unresolved,
+    routeLookup.extraTargetsByFromId.get(id) ?? [],
+  );
+
+  return orderedTargets.map((targetId) => {
     const gate = gateByLocId.get(targetId);
+    const routeEntry = routeLookup.edgeMap.get(edgeLookupKey(id, targetId));
+    const travelConditions = buildTravelConditions(
+      gate,
+      routeEntry,
+      routeLookup.compiledRouteSummary,
+    );
     const targetName = locationRecordsByCompiledId.get(targetId)!.name;
-    connections.push({
+    return {
       targetLocationId: targetId,
       description: `To ${targetName}.`,
-      ...(gate ? { travelConditions: [`Gated by: ${gate}`] } : {}),
-    });
-  }
-  return connections;
+      ...(travelConditions.length > 0 ? { travelConditions } : {}),
+    };
+  });
 }
 
 function locationGmDescription(loc: CompilableLocationCard): string {
@@ -141,6 +279,7 @@ function compileSingleLocation(
   extraSecrets: AdventureJsonSecret[],
   gateByLocId: Map<string, string>,
   locationRecordsByCompiledId: Map<string, CompilableLocationCard>,
+  routeLookup: CompiledRouteLookup,
 ): AdventureJsonLocation {
   const isHorizon = loc.detailState === "horizon";
   const horizonHook = loc.horizon?.hook?.trim();
@@ -157,6 +296,7 @@ function compileSingleLocation(
     unresolved,
     gateByLocId,
     locationRecordsByCompiledId,
+    routeLookup,
   );
   if (isHorizon) {
     recordHorizonLocation(loc, id, alloc, unresolved, extraSecrets);
@@ -255,6 +395,10 @@ export function compileWorldCollections(
   const factions = compileFactions(scenario, alloc, nameIndex);
   const orderedLocs = sortLocations(scenario.locations);
   const indexedLocs = indexSortedLocations(orderedLocs, alloc, nameIndex);
+  const routeLookup = compileRouteSummary(
+    scenario.lockedTruth.routeSummary,
+    nameIndex,
+  );
   const locations = orderedLocs.map((loc) =>
     compileSingleLocation(
       loc,
@@ -265,6 +409,7 @@ export function compileWorldCollections(
       extraSecrets,
       indexedLocs.gateByLocId,
       indexedLocs.locationRecordsByCompiledId,
+      routeLookup,
     ),
   );
   const { actors, actorSourceToId } = compileActors(
@@ -288,5 +433,8 @@ export function compileWorldCollections(
     actorSourceToId,
     ...indexedLocs,
     ...actorLookups,
+    ...(routeLookup.compiledRouteSummary
+      ? { routeSummary: routeLookup.compiledRouteSummary }
+      : {}),
   };
 }

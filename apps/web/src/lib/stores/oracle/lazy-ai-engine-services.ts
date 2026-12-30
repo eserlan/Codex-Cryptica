@@ -64,6 +64,14 @@ export function createLazyOracleAIServices(loadModule = defaultLoader) {
       loadModule().then(({ contextRetrievalService }) =>
         contextRetrievalService.retrieveContext(...args),
       ),
+    buildEntityImageContext: (
+      ...args: Parameters<
+        AIEngineModule["contextRetrievalService"]["buildEntityImageContext"]
+      >
+    ) =>
+      loadModule().then(({ contextRetrievalService }) =>
+        contextRetrievalService.buildEntityImageContext(...args),
+      ),
     clearStyleCache: () =>
       loadModule().then(({ contextRetrievalService }) =>
         contextRetrievalService.clearStyleCache(),

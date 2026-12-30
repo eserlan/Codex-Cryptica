@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    socialHubConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { socialHubConfig } from "generator-engine/public-social-hub-config";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   const fantasyVenueTypes = socialHubConfig.venueTypesByGenre["Fantasy"];

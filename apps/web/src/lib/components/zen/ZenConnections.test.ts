@@ -75,6 +75,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => {
       entities: mockEntities,
       inboundConnections: mockInbound,
       removeConnection: vi.fn(),
+      setConnectionHidden: vi.fn().mockResolvedValue(true),
       updateEntity: vi.fn().mockResolvedValue(true),
       defaultVisibility: "public",
     },
@@ -222,5 +223,60 @@ describe("ZenConnections component", () => {
 
     expect(queryByText("Connections")).toBeNull();
     (vault as unknown as { isGuest: boolean }).isGuest = false;
+  });
+
+  it("says which connections are hidden from the graph and shows them again", async () => {
+    const link = { target: "entity-2", type: "ALLY", label: "Ally Of" };
+    const entity = {
+      ...vault.entities["entity-1"],
+      connections: [{ ...link, hidden: true }],
+    } as any;
+    const { getByText, getByLabelText, getByTestId } = render(ZenConnections, {
+      entity,
+      onNavigate: vi.fn(),
+    });
+
+    expect(getByTestId("hidden-connections-bar").textContent).toMatch(
+      /1\s+connection is\s+hidden/,
+    );
+    expect(getByText("Hidden from the graph")).toBeTruthy();
+    const shown = ["entity-1", "entity-2", "ALLY", false];
+    await fireEvent.click(
+      getByLabelText("Show connection to Entity Two in the graph"),
+    );
+    expect(vault.setConnectionHidden).toHaveBeenLastCalledWith(...shown);
+    vi.mocked(vault.setConnectionHidden).mockClear();
+    await fireEvent.click(getByText("Show all connections"));
+    expect(vault.setConnectionHidden).toHaveBeenCalledExactlyOnceWith(...shown);
+  });
+
+  it("shows a hidden incoming connection on the entity that holds it", async () => {
+    const inbound = vault.inboundConnections["entity-2"][0];
+    inbound.connection.hidden = true;
+    vi.mocked(vault.setConnectionHidden).mockClear();
+    try {
+      const { getByText } = render(ZenConnections, {
+        entity: vault.entities["entity-2"],
+        onNavigate: vi.fn(),
+      });
+      await fireEvent.click(getByText("Show all connections"));
+      expect(vault.setConnectionHidden).toHaveBeenCalledWith(
+        "entity-1",
+        "entity-2",
+        "ALLY",
+        false,
+      );
+    } finally {
+      delete inbound.connection.hidden;
+    }
+  });
+
+  it("says nothing about hiding when every connection is on the graph", () => {
+    const { queryByTestId, queryByText } = render(ZenConnections, {
+      entity: vault.entities["entity-1"],
+      onNavigate: vi.fn(),
+    });
+    expect(queryByTestId("hidden-connections-bar")).toBeNull();
+    expect(queryByText("Hidden from the graph")).toBeNull();
   });
 });

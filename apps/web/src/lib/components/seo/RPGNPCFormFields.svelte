@@ -1,14 +1,14 @@
 <script lang="ts">
   import {
-    factionConfig,
     isHumanOnlyNpcTheme,
     npcThemeConfig,
     npcConfig,
-  } from "#lib/services/seo/generator-config.js";
+  } from "generator-engine/public-npc-constants";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     ancestry = $bindable(""),
     background = $bindable(""),
     role = $bindable(""),
@@ -127,7 +127,7 @@
       alignment = ids[0] ?? "";
     }
   });
-  const vibeChoices = factionConfig.themes.map((t: string) => ({
+  const vibeChoices = FACTION_THEMES.map((t: string) => ({
     value: t,
     label: t,
   }));

@@ -198,6 +198,9 @@ jobs:
           echo "::error::Production is not serving the promoted build (expected $EXPECTED, got $LIVE)"
           exit 1
 
+      - name: Verify CDN perf headers
+        run: bun scripts/verify-cdn-perf-headers.mjs --base-url https://codexcryptica.com
+
       # merge-staging-to-main merges exactly this commit, not whatever staging
       # has moved on to since.
       - name: Record promoted commit

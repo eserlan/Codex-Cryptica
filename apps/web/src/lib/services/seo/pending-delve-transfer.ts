@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { Entity } from "schema";
 import { CanvasSchema, type Canvas } from "@codex/canvas-engine";
 import { AdventureFlowLayout } from "generator-engine/adventure/adventure-flow-layout";
@@ -8,18 +7,15 @@ import {
 } from "#lib/stores/canvas-registry.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
-import { ImportDraftSchema, type ImportDraft } from "./import-handler";
+import type { ImportDraft } from "./import-draft.js";
+import {
+  PENDING_DELVE_CANVAS_KEY,
+  PendingDelveTransferSchema,
+  createPendingDelveTransfer,
+  type PendingDelveTransfer,
+} from "./pending-delve-transfer-contract.js";
 
-export const PENDING_DELVE_CANVAS_KEY = "__codex_pending_canvas";
-
-const PendingDelveTransferSchema = z.object({
-  version: z.literal(1),
-  canvas: z.record(z.string(), z.unknown()),
-  sourceEntity: ImportDraftSchema,
-  sourceEntityId: z.string().optional(),
-});
-
-export type PendingDelveTransfer = z.infer<typeof PendingDelveTransferSchema>;
+export { PENDING_DELVE_CANVAS_KEY, createPendingDelveTransfer };
 
 interface DelveEntityStore {
   allEntities: Entity[];
@@ -105,21 +101,6 @@ function prepareTransferredCanvas(
       ...metadata,
       kind,
       ...(sourceEntityId ? { sourceEntityId } : {}),
-    },
-  });
-}
-
-export function createPendingDelveTransfer(
-  canvas: unknown,
-  sourceEntity: ImportDraft,
-): PendingDelveTransfer {
-  return PendingDelveTransferSchema.parse({
-    version: 1,
-    canvas,
-    sourceEntity: {
-      ...sourceEntity,
-      type: sourceEntity.type || "location",
-      kind: sourceEntity.kind || "dungeon",
     },
   });
 }

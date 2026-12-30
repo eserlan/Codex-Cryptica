@@ -21,10 +21,33 @@ import type { PerformanceRecorder } from "@codex/performance-observability";
 
 type Patches = Record<string, Partial<LocalEntity>>;
 interface StagedUpdate {
+  /** Each entity as it was when its patch was applied. */
+  bases: Record<string, LocalEntity>;
   entities: Record<string, LocalEntity>;
   patches: Patches;
   entries: ImmediateSaveEntry[];
   items: BulkMutationItemResult[];
+}
+
+/** Leaves out each field that somebody else has changed since `base`. */
+function withoutNewer(
+  patch: Partial<LocalEntity>,
+  base: LocalEntity,
+  live: LocalEntity,
+): Partial<LocalEntity> {
+  const keepOld = <T extends object>(from: T, old?: object, now?: object) =>
+    Object.fromEntries(
+      Object.entries(from).filter(
+        ([key]) =>
+          (old as Record<string, unknown> | undefined)?.[key] ===
+          (now as Record<string, unknown> | undefined)?.[key],
+      ),
+    ) as Partial<T>;
+  const { metadata, ...fields } = patch;
+  const kept: Partial<LocalEntity> = keepOld(fields, base, live);
+  if ("metadata" in patch)
+    kept.metadata = metadata && keepOld(metadata, base.metadata, live.metadata);
+  return kept;
 }
 
 export class EntityBulkUpdate {
@@ -56,7 +79,7 @@ export class EntityBulkUpdate {
         span.cancel(() => ({ changedEntityCount: 0 }));
         return summarizeBulkMutation(requestedIds, staged.items);
       }
-      this.commitPersistedUpdates(staged, currentEntities, persisted);
+      this.commitPersistedUpdates(staged, persisted);
     }
     return finishBulkMutation(
       span,
@@ -69,6 +92,7 @@ export class EntityBulkUpdate {
     currentEntities: Record<string, LocalEntity>,
   ): StagedUpdate {
     const staged: StagedUpdate = {
+      bases: {},
       entities: { ...currentEntities },
       patches: {},
       entries: [],
@@ -81,6 +105,7 @@ export class EntityBulkUpdate {
         continue;
       }
       const merged = this.mergePatch(current, patch);
+      staged.bases[id] = current;
       staged.entities[id] = merged;
       staged.patches[id] = patch;
       this.invalidatePatchImage(current, patch);
@@ -156,17 +181,26 @@ export class EntityBulkUpdate {
 
   private commitPersistedUpdates(
     staged: StagedUpdate,
-    currentEntities: Record<string, LocalEntity>,
     persisted: ImmediateSaveResult[],
   ): void {
     const persistedById = new Map(
       persisted.map((result) => [result.id, result]),
     );
-    const committed = { ...currentEntities };
+    // The live map, as others may have changed it while this was being saved.
+    const committed = { ...this.context.entities };
     const patches: Patches = {};
+    const overtaken: string[] = [];
     for (const id of Object.keys(staged.patches)) {
       const result = persistedById.get(id);
-      if (result?.ok) {
+      const live = committed[id];
+      if (result?.ok && !live) {
+        // Deleted meanwhile, so do not bring it back.
+        staged.items.push({ id, status: "skipped" });
+      } else if (result?.ok) {
+        if (live !== staged.bases[id]) {
+          this.moveOnto(live, staged, id);
+          overtaken.push(id);
+        }
         committed[id] = staged.entities[id];
         patches[id] = staged.patches[id];
         if (hasLongFormUpdate(staged.patches[id])) {
@@ -181,8 +215,18 @@ export class EntityBulkUpdate {
     const entities = Object.keys(patches).map((id) => committed[id]);
     if (entities.length === 0) return;
     this.context.entities = committed;
+    // Neither save on disk holds both changes yet.
+    for (const id of overtaken)
+      void this.context.deps.persistence.scheduleSave(committed[id]);
     this.context.deps.onBatchUpdate?.(patches);
     this.emitBatchUpdate(entities, patches);
+  }
+
+  /** Applies what is left of a patch to an entity that changed since. */
+  private moveOnto(live: LocalEntity, staged: StagedUpdate, id: string): void {
+    const patch = withoutNewer(staged.patches[id], staged.bases[id], live);
+    staged.patches[id] = patch;
+    staged.entities[id] = this.mergePatch(live, patch);
   }
 
   private emitBatchUpdate(entities: LocalEntity[], patches: Patches): void {

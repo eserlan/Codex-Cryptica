@@ -1,0 +1,496 @@
+import {
+  MAX_IMAGE_PREVIEW_BASE64_CHARS,
+  MAX_IMAGE_PREVIEW_EDGE_PX,
+  MAX_IMAGE_PREVIEW_RAW_BYTES,
+  MAX_OUTBOUND_EXPORT_RAW_BYTES,
+  MAX_RESOURCE_EXPORT_RAW_BYTES,
+  parseGetEntityImagePreview,
+  parseStageEntityImageExport,
+  PREVIEW_IMAGE_MIME_TYPES,
+  type OutboundImageErrorCode,
+} from "schema";
+import { isGrantCurrent } from "./answer";
+import {
+  validateImageIntakeBytes,
+  type ValidatedImageMeta,
+} from "./image-validation";
+import type {
+  NoteSource,
+  OutboundEntityImageAsset,
+  OutboundImageReader,
+  PreviewImageEncoder,
+  ShareGrant,
+} from "./types";
+
+const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again.";
+
+const OUTBOUND_TAB_OFFLINE_MESSAGE =
+  "Codex Cryptica is not open in front, so the vault image could not be read or exported. Ask the user to open Codex Cryptica and retry.";
+
+const MAX_PREVIEW_REPLY_JSON_CHARS = 45_500;
+const OUTBOUND_EXPORT_TIMEOUT_MS = 15_000;
+
+export interface OutboundImageDependencies {
+  source: NoteSource;
+  getGrant: () => ShareGrant;
+  now: () => number;
+  current: () => boolean;
+  isConsentAllowed: () => boolean;
+  isForeground: () => boolean;
+  readEntityImageForExport?: OutboundImageReader;
+  encodePreviewImage?: PreviewImageEncoder;
+  signal?: AbortSignal;
+}
+
+export interface StageOutboundExportDependencies extends OutboundImageDependencies {
+  relayUrl: string;
+  sessionKey: string;
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  timeoutMs?: number;
+}
+
+function errorReply(
+  errorCode: OutboundImageErrorCode,
+  message: string,
+): string {
+  return JSON.stringify({
+    status: "unavailable",
+    errorCode,
+    message,
+  });
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const CHUNK_SIZE = 0x2000;
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i += CHUNK_SIZE) {
+    const slice = bytes.subarray(i, i + CHUNK_SIZE);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+async function raceWithAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<{ aborted: true } | { aborted: false; value: T }> {
+  if (!signal) return { aborted: false, value: await promise };
+  if (signal.aborted) return { aborted: true };
+  let onAbort: (() => void) | undefined;
+  const abortPromise = new Promise<{ aborted: true }>((resolve) => {
+    onAbort = () => resolve({ aborted: true });
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ aborted: false as const, value })),
+      abortPromise,
+    ]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
+function createOutboundGuard(
+  deps: OutboundImageDependencies,
+  timeoutMs?: number,
+) {
+  const controller = new AbortController();
+  let abortReason:
+    | "consent_required"
+    | "tab_offline"
+    | "timeout"
+    | "cancelled"
+    | null = null;
+
+  const abortWith = (
+    reason: "consent_required" | "tab_offline" | "timeout" | "cancelled",
+  ) => {
+    if (abortReason !== null) return;
+    abortReason = reason;
+    controller.abort(reason);
+  };
+
+  const checkAllowed = (): boolean => {
+    if (controller.signal.aborted) return false;
+    if (!deps.isConsentAllowed()) {
+      abortWith("consent_required");
+      return false;
+    }
+    if (!deps.isForeground()) {
+      abortWith("tab_offline");
+      return false;
+    }
+    if (
+      !deps.current() ||
+      !isGrantCurrent(deps.getGrant(), deps.source, deps.now())
+    ) {
+      abortWith("cancelled");
+      return false;
+    }
+    return true;
+  };
+
+  const onExternalAbort = () => {
+    const reason = deps.signal?.reason;
+    abortWith(
+      reason === "consent_revoked"
+        ? "consent_required"
+        : reason === "tab_offline"
+          ? "tab_offline"
+          : reason === "timeout"
+            ? "timeout"
+            : "cancelled",
+    );
+  };
+
+  if (deps.signal?.aborted) onExternalAbort();
+  else deps.signal?.addEventListener("abort", onExternalAbort, { once: true });
+
+  const timer =
+    typeof timeoutMs === "number"
+      ? setTimeout(() => abortWith("timeout"), timeoutMs)
+      : undefined;
+
+  return {
+    signal: controller.signal,
+    checkAllowed,
+    abortReply: (): string => {
+      if (abortReason === "consent_required") {
+        return errorReply(
+          "consent_required",
+          OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+        );
+      }
+      if (abortReason === "tab_offline") {
+        return errorReply("tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
+      }
+      if (abortReason === "timeout") {
+        return errorReply(
+          "unavailable",
+          "Timed out while preparing the vault image.",
+        );
+      }
+      return errorReply(
+        "unavailable",
+        "The vault share or outbound image request was cancelled.",
+      );
+    },
+    dispose: () => {
+      if (timer !== undefined) clearTimeout(timer);
+      deps.signal?.removeEventListener("abort", onExternalAbort);
+    },
+  };
+}
+
+async function readAndValidateOutboundAsset(
+  entityId: string,
+  imageId: string,
+  deps: OutboundImageDependencies,
+  guard: ReturnType<typeof createOutboundGuard>,
+): Promise<
+  | { ok: true; asset: OutboundEntityImageAsset; validated: ValidatedImageMeta }
+  | { ok: false; reply: string }
+> {
+  if (!deps.readEntityImageForExport) {
+    return {
+      ok: false,
+      reply: errorReply(
+        "unavailable",
+        "Outbound image reading is not available on this device.",
+      ),
+    };
+  }
+
+  const readStep = await raceWithAbort(
+    deps.readEntityImageForExport(entityId, imageId, guard.signal),
+    guard.signal,
+  );
+  if (readStep.aborted || !guard.checkAllowed()) {
+    return { ok: false, reply: guard.abortReply() };
+  }
+  const readRes = readStep.value;
+  if (!readRes.ok) {
+    return {
+      ok: false,
+      reply: errorReply(readRes.errorCode, readRes.message),
+    };
+  }
+
+  const { asset } = readRes;
+  if (asset.bytes.byteLength > MAX_OUTBOUND_EXPORT_RAW_BYTES) {
+    return {
+      ok: false,
+      reply: errorReply("too_large", "Image exceeds the 10 MiB export limit."),
+    };
+  }
+
+  const validationStep = await raceWithAbort(
+    validateImageIntakeBytes(asset.bytes),
+    guard.signal,
+  );
+  if (validationStep.aborted || !guard.checkAllowed()) {
+    return { ok: false, reply: guard.abortReply() };
+  }
+  const validated = validationStep.value;
+  if (!validated.ok) {
+    return {
+      ok: false,
+      reply: errorReply(
+        validated.errorCode === "too_many_pixels" ||
+          validated.errorCode === "converted_exceeds_backup_limit"
+          ? "too_large"
+          : validated.errorCode === "decode_failed"
+            ? "invalid_magic_bytes"
+            : validated.errorCode,
+        validated.message,
+      ),
+    };
+  }
+  return { ok: true, asset, validated };
+}
+
+/**
+ * Reads and encodes a bounded visual preview (`<= 512 px`, `<= 32 KiB` JPEG/WebP)
+ * for `get_entity_image_preview`.
+ */
+export async function handleGetEntityImagePreview(
+  rawValue: string,
+  deps: OutboundImageDependencies,
+): Promise<string> {
+  const parsed = parseGetEntityImagePreview(parseJson(rawValue));
+  if (!parsed) {
+    return errorReply(
+      "invalid_image_source",
+      "Invalid arguments for get_entity_image_preview.",
+    );
+  }
+  const guard = createOutboundGuard(deps, OUTBOUND_EXPORT_TIMEOUT_MS);
+  try {
+    if (!guard.checkAllowed()) return guard.abortReply();
+    if (!deps.encodePreviewImage) {
+      return errorReply(
+        "unavailable",
+        "Outbound image preview encoding is not available on this device.",
+      );
+    }
+
+    const loaded = await readAndValidateOutboundAsset(
+      parsed.entityId,
+      parsed.imageId,
+      deps,
+      guard,
+    );
+    if (!loaded.ok) return loaded.reply;
+
+    const { asset, validated } = loaded;
+    const encodeStep = await raceWithAbort(
+      deps.encodePreviewImage(asset.bytes, validated, guard.signal),
+      guard.signal,
+    );
+    if (encodeStep.aborted || !guard.checkAllowed()) {
+      return guard.abortReply();
+    }
+    const encoded = encodeStep.value;
+    if (!encoded.ok) {
+      return errorReply(encoded.errorCode, encoded.message);
+    }
+
+    const { preview } = encoded;
+    if (
+      !(PREVIEW_IMAGE_MIME_TYPES as readonly string[]).includes(
+        preview.mimeType,
+      ) ||
+      preview.bytes.byteLength <= 0 ||
+      preview.bytes.byteLength > MAX_IMAGE_PREVIEW_RAW_BYTES ||
+      preview.width < 1 ||
+      preview.height < 1 ||
+      Math.max(preview.width, preview.height) > MAX_IMAGE_PREVIEW_EDGE_PX
+    ) {
+      return errorReply(
+        "preview_too_large",
+        "Image preview exceeded the 512 px / 32 KiB safety bound.",
+      );
+    }
+
+    const previewBase64 = uint8ArrayToBase64(preview.bytes);
+    if (previewBase64.length > MAX_IMAGE_PREVIEW_BASE64_CHARS) {
+      return errorReply(
+        "preview_too_large",
+        "Encoded image preview exceeded the 44,000-character limit.",
+      );
+    }
+
+    const reply = JSON.stringify({
+      status: "ok",
+      entityId: parsed.entityId,
+      imageId: parsed.imageId,
+      role: asset.role,
+      width: preview.width,
+      height: preview.height,
+      sourceWidth: validated.width,
+      sourceHeight: validated.height,
+      mimeType: preview.mimeType,
+      byteLength: preview.bytes.byteLength,
+      sourceSha256: validated.sourceSha256,
+      ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+      previewBase64,
+    });
+    if (reply.length > MAX_PREVIEW_REPLY_JSON_CHARS) {
+      return errorReply(
+        "preview_too_large",
+        "Serialized image preview payload exceeded the WebSocket safety limit.",
+      );
+    }
+    return reply;
+  } finally {
+    guard.dispose();
+  }
+}
+
+function mapUploadFailure(
+  status: number,
+  bodyText: string,
+): { errorCode: OutboundImageErrorCode; message: string } {
+  const parsed = parseJson(bodyText);
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    !Array.isArray(parsed) &&
+    typeof (parsed as { errorCode?: unknown }).errorCode === "string" &&
+    typeof (parsed as { message?: unknown }).message === "string"
+  ) {
+    return {
+      errorCode: (parsed as { errorCode: OutboundImageErrorCode }).errorCode,
+      message: (parsed as { message: string }).message,
+    };
+  }
+  if (status === 403) {
+    return {
+      errorCode: "consent_required",
+      message: OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+    };
+  }
+  if (status === 429) {
+    return {
+      errorCode: "transfer_busy",
+      message: "Too many outbound image exports are currently active.",
+    };
+  }
+  if (status === 422) {
+    return {
+      errorCode: "invalid_magic_bytes",
+      message: "Relay rejected the uploaded image bytes.",
+    };
+  }
+  return {
+    errorCode: "unavailable",
+    message: "Failed to upload the image to the temporary relay buffer.",
+  };
+}
+
+/**
+ * Validates a vault-local entity image and streams its original bytes to the
+ * single-use authenticated `POST /outbound/:exportId` endpoint.
+ */
+export async function handleStageEntityImageExport(
+  rawValue: string,
+  deps: StageOutboundExportDependencies,
+): Promise<string> {
+  const parsed = parseStageEntityImageExport(parseJson(rawValue));
+  if (!parsed) {
+    return errorReply(
+      "invalid_image_source",
+      "Invalid stage_entity_image_export payload.",
+    );
+  }
+  const guard = createOutboundGuard(
+    deps,
+    deps.timeoutMs ?? OUTBOUND_EXPORT_TIMEOUT_MS,
+  );
+  let uploadCopy: Uint8Array<ArrayBuffer> | null = null;
+  try {
+    if (!guard.checkAllowed()) return guard.abortReply();
+    const loaded = await readAndValidateOutboundAsset(
+      parsed.entityId,
+      parsed.imageId,
+      deps,
+      guard,
+    );
+    if (!loaded.ok) return loaded.reply;
+
+    const { asset, validated } = loaded;
+    if (
+      parsed.mode === "resource" &&
+      validated.bytes > MAX_RESOURCE_EXPORT_RAW_BYTES
+    ) {
+      return errorReply(
+        "too_large_for_resource",
+        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+      );
+    }
+
+    if (!guard.checkAllowed()) return guard.abortReply();
+    uploadCopy = new Uint8Array(asset.bytes.byteLength);
+    uploadCopy.set(asset.bytes);
+
+    const uploadStep = await raceWithAbort(
+      deps.fetch(`${deps.relayUrl}/outbound/${parsed.exportId}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Browser-Secret": deps.sessionKey,
+          "X-Relay-Export-Upload-Token": parsed.uploadToken,
+          "X-Export-Sha256": validated.sourceSha256,
+        },
+        body: uploadCopy,
+        credentials: "omit",
+        signal: guard.signal,
+      }),
+      guard.signal,
+    );
+    if (uploadStep.aborted || !guard.checkAllowed()) {
+      return guard.abortReply();
+    }
+    const response = uploadStep.value;
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => "");
+      const mapped = mapUploadFailure(response.status, bodyText);
+      return errorReply(mapped.errorCode, mapped.message);
+    }
+
+    return JSON.stringify({
+      status: "staged",
+      exportId: parsed.exportId,
+      entityId: parsed.entityId,
+      imageId: parsed.imageId,
+      role: asset.role,
+      mimeType: validated.mimeType,
+      width: validated.width,
+      height: validated.height,
+      byteLength: validated.bytes,
+      sha256: validated.sourceSha256,
+      mode: parsed.mode,
+      ...(asset.fileName ? { fileName: asset.fileName } : {}),
+      ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    });
+  } catch {
+    if (guard.signal.aborted) return guard.abortReply();
+    return errorReply(
+      "unavailable",
+      "Could not upload the vault image to the relay.",
+    );
+  } finally {
+    uploadCopy?.fill(0);
+    guard.dispose();
+  }
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}

@@ -58,24 +58,25 @@ jobs:
         with:
           fetch-depth: 1
 
-      # Staging deploys this Worker whenever the artwork engine changes
-      # (deploy.yml), and that Worker is shared with production. A main-ref
-      # deployment (promotion dispatch, push or manual run) that starts after
-      # staging has moved on would roll the shared Worker back and make it
-      # reject cues only the newer staging client sends. Check staging here,
-      # at deploy time and inside the shared queue, not when the run was
-      # requested: if staging carries a different artwork engine, its own
-      # deployment already contains everything main has, so skip.
+      # One Worker serves staging and production; .github/workflows/deploy.yml
+      # line 80 only auto-deploys the Worker on packages/adventure-artwork-engine
+      # changes. apps/workers/oracle-proxy and packages/help-engine reach the
+      # live Worker only via manual deploy (CI Worker deploys currently fail on
+      # D1 permissions). A main-ref deployment (promotion dispatch, push, or
+      # manual run) that starts after staging has moved on would roll the
+      # shared Worker back. Check staging here at deploy time inside the shared
+      # queue: a guard skip does NOT mean staging has auto-deployed, so verify
+      # the manual deploy from staging completed.
       - name: Skip if staging has a newer shared Worker
         id: guard
         if: github.ref_name == 'main' || github.ref_name == 'master'
         run: |
           git fetch --no-tags --depth=1 origin staging
-          if git diff --quiet HEAD FETCH_HEAD -- packages/adventure-artwork-engine; then
+          if git diff --quiet HEAD FETCH_HEAD -- apps/workers/oracle-proxy packages/adventure-artwork-engine packages/help-engine; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
           else
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Staging has a newer artwork engine than ${{ github.sha }}; skipping so the shared Worker is not rolled back."
+            echo "::notice::Staging differs from ${{ github.sha }} in apps/workers/oracle-proxy, packages/adventure-artwork-engine, or packages/help-engine; skipping main deploy to avoid rolling back the shared Worker. NOTE: this skip does NOT mean staging auto-deployed (deploy.yml only deploys on packages/adventure-artwork-engine and CI Worker deploys currently fail on D1 permissions) — verify the manual deploy from staging was completed."
           fi
 
       - name: Setup Node.js
@@ -172,7 +173,7 @@ jobs:
           echo "**Worker**: oracle-proxy" >> $GITHUB_STEP_SUMMARY
           echo "**Environment**: ${{ inputs.environment || github.event.inputs.environment || 'production' }}" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.guard.outputs.skip }}" = "true" ]; then
-            echo "**Skipped**: staging already runs a newer shared Worker" >> $GITHUB_STEP_SUMMARY
+            echo "**Skipped**: staging differs in Worker or shared engine paths — verify manual deploy from staging completed (skip does not mean auto-deployed)" >> $GITHUB_STEP_SUMMARY
           fi
           echo "**Status**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
           echo "**URL**: https://oracle-proxy.espen-erlandsen.workers.dev" >> $GITHUB_STEP_SUMMARY

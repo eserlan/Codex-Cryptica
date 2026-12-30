@@ -11,9 +11,20 @@
     buildSoloRecoveryHandlers,
     type SoloAdventureSessionController,
   } from "./solo-adventure-session.svelte.js";
+  import {
+    createDefaultPackageCharacterChoice,
+    isPackageCharacterChoiceValid,
+  } from "./solo-package-character.js";
   import SoloAdventureRecovery from "./SoloAdventureRecovery.svelte";
+  import SoloPackageCharacterPicker from "./SoloPackageCharacterPicker.svelte";
 
-  let { controller }: { controller: SoloAdventureSessionController } = $props();
+  let {
+    controller,
+    vaultCharacters = [],
+  }: {
+    controller: SoloAdventureSessionController;
+    vaultCharacters?: ReadonlyArray<{ id: string; name: string }>;
+  } = $props();
 
   const busy = $derived(
     Boolean(controller.launchingId) ||
@@ -225,6 +236,12 @@
   {#if controller.handoffPrompt}
     {@render handoffBanner(controller.handoffPrompt)}
   {:else if controller.pendingLaunchConsent}
+    {@const activeCharacterChoice =
+      controller.selectedPackageCharacter ??
+      createDefaultPackageCharacterChoice(controller.pendingLaunchConsent.pkg)}
+    {@const selectionValid = isPackageCharacterChoiceValid(
+      activeCharacterChoice,
+    )}
     <section
       class="space-y-3 rounded-xl border border-theme-border bg-theme-surface p-4 text-theme-text shadow-sm"
       data-testid="solo-consent-launch-card"
@@ -242,12 +259,19 @@
           {controller.pendingLaunchConsent.card.teaser}
         </p>
       </div>
+      <SoloPackageCharacterPicker
+        pkg={controller.pendingLaunchConsent.pkg}
+        {vaultCharacters}
+        choice={activeCharacterChoice}
+        disabled={busy}
+        onchange={(next) => controller.setPendingLaunchCharacter(next)}
+      />
       <div class="flex flex-wrap gap-2">
         <button
           type="button"
           class={primaryBtn}
           data-testid="solo-consent-continue"
-          disabled={busy || !controller.aiDisclosureAccepted}
+          disabled={busy || !controller.aiDisclosureAccepted || !selectionValid}
           onclick={() => void controller.continuePendingPackageLaunch()}
         >
           {busy

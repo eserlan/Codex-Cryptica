@@ -298,7 +298,12 @@ export function createNarrationPreviewPublisher(
       return;
     }
     lastPublished = state.narration;
-    onNarration(state.narration);
+    const revealSecretIds = state.previewContext.revealSecretIds;
+    if (revealSecretIds?.length) {
+      onNarration(state.narration, { revealSecretIds: [...revealSecretIds] });
+    } else {
+      onNarration(state.narration);
+    }
   };
 }
 

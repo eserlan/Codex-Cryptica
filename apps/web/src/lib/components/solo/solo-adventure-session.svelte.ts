@@ -1,10 +1,19 @@
 import { SoloAdventureSessionController as SoloSessionRuntime } from "./solo-session-runtime.svelte.js";
+import type * as turns from "./solo-session-turns.svelte.js";
 import type { SoloAdventureSessionControllerDeps } from "./solo-session-types.js";
 export { buildSoloRecoveryHandlers } from "./solo-session-recovery-handlers.js";
 export type {
   SoloAdventureBootOptions,
   SoloAdventureSessionControllerDeps,
 } from "./solo-session-types.js";
+
+declare module "./solo-session-runtime.svelte.js" {
+  interface SoloAdventureSessionController {
+    undoLatestTurn: typeof turns.undoLatestTurn;
+    editAndRerunLatestTurn: typeof turns.editAndRerunLatestTurn;
+    regenerateLatestTurn: typeof turns.regenerateLatestTurn;
+  }
+}
 
 // Keep implementation ports private to sibling workflows and preserve the public facade.
 type PublicSession = Pick<
@@ -33,6 +42,7 @@ type PublicSession = Pick<
   | "chooserOpen"
   | "handoffPrompt"
   | "pendingLaunchConsent"
+  | "selectedPackageCharacter"
   | "handoffError"
   | "launchingId"
   | "resumingHandoff"
@@ -58,6 +68,9 @@ type PublicSession = Pick<
   | "openSession"
   | "isTurnInFlight"
   | "submitPlayAction"
+  | "undoLatestTurn"
+  | "editAndRerunLatestTurn"
+  | "regenerateLatestTurn"
   | "submitAskGm"
   | "retryOocQuestion"
   | "retryOpening"
@@ -82,6 +95,7 @@ type PublicSession = Pick<
   | "launchPremiseStarter"
   | "confirmHandoffResume"
   | "confirmHandoffFresh"
+  | "setPendingLaunchCharacter"
   | "continuePendingPackageLaunch"
   | "openStartForm"
   | "closeStartForm"

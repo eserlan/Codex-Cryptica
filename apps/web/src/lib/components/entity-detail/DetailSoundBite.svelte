@@ -1,14 +1,20 @@
 <script lang="ts">
   import type { Entity, VaultEntitySummary } from "schema";
   import type { SoundBiteVoiceMode } from "schema";
+  import type { SoundBiteService } from "@codex/audio-engine";
   import { vault } from "#lib/stores/vault.svelte.js";
-  import { soundBiteService } from "@codex/audio-engine";
+  import { ensureAudioEngineInitialized } from "#lib/services/audio-engine-loader.js";
   import { p2pHost } from "#lib/cloud-bridge/p2p/host-service.svelte.js";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   let { entity, onClose }: { entity: Entity; onClose?: () => void } = $props();
 
   // ─── State ────────────────────────────────────────────────────────────────
+
+  let soundBiteService = $state<SoundBiteService | null>(null);
+  let isLoadingEngine = $state(true);
+  let engineLoadError = $state<string | null>(null);
+  let isDestroyed = false;
 
   let voiceMode = $state<SoundBiteVoiceMode>("entity");
   let audioObjectUrl = $state<string | null>(null);
@@ -30,7 +36,7 @@
   }
 
   async function handleSynthesize() {
-    if (!editableTranscript.trim()) return;
+    if (!editableTranscript.trim() || !soundBiteService) return;
     isEditingText = false;
     await soundBiteService.synthesizeCustomText(
       entity,
@@ -42,10 +48,10 @@
   // ─── Derived ──────────────────────────────────────────────────────────────
 
   const isGuest = $derived(vault.isGuest);
-  const saved = $derived(soundBiteService.savedSoundBite);
-  const result = $derived(soundBiteService.result);
-  const isRevising = $derived(soundBiteService.isRevising);
-  const error = $derived(soundBiteService.error);
+  const saved = $derived(soundBiteService?.savedSoundBite ?? null);
+  const result = $derived(soundBiteService?.result ?? null);
+  const isRevising = $derived(soundBiteService?.isRevising ?? false);
+  const error = $derived(engineLoadError ?? soundBiteService?.error ?? null);
   const hasGuests = $derived(
     p2pHost.isHosting && p2pHost.connections.length > 0,
   );
@@ -63,15 +69,38 @@
 
   // ─── Lifecycle ────────────────────────────────────────────────────────────
 
-  onMount(() => {
-    const autoPlay = soundBiteService.pendingAutoPlay;
-    // keepAutoPlay=true so the flag survives the loadFromEntity reset and we
-    // can read it below in the auto-play effect.
-    soundBiteService.loadFromEntity(entity, true);
-
-    if (!autoPlay) {
-      soundBiteService.pendingAutoPlay = false;
+  async function loadAudioService() {
+    isLoadingEngine = true;
+    engineLoadError = null;
+    try {
+      const { soundBiteService: service } =
+        await ensureAudioEngineInitialized();
+      if (isDestroyed) return;
+      soundBiteService = service;
+      const autoPlay = service.pendingAutoPlay;
+      // keepAutoPlay=true so the flag survives the loadFromEntity reset and we
+      // can read it below in the auto-play effect.
+      service.loadFromEntity(entity, true);
+      if (!autoPlay) {
+        service.pendingAutoPlay = false;
+      }
+    } catch (err) {
+      if (isDestroyed) return;
+      console.error("[DetailSoundBite] Failed to initialize audio engine", err);
+      engineLoadError = "Could not load the audio engine.";
+    } finally {
+      if (!isDestroyed) {
+        isLoadingEngine = false;
+      }
     }
+  }
+
+  onMount(() => {
+    void loadAudioService();
+  });
+
+  onDestroy(() => {
+    isDestroyed = true;
   });
 
   // Rebuild audio object URL whenever the audio source changes.
@@ -140,7 +169,7 @@
   // Auto-play when the host broadcasts a sound bite to all guests.
   // Fires once the audio URL is resolved and the <audio> element is mounted.
   $effect(() => {
-    if (!soundBiteService.pendingAutoPlay) return;
+    if (!soundBiteService?.pendingAutoPlay) return;
     if (!audioReady || !audioObjectUrl) return;
     if (!audioEl) return;
 
@@ -174,10 +203,12 @@
   }
 
   async function handleGenerate() {
+    if (!soundBiteService) return;
     await soundBiteService.generate(entity, voiceMode, buildVaultSummaries());
   }
 
   async function handleSave() {
+    if (!soundBiteService) return;
     if (saved) {
       showOverwriteConfirm = true;
       return;
@@ -187,10 +218,12 @@
 
   async function confirmOverwrite() {
     showOverwriteConfirm = false;
+    if (!soundBiteService) return;
     await soundBiteService.save(entity);
   }
 
   async function handleDelete() {
+    if (!soundBiteService) return;
     // Release vault-cached URL before deleting (keeps AssetManager ref-counts correct).
     const fileToRelease = saved?.audioFile;
     await soundBiteService.deleteSoundBite(entity);
@@ -267,11 +300,30 @@
     </div>
 
     <div class="p-4">
-      <!-- Error state -->
-      {#if error}
+      <!-- Engine lazy-load error / loading states -->
+      {#if engineLoadError}
+        <p class="text-sm text-theme-text italic mb-3">{engineLoadError}</p>
+        <button
+          type="button"
+          class="rounded-md border border-theme-text/75 bg-theme-surface px-2.5 py-1 text-xs font-medium text-theme-text hover:bg-theme-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary"
+          onclick={loadAudioService}
+        >
+          Retry
+        </button>
+      {:else if isLoadingEngine}
+        <div class="flex items-center gap-2 text-sm text-theme-text">
+          <span
+            aria-hidden="true"
+            class="icon-[lucide--loader-2] w-4 h-4 animate-spin text-theme-accent"
+          ></span>
+          Loading sound bite…
+        </div>
+        <!-- Generation error state -->
+      {:else if error}
         <p class="text-sm text-theme-muted italic mb-3">{error}</p>
         {#if !isGuest}
           <button
+            type="button"
             class="text-xs text-theme-accent hover:underline"
             onclick={handleGenerate}
           >
@@ -283,6 +335,7 @@
       {:else if isRevising}
         <div class="flex items-center gap-2 text-sm text-theme-muted">
           <span
+            aria-hidden="true"
             class="icon-[lucide--loader-2] w-4 h-4 animate-spin text-theme-accent"
           ></span>
           Generating sound bite…
@@ -361,13 +414,13 @@
         {/if}
 
         <!-- Scholar byline -->
-        {#if displayed.voiceMode === "scholar" && (dispSafe.scholarName || soundBiteService.result?.scholarAttribution)}
+        {#if displayed.voiceMode === "scholar" && (dispSafe.scholarName || soundBiteService?.result?.scholarAttribution)}
           {@const name =
             dispSafe.scholarName ??
-            soundBiteService.result?.scholarAttribution?.name}
+            soundBiteService?.result?.scholarAttribution?.name}
           {@const title =
             dispSafe.scholarTitle ??
-            soundBiteService.result?.scholarAttribution?.title}
+            soundBiteService?.result?.scholarAttribution?.title}
           <p class="text-xs text-theme-muted mt-2 text-right">
             — {name}{title ? `, ${title}` : ""}
           </p>
@@ -461,7 +514,7 @@
               {#if saved}
                 <button
                   class="flex items-center gap-1 text-xs text-theme-muted hover:text-theme-text transition-colors"
-                  onclick={() => soundBiteService.discardResult()}
+                  onclick={() => soundBiteService?.discardResult()}
                   title="Discard unsaved changes and restore original"
                   aria-label="Discard unsaved changes to the sound bite for {entity.title}"
                 >

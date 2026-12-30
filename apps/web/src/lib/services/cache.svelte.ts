@@ -1,10 +1,20 @@
-import { entityDb, type GraphEntityRecord } from "../utils/entity-db";
+import {
+  entityDb,
+  type EntityContentRecord,
+  type GraphEntityRecord,
+} from "../utils/entity-db";
 import type { LocalEntity } from "../stores/vault/types";
 import { debugStore } from "../stores/debug.svelte";
 import { type Clock, systemClock } from "#lib/utils/runtime-deps.js";
+import {
+  CONTENT_PREVIEW_VERSION,
+  buildContentPreview,
+  parseKey,
+  toCacheWriteBundle,
+  toCachedGraphEntity,
+  toUnprefixedVaultMap,
+} from "./cache-mapping";
 
-const CONTENT_PREVIEW_VERSION = 1;
-const CONTENT_PREVIEW_LIMIT = 280;
 const PREVIEW_BACKFILL_BATCH_SIZE = 50;
 
 function scheduleIdle(task: () => void): void {
@@ -13,38 +23,6 @@ function scheduleIdle(task: () => void): void {
   } else {
     setTimeout(task, 0);
   }
-}
-
-function buildContentPreview(content: unknown, lore?: unknown): string {
-  const source =
-    typeof content === "string" && content.trim()
-      ? content
-      : typeof lore === "string"
-        ? lore
-        : "";
-  return source.replace(/\s+/g, " ").trim().slice(0, CONTENT_PREVIEW_LIMIT);
-}
-
-/**
- * Parses the composite cache key used by the vault adapter layer.
- * The key is formatted as `"<vaultId>:<filePath>"` where vaultId is a
- * unique vault identifier (never contains a colon) and filePath is the
- * relative path of the markdown file within the vault directory.
- */
-function parseKey(key: string): { vaultId: string; filePath: string } {
-  const idx = key.indexOf(":");
-  return {
-    vaultId: key.substring(0, idx),
-    filePath: key.substring(idx + 1),
-  };
-}
-
-function normalizePath(
-  path: string | string[] | undefined,
-  filePath: string,
-): string[] {
-  const raw = path || filePath.split("/");
-  return typeof raw === "string" ? raw.split("/") : raw;
 }
 
 export class CacheService {
@@ -102,23 +80,7 @@ export class CacheService {
       >();
 
       for (const record of graphRecords) {
-        const {
-          vaultId: _vid,
-          lastModified,
-          filePath,
-          contentPreview: _preview,
-          contentPreviewVersion: _previewVersion,
-          ...graphData
-        } = record;
-        const entity: LocalEntity = {
-          ...graphData,
-          content: record.contentPreview ?? "",
-          lore: undefined, // lore is large — kept lazy-loaded per entity
-          contentPreview: record.contentPreview ?? "",
-          contentLoaded: false,
-          _path: normalizePath(graphData._path, filePath),
-        };
-        map.set(`${vaultId}:${filePath}`, { lastModified, entity });
+        map.set(`${vaultId}:${record.filePath}`, toCachedGraphEntity(record));
       }
 
       this.preloaded = map;
@@ -139,6 +101,34 @@ export class CacheService {
   }
 
   /**
+   * Returns all cached graph entities for `vaultId` keyed by relative file path.
+   * Reuses the in-memory preloaded snapshot when it belongs to `vaultId`;
+   * otherwise runs a single bulk Dexie query without mutating `this.preloaded`
+   * and lets Dexie errors reject so callers can fall back cleanly.
+   */
+  async getVaultEntries(
+    vaultId: string,
+  ): Promise<Map<string, { lastModified: number; entity: LocalEntity }>> {
+    if (this.preloaded && this._preloadedVaultId === vaultId) {
+      return toUnprefixedVaultMap(vaultId, this.preloaded);
+    }
+
+    const graphRecords = await entityDb.graphEntities
+      .where("vaultId")
+      .equals(vaultId)
+      .toArray();
+
+    const map = new Map<
+      string,
+      { lastModified: number; entity: LocalEntity }
+    >();
+    for (const record of graphRecords) {
+      map.set(record.filePath, toCachedGraphEntity(record));
+    }
+    return map;
+  }
+
+  /**
    * Returns the cached graph entity for the given composite key, or `null`
    * when no valid cache entry exists.  Content is intentionally omitted from
    * the returned entity — call `loadEntityContent` on the vault store to
@@ -147,18 +137,17 @@ export class CacheService {
   async get(
     path: string,
   ): Promise<{ lastModified: number; entity: LocalEntity } | null> {
-    // Fast path: use the pre-loaded in-memory snapshot when available.
-    if (this.preloaded) {
-      const hit = this.preloaded.get(path);
-      if (hit) {
-        return hit;
-      }
+    const { vaultId, filePath } = parseKey(path);
+    // Fast path: use the pre-loaded in-memory snapshot for this vault.
+    // A miss in a loaded snapshot means the entity is not cached; avoid a
+    // per-file Dexie query for every new or cold file.
+    if (this.preloaded && this._preloadedVaultId === vaultId) {
+      return this.preloaded.get(path) ?? null;
     }
 
-    // Slow path: individual Dexie lookup (cold start or after vault switch
-    // before preloadVault has been called).
+    // Slow path: individual Dexie lookup (cold start, after vault switch
+    // before preloadVault has been called, or cross-vault lookup).
     try {
-      const { vaultId, filePath } = parseKey(path);
       const record = await entityDb.graphEntities
         .where("[vaultId+filePath]")
         .equals([vaultId, filePath])
@@ -168,24 +157,7 @@ export class CacheService {
         return null;
       }
 
-      const {
-        vaultId: _vid,
-        lastModified,
-        filePath: _fp,
-        contentPreview: _preview,
-        contentPreviewVersion: _previewVersion,
-        ...graphData
-      } = record;
-
-      const entity: LocalEntity = {
-        ...graphData,
-        content: record.contentPreview ?? "",
-        lore: undefined,
-        contentPreview: record.contentPreview ?? "",
-        contentLoaded: false,
-        _path: normalizePath(graphData._path, _fp),
-      };
-      return { lastModified, entity };
+      return toCachedGraphEntity(record);
     } catch (err) {
       debugStore.warn(
         `[CacheService] Individual lookup failed for ${path}:`,
@@ -213,57 +185,21 @@ export class CacheService {
       // $state.snapshot() returns a deep non-reactive POJO — Proxies and
       // Symbols are already stripped, so a second JSON round-trip is redundant.
       const raw = $state.snapshot(entity) as Record<string, any>;
-
-      const { vaultId, filePath } = parseKey(path);
-
-      // Separate heavy text from graph metadata
-      const {
-        content,
-        lore,
-        contentPreview: _preview,
-        contentLoaded: _loaded,
-        ...graphData
-      } = raw;
-
-      // Explicitly shape the Dexie record to match the GraphEntityRecord schema.
-      // Since `raw` is a non-reactive deep copy from $state.snapshot(), we can trust its structure.
-      const graphRecord = {
-        ...graphData,
-        contentPreview: buildContentPreview(content, lore),
-        contentPreviewVersion: CONTENT_PREVIEW_VERSION,
-        updatedAt:
-          typeof raw.updatedAt === "number" ? raw.updatedAt : systemClock.now(),
-        status: raw.status || "active",
-        vaultId,
-        lastModified,
-        filePath,
-      } as unknown as GraphEntityRecord;
+      const { graphRecord, contentRecord, preloadedEntity } =
+        toCacheWriteBundle(path, lastModified, raw, systemClock.now());
 
       await entityDb.transaction(
         "rw",
         [entityDb.graphEntities, entityDb.entityContent],
         async () => {
           await entityDb.graphEntities.put(graphRecord);
-          await entityDb.entityContent.put({
-            entityId: String(raw.id),
-            vaultId: String(vaultId),
-            content: String(content || ""),
-            lore: String(lore || ""),
-          });
+          await entityDb.entityContent.put(contentRecord);
         },
       );
 
       // Keep the in-memory graph-entity snapshot consistent.
       if (this.preloaded) {
-        const graphEntity: LocalEntity = {
-          ...graphData,
-          content: String(content || ""),
-          lore: String(lore || ""),
-          contentPreview: buildContentPreview(content, lore),
-          contentLoaded: true,
-          _path: normalizePath(graphData._path, filePath),
-        } as LocalEntity;
-        this.preloaded.set(path, { lastModified, entity: graphEntity });
+        this.preloaded.set(path, { lastModified, entity: preloadedEntity });
       }
       return true;
     } catch (err) {
@@ -296,59 +232,22 @@ export class CacheService {
     if (entries.length === 0) return;
     try {
       const graphRecords: GraphEntityRecord[] = [];
-      const contentRecords: any[] = [];
+      const contentRecords: EntityContentRecord[] = [];
       const preloadUpdates: Array<{
         path: string;
         lastModified: number;
         entity: LocalEntity;
       }> = [];
 
+      const fallbackUpdatedAt = systemClock.now();
       for (const entry of entries) {
         const { path, lastModified, entity } = entry;
         const raw = $state.snapshot(entity) as Record<string, any>;
-        const { vaultId, filePath } = parseKey(path);
-        const {
-          content,
-          lore,
-          contentPreview: _preview,
-          contentLoaded: _loaded,
-          ...graphData
-        } = raw;
-
-        const graphRecord = {
-          ...graphData,
-          contentPreview: buildContentPreview(content, lore),
-          contentPreviewVersion: CONTENT_PREVIEW_VERSION,
-          updatedAt:
-            typeof raw.updatedAt === "number"
-              ? raw.updatedAt
-              : systemClock.now(),
-          status: raw.status || "active",
-          vaultId,
-          lastModified,
-          filePath,
-        } as unknown as GraphEntityRecord;
-
+        const { graphRecord, contentRecord, preloadedEntity } =
+          toCacheWriteBundle(path, lastModified, raw, fallbackUpdatedAt);
         graphRecords.push(graphRecord);
-        contentRecords.push({
-          entityId: String(raw.id),
-          vaultId: String(vaultId),
-          content: String(content || ""),
-          lore: String(lore || ""),
-        });
-
-        preloadUpdates.push({
-          path,
-          lastModified,
-          entity: {
-            ...graphData,
-            content: String(content || ""),
-            lore: String(lore || ""),
-            contentPreview: buildContentPreview(content, lore),
-            contentLoaded: true,
-            _path: normalizePath(graphData._path, filePath),
-          } as LocalEntity,
-        });
+        contentRecords.push(contentRecord);
+        preloadUpdates.push({ path, lastModified, entity: preloadedEntity });
       }
 
       await entityDb.transaction(
@@ -550,12 +449,6 @@ export class CacheService {
     } catch {
       return true;
     }
-  }
-
-  /** @deprecated Use `clearVault` instead. */
-  async clear(): Promise<void> {
-    this.preloaded = null;
-    this._preloadedVaultId = null;
   }
 }
 

@@ -1,6 +1,12 @@
 <script lang="ts">
   /* eslint-disable svelte/no-useless-mustaches -- Class expressions retain inline ui-check-ignore notes for preserved colours (#5525). */
   import { onDestroy } from "svelte";
+  import PhoneTopBar from "#lib/components/layout/PhoneTopBar.svelte";
+  import {
+    PhoneChrome,
+    providePhoneChrome,
+  } from "#lib/stores/ui/phone-chrome.svelte.js";
+  import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import { vault } from "#lib/stores/vault.svelte.js";
   import { clipboardService } from "#lib/services/ClipboardService.js";
   import { createEditState } from "#lib/hooks/useEditState.svelte.js";
@@ -64,6 +70,16 @@
 
   let isEditing = $derived(editState.isEditing);
   let isSaving = $derived(actions.isSaving);
+
+  // On a phone the title and tabs fold away while reading. Not while editing:
+  // Save and Cancel live up there.
+  const phoneChrome = providePhoneChrome(
+    new PhoneChrome({ isPhone: () => layoutUIStore.isMobile && !isEditing }),
+  );
+  $effect(() => {
+    void [entityId, activeTab, isEditing];
+    phoneChrome.show();
+  });
 
   // Keep the guest popout payload fresh
   $effect(() => {
@@ -362,6 +378,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={rootElement}
+  {@attach phoneChrome.watch}
   role={ariaRole}
   aria-modal={ariaModal}
   aria-labelledby="entity-modal-title"
@@ -397,163 +414,165 @@
       class="decorative-corner absolute bottom-0 right-0 w-8 h-8 border-b-2 border-r-2 border-theme-primary/30 rounded-br-lg pointer-events-none hidden md:block"
     ></div>
 
-    <!-- Header -->
-    <ZenHeader
-      {entity}
-      bind:editState
-      {isSaving}
-      {isCopied}
-      onCopy={handleCopy}
-      onStartEdit={startEditing}
-      onCancelEdit={cancelEditing}
-      onSave={saveChanges}
-      onClose={() => actions.handleClose(onClose)}
-      onDelete={handleDelete}
-      onPopOut={typeof onPopOut === "function"
-        ? () => {
-            onPopOut();
-            handlePopOutClick();
-          }
-        : onPopOut
-          ? handlePopOutClick
-          : undefined}
-      onApproveDraft={handleApproveDraft}
-      onRejectDraft={handleRejectDraft}
-      {isDraftActioning}
-    />
+    <PhoneTopBar screenTop class="bg-theme-surface">
+      <!-- Header -->
+      <ZenHeader
+        {entity}
+        bind:editState
+        {isSaving}
+        {isCopied}
+        onCopy={handleCopy}
+        onStartEdit={startEditing}
+        onCancelEdit={cancelEditing}
+        onSave={saveChanges}
+        onClose={() => actions.handleClose(onClose)}
+        onDelete={handleDelete}
+        onPopOut={typeof onPopOut === "function"
+          ? () => {
+              onPopOut();
+              handlePopOutClick();
+            }
+          : onPopOut
+            ? handlePopOutClick
+            : undefined}
+        onApproveDraft={handleApproveDraft}
+        onRejectDraft={handleRejectDraft}
+        {isDraftActioning}
+      />
 
-    <EntityNotices isDemoMode={sessionModeStore.isDemoMode} />
+      <EntityNotices isDemoMode={sessionModeStore.isDemoMode} />
 
-    <!-- Navigation Tabs -->
-    <div
-      role="tablist"
-      aria-label="Entity Sections"
-      style="background-image: var(--bg-texture-overlay)"
-      class="flex gap-4 md:gap-6 px-4 md:px-6 border-b border-theme-border bg-theme-surface shrink-0 overflow-x-auto no-scrollbar"
-    >
-      <button
-        bind:this={tabOverview}
-        role="tab"
-        id="tab-overview"
-        aria-selected={activeTab === "overview"}
-        aria-controls="panel-overview"
-        tabindex={activeTab === "overview" ? 0 : -1}
-        class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-        'overview'
-          ? 'text-theme-text border-theme-primary'
-          : 'text-theme-text border-transparent'}"
-        onclick={() => (modalUIStore.zenModeActiveTab = "overview")}
-        onkeydown={handleTabKeydown}
+      <!-- Navigation Tabs -->
+      <div
+        role="tablist"
+        aria-label="Entity Sections"
+        style="background-image: var(--bg-texture-overlay)"
+        class="flex gap-4 md:gap-6 px-4 md:px-6 border-b border-theme-border bg-theme-surface shrink-0 overflow-x-auto no-scrollbar"
       >
-        {entityDetailTabLabels.overview}
-      </button>
-      <button
-        bind:this={tabConnections}
-        type="button"
-        role="tab"
-        id="tab-connections"
-        aria-selected={activeTab === "connections"}
-        aria-controls="panel-connections"
-        tabindex={activeTab === "connections" ? 0 : -1}
-        class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-        'connections'
-          ? 'text-theme-text border-theme-primary'
-          : 'text-theme-text border-transparent'}"
-        onclick={() => (modalUIStore.zenModeActiveTab = "connections")}
-        onkeydown={handleTabKeydown}
-      >
-        {entityDetailTabLabels.connections}
-      </button>
-      {#if !vault.isGuest}
         <button
-          bind:this={tabMap}
+          bind:this={tabOverview}
           role="tab"
-          id="tab-map"
-          aria-selected={activeTab === "map"}
-          aria-controls="panel-map"
-          tabindex={activeTab === "map" ? 0 : -1}
+          id="tab-overview"
+          aria-selected={activeTab === "overview"}
+          aria-controls="panel-overview"
+          tabindex={activeTab === "overview" ? 0 : -1}
           class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-          'map'
+          'overview'
             ? 'text-theme-text border-theme-primary'
             : 'text-theme-text border-transparent'}"
-          onclick={() => (modalUIStore.zenModeActiveTab = "map")}
+          onclick={() => (modalUIStore.zenModeActiveTab = "overview")}
           onkeydown={handleTabKeydown}
         >
-          {entityDetailTabLabels.map}
+          {entityDetailTabLabels.overview}
         </button>
-      {/if}
-      {#if visibleZenTabs.includes("chats")}
         <button
-          bind:this={tabChats}
+          bind:this={tabConnections}
+          type="button"
           role="tab"
-          id="tab-chats"
-          aria-selected={activeTab === "chats"}
-          aria-controls="panel-chats"
-          tabindex={activeTab === "chats" ? 0 : -1}
+          id="tab-connections"
+          aria-selected={activeTab === "connections"}
+          aria-controls="panel-connections"
+          tabindex={activeTab === "connections" ? 0 : -1}
           class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-          'chats'
+          'connections'
             ? 'text-theme-text border-theme-primary'
             : 'text-theme-text border-transparent'}"
-          onclick={() => (modalUIStore.zenModeActiveTab = "chats")}
+          onclick={() => (modalUIStore.zenModeActiveTab = "connections")}
           onkeydown={handleTabKeydown}
         >
-          {entityDetailTabLabels.chats}
+          {entityDetailTabLabels.connections}
         </button>
-      {/if}
-      {#if visibleZenTabs.includes("family")}
-        <button
-          bind:this={tabFamily}
-          role="tab"
-          id="tab-family"
-          aria-selected={activeTab === "family"}
-          aria-controls="panel-family"
-          tabindex={activeTab === "family" ? 0 : -1}
-          class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-          'family'
-            ? 'text-theme-text border-theme-primary'
-            : 'text-theme-text border-transparent'}"
-          onclick={() => (modalUIStore.zenModeActiveTab = "family")}
-          onkeydown={handleTabKeydown}
-        >
-          {entityDetailTabLabels.family}
-        </button>
-      {/if}
-      {#if visibleZenTabs.includes("stats")}
-        <button
-          bind:this={tabStats}
-          role="tab"
-          id="tab-stats"
-          aria-selected={activeTab === "stats"}
-          aria-controls="panel-stats"
-          tabindex={activeTab === "stats" ? 0 : -1}
-          class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-          'stats'
-            ? 'text-theme-text border-theme-primary'
-            : 'text-theme-text border-transparent'}"
-          onclick={() => (modalUIStore.zenModeActiveTab = "stats")}
-          onkeydown={handleTabKeydown}
-        >
-          {entityDetailTabLabels.stats}
-        </button>
-      {/if}
+        {#if !vault.isGuest}
+          <button
+            bind:this={tabMap}
+            role="tab"
+            id="tab-map"
+            aria-selected={activeTab === "map"}
+            aria-controls="panel-map"
+            tabindex={activeTab === "map" ? 0 : -1}
+            class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+            'map'
+              ? 'text-theme-text border-theme-primary'
+              : 'text-theme-text border-transparent'}"
+            onclick={() => (modalUIStore.zenModeActiveTab = "map")}
+            onkeydown={handleTabKeydown}
+          >
+            {entityDetailTabLabels.map}
+          </button>
+        {/if}
+        {#if visibleZenTabs.includes("chats")}
+          <button
+            bind:this={tabChats}
+            role="tab"
+            id="tab-chats"
+            aria-selected={activeTab === "chats"}
+            aria-controls="panel-chats"
+            tabindex={activeTab === "chats" ? 0 : -1}
+            class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+            'chats'
+              ? 'text-theme-text border-theme-primary'
+              : 'text-theme-text border-transparent'}"
+            onclick={() => (modalUIStore.zenModeActiveTab = "chats")}
+            onkeydown={handleTabKeydown}
+          >
+            {entityDetailTabLabels.chats}
+          </button>
+        {/if}
+        {#if visibleZenTabs.includes("family")}
+          <button
+            bind:this={tabFamily}
+            role="tab"
+            id="tab-family"
+            aria-selected={activeTab === "family"}
+            aria-controls="panel-family"
+            tabindex={activeTab === "family" ? 0 : -1}
+            class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+            'family'
+              ? 'text-theme-text border-theme-primary'
+              : 'text-theme-text border-transparent'}"
+            onclick={() => (modalUIStore.zenModeActiveTab = "family")}
+            onkeydown={handleTabKeydown}
+          >
+            {entityDetailTabLabels.family}
+          </button>
+        {/if}
+        {#if visibleZenTabs.includes("stats")}
+          <button
+            bind:this={tabStats}
+            role="tab"
+            id="tab-stats"
+            aria-selected={activeTab === "stats"}
+            aria-controls="panel-stats"
+            tabindex={activeTab === "stats" ? 0 : -1}
+            class="touch-target shrink-0 py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+            'stats'
+              ? 'text-theme-text border-theme-primary'
+              : 'text-theme-text border-transparent'}"
+            onclick={() => (modalUIStore.zenModeActiveTab = "stats")}
+            onkeydown={handleTabKeydown}
+          >
+            {entityDetailTabLabels.stats}
+          </button>
+        {/if}
 
-      <button
-        bind:this={tabTimeline}
-        role="tab"
-        id="tab-timeline"
-        aria-selected={activeTab === "timeline"}
-        aria-controls="panel-timeline"
-        tabindex={activeTab === "timeline" ? 0 : -1}
-        class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
-        'timeline'
-          ? 'text-theme-text border-theme-primary'
-          : 'text-theme-text border-transparent'}"
-        onclick={() => (modalUIStore.zenModeActiveTab = "timeline")}
-        onkeydown={handleTabKeydown}
-      >
-        {entityDetailTabLabels.timeline}
-      </button>
-    </div>
+        <button
+          bind:this={tabTimeline}
+          role="tab"
+          id="tab-timeline"
+          aria-selected={activeTab === "timeline"}
+          aria-controls="panel-timeline"
+          tabindex={activeTab === "timeline" ? 0 : -1}
+          class="py-2 text-sm font-bold transition-colors border-b-2 font-body {activeTab ===
+          'timeline'
+            ? 'text-theme-text border-theme-primary'
+            : 'text-theme-text border-transparent'}"
+          onclick={() => (modalUIStore.zenModeActiveTab = "timeline")}
+          onkeydown={handleTabKeydown}
+        >
+          {entityDetailTabLabels.timeline}
+        </button>
+      </div>
+    </PhoneTopBar>
 
     <!-- Main Body -->
     <div class="flex-1 overflow-hidden flex flex-col md:flex-row">
@@ -741,14 +760,14 @@
     width: 6px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: #000;
+    background: transparent;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #15803d33;
+    background: color-mix(in srgb, var(--color-theme-text) 30%, transparent);
     border-radius: 10px;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #15803d66;
+    background: color-mix(in srgb, var(--color-theme-text) 50%, transparent);
   }
 
   .no-scrollbar::-webkit-scrollbar {

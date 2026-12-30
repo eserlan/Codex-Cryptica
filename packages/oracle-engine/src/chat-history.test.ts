@@ -394,4 +394,269 @@ describe("ChatHistoryService", () => {
     expect(service.messages).toHaveLength(1);
     expect(service.messages[0].mentions).toBeUndefined();
   });
+
+  describe("streaming coalescing and in-place mutation (#6501)", () => {
+    function createManualScheduler() {
+      let nextId = 1;
+      const queue = new Map<number, () => void>();
+      return {
+        scheduler: {
+          schedule: vi.fn((cb: () => void) => {
+            const id = nextId++;
+            queue.set(id, cb);
+            return id;
+          }),
+          cancel: vi.fn((handle: number) => {
+            queue.delete(handle);
+          }),
+        },
+        flushNextFrame: () => {
+          const entry = queue.entries().next();
+          if (entry.done) return false;
+          const [id, cb] = entry.value;
+          queue.delete(id);
+          cb();
+          return true;
+        },
+        pendingCount: () => queue.size,
+      };
+    }
+
+    it("coalesces streamed chunks within a frame, mutates in place with zero array reallocation, and makes zero DB writes", async () => {
+      const manual = createManualScheduler();
+      let now = 100;
+      const svc = new ChatHistoryService(
+        { now: () => ++now },
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+      await svc.addMessage({ id: "u1", role: "user", content: "hi" } as any);
+      await svc.addMessage({
+        id: "a1",
+        role: "assistant",
+        content: "",
+      } as any);
+      mockDB.appSettings.put.mockClear();
+
+      const arrayRef = svc.messages;
+      const siblingRef = svc.messages[0];
+      const activeRef = svc.messages[1];
+
+      await svc.updateMessage("a1", { content: "Part 1" }, false);
+      await svc.updateMessage("a1", { content: "Part 1 Part 2" }, false);
+      await svc.updateMessage("a1", { content: "Part 1 Part 2 Part 3" }, false);
+
+      expect(svc.streamingMessageId).toBe("a1");
+      expect(manual.scheduler.schedule).toHaveBeenCalledTimes(1);
+      expect(mockDB.appSettings.put).not.toHaveBeenCalled();
+      expect(svc.messages[1].content).toBe("");
+
+      manual.flushNextFrame();
+
+      expect(svc.messages).toBe(arrayRef);
+      expect(svc.messages[0]).toBe(siblingRef);
+      expect(svc.messages[1]).toBe(activeRef);
+      expect(svc.messages[1].content).toBe("Part 1 Part 2 Part 3");
+      expect(mockDB.appSettings.put).not.toHaveBeenCalled();
+    });
+
+    it("shallow-clones messages in addMessage so external raw mutation does not mask streamed updates", async () => {
+      const manual = createManualScheduler();
+      let now = 500;
+      const svc = new ChatHistoryService(
+        { now: () => ++now },
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+
+      const rawMsg = { id: "a1", role: "assistant", content: "" } as any;
+      await svc.addMessage(rawMsg);
+      expect(svc.messages[0]).not.toBe(rawMsg);
+
+      // Simulate ChatExecutor mutating rawMsg before calling updateMessage
+      rawMsg.content = "mutated externally";
+      expect(svc.messages[0].content).toBe("");
+
+      await svc.updateMessage("a1", { content: "mutated externally" }, false);
+      svc.flushStreamUpdates("a1");
+      expect(svc.messages[0].content).toBe("mutated externally");
+    });
+
+    it("flushes pending coalesced patches before immediate persist=true updates and cancels redundant debounce", async () => {
+      vi.useFakeTimers();
+      try {
+        const manual = createManualScheduler();
+        const svc = new ChatHistoryService(
+          undefined,
+          undefined,
+          manual.scheduler,
+        );
+        await svc.init(mockDB, "vault-1");
+        await svc.addMessage({
+          id: "a1",
+          role: "assistant",
+          content: "",
+        } as any);
+        await svc.addProposal("a1", { title: "Draft" });
+        mockDB.appSettings.put.mockClear();
+
+        await svc.updateMessage("a1", { content: "Buffered text" }, false);
+        const arrayRef = svc.messages;
+        await svc.updateMessage("a1", { entityId: "e-1" }, true);
+
+        expect(svc.messages).toBe(arrayRef);
+        expect(svc.messages[0].content).toBe("Buffered text");
+        expect(svc.messages[0].entityId).toBe("e-1");
+        expect(mockDB.appSettings.put).toHaveBeenCalledTimes(1);
+
+        // Pending proposal debounce was cancelled when immediate save ran
+        vi.advanceTimersByTime(500);
+        expect(mockDB.appSettings.put).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("flushes pending stream updates under the old vault key on switchVault", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+      await svc.addMessage({ id: "a1", role: "assistant", content: "" } as any);
+      mockDB.appSettings.put.mockClear();
+
+      await svc.updateMessage("a1", { content: "mid-stream text" }, false);
+      expect(svc.streamingMessageId).toBe("a1");
+
+      mockDB.appSettings.get.mockResolvedValue(undefined);
+      await svc.switchVault("vault-2");
+
+      expect(svc.streamingMessageId).toBeNull();
+      expect(mockDB.appSettings.put).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: "chat_history_vault-1",
+          value: [
+            expect.objectContaining({ id: "a1", content: "mid-stream text" }),
+          ],
+        }),
+      );
+      expect(manual.pendingCount()).toBe(0);
+    });
+
+    it("persists streamed text under old vault key on switchVault even if frame already flushed", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+      await svc.addMessage({ id: "a1", role: "assistant", content: "" } as any);
+      mockDB.appSettings.put.mockClear();
+
+      await svc.updateMessage(
+        "a1",
+        { content: "already flushed frame" },
+        false,
+      );
+      manual.flushNextFrame();
+      expect(mockDB.appSettings.put).not.toHaveBeenCalled();
+      expect(svc.streamingMessageId).toBe("a1");
+
+      mockDB.appSettings.get.mockResolvedValue(undefined);
+      await svc.switchVault("vault-2");
+
+      expect(svc.streamingMessageId).toBeNull();
+      expect(mockDB.appSettings.put).toHaveBeenCalledWith(
+        expect.objectContaining({
+          key: "chat_history_vault-1",
+          value: [
+            expect.objectContaining({
+              id: "a1",
+              content: "already flushed frame",
+            }),
+          ],
+        }),
+      );
+    });
+
+    it("cancels pending stream updates on destroy without saving", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+      await svc.addMessage({ id: "a1", role: "assistant", content: "" } as any);
+      mockDB.appSettings.put.mockClear();
+
+      await svc.updateMessage("a1", { content: "unsaved chunk" }, false);
+      expect(svc.streamingMessageId).toBe("a1");
+
+      svc.destroy();
+
+      expect(svc.streamingMessageId).toBeNull();
+      expect(manual.scheduler.cancel).toHaveBeenCalled();
+      expect(manual.flushNextFrame()).toBe(false);
+      expect(svc.messages[0].content).toBe("");
+      expect(mockDB.appSettings.put).not.toHaveBeenCalled();
+    });
+
+    it("cancels pending stream updates on removeMessage, clearMessages, and setMessages", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+      await svc.addMessage({ id: "a1", role: "assistant", content: "" } as any);
+      await svc.addMessage({ id: "a2", role: "assistant", content: "" } as any);
+
+      await svc.updateMessage("a1", { content: "temp-1" }, false);
+      await svc.removeMessage("a1");
+      expect(svc.streamingMessageId).toBeNull();
+      manual.flushNextFrame();
+      expect(svc.messages.find((m) => m.id === "a1")).toBeUndefined();
+
+      await svc.updateMessage("a2", { content: "temp-2" }, false);
+      await svc.setMessages([
+        { id: "a2", role: "assistant", content: "final" } as any,
+      ]);
+      expect(svc.streamingMessageId).toBeNull();
+      manual.flushNextFrame();
+      expect(svc.messages[0].content).toBe("final");
+
+      await svc.updateMessage("a2", { content: "temp-3" }, false);
+      await svc.clearMessages();
+      expect(svc.streamingMessageId).toBeNull();
+      expect(svc.messages).toEqual([]);
+      expect(manual.pendingCount()).toBe(0);
+    });
+
+    it("handles saveToDB rejection cleanly when flushing on switchVault", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+      await svc.addMessage({ id: "a1", role: "assistant", content: "" } as any);
+
+      await svc.updateMessage("a1", { content: "buffered" }, false);
+      mockDB.appSettings.put.mockRejectedValueOnce(
+        new Error("QuotaExceededError"),
+      );
+
+      await expect(svc.switchVault("vault-2")).resolves.toBeUndefined();
+      expect(svc.streamingMessageId).toBeNull();
+    });
+  });
 });

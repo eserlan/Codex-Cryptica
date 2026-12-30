@@ -229,8 +229,6 @@
       </div>
     {/if}
 
-    <ZenConnections {entity} {isPopout} {onNavigate} class="block md:hidden" />
-
     {#if entity}
       <EntityGmNotes
         {entity}
@@ -259,6 +257,9 @@
         {/if}
       </div>
     {/if}
+
+    <!-- Phones only and last: the sidebar shows these on wider screens. -->
+    <ZenConnections {entity} {isPopout} {onNavigate} class="block md:hidden" />
 
     {#if editState.isEditing && !vault.isGuest && onDelete}
       <!-- Phones only; on wider screens the sidebar carries this button. -->

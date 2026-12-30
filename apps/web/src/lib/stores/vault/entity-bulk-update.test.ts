@@ -124,4 +124,59 @@ describe("EntityBulkUpdate", () => {
     expect(context.entities).toBe(before);
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
   });
+
+  it("keeps what others change while it is being saved", async () => {
+    const { context, deps, persistence, recorder } = mutationTestContext();
+    context.entities.hero.metadata = { width: 1 };
+    const link = { target: "place", type: "knows", strength: 1 };
+    const edit = (id: "hero" | "place", patch: object) => {
+      context.entities = {
+        ...context.entities,
+        [id]: { ...context.entities[id], ...patch },
+      };
+    };
+    persistence.persistImmediately.mockImplementationOnce(async () => {
+      edit("hero", { connections: [link], title: "Newest" });
+      edit("place", { content: "Mine" });
+      context.entities = {
+        ...context.entities,
+        fresh: { ...context.entities.place, id: "fresh" },
+      };
+      return [{ id: "hero", ok: true }];
+    });
+    const coordinates = { x: 1, y: 2 };
+    await new EntityBulkUpdate(context, recorder).bulkUpdate({
+      hero: { title: "Older", type: "note", metadata: { coordinates } },
+    });
+    expect(context.entities.hero).toMatchObject({
+      connections: [link],
+      title: "Newest",
+      type: "note",
+      metadata: { width: 1, coordinates },
+    });
+    expect(context.entities.place.content).toBe("Mine");
+    expect(context.entities).toHaveProperty("fresh");
+    // Saved once more, as the file has only one of the two changes.
+    expect(persistence.scheduleSave.mock.calls).toEqual([
+      [context.entities.hero],
+    ]);
+    expect(deps.onBatchUpdate).toHaveBeenCalledWith({
+      hero: { type: "note", metadata: { coordinates } },
+    });
+  });
+
+  it("does not bring back an entity that was deleted meanwhile", async () => {
+    const { context, persistence, recorder } = mutationTestContext();
+    persistence.persistImmediately.mockImplementationOnce(async () => {
+      const { place } = context.entities;
+      context.entities = { place } as typeof context.entities;
+      return [{ id: "hero", ok: true }];
+    });
+    const result = await new EntityBulkUpdate(context, recorder).bulkUpdate({
+      hero: { title: "changed" },
+    });
+    expect(result.skippedIds).toEqual(["hero"]);
+    expect(Object.keys(context.entities)).toEqual(["place"]);
+    expect(persistence.scheduleSave).not.toHaveBeenCalled();
+  });
 });

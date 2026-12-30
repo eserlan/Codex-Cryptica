@@ -4,7 +4,7 @@ import type { ValidSlug } from "./generator-page-meta.js";
 import {
   collectSessionNames,
   collectSessionTraits,
-} from "generator-engine/public-dungeon";
+} from "generator-engine/session-diversity";
 import { BANNED_NAMES } from "generator-engine/naming-policy";
 import { isHumanOnlyNpcTheme } from "generator-engine/public-npc-constants";
 import {
@@ -16,7 +16,6 @@ import {
   tomeVariationOptions,
 } from "#lib/services/seo/tome-generation-history.js";
 import { villainDomainHistoryStore } from "#lib/services/seo/villain-domain-history.js";
-import { prepareMysteryGeneration } from "#lib/services/seo/mystery-generation-inputs.js";
 
 export function sanitizePublicNpcOptions(
   npc: Record<string, unknown>,
@@ -419,7 +418,10 @@ const loaders: Record<ValidSlug, LocalGeneratorLoader> = {
       } as never) as GeneratorOutput;
   },
   "mystery-investigation": async () => {
-    const mod = await import("generator-engine/public-mystery");
+    const [mod, { prepareMysteryGeneration }] = await Promise.all([
+      import("generator-engine/public-mystery"),
+      import("#lib/services/seo/mystery-generation-inputs.js"),
+    ]);
     return (ctx) => {
       const history = prepareMysteryGeneration({
         ...(ctx.mysteryInvestigation as object),

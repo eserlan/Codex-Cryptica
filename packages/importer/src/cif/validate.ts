@@ -6,6 +6,8 @@ import {
   assetsNotImportedWarning,
   unknownExtensionWarning,
   unmappedKindWarning,
+  visibleUnderHiddenWarning,
+  hiddenLabelWinsWarning,
 } from "./report";
 
 export type CifValidationResult =
@@ -72,6 +74,28 @@ function findHierarchyCycle(manifest: CifManifest): string[] | null {
   }
 
   return null;
+}
+
+/** Records whose players' view may not be what the author expects (CIF 1.1). */
+function visibilityWarnings(manifest: CifManifest): ImportWarning[] {
+  const warnings: ImportWarning[] = [];
+  const hiddenKeys = new Set(
+    manifest.entities
+      .filter(({ visibility }) => visibility === "hidden")
+      .map(({ key }) => key),
+  );
+  for (const { key, parent, visibility, labels } of manifest.entities) {
+    if (visibility === "hidden") continue;
+    // The label hides the entry on its own, whatever its parent is.
+    if (labels?.some((label) => label.trim().toLowerCase() === "hidden")) {
+      if (visibility === "visible") warnings.push(hiddenLabelWinsWarning(key));
+      continue;
+    }
+    if (parent && hiddenKeys.has(parent)) {
+      warnings.push(visibleUnderHiddenWarning(key, parent));
+    }
+  }
+  return warnings;
 }
 
 /**
@@ -164,6 +188,8 @@ export function validateCifManifest(
   for (const namespace of extensionNamespaces(manifest.extensions)) {
     warnings.push(unknownExtensionWarning(namespace));
   }
+
+  warnings.push(...visibilityWarnings(manifest));
 
   const cycle = findHierarchyCycle(manifest);
   if (cycle) {

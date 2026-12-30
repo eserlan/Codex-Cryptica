@@ -24,7 +24,7 @@ describe("snapshot upload", () => {
       await uploadSnapshot(
         runtime,
         credentials,
-        { ...PAYLOAD, assets: [asset] },
+        { ...PAYLOAD, assets: [asset], keepAssetIds: ["kept.png"] },
         onProgress,
         { skipAssetUploadIds: [asset.assetId], onTiming },
       ),
@@ -35,7 +35,7 @@ describe("snapshot upload", () => {
     );
     expect(JSON.parse(calls[0].init.body)).toEqual({
       ...PAYLOAD,
-      assetIds: [asset.assetId],
+      assetIds: [asset.assetId, "kept.png"],
     });
     const bytes = calls[0].init.body.length;
     expect(onTiming.mock.calls.map(([timing]) => timing)).toEqual([
@@ -47,15 +47,12 @@ describe("snapshot upload", () => {
         bytes: bytes + asset.bytes.length,
       },
     ]);
-    expect(onProgress).toHaveBeenCalledExactlyOnceWith({
-      uploaded: 1,
-      total: 1,
-    });
+    expect(onProgress).not.toHaveBeenCalled();
   });
 
   it("does not serialize or commit after an asset failure", async () => {
     const { runtime, calls } = makeRuntime([
-      { ok: false, status: 503, body: null },
+      { ok: false, status: 500, body: null },
     ]);
     const onTiming = vi.fn();
     expect(
@@ -66,7 +63,7 @@ describe("snapshot upload", () => {
         undefined,
         { onTiming },
       ),
-    ).toEqual({ ok: false, error: "Request failed (503)", status: 503 });
+    ).toEqual({ ok: false, error: "Request failed (500)", status: 500 });
     expect(calls).toHaveLength(1);
     expect(onTiming).not.toHaveBeenCalled();
   });

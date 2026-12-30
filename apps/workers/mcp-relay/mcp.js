@@ -1,0 +1,808 @@
+import { creationTools, parseCreation } from "schema/src/chat-bridge-creation";
+import {
+  addImageWriteTools,
+  imageManageWriteTools,
+  imageTransferReadTools,
+  imageTransferWriteTools,
+  parseAddEntityImage,
+  parseDetachEntityImage,
+  parseImageTransferRequestWithFile,
+  parseImageTransferStatusQuery,
+  parseUpdateEntityImage,
+} from "schema/src/chat-bridge-images";
+import {
+  MAX_IMAGE_PREVIEW_BASE64_CHARS,
+  MAX_IMAGE_PREVIEW_RAW_BYTES,
+  MAX_RESOURCE_EXPORT_RAW_BYTES,
+  outboundImageReadTools,
+  parseExportEntityImage,
+  parseGetEntityImagePreview,
+  PREVIEW_IMAGE_MIME_TYPES,
+} from "schema/src/chat-bridge-outbound-images";
+import {
+  MAX_ENTITY_LABEL_CHARS,
+  normalizeEntityLabel,
+} from "schema/src/labels";
+import { overToolLimit } from "./limits.js";
+import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
+import {
+  updateTool,
+  encodeEdit,
+  updateLabelsTool,
+  encodeLabelEdit,
+} from "./update.js";
+import { moveEntityTool, encodeMove } from "./move.js";
+import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
+import {
+  directTransferThrough,
+  outboundExportThrough,
+  outboundPreviewThrough,
+  readThrough,
+} from "./relay.js";
+// Entry IDs come from titles, so they can be long.
+const MAX_ARGUMENT_CHARS = 300;
+const CONTROL_CHAR_RE = /[\r\n\0]/;
+const searchEntitiesTool = {
+  name: "search_entities",
+  description:
+    "Search the connected Codex Cryptica vault by text query, labels, and/or entity type. Supports labelMatch ('all' default, or 'any') and pagination with limit and cursor. Calling with only query returns a bare array; calling with labels, type, limit, or cursor returns { results, truncated, nextCursor? }. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        maxLength: MAX_ARGUMENT_CHARS,
+        description:
+          "Optional search text (max 300 chars). Required unless labels or type is provided.",
+      },
+      labels: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: {
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_ENTITY_LABEL_CHARS,
+        },
+        description:
+          "Filter to entities carrying these labels (1-20 normalised labels).",
+      },
+      labelMatch: {
+        type: "string",
+        enum: ["all", "any"],
+        description:
+          "How labels must match: 'all' (default) requires every label; 'any' requires at least one. Only valid when labels is provided.",
+      },
+      type: {
+        type: "string",
+        minLength: 1,
+        maxLength: 64,
+        description: "Optional case-insensitive entity type filter.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description: "Maximum number of results per page (1-50, default 10).",
+      },
+      cursor: {
+        type: "string",
+        minLength: 1,
+        maxLength: 6,
+        pattern: "^(0|[1-9]\\d{0,5})$",
+        description:
+          "Pagination cursor from a previous search_entities response.",
+      },
+    },
+    additionalProperties: false,
+  },
+};
+const getEntityTool = {
+  name: "get_entity",
+  description:
+    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+      },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+};
+const listLabelsTool = {
+  name: "list_labels",
+  description:
+    "List the labels used across the connected Codex Cryptica vault, ordered by frequency. Returns canonical lowercase label names, entity counts, and hiddenCount when any labelled entries are hidden from players. Supports pagination with limit and cursor.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 200,
+        description: "Maximum number of labels to return (1-200, default 100).",
+      },
+      cursor: {
+        type: "string",
+        minLength: 1,
+        maxLength: 6,
+        pattern: "^(0|[1-9]\\d{0,5})$",
+        description: "Pagination cursor from a previous list_labels response.",
+      },
+    },
+    additionalProperties: false,
+  },
+};
+const listEntityImagesTool = {
+  name: "list_entity_images",
+  description:
+    "List safe image attachment metadata and imageRevision for one entry in the connected Codex Cryptica vault, by its ID. Returns roles, labels, captions, alt text, dimensions, MIME types, visibility, hiddenFromPlayers, and safe provenance without image bytes, base64, raw storage paths, or internal prompt notes. Supports pagination with limit and cursor.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+        description: "Entity ID from search_entities or get_entity.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 50,
+        description:
+          "Maximum number of image attachments to return per page (1-50, default 20).",
+      },
+      cursor: {
+        type: "string",
+        minLength: 1,
+        maxLength: 6,
+        pattern: "^(0|[1-9]\\d{0,5})$",
+        description:
+          "Pagination cursor from a previous list_entity_images response.",
+      },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+};
+const tools = [
+  searchEntitiesTool,
+  getEntityTool,
+  listLabelsTool,
+  listEntityImagesTool,
+  ...imageTransferReadTools,
+  ...outboundImageReadTools,
+];
+const text = (value) => ({ content: [{ type: "text", text: value }] });
+const NOT_ANSWERING =
+  "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
+const TOO_MANY =
+  "Too many requests are waiting. Codex Cryptica is connected, so send this again once the others are done.";
+const TOO_FAST =
+  "Too many requests in a short time, so this one was not carried out. Wait a minute, then send it again.";
+const unavailable = (status) => ({
+  isError: true,
+  ...text(
+    status === 404
+      ? "No entry with that ID, or it could not be read."
+      : status === 429
+        ? TOO_MANY
+        : status === PAUSED
+          ? PAUSED_MESSAGE
+          : NOT_ANSWERING,
+  ),
+});
+
+function initialize(params) {
+  const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
+  return {
+    protocolVersion: supported.includes(params?.protocolVersion)
+      ? params.protocolVersion
+      : supported[0],
+    capabilities: { tools: {} },
+    serverInfo: { name: "codex-cryptica-vault", version: "0.1.0" },
+  };
+}
+
+const LEGACY_READ_TOOLS = new Set(["get_entity"]);
+const isPlainObject = (value) =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+function matchesStringConstraints(rule, value) {
+  const min = rule.minLength ?? 0;
+  const max = rule.maxLength ?? Infinity;
+  if (value.length < min || value.length > max) return false;
+  if (rule.enum && !rule.enum.includes(value)) return false;
+  return !rule.pattern || new RegExp(rule.pattern).test(value);
+}
+
+function validateStringProperty(rule, value) {
+  if (typeof value !== "string") return false;
+  if (!rule.allowEmpty && !value.trim()) return false;
+  if (rule.noControlChars && CONTROL_CHAR_RE.test(value)) return false;
+  return matchesStringConstraints(rule, value);
+}
+
+function validateIntegerProperty(rule, value) {
+  if (typeof value !== "number" || !Number.isInteger(value)) return false;
+  const min = rule.minimum ?? -Infinity;
+  const max = rule.maximum ?? Infinity;
+  return value >= min && value <= max;
+}
+
+function validateArrayProperty(rule, value) {
+  if (!Array.isArray(value)) return false;
+  const min = rule.minItems ?? 0;
+  const max = rule.maxItems ?? Infinity;
+  if (value.length < min || value.length > max) return false;
+  return value.every((item) =>
+    rule.itemValidator
+      ? rule.itemValidator(item)
+      : validateProperty(rule.items ?? {}, item),
+  );
+}
+
+function validateProperty(rule, value) {
+  if (rule.type === "string") return validateStringProperty(rule, value);
+  if (rule.type === "integer") return validateIntegerProperty(rule, value);
+  if (rule.type === "array") return validateArrayProperty(rule, value);
+  return false;
+}
+
+function legacyArgument(schema, args) {
+  if (!isPlainObject(args) || Object.keys(args).length !== 1) return null;
+  const value = args[schema.required[0]];
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.length <= MAX_ARGUMENT_CHARS ? value : null;
+}
+
+function objectArgument(schema, args) {
+  const input = args === undefined ? {} : args;
+  if (!isPlainObject(input)) return null;
+  const required = schema.required ?? [];
+  if (!required.every((key) => Object.hasOwn(input, key))) return null;
+  const properties = schema.properties ?? {};
+  const strict = schema.additionalProperties === false;
+  const clean = {};
+  for (const key of Object.keys(input)) {
+    const hasProp = Object.hasOwn(properties, key);
+    if (strict && !hasProp) return null;
+    if (hasProp && !validateProperty(properties[key], input[key])) return null;
+    clean[key] = input[key];
+  }
+  return JSON.stringify(clean);
+}
+
+const searchValidationSchema = {
+  ...searchEntitiesTool.inputSchema,
+  properties: {
+    ...searchEntitiesTool.inputSchema.properties,
+    query: {
+      ...searchEntitiesTool.inputSchema.properties.query,
+      allowEmpty: true,
+    },
+    labels: {
+      ...searchEntitiesTool.inputSchema.properties.labels,
+      itemValidator: (item) => normalizeEntityLabel(item) !== null,
+    },
+    type: {
+      ...searchEntitiesTool.inputSchema.properties.type,
+      noControlChars: true,
+    },
+  },
+};
+
+const isNonEmptyString = (val) =>
+  typeof val === "string" && val.trim().length > 0;
+
+function hasSearchTarget(args) {
+  return (
+    isNonEmptyString(args.query) ||
+    isNonEmptyString(args.type) ||
+    (Array.isArray(args.labels) && args.labels.length > 0)
+  );
+}
+
+function searchArgument(schema, args) {
+  if (!isPlainObject(args)) return null;
+  if (Object.keys(args).length === 1 && Object.hasOwn(args, "query")) {
+    return legacyArgument({ required: ["query"] }, args);
+  }
+  if (Object.hasOwn(args, "labelMatch") && !Object.hasOwn(args, "labels")) {
+    return null;
+  }
+  if (!hasSearchTarget(args)) return null;
+  const targetSchema =
+    schema === searchEntitiesTool.inputSchema ? searchValidationSchema : schema;
+  return objectArgument(targetSchema, args);
+}
+
+// Encodes read arguments: raw string for legacy reads, JSON for object-arg reads.
+function readArgument(tool, args) {
+  if (tool.name === "search_entities") {
+    return searchArgument(tool.inputSchema, args);
+  }
+  if (tool.name === "get_image_transfer_status") {
+    const parsed = parseImageTransferStatusQuery(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
+  if (tool.name === "get_entity_image_preview") {
+    const parsed = parseGetEntityImagePreview(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
+  if (tool.name === "export_entity_image") {
+    const parsed = parseExportEntityImage(args);
+    return parsed ? JSON.stringify(parsed) : null;
+  }
+  return LEGACY_READ_TOOLS.has(tool.name)
+    ? legacyArgument(tool.inputSchema, args)
+    : objectArgument(tool.inputSchema, args);
+}
+
+const ended = () => ({
+  isError: true,
+  ...text("This connection has ended. Pair again from Codex Cryptica."),
+});
+
+const WHY = {
+  403: "This connection may not make changes.",
+  404: "Codex Cryptica could not make this change. Read or search again before trying once more.",
+  [PAUSED]: PAUSED_MESSAGE,
+  429: TOO_MANY,
+};
+const FOREGROUND_ONLY_WRITES = new Set([
+  ...addImageWriteTools.map((t) => t.name),
+  ...imageManageWriteTools.map((t) => t.name),
+]);
+
+/** What to say when the tab did not report on a write. */
+function unconfirmed(status, name) {
+  if (status === 410) return ended();
+  if (FOREGROUND_ONLY_WRITES.has(name)) {
+    const answer =
+      status === 504
+        ? {
+            outcome: "unknown",
+            message:
+              "The image change may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
+          }
+        : status === 503
+          ? {
+              outcome: "unavailable",
+              code: "tab_offline",
+              message:
+                "Open Codex Cryptica in the foreground to finish this image change. Any staged transfer stays ready until it expires.",
+            }
+          : {
+              outcome: "unavailable",
+              message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+            };
+    return { isError: true, ...text(JSON.stringify(answer)) };
+  }
+  // Only 504 means the write may have run.
+  const answer =
+    status === 504
+      ? {
+          status: "unknown",
+          message:
+            "The change may have been saved. Ask the user to open the Codex Cryptica tab, then read or search again before retrying.",
+        }
+      : {
+          status: "unavailable",
+          message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+        };
+  return { isError: true, ...text(JSON.stringify(answer)) };
+}
+
+// An empty answer must never look like an entry without any text.
+const unreadable = () => ({
+  isError: true,
+  ...text(
+    "Codex Cryptica sent an empty answer. Ask the user to reload its tab, then try again.",
+  ),
+});
+
+async function read(env, props, name, value) {
+  const response = await readThrough(env, props, { name, value });
+  if (response.status === 410) return ended();
+  if (!response.ok) return unavailable(response.status);
+  const answer = (await response.text()).trim();
+  return answer && answer !== "{}" ? text(answer) : unreadable();
+}
+
+const failure = (code, message) => ({ error: { code, message } });
+
+/** Saved in the vault, stored on the device, or staged ready for direct image transfer. */
+function accepted(result, name) {
+  try {
+    const parsed = JSON.parse(result);
+    if (name === "request_image_transfer" && parsed?.status === "ready")
+      return true;
+    return (
+      ["saved", "stored"].includes(parsed?.status) ||
+      ["saved", "stored", "no_change"].includes(parsed?.outcome)
+    );
+  } catch {
+    return false;
+  }
+}
+const WRITE_TOOLS = new Set([
+  updateTool.name,
+  updateLabelsTool.name,
+  moveEntityTool.name,
+  ...creationTools.map((t) => t.name),
+  ...imageTransferWriteTools.map((t) => t.name),
+  ...addImageWriteTools.map((t) => t.name),
+  ...imageManageWriteTools.map((t) => t.name),
+]);
+const jsonEncoder = (parse) => (args) => {
+  const parsed = parse(args);
+  return parsed ? JSON.stringify(parsed) : null;
+};
+const WRITE_ENCODERS = new Map([
+  [updateTool.name, encodeEdit],
+  [updateLabelsTool.name, encodeLabelEdit],
+  [moveEntityTool.name, encodeMove],
+  ["add_entity_image", jsonEncoder(parseAddEntityImage)],
+  ["update_entity_image", jsonEncoder(parseUpdateEntityImage)],
+  ["detach_entity_image", jsonEncoder(parseDetachEntityImage)],
+]);
+function encodeWrite(name, args) {
+  const encode = WRITE_ENCODERS.get(name);
+  if (encode) return encode(args);
+  return parseCreation(name, args) && JSON.stringify(args);
+}
+function withFallbackReason(rawResult, fallbackReason) {
+  if (!fallbackReason) return rawResult;
+  try {
+    const parsed = JSON.parse(rawResult);
+    if (isPlainObject(parsed)) {
+      return JSON.stringify({ ...parsed, fallbackReason });
+    }
+  } catch {
+    // Keep original non-JSON text untouched.
+  }
+  return rawResult;
+}
+async function callDirectImageTransfer(env, props, parsed) {
+  if (parsed.kind === "handoff") {
+    const response = await readThrough(env, props, {
+      name: "request_image_transfer",
+      value: JSON.stringify(parsed.request),
+    });
+    if (!response.ok) return { result: unconfirmed(response.status) };
+    const result = withFallbackReason(
+      await response.text(),
+      parsed.fallbackReason,
+    );
+    return {
+      result: {
+        ...text(result),
+        isError: !accepted(result, "request_image_transfer"),
+      },
+    };
+  }
+
+  const urlCheck = validateFileDownloadUrl(parsed.file.download_url, env);
+  if (!urlCheck.ok) {
+    const { errorCode, reason, host, message } = urlCheck;
+    // For `wrangler tail` only, which stores nothing. Never add the URL.
+    console.log({ kind: "direct_image", refused: reason, host });
+    return {
+      result: {
+        isError: true,
+        ...text(
+          JSON.stringify({
+            status: "unavailable",
+            transferState: "failed",
+            errorCode,
+            reason,
+            host,
+            message,
+          }),
+        ),
+      },
+    };
+  }
+
+  const response = await directTransferThrough(env, props, {
+    command: parsed.request,
+    downloadUrl: urlCheck.url.href,
+    fileName: sanitiseFileName(parsed.file.file_name),
+  });
+  if (response.status === 410) return { result: ended() };
+  const rawBody = await response.text();
+  if (!response.ok) {
+    try {
+      const parsedBody = JSON.parse(rawBody);
+      if (isPlainObject(parsedBody) && parsedBody.status === "unavailable") {
+        return { result: { isError: true, ...text(rawBody) } };
+      }
+    } catch {
+      // Fall back to standard unconfirmed error formatting below.
+    }
+    return { result: unconfirmed(response.status) };
+  }
+  return {
+    result: {
+      ...text(rawBody),
+      isError: !accepted(rawBody, "request_image_transfer"),
+    },
+  };
+}
+function parseOutboundJsonResult(response, rawBody) {
+  if (response.status === 410) return { ok: false, result: ended() };
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return {
+      ok: false,
+      result: response.ok ? unreadable() : unavailable(response.status),
+    };
+  }
+  if (!response.ok || !isPlainObject(payload) || payload.status !== "ok") {
+    if (isPlainObject(payload) && payload.status === "unavailable") {
+      return { ok: false, result: { isError: true, ...text(rawBody) } };
+    }
+    return {
+      ok: false,
+      result: response.ok ? unreadable() : unavailable(response.status),
+    };
+  }
+  return { ok: true, payload };
+}
+
+async function callOutboundImagePreview(env, props, value) {
+  const response = await outboundPreviewThrough(env, props, {
+    name: "get_entity_image_preview",
+    value,
+  });
+  const parsed = parseOutboundJsonResult(response, await response.text());
+  if (!parsed.ok) return { result: parsed.result };
+  const { payload } = parsed;
+  if (
+    typeof payload.previewBase64 !== "string" ||
+    payload.previewBase64.length === 0 ||
+    payload.previewBase64.length > MAX_IMAGE_PREVIEW_BASE64_CHARS ||
+    !PREVIEW_IMAGE_MIME_TYPES.includes(payload.mimeType) ||
+    typeof payload.byteLength !== "number" ||
+    payload.byteLength <= 0 ||
+    payload.byteLength > MAX_IMAGE_PREVIEW_RAW_BYTES
+  ) {
+    return { result: unreadable() };
+  }
+  const metadata = {
+    entityId: payload.entityId,
+    imageId: payload.imageId,
+    role: payload.role,
+    width: payload.width,
+    height: payload.height,
+    sourceWidth: payload.sourceWidth,
+    sourceHeight: payload.sourceHeight,
+    mimeType: payload.mimeType,
+    byteLength: payload.byteLength,
+    sourceSha256: payload.sourceSha256,
+    ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+  };
+  return {
+    result: {
+      isError: false,
+      content: [
+        { type: "text", text: JSON.stringify(metadata) },
+        {
+          type: "image",
+          data: payload.previewBase64,
+          mimeType: payload.mimeType,
+        },
+      ],
+    },
+  };
+}
+
+async function callOutboundImageExport(env, props, value) {
+  const response = await outboundExportThrough(env, props, {
+    name: "export_entity_image",
+    value,
+  });
+  const parsed = parseOutboundJsonResult(response, await response.text());
+  if (!parsed.ok) return { result: parsed.result };
+  const { payload } = parsed;
+  if (payload.mode === "resource") {
+    if (
+      typeof payload.blob !== "string" ||
+      payload.blob.length === 0 ||
+      typeof payload.byteLength !== "number" ||
+      payload.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
+    ) {
+      return { result: unreadable() };
+    }
+    const metadata = {
+      exportId: payload.exportId,
+      entityId: payload.entityId,
+      imageId: payload.imageId,
+      sha256: payload.sha256,
+      mimeType: payload.mimeType,
+      width: payload.width,
+      height: payload.height,
+      byteLength: payload.byteLength,
+      mode: "resource",
+      ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    };
+    const uri = `codex-cryptica://entity/${encodeURIComponent(payload.entityId)}/image/${encodeURIComponent(payload.imageId)}`;
+    return {
+      result: {
+        isError: false,
+        content: [
+          { type: "text", text: JSON.stringify(metadata) },
+          {
+            type: "resource",
+            resource: {
+              uri,
+              mimeType: payload.mimeType,
+              blob: payload.blob,
+            },
+          },
+        ],
+      },
+    };
+  }
+
+  const metadata = {
+    exportId: payload.exportId,
+    entityId: payload.entityId,
+    imageId: payload.imageId,
+    sha256: payload.sha256,
+    mimeType: payload.mimeType,
+    width: payload.width,
+    height: payload.height,
+    byteLength: payload.byteLength,
+    expiresAt: payload.expiresAt,
+    downloadUrl: payload.downloadUrl,
+    ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+  };
+  return {
+    result: {
+      isError: false,
+      content: [
+        { type: "text", text: JSON.stringify(metadata) },
+        {
+          type: "resource_link",
+          uri: payload.downloadUrl,
+          name: payload.fileName || "entity-image",
+          mimeType: payload.mimeType,
+          size: payload.byteLength,
+          description: "Single-use temporary export (expires in 120 s).",
+        },
+      ],
+    },
+  };
+}
+
+async function callTool(env, props, params) {
+  const name = params?.name;
+  if (props.canWrite && WRITE_TOOLS.has(name)) {
+    if (name === "request_image_transfer") {
+      const parsed = parseImageTransferRequestWithFile(params.arguments);
+      if (!parsed) return failure(-32602, "Invalid edit");
+      return callDirectImageTransfer(env, props, parsed);
+    }
+    const value = encodeWrite(name, params.arguments);
+    if (!value) return failure(-32602, "Invalid edit");
+    const response = await readThrough(env, props, {
+      name,
+      value,
+    });
+    if (!response.ok) return { result: unconfirmed(response.status, name) };
+    const result = await response.text();
+    return {
+      result: { ...text(result), isError: !accepted(result, name) },
+    };
+  }
+  const tool = tools.find((t) => t.name === params?.name);
+  if (!tool) return failure(-32602, "Unknown tool");
+  const value = readArgument(tool, params.arguments);
+  if (value === null) return failure(-32602, "Invalid arguments");
+  if (tool.name === "get_entity_image_preview") {
+    return callOutboundImagePreview(env, props, value);
+  }
+  if (tool.name === "export_entity_image") {
+    return callOutboundImageExport(env, props, value);
+  }
+  return { result: await read(env, props, tool.name, value) };
+}
+
+function dispatch(env, props, method, params) {
+  switch (method) {
+    case "initialize":
+      return { result: initialize(params) };
+    case "ping":
+      return { result: {} };
+    case "tools/list":
+      return {
+        result: {
+          tools: props.canWrite
+            ? [
+                ...tools,
+                updateTool,
+                updateLabelsTool,
+                moveEntityTool,
+                ...creationTools,
+                ...imageTransferWriteTools,
+                ...addImageWriteTools,
+                ...imageManageWriteTools,
+              ]
+            : tools,
+        },
+      };
+    case "tools/call":
+      return callTool(env, props, params);
+    default:
+      return failure(-32601, "Unknown method");
+  }
+}
+
+// The HTTP error for a request we will not read, or null when it may proceed.
+function refuse(r, ctx) {
+  if (!ctx.auth?.scope.includes("vault:read") || !ctx.props?.session)
+    return new Response(null, { status: 403 });
+  if (r.method !== "POST")
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  if (!r.headers.get("Content-Type")?.startsWith("application/json"))
+    return new Response(null, { status: 415 });
+  return null;
+}
+
+/** A tool's own error reaches the model, which can then explain or wait. */
+const tooMany = ({ method }) =>
+  method === "tools/call"
+    ? { result: { ...text(TOO_FAST), isError: true } }
+    : failure(-32000, TOO_FAST);
+
+export const apiHandler = {
+  async fetch(r, env, ctx) {
+    const refused = refuse(r, ctx);
+    if (refused) return refused;
+    const msg = await r.json().catch(() => null);
+    if (msg?.jsonrpc !== "2.0" || typeof msg.method !== "string")
+      return new Response(null, { status: 400 });
+    if (msg.id === undefined) return new Response(null, { status: 202 });
+    if (await overToolLimit(env, ctx.props.session))
+      return Response.json({ jsonrpc: "2.0", id: msg.id, ...tooMany(msg) });
+    const canWrite =
+      ctx.props.canWrite === true && ctx.auth.scope.includes("vault:write");
+    const outcome = await dispatch(
+      env,
+      { ...ctx.props, canWrite },
+      msg.method,
+      msg.params,
+    );
+    return Response.json({ jsonrpc: "2.0", id: msg.id, ...outcome });
+  },
+};

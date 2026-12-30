@@ -27,6 +27,7 @@ const PendingAdventurePayloadSchema = z
     readyHash: z.string().regex(HASH_RE).optional(),
     readyVaultId: z.string().min(1).optional(),
     ownerToken: z.string().min(1).max(120).optional(),
+    gmRevealed: z.boolean().optional(),
   })
   .refine((data) => Boolean(data.readyHash) === Boolean(data.readyVaultId), {
     message: "readyHash and readyVaultId must both be set together.",
@@ -46,6 +47,7 @@ export type ConsumePendingPackageResult =
       pkg: AdventureJsonV1;
       sourceSlug?: string;
       ownerToken?: string;
+      gmRevealed?: boolean;
     }
   | {
       status: "saved";
@@ -106,6 +108,7 @@ export class PendingAdventurePackageService {
     pkg: AdventureJsonV1,
     sourceSlug?: string,
     ownerToken?: string,
+    options?: { gmRevealed?: boolean },
   ): StagePendingResult {
     const parsed = AdventureJsonV1Schema.safeParse(pkg);
     if (!parsed.success) {
@@ -116,6 +119,9 @@ export class PendingAdventurePackageService {
       pkg: parsed.data,
       ownerToken: ownerToken ?? this.idGenerator.uuid(),
       ...(sourceSlug ? { sourceSlug } : {}),
+      ...(options?.gmRevealed !== undefined
+        ? { gmRevealed: options.gmRevealed }
+        : {}),
     });
   }
 
@@ -129,6 +135,7 @@ export class PendingAdventurePackageService {
     vaultId: string,
     sourceSlug?: string,
     ownerToken?: string,
+    options?: { gmRevealed?: boolean },
   ): StagePendingResult {
     if (!HASH_RE.test(hash)) {
       return { ok: false, error: "Invalid saved adventure hash." };
@@ -147,6 +154,9 @@ export class PendingAdventurePackageService {
       readyVaultId: vaultId,
       ownerToken: ownerToken ?? this.idGenerator.uuid(),
       ...(sourceSlug ? { sourceSlug } : {}),
+      ...(options?.gmRevealed !== undefined
+        ? { gmRevealed: options.gmRevealed }
+        : {}),
     });
   }
 
@@ -212,6 +222,9 @@ export class PendingAdventurePackageService {
       pkg: staged.pkg,
       ...(staged.sourceSlug ? { sourceSlug: staged.sourceSlug } : {}),
       ...(staged.ownerToken ? { ownerToken: staged.ownerToken } : {}),
+      ...(staged.gmRevealed !== undefined
+        ? { gmRevealed: staged.gmRevealed }
+        : {}),
     };
   }
 
@@ -288,12 +301,7 @@ export class PendingAdventurePackageService {
     }
 
     if (options.isGuest) {
-      return {
-        status: "guest-blocked",
-        pkg: staged.pkg,
-        ...(staged.sourceSlug ? { sourceSlug: staged.sourceSlug } : {}),
-        ...(staged.ownerToken ? { ownerToken: staged.ownerToken } : {}),
-      };
+      return this.buildGuestBlockedOutcome(staged);
     }
 
     try {

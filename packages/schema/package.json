@@ -5,6 +5,20 @@
   "private": true,
   "main": "./src/index.ts",
   "types": "./src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme": "./src/theme.ts",
+    "./theme-templates": "./src/theme-templates.ts",
+    "./jargon": "./src/jargon.ts",
+    "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
+    "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
+    "./chat-bridge-images": "./src/chat-bridge-images.ts",
+    "./src/chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
+    "./chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
+    "./src/labels": "./src/labels.ts",
+    "./src/sanitize-id": "./src/sanitize-id.ts"
+  },
   "scripts": {
     "test": "bun test",
     "test:coverage": "bun test --coverage --coverage-reporter=text --coverage-reporter=lcov",

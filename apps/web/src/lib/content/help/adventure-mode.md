@@ -1,11 +1,11 @@
 ---
 id: adventure-mode
-title: Solo Adventure Mode
+title: Adventure Mode (AI GM)
 description: Play a persistent, vault-grounded adventure with Oracle as GM.
 tags: [adventure, oracle, solo, campaign]
 ---
 
-# Solo Adventure Mode
+# Adventure Mode (AI GM)
 
 ## Ask the GM
 

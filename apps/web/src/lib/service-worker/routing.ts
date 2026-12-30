@@ -3,6 +3,7 @@ export const VAULT_APP_ROUTE_PREFIXES = [
   "/play",
   "/canvas",
   "/decks",
+  "/graph-lab",
   "/map",
   "/oracle",
   "/table",

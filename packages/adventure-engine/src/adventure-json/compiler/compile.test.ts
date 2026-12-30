@@ -1751,4 +1751,284 @@ describe("compileAdventureToJsonV1", () => {
     expect(dangling[0]!.message).toContain("Outer Gatehouse");
     expect(result.package.scenes[0]?.branches?.length).toBe(1);
   });
+
+  it("uses Unicode word boundaries in sanitizePackageSecrecy so short GM-only labels do not collide with substrings (#6443)", () => {
+    const scenario = makeFullScenario();
+    const pkg: AdventureJsonV1 = {
+      formatVersion: "adventure-json/v1",
+      id: "pkg-boundary",
+      title: "Harbour Bells",
+      version: "1.0.0",
+      source: { title: "Harbour Bells" },
+      premise: {
+        background:
+          "A crowd gathers near the ashes in the hall outside Åsen, watching a crow-faced statue.",
+        hook: "Ring the bell.",
+      },
+      locations: [],
+      actors: [
+        {
+          id: "actor-crow",
+          name: "Crow",
+          summary: "Secret assassin on the roof.",
+          aliases: ["Blackwing"],
+          role: "assassin",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "actor-ash",
+          name: "Ash",
+          summary: "Secret arsonist.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "actor-al",
+          name: "Al",
+          summary: "Secret informant.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+        {
+          id: "actor-aas",
+          name: "Ås",
+          summary: "Secret northern contact.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+      ],
+      factions: [],
+      scenes: [],
+      encounters: [
+        {
+          id: "enc-crow",
+          title: "Crow",
+          description: "Secret rooftop ambush.",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+        },
+      ],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    };
+
+    sanitizePackageSecrecy(pkg, scenario);
+
+    // Substrings ("crowd", "ashes", "hall", "Åsen", "crow-faced") do NOT flip gm-only records
+    expect(pkg.actors.map((a) => a.visibility)).toEqual([
+      "gm-only",
+      "gm-only",
+      "gm-only",
+      "gm-only",
+    ]);
+    expect(pkg.encounters[0]!.visibility).toBe("gm-only");
+
+    // Whole-word mentions ("Crow's nest", "near Ås,") reveal label only with all other redactable fields kept gm-only
+    pkg.premise.background = "Rumours speak of Crow's nest near Ås, at dusk.";
+    sanitizePackageSecrecy(pkg, scenario);
+
+    expect(pkg.actors.find((a) => a.id === "actor-crow")?.visibility).toBe(
+      "player-visible",
+    );
+    expect(
+      pkg.actors.find((a) => a.id === "actor-crow")?.fieldVisibility,
+    ).toEqual(
+      expect.objectContaining({
+        summary: "gm-only",
+        aliases: "gm-only",
+        role: "gm-only",
+      }),
+    );
+    expect(pkg.actors.find((a) => a.id === "actor-aas")?.visibility).toBe(
+      "player-visible",
+    );
+    expect(pkg.encounters[0]!.visibility).toBe("player-visible");
+    expect(pkg.encounters[0]!.fieldVisibility).toEqual(
+      expect.objectContaining({ description: "gm-only" }),
+    );
+    // Non-mentioned "Ash" and "Al" stay gm-only
+    expect(pkg.actors.find((a) => a.id === "actor-ash")?.visibility).toBe(
+      "gm-only",
+    );
+    expect(pkg.actors.find((a) => a.id === "actor-al")?.visibility).toBe(
+      "gm-only",
+    );
+  });
+});
+
+describe("PR 4a compiler fidelity for clocks, routes, edge locks, and villainMotive (#6445)", () => {
+  it("preserves clockSpec, routeSummary (with fromLocationId/toLocationId), travelConditions, and GM-only villainMotive", async () => {
+    const scenario = makeFullScenario();
+    // Keep opening scene retrieval under MAX_ADVENTURE_RETRIEVAL_CHARS after openingScene.body (#6461).
+    scenario.lockedTruth.assets = [];
+    scenario.lockedTruth.villainMotive =
+      "CANARY_MOTIVE: Corvo fears bankruptcy at the autumn audit.";
+    scenario.lockedTruth.clockSpec = {
+      mode: "time",
+      unit: "watches",
+      length: 6,
+      unitLasts: "2 hours",
+      steps: 3,
+      stepMarks: [
+        { step: 1, at: 2 },
+        { step: 2, at: 4 },
+        { step: 3, at: 6 },
+      ],
+      startsAt: "Silt Landing",
+      climaxAt: "Drowned Bell Tower",
+      fastestRouteCost: 3,
+      spareBudget: 3,
+      delayCost: 1,
+      midpointCost: 1,
+      hasTravelTimes: true,
+    };
+    scenario.lockedTruth.routeSummary = {
+      hasTravelTimes: true,
+      unit: "watches",
+      entryPlace: "Silt Landing",
+      climaxPlace: "Drowned Bell Tower",
+      fastestRouteCost: 3,
+      assumesLocksOpen: true,
+      entries: [
+        {
+          from: "Silt Landing",
+          to: "Sluice House",
+          twoWay: true,
+          cost: 1,
+          unit: "watch",
+          status: "open",
+        },
+        {
+          from: "Sluice House",
+          to: "Drowned Bell Tower",
+          twoWay: false,
+          cost: 2,
+          unit: "watches",
+          status: "locked",
+          gatedBy: "Brass Tide Key",
+          pastLockCost: 1,
+        },
+        {
+          from: "Silt Landing",
+          to: "Missing Ghost Isle",
+          twoWay: false,
+          cost: 4,
+          unit: "watches",
+          status: "open",
+        },
+      ],
+    };
+
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    expect(validateAdventureJson(compiled.package).ok).toBe(true);
+    const ext = compiled.package.extensions?.[
+      "com.codexcryptica.scenario"
+    ] as Record<string, unknown>;
+    expect(ext.clockSpec).toEqual(scenario.lockedTruth.clockSpec);
+    expect(JSON.stringify(ext)).not.toContain("CANARY_MOTIVE");
+    expect(JSON.stringify(ext)).not.toContain(scenario.lockedTruth.hiddenTruth);
+    expect(JSON.stringify(ext)).not.toContain(
+      scenario.lockedTruth.midpointTurn,
+    );
+
+    const silt = compiled.package.locations.find(
+      (l) => l.name === "Silt Landing",
+    )!;
+    const sluice = compiled.package.locations.find(
+      (l) => l.name === "Sluice House",
+    )!;
+    const tower = compiled.package.locations.find(
+      (l) => l.name === "Drowned Bell Tower",
+    )!;
+
+    const routeSummary = ext.routeSummary as {
+      entries: Array<{ fromLocationId?: string; toLocationId?: string }>;
+    };
+    expect(routeSummary.entries).toHaveLength(2);
+    expect(routeSummary.entries[0]).toMatchObject({
+      fromLocationId: silt.id,
+      toLocationId: sluice.id,
+    });
+    expect(routeSummary.entries[1]).toMatchObject({
+      fromLocationId: sluice.id,
+      toLocationId: tower.id,
+      gatedBy: "Brass Tide Key",
+      pastLockCost: 1,
+    });
+
+    const sluiceToTower = sluice.connections?.find(
+      (c) => c.targetLocationId === tower.id,
+    );
+    expect(sluiceToTower?.travelConditions).toEqual([
+      "Gated by: Brass Tide Key",
+      "Travel: 2 watches",
+    ]);
+
+    expect(
+      compiled.package.secrets.some((s) => s.text.includes("CANARY_MOTIVE")),
+    ).toBe(true);
+    const retrieval = retrieveAdventureJsonContext(compiled.package, {
+      sceneId: compiled.package.scenes[0]!.id,
+    });
+    expect(retrieval.playerSafe.map((e) => e.text).join("\n")).not.toContain(
+      "CANARY_MOTIVE",
+    );
+    expect(retrieval.gmOnly.map((e) => e.text).join("\n")).toContain(
+      "CANARY_MOTIVE",
+    );
+  });
+
+  it("preserves #6439 edge-level locks and closed shortcuts even without node-level gatedBy", async () => {
+    const compiled = await compileAdventureToJsonV1({
+      title: "Bridge of Rust",
+      summary: "Two towers connected by a locked chain bridge.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Chains rattle over the gorge.",
+        "",
+        "## Primary Objective & Pressure",
+        "Cross before dusk.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Time |",
+        "| Length | 4 hours |",
+        "",
+        "| From | To | Dir | Cost | Status |",
+        "|---|---|---|---|---|",
+        "| West Pier | East Bastion | → | 1 hour | Locked |",
+        "| East Bastion | West Pier | → | 2 hours | Closed until Gatehouse |",
+        "",
+        "## Key Locations",
+        "- **West Pier**: Weathered dock.",
+        "- **East Bastion**: Stone fort.",
+      ].join("\n"),
+    });
+
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const west = compiled.package.locations.find(
+      (l) => l.name === "West Pier",
+    )!;
+    const east = compiled.package.locations.find(
+      (l) => l.name === "East Bastion",
+    )!;
+    expect(west.connections?.[0]?.travelConditions).toEqual([
+      "Locked route",
+      "Travel: 1 hour",
+    ]);
+    expect(east.connections?.[0]?.travelConditions).toEqual([
+      "Closed shortcut until Gatehouse",
+      "Travel: 2 hours",
+    ]);
+  });
 });

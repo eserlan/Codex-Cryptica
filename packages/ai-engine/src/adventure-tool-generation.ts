@@ -183,10 +183,11 @@ export class AdventureToolGeneration {
       modelName,
       toolSystemInstruction,
     );
-    const structuredConfig = buildAdventureContentInput(
-      prompt.serialized,
-      options.apiKey ? undefined : options.reasoningEffort,
-    ).generationConfig;
+    const { generationConfig: structuredConfig, reasoningEffort } =
+      buildAdventureContentInput(
+        prompt.serialized,
+        options.apiKey ? undefined : options.reasoningEffort,
+      );
 
     let lastMessages: ToolLoopMessage[] = [
       { role: "user", content: prompt.serialized },
@@ -198,15 +199,14 @@ export class AdventureToolGeneration {
     ): Promise<ToolLoopModelTurn> => {
       streamAborted(signal);
       lastMessages = messages;
-      const payload = includeTools
-        ? {
-            contents: toGeminiContents(messages),
-            tools: [{ functionDeclarations: VAULT_TOOL_DECLARATIONS }],
-          }
-        : {
-            contents: toGeminiContents(messages),
-            generationConfig: structuredConfig,
-          };
+      const payload = {
+        contents: toGeminiContents(messages),
+        generationConfig: structuredConfig,
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+        ...(includeTools
+          ? { tools: [{ functionDeclarations: VAULT_TOOL_DECLARATIONS }] }
+          : {}),
+      };
 
       const dispatch = () =>
         model.generateContent(payload, { signal }) as Promise<RawModelResponse>;
@@ -217,7 +217,7 @@ export class AdventureToolGeneration {
             {
               input: prompt.serialized,
               systemInstruction: toolSystemInstruction,
-              generationConfig: includeTools ? undefined : structuredConfig,
+              generationConfig: structuredConfig,
               envelope: {
                 ...payload,
                 systemInstruction: toolSystemInstruction,
@@ -280,6 +280,7 @@ export class AdventureToolGeneration {
       const repairPayload = {
         contents: toGeminiContents(lastMessages),
         generationConfig: structuredConfig,
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
       };
       const repaired = await repairModel.generateContent(repairPayload, {
         signal,

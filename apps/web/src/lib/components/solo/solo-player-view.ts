@@ -2,7 +2,10 @@ import {
   buildAdventureRecap,
   createSubstringMatcher,
   formatWorldElapsedMinutes,
+  projectPlayScenarioMap,
+  projectPlayerClock,
 } from "@codex/adventure-engine";
+import { derivePinnedPackageMeta } from "#lib/components/oracle/adventure/adventure-package-meta.js";
 import type {
   DeriveSoloPlayerViewInput,
   SoloPlayerView,
@@ -85,6 +88,7 @@ export function deriveSoloPlayerView(
     typeof session.worldTime?.elapsedMinutes === "number"
       ? session.worldTime.elapsedMinutes
       : null;
+  const { isUnexpandedHorizon } = derivePinnedPackageMeta(sourcePackage);
 
   return {
     headerTitle,
@@ -98,6 +102,8 @@ export function deriveSoloPlayerView(
       elapsedMinutes !== null
         ? formatWorldElapsedMinutes(elapsedMinutes)
         : null,
+    clock: projectPlayerClock(session, sourcePackage),
+    isUnexpandedHorizon,
     playerCharacter: projectPlayerCharacter(session.playerCharacter, guard),
     transcript,
     oocExchanges: projectOocExchanges(session, guard),
@@ -110,6 +116,11 @@ export function deriveSoloPlayerView(
     provisionalFacts,
     discoveries: projectDiscoveries(sourcePackage, session, guard),
     leads: projectLeads(recap, guard),
+    scenarioMap: sourcePackage
+      ? projectPlayScenarioMap(sourcePackage, session, {
+          revealAllGmSpoilers: false,
+        })
+      : null,
     artworkByTurn: projectArtworkByTurn(
       session,
       artworkReveals,
@@ -118,6 +129,6 @@ export function deriveSoloPlayerView(
       matchesBlockedTerm,
       guard,
     ),
-    completion: projectCompletion(session, guard),
+    completion: projectCompletion(session, guard, sourcePackage),
   };
 }

@@ -4,6 +4,7 @@
   import { vault } from "#lib/stores/vault.svelte.js";
   import type { Entity } from "schema";
   import ZenConnectionRow from "./ZenConnectionRow.svelte";
+  import ZenHiddenConnections from "./ZenHiddenConnections.svelte";
   import {
     buildZenConnections,
     type ConnectionListItem,
@@ -29,6 +30,19 @@
   let editingConnectionTarget = $state<string | null>(null);
 
   const allConnections = $derived(buildZenConnections(entity, vault));
+  const hiddenConnections = $derived(allConnections.filter((c) => c.hidden));
+
+  // A connection is stored on whichever entity points outward.
+  function showConnection(conn: ConnectionListItem) {
+    const entityId = entity?.id;
+    if (!entityId) return;
+    return conn.isOutbound
+      ? vault.setConnectionHidden(entityId, conn.id, conn.type, false)
+      : vault.setConnectionHidden(conn.id, entityId, conn.type, false);
+  }
+
+  const showAllConnections = () =>
+    Promise.all(hiddenConnections.map(showConnection));
 
   function closeConnectionCreator() {
     isAddingConnection = false;
@@ -90,6 +104,12 @@
       />
     {/if}
 
+    <ZenHiddenConnections
+      count={hiddenConnections.length}
+      canShow={!vault.isGuest}
+      onShowAll={showAllConnections}
+    />
+
     {#if allConnections.length > 0}
       <div class="space-y-2">
         {#each allConnections as conn (conn.key)}
@@ -101,6 +121,7 @@
             onStopEditing={() => (editingConnectionTarget = null)}
             onOpenChild={handleOpenChildConnection}
             onDelete={handleDeleteConnection}
+            onShow={showConnection}
             {onNavigate}
           />
         {/each}

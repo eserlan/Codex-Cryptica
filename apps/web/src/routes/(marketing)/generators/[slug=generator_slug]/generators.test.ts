@@ -1,12 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { load, entries } from "./+page";
+import { load, entries } from "./+page.server";
 
 describe("Generators SvelteKit Route", () => {
   describe("load", () => {
-    it("should successfully load valid generator pages", () => {
+    it("should successfully load valid generator pages with server-loaded data", () => {
       const res = load({ params: { slug: "npc" } } as any) as any;
       expect(res).toBeDefined();
       expect(res.slug).toBe("npc");
+      expect(res.meta?.canonicalPath).toBe("/generators/npc");
+      expect(res.guide?.summary).toBeTruthy();
+      expect(res.initialDraft?.title).toBe("Mara Reed");
+      expect(res.themeBootstrapConfig).toEqual({
+        mode: "fallback",
+        themeId: "fantasy",
+        allowStored: true,
+      });
+      expect(res.initialFormDefaults?.npc?.theme).toBe("Classic Fantasy");
     });
 
     it("should throw error for invalid generator slugs", () => {

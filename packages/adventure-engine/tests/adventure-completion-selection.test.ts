@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { completionEventId } from "../src/adventure-completion-identity";
 import { selectPendingAdventureCompletion } from "../src/adventure-completion-selection";
+import { compileAdventureToJsonV1 } from "../src/adventure-json";
 import type { ScenarioItem } from "../src/types";
 import { scenario, session } from "./reducer-fixtures";
 import {
@@ -263,5 +264,141 @@ describe("adventure completion selection", () => {
     expect(
       selectPendingAdventureCompletion(s, { includeUnacknowledged: true }),
     ).toBeNull();
+  });
+
+  it("selects package endings cleanly, supports includeUnacknowledged, deduplicates acknowledgements, and falls back when description hits an unrevealed secret", async () => {
+    const compiled = await compileAdventureToJsonV1({
+      version: 1,
+      prepMode: "full",
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      tone: "Tense & Atmospheric",
+      title: "Harbour Debt",
+      summary: "Settle the dockside debt.",
+      throughline: "Clear the dockside ledger before dusk.",
+      hooks: ["Dockhands whisper near the sluice."],
+      locations: [
+        {
+          id: "loc-dock",
+          name: "Harbour Dock",
+          act: 1,
+          tier: "entry",
+          isEntry: true,
+          detailState: "detailed",
+          connectsTo: [],
+          description: "Timber pilings slick with salt.",
+        },
+      ],
+      npcs: [],
+      threats: [],
+      discoveries: [],
+      escalationBeats: [],
+      climaxSetPieces: [],
+      lockedTruth: {
+        coldOpen: "Fog wraps the harbour.",
+        initialSituation: "The toll house is dark.",
+        primaryObjective: "Clear the dockside ledger",
+        hiddenTruth:
+          "UNREVEALED_CANARY_SECRET: The harbourmaster burned the tally.",
+        midpointTurn: "A bell tolls from the reef.",
+        assets: [],
+      },
+      complications: [],
+      rewards: [],
+      outcomes: [
+        "Ledger Cleared: The dockhands witness the sealed audit.",
+        "Secret Fallout: UNREVEALED_CANARY_SECRET: The harbourmaster burned the tally.",
+      ],
+      graph: { nodes: [], edges: [] },
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    const pkg = compiled.package;
+    const [safeEnding, leakyEnding] = pkg.endings;
+    expect(safeEnding).toBeDefined();
+    expect(leakyEnding).toBeDefined();
+
+    const s = completionSession();
+    s.sourcePackage = {
+      packageId: pkg.id,
+      version: pkg.version,
+      formatVersion: pkg.formatVersion,
+      hash: "a".repeat(64),
+    };
+    s.packageProgress = {
+      sceneId: pkg.scenes[0]!.id,
+      version: 1,
+      records: [],
+      events: [],
+      reachedEndingIds: [safeEnding!.id],
+    };
+    s.turns = [
+      committedTurn({
+        id: "turn-1",
+        sequence: 0,
+        narration: "You settle the public audit at the quay.",
+        reachedEndingId: safeEnding!.id,
+      }),
+    ];
+
+    const selected = selectPendingAdventureCompletion(s, {
+      sourcePackage: pkg,
+    });
+    expect(selected).toMatchObject({
+      source: "ending",
+      targetId: safeEnding!.id,
+      result: "achieved",
+      heading: "Ledger Cleared",
+      epilogue: "The dockhands witness the sealed audit.",
+      worldImpacts: ["The sluice was reopened.", "The compact was sealed."],
+    });
+
+    // Older ending turn still surfaces under includeUnacknowledged: true
+    s.turns.push(
+      committedTurn({
+        id: "turn-2",
+        sequence: 1,
+        narration: "You linger by the quay.",
+      }),
+    );
+    expect(
+      selectPendingAdventureCompletion(s, { sourcePackage: pkg }),
+    ).toBeNull();
+    expect(
+      selectPendingAdventureCompletion(s, {
+        sourcePackage: pkg,
+        includeUnacknowledged: true,
+      })?.targetId,
+    ).toBe(safeEnding!.id);
+
+    // Acknowledging deduplicates it
+    s.acknowledgedOutcomeIds = [selected!.eventId];
+    expect(
+      selectPendingAdventureCompletion(s, {
+        sourcePackage: pkg,
+        includeUnacknowledged: true,
+      }),
+    ).toBeNull();
+
+    // Description overlapping an unrevealed secret falls back to safe turn narration
+    s.packageProgress.reachedEndingIds = [safeEnding!.id, leakyEnding!.id];
+    s.turns.push(
+      committedTurn({
+        id: "turn-3",
+        sequence: 2,
+        narration: "Smoke drifts above the empty customs yard as dawn breaks.",
+        reachedEndingId: leakyEnding!.id,
+      }),
+    );
+    const fallback = selectPendingAdventureCompletion(s, {
+      sourcePackage: pkg,
+    });
+    expect(fallback?.targetId).toBe(leakyEnding!.id);
+    expect(fallback?.epilogue).toBe(
+      "Smoke drifts above the empty customs yard as dawn breaks.",
+    );
+    expect(fallback?.epilogue).not.toContain("UNREVEALED_CANARY_SECRET");
   });
 });

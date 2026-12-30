@@ -401,6 +401,18 @@ export async function callGemini(
       }
     : undefined;
 
+  if (functionCalls.length > 0) {
+    return {
+      ok: true,
+      response: {
+        content: text,
+        modelKey: model.key,
+        usage,
+        functionCalls,
+      },
+    };
+  }
+
   if (wantsStructuredOutput(request)) {
     let parsed: any;
     try {
@@ -438,7 +450,6 @@ export async function callGemini(
       content: text,
       modelKey: model.key,
       usage,
-      ...(functionCalls.length > 0 ? { functionCalls } : {}),
     },
   };
 }
@@ -576,6 +587,16 @@ export async function* streamGemini(
     return;
   }
 
+  if (functionCalls.length > 0) {
+    yield {
+      type: "complete",
+      text: fullText,
+      usage,
+      functionCalls,
+    };
+    return;
+  }
+
   const validation = validateStructuredStreamText(request, fullText);
   if (!validation.ok) {
     yield { type: "error", error: validation.reason };
@@ -586,6 +607,5 @@ export async function* streamGemini(
     type: "complete",
     text: fullText,
     usage,
-    ...(functionCalls.length ? { functionCalls } : {}),
   };
 }

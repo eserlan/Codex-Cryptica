@@ -30,7 +30,7 @@
   <title>Play | Codex Cryptica</title>
   <meta
     name="description"
-    content="Start a solo session, or let the Oracle run an adventure."
+    content="Open the Solo Tabletop Companion, or let the Oracle run an adventure."
   />
 </svelte:head>
 
@@ -52,7 +52,7 @@
     <section class="rounded-lg border border-theme-border bg-theme-surface p-4">
       {#if soloSessionStore.isActive}
         <h2 class="font-header text-base text-theme-text">
-          Your solo session is running
+          Your Solo Tabletop Companion is running
         </h2>
         <button
           type="button"
@@ -61,13 +61,13 @@
           data-help-target="play-start-solo-session"
           onclick={() => soloSessionStore.resume()}
         >
-          Resume Solo Session
+          Resume Solo Tabletop Companion
         </button>
       {:else}
         <h2 class="font-header text-base text-theme-text">Play on your own</h2>
         <p class="mt-1 text-sm text-theme-muted">
-          Pick a map, and the solo bar keeps your dice, Oracle, journal and
-          notes close at hand. No AI is needed.
+          Pick a map, and the Solo Tabletop Companion bar keeps your dice,
+          Oracle, journal and notes close at hand. No AI is needed.
         </p>
         <button
           type="button"
@@ -76,7 +76,8 @@
           data-testid="play-start-solo"
           data-help-target="play-start-solo-session"
           disabled={!!blockedReason}
-          onclick={() => (setupOpen = true)}>Start Solo Session</button
+          onclick={() => (setupOpen = true)}
+          >Start Solo Tabletop Companion</button
         >
 
         {#if blockedReason}

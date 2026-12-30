@@ -54,14 +54,16 @@
   ] as const;
 </script>
 
-<div class="p-4 border border-theme-border rounded-lg bg-theme-bg/30 mt-4">
+<div
+  class="p-4 border border-theme-border rounded-lg bg-theme-bg/30 mt-4 max-md:panel-flat max-md:mt-6"
+>
   <div class="flex items-center justify-between mb-2">
     <div class="flex items-center gap-2">
       <div class="w-2 h-2 bg-theme-primary rounded-full animate-pulse"></div>
       <h3
         class="font-semibold text-theme-primary uppercase tracking-wider text-base font-header"
       >
-        Lore Oracle (Luna AI)
+        Lore Oracle
       </h3>
     </div>
 
@@ -76,8 +78,8 @@
   </div>
 
   <p class="text-sm text-theme-text/80 mb-4 leading-relaxed">
-    The Oracle uses OpenAI/Luna for AI-powered lore assistance. Use the free
-    shared AI, or add your own API key for direct access.
+    The Oracle helps you with your lore. Use the free shared AI, or add your own
+    Google Gemini API key for direct access.
   </p>
 
   <!-- Connection Mode Display -->
@@ -93,7 +95,7 @@
       >
         <span
           aria-hidden="true"
-          class="text-theme-primary icon-[heroicons--sparkles] w-5 h-5"
+          class="text-theme-primary icon-[heroicons--sparkles] w-5 h-5 shrink-0"
         ></span>
         <div class="flex-1">
           <span
@@ -115,7 +117,7 @@
       >
         <span
           aria-hidden="true"
-          class="text-theme-accent icon-[lucide--cloud] w-5 h-5"
+          class="text-theme-accent icon-[lucide--cloud] w-5 h-5 shrink-0"
         ></span>
         <div class="flex-1">
           <span
@@ -228,7 +230,7 @@
   {#if !oracle.apiKey}
     <div class="pt-2 border-t border-theme-border">
       <p class="text-sm text-theme-text/80 mb-3">
-        Add your own API key for direct access and enhanced rate limits.
+        Add your own Gemini API key for direct access and enhanced rate limits.
       </p>
       <InlineKeySetup />
     </div>
@@ -241,10 +243,13 @@
         >Image Generation Provider</span
       >
 
-      <div class="flex flex-wrap gap-4 mb-4">
-        <label class="flex items-center gap-2 text-sm text-theme-text">
+      <div class="flex flex-col md:flex-row md:flex-wrap md:gap-4 mb-4">
+        <label
+          class="flex items-center gap-3 md:gap-2 max-md:min-h-11 text-sm text-theme-text"
+        >
           <input
             type="radio"
+            class="h-5 w-5 md:h-4 md:w-4 shrink-0 accent-theme-primary"
             name="img_provider"
             value="cloudflare"
             checked={oracle.settings.imageProvider === "cloudflare"}
@@ -254,28 +259,32 @@
           Cloudflare Workers AI
         </label>
         <label
-          class="flex items-center gap-2 text-sm text-theme-text"
+          class="flex items-center gap-3 md:gap-2 max-md:min-h-11 text-sm text-theme-text"
           class:opacity-50={!oracle.apiKey}
         >
           <input
             type="radio"
+            class="h-5 w-5 md:h-4 md:w-4 shrink-0 accent-theme-primary"
             name="img_provider"
             value="gemini"
             checked={oracle.settings.imageProvider === "gemini"}
             disabled={!oracle.apiKey}
             onchange={() => oracle.updateSettings({ imageProvider: "gemini" })}
           />
-          OpenAI/Luna API
+          Google Gemini API
           {#if !oracle.apiKey}
             <span
-              class="text-micro bg-theme-muted/20 px-1.5 py-0.5 rounded text-theme-muted"
+              class="text-micro whitespace-nowrap bg-theme-muted/20 px-1.5 py-0.5 rounded text-theme-text"
               >Requires own key</span
             >
           {/if}
         </label>
-        <label class="flex items-center gap-2 text-sm text-theme-text">
+        <label
+          class="flex items-center gap-3 md:gap-2 max-md:min-h-11 text-sm text-theme-text"
+        >
           <input
             type="radio"
+            class="h-5 w-5 md:h-4 md:w-4 shrink-0 accent-theme-primary"
             name="img_provider"
             value="custom"
             checked={oracle.settings.imageProvider === "custom"}
@@ -287,7 +296,7 @@
 
       {#if oracle.settings.imageProvider === "cloudflare"}
         <div
-          class="space-y-4 p-4 bg-theme-bg/50 border border-theme-border rounded"
+          class="space-y-4 p-4 bg-theme-bg/50 border border-theme-border rounded max-md:panel-flat"
         >
           <p class="text-xs text-theme-muted leading-relaxed">
             Leave Account ID and API Token blank to use the free shared AI
@@ -349,7 +358,7 @@
 
       {#if oracle.settings.imageProvider === "custom"}
         <div
-          class="space-y-4 p-4 bg-theme-bg/50 border border-theme-border rounded"
+          class="space-y-4 p-4 bg-theme-bg/50 border border-theme-border rounded max-md:panel-flat"
         >
           <div>
             <label

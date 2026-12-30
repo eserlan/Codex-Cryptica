@@ -59,6 +59,8 @@ export const BANNED_NAMES = [
   "Kane",
   "Drake",
   "Maren",
+  "Mara",
+  "Venn",
   "Cross",
   "Vale",
   "Stone",

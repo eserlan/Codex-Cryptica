@@ -228,6 +228,7 @@ export class AdventureTurnGenerationService {
       hasPackage: Boolean(request.adventurePackage),
       directorEnabled: request.directorEnabled !== false,
       hasScenariosOrThreads,
+      hasEventClock: Boolean(request.session.eventClock),
       esser: Boolean(request.esserContext),
     });
     const systemInstruction =

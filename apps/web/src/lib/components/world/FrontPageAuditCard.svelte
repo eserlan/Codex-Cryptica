@@ -4,7 +4,7 @@
 
 <div
   data-testid="front-page-audit-card"
-  class="rounded-3xl border border-theme-border/70 bg-theme-surface/85 p-5 sm:p-6 backdrop-blur-sm shadow-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 transition-colors hover:border-theme-primary/40"
+  class="rounded-3xl border border-theme-border/70 bg-theme-surface/85 shadow-lg max-md:panel-flat md:p-6 md:backdrop-blur-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 transition-colors hover:border-theme-primary/40"
 >
   <div class="flex items-start sm:items-center gap-4">
     <div

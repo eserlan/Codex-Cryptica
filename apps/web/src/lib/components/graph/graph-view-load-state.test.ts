@@ -48,6 +48,20 @@ describe("GraphViewLoadState", () => {
     expect(destroy).toHaveBeenCalledOnce();
   });
 
+  it("keeps elements that arrived before the first check", () => {
+    // A graph that starts covered syncs its elements before the first check.
+    const { state, host, vault } = setup();
+    vault.activeVaultId = "default";
+    vault.status = "loading";
+    vault.allEntities = [{ id: "a" }] as never[];
+    state.reconcile();
+    expect(host.loadPhase).toBe("elements");
+
+    vault.status = "idle";
+    state.reconcile();
+    expect(host.loadPhase).toBe("finalized");
+  });
+
   it("schedules one recovery for degenerate coordinates and cancels pending recovery", () => {
     vi.useFakeTimers();
     const { state, host } = setup();

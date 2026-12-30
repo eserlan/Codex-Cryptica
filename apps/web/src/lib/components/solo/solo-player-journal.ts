@@ -2,6 +2,8 @@ import {
   createHiddenTextMatcher,
   extractEstablishedItemCustody,
   type AdventureSession,
+  type PlayScenarioMapProjection,
+  type PlayerClockProjection,
 } from "@codex/adventure-engine";
 import type {
   SoloPlayerDiscovery,
@@ -73,13 +75,18 @@ export interface SoloJournalPersonDetail extends SoloPlayerPerson {
 }
 
 export interface SoloPlayerJournalData {
+  /** Editable counters the player may see; all of them, even if a sheet has the same label. */
+  counters: Array<{ id: string; label: string; value: number }>;
   discoveries: SoloPlayerDiscovery[];
   facts: SoloPlayerFact[];
   places: SoloPlayerPlace[];
+  scenarioMap: PlayScenarioMapProjection | null;
   people: SoloJournalPersonDetail[];
   situation: string | null;
   location: string | null;
   elapsedLabel: string | null;
+  clock: PlayerClockProjection | null;
+  isUnexpandedHorizon: boolean;
   activeObjectives: Array<{ id: string; text: string }>;
   activeLeads: SoloPlayerLead[];
   resolvedLeads: SoloPlayerLead[];
@@ -140,6 +147,9 @@ function buildSanitizedCustodySession(
       visiblePeopleIds.has(person.id),
     ),
     causalCommitments: [],
+    itemCustody: (session.itemCustody ?? []).filter(
+      (entry) => entry.visibility === "player-visible",
+    ),
   };
 }
 
@@ -180,7 +190,9 @@ function extractPlayInventory(
 ): SoloCharacterInventoryItem[] {
   const items: SoloCharacterInventoryItem[] = [];
   const sanitized = buildSanitizedCustodySession(session, view, visibleFactIds);
-  for (const entry of extractEstablishedItemCustody(sanitized)) {
+  for (const entry of extractEstablishedItemCustody(sanitized, {
+    visibility: "player-visible",
+  })) {
     if (!entry.custodianKey.startsWith("hero:")) continue;
     const name = safeJournalText(isHiddenText, entry.item);
     if (!name) continue;
@@ -292,6 +304,16 @@ function buildResources(
   return resources;
 }
 
+/** The player's own counters, minus any whose label would give a secret away. */
+function buildCounters(
+  session: AdventureSession | null,
+  isHiddenText: HiddenTextPredicate,
+): SoloPlayerJournalData["counters"] {
+  return (session?.resourceCounters ?? []).flatMap(({ id, label, value }) =>
+    safeJournalText(isHiddenText, label) ? [{ id, label, value }] : [],
+  );
+}
+
 function buildDicePresets(
   session: AdventureSession | null,
   isHiddenText: HiddenTextPredicate,
@@ -359,14 +381,18 @@ export function deriveSoloPlayerJournal(
     discoveries: view.discoveries,
     facts: view.provisionalFacts,
     places: view.knownPlaces,
+    scenarioMap: view.scenarioMap,
     people: buildPeopleDetails(view),
     situation: view.situation,
     location: view.location,
     elapsedLabel: view.elapsedLabel,
+    clock: view.clock,
+    isUnexpandedHorizon: view.isUnexpandedHorizon,
     activeObjectives: view.objectives,
     activeLeads: view.leads.filter((lead) => lead.status === "open"),
     resolvedLeads: view.leads.filter((lead) => lead.status === "resolved"),
     recapTurns: view.transcript,
+    counters: buildCounters(session, isHiddenText),
     character: {
       name: view.playerCharacter.name,
       ...(view.playerCharacter.description

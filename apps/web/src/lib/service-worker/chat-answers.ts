@@ -1,0 +1,395 @@
+import {
+  answerInBackground,
+  buildImageTransferHandoffUrl,
+  MAX_STORED_CHANGES,
+  type AddResult,
+  type BackgroundShare,
+  type OpenedVault,
+  type StoredChange,
+} from "chat-bridge-engine";
+import { openDB, type IDBPDatabase } from "idb";
+import { isPlayerSafeEntity, type Entity } from "schema";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_NEW_CHANGES,
+} from "../config/chat-bridge";
+import type {
+  AppSettingRecord,
+  EntityContentRecord,
+  GraphEntityRecord,
+} from "../utils/entity-db";
+import { isVaultAppPath } from "./routing";
+
+/** What the page stores while it lets this worker answer for it. */
+export interface StoredBackgroundShare extends BackgroundShare {
+  defaultVisibility: "visible" | "hidden";
+}
+
+export interface ChatAnswerDependencies {
+  showNotification: ServiceWorkerRegistration["showNotification"];
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}
+
+const NOTIFICATION_TAG = "chat-bridge";
+const DISCONNECT = "disconnect";
+
+/** Opens the entry database at its current version, and never creates it. */
+async function withEntryDb<T>(
+  use: (db: IDBPDatabase) => Promise<T>,
+): Promise<T | null> {
+  let db: IDBPDatabase;
+  try {
+    db = await openDB("CodexEntityDb", undefined, {
+      // It does not exist. Creating it here would break the app's own setup.
+      upgrade(_db, _old, _new, transaction) {
+        transaction.done.catch(() => undefined);
+        transaction.abort();
+      },
+    });
+  } catch {
+    return null;
+  }
+  // The app must never wait for this worker to upgrade the database.
+  db.addEventListener("versionchange", () => db.close());
+  try {
+    return await use(db);
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+interface PersistedBackgroundState {
+  share: StoredBackgroundShare | null;
+  aiDisabled: boolean;
+}
+
+const loadState = () =>
+  withEntryDb<PersistedBackgroundState>(async (db) => {
+    const store = db.transaction("appSettings").objectStore("appSettings");
+    const [shareRow, disabledRow] = await Promise.all([
+      store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+      store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+    ]);
+    return {
+      share: (shareRow?.value as StoredBackgroundShare | undefined) ?? null,
+      aiDisabled: disabledRow?.value !== false,
+    };
+  });
+
+const loadShare = async (): Promise<StoredBackgroundShare | null> => {
+  const state = await loadState();
+  return !state || state.aiDisabled ? null : state.share;
+};
+
+const isAiDisabled = async (): Promise<boolean> =>
+  (await withEntryDb<boolean>(
+    async (db) =>
+      (await db.get("appSettings", CHAT_BRIDGE_AI_DISABLED_KEY))?.value !==
+      false,
+  )) !== false;
+
+async function forgetShare(key: string): Promise<void> {
+  await withEntryDb(async (db) => {
+    const { store, done } = db.transaction("appSettings", "readwrite");
+    const saved = await store.get(CHAT_BRIDGE_BACKGROUND_KEY);
+    if (saved?.value?.key === key)
+      await store.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+    await done;
+  });
+}
+
+async function renewShare(key: string, expiresAt: number): Promise<void> {
+  await withEntryDb(async (db) => {
+    const { store, done } = db.transaction("appSettings", "readwrite");
+    const [saved, disabled] = await Promise.all([
+      store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+      store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+    ]);
+    if (disabled?.value === false && saved?.value?.key === key) {
+      const grant = { ...saved.value.grant, expiresAt };
+      await store.put({ ...saved, value: { ...saved.value, grant } });
+    }
+    await done;
+  });
+}
+
+const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
+  row?.value ?? [];
+
+async function openVault({
+  grant: { vaultId },
+}: BackgroundShare): Promise<OpenedVault> {
+  const stored = await withEntryDb(async (db) => {
+    const transaction = db.transaction([
+      "graphEntities",
+      "entityContent",
+      "appSettings",
+    ]);
+    const rows = (table: "graphEntities" | "entityContent") =>
+      transaction.objectStore(table).index("vaultId").getAll(vaultId);
+    const settings = transaction.objectStore("appSettings");
+    // Together, so that a change the page saves meanwhile is seen once.
+    const [entries, texts, share, changes, disabled] = await Promise.all([
+      rows("graphEntities") as Promise<GraphEntityRecord[]>,
+      rows("entityContent") as Promise<EntityContentRecord[]>,
+      settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
+      settings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
+      settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+    ]);
+    const aiDisabled = disabled?.value !== false;
+    return {
+      entries: aiDisabled ? [] : entries,
+      texts: aiDisabled ? [] : texts,
+      share: share?.value as StoredBackgroundShare,
+      changes: aiDisabled ? [] : changesIn(changes),
+      aiDisabled,
+    };
+  });
+  // Hiding too much is the safe mistake, so that is what a gap leads to.
+  const visibility = stored?.share?.defaultVisibility ?? "hidden";
+  const aiDisabled = stored?.aiDisabled !== false;
+  return {
+    entries: aiDisabled ? [] : (stored?.entries ?? []),
+    texts: aiDisabled
+      ? new Map()
+      : new Map(stored?.texts.map((text) => [text.entityId, text])),
+    changes: aiDisabled ? [] : (stored?.changes ?? []),
+    isSecret: (entry) => !isPlayerSafeEntity(entry as Entity, visibility),
+    aiDisabled,
+  };
+}
+
+const sameChanges = (a: StoredChange[], b: StoredChange[]) =>
+  a.length === b.length && a.every((c, i) => c.requestId === b[i].requestId);
+
+/** One transaction, so that Disconnect or the page can never come between. */
+async function addChange(
+  { key, grant: { vaultId } }: BackgroundShare,
+  change: StoredChange,
+  seen: StoredChange[],
+): Promise<AddResult> {
+  const result = await withEntryDb(async (db): Promise<AddResult> => {
+    const { store, done } = db.transaction("appSettings", "readwrite");
+    const row = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
+    const [share, saved, disabled] = await Promise.all([
+      store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+      store.get(row),
+      store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+    ]);
+    const waiting = changesIn(saved);
+    if (disabled?.value !== false || share?.value?.key !== key) return "ended";
+    // Another vault was opened while this change was being checked.
+    if (share.value.paused) return "ended";
+    if (!sameChanges(waiting, seen)) return "changed";
+    if (waiting.length >= MAX_STORED_CHANGES) return "full";
+    await store.put({
+      key: row,
+      value: [...waiting, change],
+      updatedAt: Date.now(),
+    });
+    await done;
+    return "added";
+  });
+  return result ?? "ended";
+}
+
+const DONE = {
+  edit: "changed",
+  entry: "created",
+  link: "linked",
+  labels: "updated labels on",
+  move: "moved",
+  "image-transfer": "requested an image for",
+};
+const describe = (change: StoredChange) => {
+  if (change.kind === "edit" && change.edit.field === "title")
+    return `ChatGPT renamed ${change.title} to ${change.edit.body}`;
+  if (change.kind === "image-transfer")
+    return `ChatGPT wants an image for ${change.title}`;
+  return `ChatGPT ${DONE[change.kind]} ${change.title}`;
+};
+
+/** Answers ChatGPT after a wake-up from the relay. */
+export async function handleChatPush({
+  showNotification,
+  fetch,
+}: ChatAnswerDependencies): Promise<void> {
+  // Answering matters more, so a refused notification does not stop it.
+  const notify = (
+    title: string,
+    body: string,
+    urgent = false,
+    data?: Record<string, unknown>,
+  ) =>
+    showNotification(title, {
+      body,
+      icon: "/logo.png",
+      // One notification, replaced each time.
+      tag: NOTIFICATION_TAG,
+      silent: !urgent,
+      renotify: urgent,
+      ...(data ? { data } : {}),
+      actions: [{ action: DISCONNECT, title: "Disconnect" }],
+    } as NotificationOptions).catch(() => undefined);
+
+  // Browsers demand a notification for every wake-up, whatever comes of it.
+  const state = await loadState();
+  if (state?.aiDisabled)
+    return showNotification("ChatGPT is paused", {
+      body: "AI features are disabled in Codex Cryptica.",
+      icon: "/logo.png",
+      tag: NOTIFICATION_TAG,
+      silent: true,
+    });
+  if (!state?.share)
+    return showNotification("ChatGPT is not connected", {
+      body: "Open Codex Cryptica to connect it again.",
+      icon: "/logo.png",
+      tag: NOTIFICATION_TAG,
+      silent: true,
+    });
+  if (state.share.paused)
+    await notify(
+      "ChatGPT is paused",
+      "Another vault is open. Open the connected one to continue.",
+    );
+  else
+    await notify(
+      "ChatGPT is reading your vault",
+      "Tap to open Codex Cryptica.",
+    );
+  const sw = globalThis as {
+    registration?: { scope?: string };
+    location?: { origin?: string };
+  };
+  const appOrigin = sw.registration?.scope ?? sw.location?.origin;
+
+  await answerInBackground({
+    loadShare,
+    isAiDisabled,
+    forgetShare,
+    renewShare,
+    openVault,
+    addChange,
+    fetch,
+    appOrigin,
+    // A sound for the first one only, as a session can bring many.
+    onStored: (change, waiting) => {
+      // A page that was only slow to answer can save it right away.
+      const channel = new BroadcastChannel(CHAT_BRIDGE_CHANNEL);
+      channel.postMessage(CHAT_BRIDGE_NEW_CHANGES);
+      channel.close();
+      if (change.kind === "image-transfer") {
+        return notify(
+          describe(change),
+          "Tap to open Codex Cryptica and choose a file.",
+          true,
+          {
+            handoffUrl: buildImageTransferHandoffUrl(
+              change.appOrigin ?? appOrigin,
+              change.transferId,
+            ),
+          },
+        );
+      }
+      return notify(
+        describe(change),
+        waiting === 1
+          ? "Open Codex Cryptica to add this to your vault."
+          : `Open Codex Cryptica to add ${waiting} changes to your vault.`,
+        waiting === 1,
+      );
+    },
+    onWaitingPicture: () =>
+      notify(
+        "ChatGPT wants to see a picture",
+        "Tap now to open Codex Cryptica, and keep it open for a few seconds.",
+        true,
+      ),
+    onWaitingWrite: () =>
+      notify(
+        "ChatGPT wants to change your vault",
+        "Tap now to open Codex Cryptica and let it save.",
+        true,
+      ),
+  });
+}
+
+/** Ends the share, for this device first and then for the relay. */
+async function disconnect(send: typeof fetch): Promise<void> {
+  const share = (await loadState())?.share ?? null;
+  if (!share) return;
+  await forgetShare(share.key);
+  await send(share.relayUrl + "/revoke", {
+    method: "POST",
+    body: new URLSearchParams({ key: share.key }),
+    credentials: "omit",
+  });
+}
+
+export interface NotificationClickDependencies {
+  notification: Pick<Notification, "tag" | "close"> & { data?: unknown };
+  action: string;
+  clients: Pick<Clients, "matchAll" | "openWindow">;
+  fetch: typeof fetch;
+}
+
+function appScopeUrl(): string | undefined {
+  return (globalThis as { registration?: { scope?: string } }).registration
+    ?.scope;
+}
+
+function relativeClientPathname(
+  clientUrl: string,
+  scopeUrl: string | undefined,
+): string | null {
+  let client: URL;
+  try {
+    client = new URL(clientUrl);
+  } catch {
+    return null;
+  }
+  if (!scopeUrl) return client.pathname;
+  const scope = new URL(scopeUrl, client.origin);
+  if (client.origin !== scope.origin) return null;
+  const base = scope.pathname.replace(/\/+$/, "");
+  if (!base) return client.pathname;
+  if (client.pathname === base) return "/";
+  return client.pathname.startsWith(`${base}/`)
+    ? client.pathname.slice(base.length)
+    : null;
+}
+
+export async function handleChatNotificationClick({
+  notification,
+  action,
+  clients,
+  fetch,
+}: NotificationClickDependencies): Promise<void> {
+  if (notification.tag !== NOTIFICATION_TAG) return;
+  notification.close();
+  if (action === DISCONNECT) return disconnect(fetch);
+  const scopeUrl = appScopeUrl();
+  const open = await clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  const page = open.find(({ url }) => {
+    const pathname = relativeClientPathname(url, scopeUrl);
+    return pathname !== null && isVaultAppPath(pathname);
+  });
+  if (page) {
+    await page.focus();
+    return;
+  }
+  const handoff = (notification.data as { handoffUrl?: unknown } | undefined)
+    ?.handoffUrl;
+  const targetUrl =
+    typeof handoff === "string" && handoff ? handoff : (scopeUrl ?? "/");
+  await clients.openWindow(targetUrl);
+}

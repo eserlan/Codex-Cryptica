@@ -15,6 +15,11 @@
   import { EmbedExtension } from "./editor/EmbedExtension";
   import { MarkdownTablePasteExtension } from "./editor/MarkdownTablePasteExtension";
   import { protectVaultImageSource } from "./editor/vault-image";
+  import {
+    createMarkdownSyncState,
+    emitMarkdownUpdate,
+    resolveMarkdownSyncAction,
+  } from "./editor/markdown-sync";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { openCanvasHref } from "#lib/stores/ui/navigation.js";
   import { vault } from "#lib/stores/vault.svelte.js";
@@ -304,18 +309,15 @@
       },
       content: content,
       editable: editable,
-      onUpdate: ({ editor }) => {
-        if (!editable) return;
-        const markdown = (editor.storage as any).markdown.getMarkdown();
-        if (onUpdate) onUpdate(markdown);
+      onUpdate: ({ editor: ed }) => {
+        if (editable)
+          emitMarkdownUpdate(syncState, () => readMarkdown(ed), onUpdate);
       },
     });
-    if (!editable) {
-      applyReadOnlyWikilinks(editor, entityLookup);
-    }
-    lastAppliedContent = content;
-    lastAppliedEditable = editable;
-    lastAppliedLookup = entityLookup;
+    if (!editable) applyReadOnlyWikilinks(editor, entityLookup);
+    syncState.lastAppliedContent = content;
+    syncState.lastAppliedEditable = editable;
+    syncState.lastAppliedLookup = entityLookup;
     void resolveLocalImages();
 
     try {
@@ -335,32 +337,28 @@
     });
   }
 
-  let lastAppliedContent: string | undefined;
-  let lastAppliedEditable: boolean | undefined;
-  let lastAppliedLookup: Map<string, string> | undefined;
+  let syncState = createMarkdownSyncState();
+  const readMarkdown = (ed: Editor): string =>
+    (ed.storage as any).markdown.getMarkdown();
 
   $effect(() => {
-    if (!editor || content === undefined) return;
-    if (editable) {
-      if (
-        (lastAppliedEditable !== true || content !== lastAppliedContent) &&
-        (editor.storage as any).markdown.getMarkdown() !== content
-      ) {
-        editor.commands.setContent(content);
-        void resolveLocalImages();
+    const activeEditor = editor;
+    if (!activeEditor || content === undefined) return;
+    const action = resolveMarkdownSyncAction(
+      syncState,
+      { content, editable, entityLookup },
+      () => readMarkdown(activeEditor),
+    );
+    if (action !== "none") {
+      activeEditor.commands.setContent(content);
+      if (action === "apply-readonly") {
+        applyReadOnlyWikilinks(activeEditor, entityLookup);
       }
-    } else if (
-      content !== lastAppliedContent ||
-      editable !== lastAppliedEditable ||
-      entityLookup !== lastAppliedLookup
-    ) {
-      editor.commands.setContent(content);
-      applyReadOnlyWikilinks(editor, entityLookup);
       void resolveLocalImages();
     }
-    lastAppliedContent = content;
-    lastAppliedEditable = editable;
-    lastAppliedLookup = entityLookup;
+    syncState.lastAppliedContent = content;
+    syncState.lastAppliedEditable = editable;
+    syncState.lastAppliedLookup = entityLookup;
   });
 
   $effect(() => {
@@ -369,16 +367,16 @@
     }
   });
 
-  // Entity auto-link reactivity bridge: when entityIndex, currentEntityId, or
-  // onEntityClick props change, dispatch a no-op transaction so the plugin's
-  // apply hook re-sorts options.entityIndex and rebuilds decorations.
-  // The options object uses getters so it always reads current prop values;
-  // these reads declare reactive dependencies that fire this $effect on change.
+  // Entity auto-link reactivity bridge: when entityIndex or currentEntityId
+  // props change, dispatch a no-op transaction so the plugin's apply hook can
+  // refresh decorations (skipping unchanged index snapshots).
+  // The options object uses getters so it always reads current prop values
+  // (onEntityClick is read at click time so callback identity changes do not
+  // trigger decoration rebuilds).
   $effect(() => {
     // Declare reactive dependencies (getters read current prop values at call-time).
     void entityIndex;
     void currentEntityId;
-    void onEntityClick;
     // Always dispatch when deps change so the cached DecorationSet stays current
     // even when entityIndex updates while the editor is in edit mode.
     // The editable gate lives in props.decorations() — not here — so dispatching
@@ -391,6 +389,7 @@
   });
 
   onDestroy(() => {
+    syncState = createMarkdownSyncState();
     for (const assetPath of resolvedVaultImages.keys()) {
       vault.releaseImageUrl(assetPath);
     }
@@ -516,9 +515,15 @@
   }
 
   .tiptap-editor-wrapper.readonly {
+    min-height: 0;
     border-color: transparent;
     background: transparent;
     padding: 0;
+  }
+
+  /* Short text needs no spare room under it when it cannot be edited. */
+  .tiptap-editor-wrapper.readonly :global(.ProseMirror) {
+    min-height: 0;
   }
 
   :global(.ProseMirror) {

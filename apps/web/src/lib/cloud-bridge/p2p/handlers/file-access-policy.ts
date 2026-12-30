@@ -1,4 +1,11 @@
-import { isPlayerSafeEntity, isPrivateArtworkSnapshotPath } from "schema";
+import {
+  collectHiddenEntityImagePaths,
+  isHiddenEntityImagePath,
+  isPlayerSafeEntity,
+  isPrivateArtworkSnapshotPath,
+  isPrivateImagePath,
+  normalizeImagePathKey,
+} from "schema";
 
 export interface FileAccessPolicyEntity {
   id?: string;
@@ -9,6 +16,11 @@ export interface FileAccessPolicyEntity {
   tags?: readonly string[];
   image?: string;
   thumbnail?: string;
+  images?: ReadonlyArray<{
+    image?: string;
+    thumbnail?: string;
+    visibility?: "visible" | "hidden";
+  }>;
   soundBite?: { audioFile?: string };
 }
 
@@ -113,7 +125,8 @@ function normalizeAllowlistedAssetPath(rawPath: unknown): string | null {
   if (hasForbiddenCharactersOrScheme(trimmed)) return null;
 
   const withoutLeadingPrefix = trimmed.replace(/^(?:\.\/|\/)+/, "");
-  return validateAndJoinSegments(withoutLeadingPrefix);
+  const validated = validateAndJoinSegments(withoutLeadingPrefix);
+  return validated ? (normalizeImagePathKey(validated) ?? null) : null;
 }
 
 function addAllowlistedAsset(allowlist: Set<string>, rawPath: unknown): void {
@@ -139,6 +152,22 @@ function addDerivedEntityThumbnail(
   }
 }
 
+function collectEntityImageAttachments(
+  allowlist: Set<string>,
+  images: FileAccessPolicyEntity["images"],
+): void {
+  if (!Array.isArray(images)) return;
+  for (const attachment of images) {
+    if (!attachment || attachment.visibility === "hidden") continue;
+    if (isPrivateImagePath(attachment.image)) continue;
+    addAllowlistedAsset(allowlist, attachment.image);
+    addDerivedEntityThumbnail(allowlist, attachment.image);
+    if (!isPrivateImagePath(attachment.thumbnail)) {
+      addAllowlistedAsset(allowlist, attachment.thumbnail);
+    }
+  }
+}
+
 function collectEntityAssets(
   allowlist: Set<string>,
   entities: Record<string, FileAccessPolicyEntity>,
@@ -146,9 +175,22 @@ function collectEntityAssets(
 ): void {
   for (const entity of Object.values(entities)) {
     if (!entity || !isPlayerSafeEntity(entity, defaultVisibility)) continue;
-    addAllowlistedAsset(allowlist, entity.image);
-    addDerivedEntityThumbnail(allowlist, entity.image);
-    addAllowlistedAsset(allowlist, entity.thumbnail);
+    const hiddenImagePaths = collectHiddenEntityImagePaths(entity.images);
+    const isLegacyImageHidden = isHiddenEntityImagePath(
+      entity.image,
+      hiddenImagePaths,
+    );
+    if (!isLegacyImageHidden) {
+      addAllowlistedAsset(allowlist, entity.image);
+      addDerivedEntityThumbnail(allowlist, entity.image);
+    }
+    if (
+      !isLegacyImageHidden &&
+      !isHiddenEntityImagePath(entity.thumbnail, hiddenImagePaths)
+    ) {
+      addAllowlistedAsset(allowlist, entity.thumbnail);
+    }
+    collectEntityImageAttachments(allowlist, entity.images);
     addAllowlistedAsset(allowlist, entity.soundBite?.audioFile);
   }
 }

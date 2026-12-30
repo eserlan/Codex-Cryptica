@@ -1,6 +1,6 @@
 import { mergeProvisionalFacts } from "./provisional-facts";
 import { mergeCausalCommitments } from "./causal-commitments";
-import { detectItemCustodyContradiction } from "./item-custody";
+import { applyCustodyUpdates } from "./item-custody";
 import { reconcileSessionScenarioPressures } from "./scenario-pressure";
 import { systemIdGenerator } from "@codex/runtime";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./hidden-state";
 import { withoutRepeatedPrivateNotes } from "./proposed-hidden-sources";
 import { applyScenarioTimePressures, applyTimeAdvance } from "./world-time";
+import { applyClockAdvance } from "./scenario-clock";
 import {
   MAX_DURABLE_STATE_CHARS,
   parseTurnProposal,
@@ -42,6 +43,7 @@ import {
   planSceneProgress,
   type PackageProgressIndex,
 } from "./package-progress";
+import { validateReachedEndingId } from "./package-endings";
 import { applyPlaces } from "./places";
 import { syncPersonFromFact } from "./people";
 import { resolvePersonIdForFact } from "./npc-presence";
@@ -91,17 +93,6 @@ function completedTurnProposalError(
   if (hasImmutableScenarioRewrite(session, proposal)) {
     return error("conflicting-patch", "Scenario baseline truth is immutable.");
   }
-  const custodyContradiction = detectItemCustodyContradiction(
-    session,
-    proposal,
-    meta.playerAction ?? "",
-  );
-  if (custodyContradiction) {
-    return error(
-      "conflicting-patch",
-      `Item custody contradiction: "${custodyContradiction.item}" is held by ${custodyContradiction.expectedCustodian}, not ${custodyContradiction.claimedCustodian}.`,
-    );
-  }
   const leakage =
     detectPackageLeakage(proposal, meta, session)[0] ??
     detectHiddenLeakage(session, proposal)[0];
@@ -139,6 +130,24 @@ function resolveClock(
     timeAdvance: undefined,
     applied: false,
   };
+}
+
+function resolveEventClock(
+  candidate: AdventureSession,
+  session: AdventureSession,
+  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  turnId: string,
+  dropped: string[],
+) {
+  const requested = applyClockAdvance(session, proposal.clockAdvance, turnId);
+  if (requested.ok) {
+    if (proposal.clockAdvance && requested.value) {
+      candidate.eventClock = requested.value;
+    }
+    return proposal.clockAdvance;
+  }
+  dropped.push(`clockAdvance: ${requested.reason}`);
+  return undefined;
 }
 
 function packageIndexFromMeta(
@@ -219,6 +228,29 @@ function dropMissingPackageProposals(
   }
 }
 
+function applyReachedEnding(
+  candidate: AdventureSession,
+  proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
+  meta: CommitMetadata,
+  dropped: string[],
+): string | undefined {
+  const reachedEndingId = validateReachedEndingId(
+    candidate,
+    proposal,
+    meta,
+    dropped,
+  );
+  if (!reachedEndingId || !candidate.packageProgress) return reachedEndingId;
+  const existingEndings = candidate.packageProgress.reachedEndingIds ?? [];
+  if (!existingEndings.includes(reachedEndingId)) {
+    candidate.packageProgress.reachedEndingIds = [
+      ...existingEndings,
+      reachedEndingId,
+    ].slice(-32);
+  }
+  return reachedEndingId;
+}
+
 function resolvePackageProgress(
   candidate: AdventureSession,
   proposal: Extract<AdventureTurnProposal, { kind: "complete" }>,
@@ -247,6 +279,9 @@ function resolvePackageProgress(
       meta,
       dropped,
     );
+    if (before.reachedEndingIds?.length) {
+      candidate.packageProgress.reachedEndingIds = [...before.reachedEndingIds];
+    }
     return packageSceneMoved;
   }
   dropMissingPackageProposals(proposed, proposedActors, dropped);
@@ -343,7 +378,20 @@ export function applyCompletedTurn(
   const dropped = [...repeatedNotes, ...materialized.dropped];
   const clock = resolveClock(session, proposal, meta.turnId, dropped);
   const { timeAdvance } = clock;
+  const clockAdvance = resolveEventClock(
+    candidate,
+    session,
+    proposal,
+    meta.turnId,
+    dropped,
+  );
   const packageSceneMoved = resolvePackageProgress(
+    candidate,
+    proposal,
+    meta,
+    dropped,
+  );
+  const reachedEndingId = applyReachedEnding(
     candidate,
     proposal,
     meta,
@@ -368,6 +416,12 @@ export function applyCompletedTurn(
   );
   if (!placeStep.ok) return error("conflicting-patch", placeStep.message);
   applyCausalCommitments(candidate, materialized);
+  applyTurnCustodyUpdates(
+    candidate,
+    proposal.custodyUpdates,
+    meta.turnId,
+    dropped,
+  );
   const turn = createCommittedTurn(
     session,
     proposal,
@@ -375,6 +429,8 @@ export function applyCompletedTurn(
     meta,
     now,
     timeAdvance,
+    clockAdvance,
+    reachedEndingId,
   );
   const sameTurnResolvedScenarioIds = validResolvedScenarioIdsForTurn(
     candidate,
@@ -558,6 +614,27 @@ function applyClockAndPressures(
   );
 }
 
+function applyTurnCustodyUpdates(
+  candidate: AdventureSession,
+  custodyUpdates: Extract<
+    AdventureTurnProposal,
+    { kind: "complete" }
+  >["custodyUpdates"],
+  turnId: string,
+  dropped: string[],
+): void {
+  if (!custodyUpdates?.length) return;
+  const nextCustody = applyCustodyUpdates(
+    candidate,
+    custodyUpdates,
+    turnId,
+    dropped,
+  );
+  if (nextCustody.length > 0) {
+    candidate.itemCustody = nextCustody;
+  }
+}
+
 function applyCausalCommitments(
   candidate: AdventureSession,
   materialized: MaterializedTurnState,
@@ -680,6 +757,11 @@ function createCommittedTurn(
     AdventureTurnProposal,
     { kind: "complete" }
   >["timeAdvance"],
+  clockAdvance: Extract<
+    AdventureTurnProposal,
+    { kind: "complete" }
+  >["clockAdvance"],
+  reachedEndingId?: string,
 ): CommittedAdventureTurn {
   const turn: CommittedAdventureTurn = {
     id: meta.turnId,
@@ -709,6 +791,8 @@ function createCommittedTurn(
           },
         }
       : {}),
+    ...(clockAdvance ? { clockAdvance: { steps: clockAdvance.steps } } : {}),
+    ...(reachedEndingId ? { reachedEndingId } : {}),
     suggestedActions: proposal.suggestedActions,
   };
   if (meta.generation) {

@@ -12,10 +12,9 @@ import { vaultRegistry } from "./vault-registry.svelte";
 import { mapStore } from "./map.svelte";
 import { sessionJournalStore } from "./session-journal.svelte";
 import { sessionModeStore } from "./ui/session-mode.svelte";
-import { modalUIStore } from "./ui/modal-ui.svelte";
 import { notificationStore } from "./ui/notification.svelte";
 import { isSharedPlayOn } from "./ui/shared-play-state";
-import { createSoloPlayGuard } from "./ui/solo-play-guard";
+import { soloPlayGuard, soloPlayState } from "./ui/solo-play-state.svelte";
 import { resolveSoloPlaceName, SoloSessionStore } from "./solo-session.svelte";
 import { createDraftOnlyPromoter } from "./session-journal-promoter";
 import { SoloTablePinsStore } from "./solo-table-pins.svelte";
@@ -121,19 +120,13 @@ export const soloSessionStore = new SoloSessionStore({
       metadata: { timestamp: systemClock.now() },
     });
   },
+  onSessionChange: () => soloPlayState.refresh(),
 });
 
-/** Production guard. Call sites use these, never sessionModeStore.sharedMode directly. */
-export const soloPlayGuard = createSoloPlayGuard({
-  soloActive: () => soloSessionStore.isActive,
-  isSharedPlayOn: () => isSharedPlayOn(),
-  sharedMode: () => sessionModeStore.sharedMode,
-  setSharedMode: (on) => {
-    sessionModeStore.sharedMode = on;
-  },
-  openShare: () => modalUIStore.openShare(),
-  notify: (message) => notificationStore.notify(message, "info"),
-});
+soloPlayState.setLiveActiveReader(() => soloSessionStore.isActive);
+
+/** Production guard. Re-exported here so existing callers keep working without pinning this module to /(app). */
+export { soloPlayGuard };
 
 /**
  * Saves a journal result as a draft from the solo bar. Stays on the current

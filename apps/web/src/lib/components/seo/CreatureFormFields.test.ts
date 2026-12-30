@@ -4,7 +4,7 @@ import { render, screen, fireEvent } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import CreatureFormFields from "./CreatureFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-creature-constants", () => ({
   creatureConfig: {
     genres: [
       "Classic Fantasy",
@@ -49,6 +49,9 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
       "Scavenger / Decomposer",
     ],
   },
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
   pickFrom: (arr: string[]) => arr[arr.length - 1],
 }));
 

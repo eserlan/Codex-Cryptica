@@ -1,3 +1,4 @@
+import { aiProviderPathLabel } from "#lib/services/adventure/ai-provider-path.js";
 import { type AdventurePackageRepository } from "#lib/services/adventure/adventure-package-storage.js";
 import {
   adventureSessionRepository,
@@ -18,6 +19,7 @@ import {
   type SoloPendingConsentLaunch,
   type SoloPendingLaunchPrompt,
 } from "./solo-adventure-launch.js";
+import type { SoloPackageCharacterChoice } from "./solo-package-character.js";
 import type {
   SoloAdventureCapabilities,
   SoloAdventureShellStatus,
@@ -88,6 +90,9 @@ export class SoloAdventureSessionController {
   chooserOpen = $state(false);
   handoffPrompt = $state.raw<SoloPendingLaunchPrompt | null>(null);
   pendingLaunchConsent = $state.raw<SoloPendingConsentLaunch | null>(null);
+  selectedPackageCharacter = $state.raw<SoloPackageCharacterChoice | null>(
+    null,
+  );
   handoffError = $state<string | null>(null);
   launchingId = $state<string | null>(null);
   resumingHandoff = $state(false);
@@ -220,9 +225,7 @@ export class SoloAdventureSessionController {
   }
 
   get aiProviderPathLabel(): string {
-    return this.settings.connectionMode === "custom-key" || this.hasPersonalKey
-      ? "Google's Gemini API using your personal API key"
-      : "Google's Gemini API via Codex's shared AI proxy";
+    return aiProviderPathLabel(this.settings);
   }
 
   get hasUnsavedProgress(): boolean {
@@ -340,6 +343,7 @@ export class SoloAdventureSessionController {
   declare launchPremiseStarter: typeof launchIntake.launchPremiseStarter;
   declare confirmHandoffResume: typeof launchIntake.confirmHandoffResume;
   declare confirmHandoffFresh: typeof launchIntake.confirmHandoffFresh;
+  declare setPendingLaunchCharacter: typeof launchIntake.setPendingLaunchCharacter;
   declare continuePendingPackageLaunch: typeof launchIntake.continuePendingPackageLaunch;
   declare cleanupAbortedPackageStart: typeof packageStart.cleanupAbortedPackageStart;
   declare runPackageStart: typeof packageStart.runPackageStart;

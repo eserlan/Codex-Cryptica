@@ -3,9 +3,13 @@ import {
   recordEsserRest,
   resolveEsserLedgerEntry,
   type AdventureSession,
+  type EsserCheckRequest,
   type EsserLedgerEntry,
 } from "@codex/adventure-engine";
-import type { EsserLedgerApplyResult } from "#lib/services/adventure/adventure-esser-port.js";
+import type {
+  EsserCheckBonusPreview,
+  EsserLedgerApplyResult,
+} from "#lib/services/adventure/adventure-esser-port.js";
 import { acceptedSession } from "./adventure-session";
 import type { AdventureRuntime } from "./adventure-runtime";
 import type { AdventureRolls } from "./adventure-rolls";
@@ -17,6 +21,10 @@ import type { AdventureRolls } from "./adventure-rolls";
 export class AdventureEsser {
   private settling = false;
   private rolling = false;
+  onEntryApplied?: (
+    entry: EsserLedgerEntry,
+    appliedDelta: -1 | 0 | 1,
+  ) => Promise<void>;
 
   constructor(
     private readonly runtime: AdventureRuntime,
@@ -25,6 +33,13 @@ export class AdventureEsser {
 
   get active(): boolean {
     return this.runtime.deps.esser.isActive();
+  }
+
+  /** Read-only bonus preview for the pending ESSER check, if active. */
+  previewCheck(check: EsserCheckRequest): EsserCheckBonusPreview | null {
+    const session = this.runtime.state.session;
+    if (!this.active || !session) return null;
+    return this.runtime.deps.esser.previewCheck?.(session, check) ?? null;
   }
 
   /** Rolls the pending ESSER check in the app and records the result. */
@@ -104,6 +119,9 @@ export class AdventureEsser {
     // The session may have moved on while the sheet was written.
     const current = state.session;
     if (!current || current.id !== session.id) return false;
+    if (applied.ok) {
+      await this.onEntryApplied?.(entry, applied.appliedDelta ?? 0);
+    }
     await this.commit(
       current,
       resolveEsserLedgerEntry(

@@ -11,6 +11,7 @@ import {
 } from "./LayoutManager";
 import type { Core } from "cytoscape";
 import cytoscape from "cytoscape";
+import { PLACEMENT_SPACING } from "./node-placement";
 import { BRIDGE_EDGE_LENGTH, COMMUNITY_EDGE_LENGTH } from "./defaults";
 
 const isPendingSelector = (selector?: string) =>
@@ -1304,12 +1305,58 @@ describe("LayoutManager", () => {
       expect(capturedPostMessage).toBeNull();
       expect(cy.$id("saved-a").position()).toEqual({ x: 100, y: 200 });
       expect(cy.$id("saved-b").position()).toEqual({ x: 340, y: 180 });
-      expect(cy.$id("new").position()).toEqual({ x: 100, y: 200 });
+      // Beside the entry it is linked to, but never on top of it.
+      const { x, y } = cy.$id("new").position();
+      const gap = Math.hypot(x - 100, y - 200);
+      expect(gap).toBeGreaterThanOrEqual(PLACEMENT_SPACING - 1);
+      expect(gap).toBeLessThan(PLACEMENT_SPACING * 3);
       expect(cy.nodes(".pending-layout")).toHaveLength(0);
       expect(onPositionsUpdated).toHaveBeenCalledWith(
         expect.objectContaining({ new: expect.any(Object) }),
         expect.anything(),
       );
+    } finally {
+      cy.destroy();
+    }
+  });
+
+  it("separates saved nodes that share a spot and saves only those", async () => {
+    const at = (id: string, x: number, y: number) => ({
+      data: { id },
+      position: { x, y },
+    });
+    const cy = cytoscape({
+      headless: true,
+      layout: { name: "preset" },
+      elements: [at("a", 0, 0), at("b", 400, 90), at("c", 41, 351)].concat(
+        at("d", 41, 351),
+        at("e", 41, 351),
+      ),
+    });
+    const onPositionsUpdated = vi.fn();
+    try {
+      await new LayoutManager(cy).apply(
+        { reason: "Initial", isInitial: true, viewport: "preserve" },
+        {
+          timelineMode: false,
+          timelineAxis: "x",
+          timelineScale: 1,
+          orbitMode: false,
+          centralNodeId: null,
+          stableLayout: true,
+          isGuest: false,
+          onPositionsUpdated,
+        },
+      );
+      expect(cy.$id("c").position()).toEqual({ x: 41, y: 351 });
+      const spots = cy
+        .nodes()
+        .map((n) => `${n.position().x},${n.position().y}`);
+      expect(new Set(spots).size).toBe(5);
+      expect(onPositionsUpdated).toHaveBeenCalledTimes(1);
+      const [updates, meta] = onPositionsUpdated.mock.calls[0];
+      expect(Object.keys(updates).sort()).toEqual(["d", "e"]);
+      expect(meta).toEqual({ healed: true });
     } finally {
       cy.destroy();
     }

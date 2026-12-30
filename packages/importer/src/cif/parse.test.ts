@@ -135,3 +135,73 @@ describe("parseCifFile — container guards (T012/FR-004/FR-005)", () => {
     }
   });
 });
+
+describe("parseCifFile — private fields in CIF 1.0 (#6679)", () => {
+  const parse = (manifest: unknown) =>
+    parseCifFile(fileOf(JSON.stringify(manifest)));
+
+  it.each([
+    ["gmOnlyLore", { format: "markdown", body: "The baron is a lich." }],
+    ["visibility", "hidden"],
+    ["hidden", true],
+  ])(
+    "refuses an entity with %s instead of dropping it",
+    async (field, value) => {
+      const manifest = validMinimalManifest() as any;
+      manifest.entities[0][field] = value;
+      const result = await parse(manifest);
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0].code).toBe("private-field-not-supported");
+      expect(result.errors[0].recordKey).toBe(manifest.entities[0].key);
+      expect(result.errors[0].message).toContain(field);
+      expect(result.errors[0].message).not.toContain("lich");
+    },
+  );
+
+  it("refuses a hidden relationship and names its ends", async () => {
+    const manifest = validMinimalManifest() as any;
+    const [from, to] = manifest.entities.map((e: any) => e.key);
+    manifest.relationships = [
+      { from, to, kind: "secret_advisor", visibility: "hidden" },
+    ];
+    const result = await parse(manifest);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors[0].code).toBe("private-field-not-supported");
+    expect(result.errors[0].message).toContain(`${from} → ${to}`);
+  });
+
+  it("groups many records into one short message per field", async () => {
+    const manifest = validMinimalManifest() as any;
+    const template = manifest.entities[0];
+    manifest.relationships = [];
+    manifest.entities = Array.from({ length: 50 }, (_, i) => ({
+      ...template,
+      key: `e${i}`,
+      parent: undefined,
+      visibility: "hidden",
+    }));
+    const result = await parse(manifest);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].message).toContain("47 more");
+  });
+
+  it("still ignores other unknown fields and producer extensions", async () => {
+    const manifest = validMinimalManifest() as any;
+    manifest.entities[0].mood = "gloomy";
+    manifest.entities[0].extensions = { "acme.tool": { visibility: "hidden" } };
+    expect((await parse(manifest)).ok).toBe(true);
+  });
+
+  it("reports an unsupported version before private fields", async () => {
+    const manifest = validMinimalManifest({ version: "1.1" } as any) as any;
+    manifest.entities[0].visibility = "hidden";
+    const result = await parse(manifest);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0].code).toBe("unsupported-version");
+  });
+});

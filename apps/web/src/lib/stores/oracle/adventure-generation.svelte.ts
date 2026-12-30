@@ -1,6 +1,7 @@
 import {
   createVaultToolHandleRegistry,
   executeVaultToolCall,
+  hasSearchablePlayerSafeEntities,
   type AISearchService,
   type AdventureOocService,
   type AdventureSummaryService,
@@ -30,16 +31,12 @@ type AdventureAIServices = Pick<
   | "adventureTurnGenerationService"
 >;
 type AdventureAILoader = () => Promise<AdventureAIServices>;
+const ensureAiSessionForWorker = async () =>
+  (await import("#lib/services/ai/session-bootstrap.js")).ensureAiSession();
 const loadAdventureAIServices: AdventureAILoader = async () => {
   await ensureAiSessionForWorker();
   return import("@codex/ai-engine");
 };
-
-async function ensureAiSessionForWorker(): Promise<void> {
-  const { ensureAiSession } =
-    await import("#lib/services/ai/session-bootstrap.js");
-  await ensureAiSession();
-}
 
 export function defaultGenerationService(
   load: AdventureAILoader = loadAdventureAIServices,
@@ -224,10 +221,6 @@ export interface AdventureVaultToolSource {
   ) => VaultToolMutationDelta | undefined;
 }
 
-function createVaultAbortError(message: string): DOMException {
-  return new DOMException(message, "AbortError");
-}
-
 function snapshotVaultIdentity(source: AdventureVaultToolSource): unknown {
   return source.isGuest
     ? (source.allEntities ?? source.entities)
@@ -241,27 +234,16 @@ function assertVaultCurrent(
   signal?: AbortSignal,
 ): void {
   if (signal?.aborted) throw abortReason(signal);
-  if (vaultSource.isInitialized === false) {
-    throw createVaultAbortError(
-      "Active vault became unavailable during adventure generation",
-    );
-  }
-  if (
-    boundVaultId !== undefined &&
-    vaultSource.activeVaultId !== boundVaultId
-  ) {
-    throw createVaultAbortError(
-      "Active vault changed during adventure generation",
-    );
-  }
-  if (
-    boundEntitiesRef !== undefined &&
-    snapshotVaultIdentity(vaultSource) !== boundEntitiesRef
-  ) {
-    throw createVaultAbortError(
-      "Vault snapshot changed during adventure generation",
-    );
-  }
+  const message =
+    vaultSource.isInitialized === false
+      ? "Active vault became unavailable during adventure generation"
+      : boundVaultId !== undefined && vaultSource.activeVaultId !== boundVaultId
+        ? "Active vault changed during adventure generation"
+        : boundEntitiesRef !== undefined &&
+            snapshotVaultIdentity(vaultSource) !== boundEntitiesRef
+          ? "Vault snapshot changed during adventure generation"
+          : null;
+  if (message) throw new DOMException(message, "AbortError");
 }
 
 function projectBoundedEntity(entity: Entity | undefined): Entity | undefined {
@@ -442,26 +424,68 @@ export function createAdventureVaultToolExecutor(
   };
 }
 
-export function defaultExecuteVaultTool(
+export function createEligibleAdventureVaultToolExecutor(
+  expectedVaultId?: string,
+  vaultSource: AdventureVaultToolSource = vault,
+  authorizedEntityIds?: ReadonlySet<string>,
+  session?: AdventureSession,
+  getCalendar: () => WorldCalendar = () => calendarStore.getSnapshot().config,
+): AdventureVaultToolExecutor | undefined {
+  if (
+    vaultSource.isInitialized === false ||
+    (expectedVaultId !== undefined &&
+      vaultSource.activeVaultId !== expectedVaultId)
+  )
+    return undefined;
+  const entities = vaultSource.allEntities?.length
+    ? vaultSource.allEntities
+    : Object.values(vaultSource.entities ?? {});
+  const eligible = hasSearchablePlayerSafeEntities(entities, {
+    defaultVisibility: vaultSource.defaultVisibility ?? "visible",
+    authorizedEntityIds,
+    temporalPolicy: buildTemporalPolicy(session, getCalendar),
+    liveEntities: vaultSource.entities,
+  });
+  return eligible
+    ? createAdventureVaultToolExecutor(
+        expectedVaultId,
+        vaultSource,
+        null,
+        authorizedEntityIds,
+        session,
+        getCalendar,
+      )
+    : undefined;
+}
+
+export const defaultExecuteVaultTool = (
   expectedVaultId?: string,
   session?: AdventureSession,
-): AdventureVaultToolExecutor {
-  return createAdventureVaultToolExecutor(
+): AdventureVaultToolExecutor =>
+  createAdventureVaultToolExecutor(
     expectedVaultId,
     vault,
     null,
     undefined,
     session,
   );
-}
 
-export function isAbort(cause: unknown, signal?: AbortSignal): boolean {
-  return Boolean(
+export const defaultExecuteVaultToolIfEligible = (
+  expectedVaultId?: string,
+  session?: AdventureSession,
+): AdventureVaultToolExecutor | undefined =>
+  createEligibleAdventureVaultToolExecutor(
+    expectedVaultId,
+    vault,
+    undefined,
+    session,
+  );
+
+export const isAbort = (cause: unknown, signal?: AbortSignal): boolean =>
+  Boolean(
     signal?.aborted ||
     (cause instanceof DOMException && cause.name === "AbortError"),
   );
-}
 
-export function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException("Cancelled", "AbortError");
-}
+export const abortReason = (signal: AbortSignal): unknown =>
+  signal.reason ?? new DOMException("Cancelled", "AbortError");

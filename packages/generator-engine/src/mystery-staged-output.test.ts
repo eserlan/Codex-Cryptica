@@ -47,7 +47,7 @@ describe("staged mystery output", () => {
       "| Sella Reed | The investigation stalls before dusk. | Sella remains at the ferry post and watches quietly. | No overt change; ferry crossings proceed on schedule. | None |",
     );
     expect(output.content).not.toContain("Responsible party");
-    expect(output.lore).toContain("**Responsible party:** Mara Quill");
+    expect(output.lore).toContain("**Responsible party:** Agatha Quill");
     expect(output.mysteryGraph?.nodes.length).toBeGreaterThan(0);
   });
   it("removes images, replaces known and unknown IDs and tidies model punctuation", () => {

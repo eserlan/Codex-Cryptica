@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    holidayConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { holidayConfig } from "generator-engine/public-holiday";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

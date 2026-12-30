@@ -1,9 +1,9 @@
 import {
   collectSessionNames,
   collectSessionTraits,
-} from "generator-engine/public-dungeon";
+} from "generator-engine/session-diversity";
 import { extractPartialJsonStringFields } from "generator-engine/streaming/incremental-json";
-import { type OneShotProgressStep } from "generator-engine/one-shot-staged";
+import type { OneShotProgressStep } from "generator-engine/one-shot-staged";
 import { resolvePlotTwistPremiseForGeneration } from "#lib/services/seo/generator-handoffs.js";
 import type { ValidSlug } from "./generator-page-meta";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";

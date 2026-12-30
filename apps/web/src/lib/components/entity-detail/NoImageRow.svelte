@@ -25,7 +25,7 @@
 
 {#if entity}<VaultArt subject={entity} large illustrationOnly />{/if}
 <div
-  class="relative flex flex-wrap items-center gap-3 overflow-hidden rounded-lg border border-dashed border-theme-border bg-theme-primary/5 p-2"
+  class="relative flex flex-wrap items-center gap-3 overflow-hidden rounded-lg border border-dashed border-theme-border bg-theme-primary/5 p-1 md:p-2"
 >
   <button
     type="button"
@@ -37,7 +37,7 @@
     data-testid={testId}
   >
     {#if entity}<span
-        class="relative flex h-12 w-12 items-center justify-center"
+        class="relative flex h-9 w-9 md:h-12 md:w-12 items-center justify-center"
         ><VaultArt subject={entity} /></span
       >{/if}
   </button>

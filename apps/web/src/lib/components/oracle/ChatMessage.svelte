@@ -14,7 +14,7 @@
   import {
     canOverrideTarget,
     getTargetEntityId,
-    isLoreMessage,
+    LORE_THRESHOLD,
     shouldShowActions,
     shouldShowCreateAction,
   } from "./chat-message.helpers";
@@ -29,7 +29,22 @@
   import { revisionService } from "#lib/services/RevisionService.svelte.js";
   import Autocomplete from "../ui/Autocomplete.svelte";
 
-  let { message = $bindable() }: { message: ChatMessage } = $props();
+  const EMPTY_PARSED: ReturnType<typeof parseOracleResponse> = {
+    chronicle: "",
+    lore: "",
+    wasSplit: false,
+    method: "none",
+  };
+
+  let {
+    message = $bindable(),
+    isLore,
+    isStreaming = false,
+  }: {
+    message: ChatMessage;
+    isLore?: boolean;
+    isStreaming?: boolean;
+  } = $props();
   const controller = new ChatMessageController({
     oracle,
     vault,
@@ -60,11 +75,18 @@
     controller.consumeSelectedEntity(message);
   });
 
+  const EMPTY_SOURCES: string[] = [];
+
+  let messageContent = $derived(message.content || "");
+  let messageSources = $derived(message.sources ?? EMPTY_SOURCES);
+
   let isLastAction = $derived(
     oracle.undoStack.length > 0 &&
       oracle.undoStack[oracle.undoStack.length - 1].messageId === message.id,
   );
-  let parsed = $derived(parseOracleResponse(message.content || ""));
+  let parsed = $derived(
+    isStreaming ? EMPTY_PARSED : parseOracleResponse(messageContent),
+  );
   let detectedId = $derived(parsed.title ? sanitizeId(parsed.title) : null);
   let alreadyExists = $derived(
     detectedId ? !!vault.entities[detectedId] : false,
@@ -72,9 +94,11 @@
   let showCreate = $derived(
     shouldShowCreateAction(parsed, alreadyExists, controller.isSaved),
   );
-  let isLore = $derived(isLoreMessage(message, oracle.messages));
+  let effectiveIsLore = $derived(
+    isLore ?? messageContent.length >= LORE_THRESHOLD,
+  );
   let showActions = $derived(
-    shouldShowActions(message, parsed, oracle.isLoading),
+    shouldShowActions(message, parsed, oracle.isLoading || isStreaming),
   );
   let visibleProposals = $derived(controller.getVisibleProposals(message));
 
@@ -83,7 +107,8 @@
   });
 
   $effect(() => {
-    controller.renderContent(message);
+    const streaming = isStreaming;
+    void controller.renderContent(message, { isStreaming: streaming });
   });
 
   const applySmart = async () => {
@@ -117,13 +142,15 @@
   };
   // Titles the reply was grounded in become links to their entries (#4052).
   const linkedHtml = $derived(
-    linkEntityTitlesInHtml(
-      controller.htmlCache,
-      sourceEntitiesFor(
-        message.sources ?? [],
-        createVaultMentionSource(vault as any),
-      ),
-    ),
+    isStreaming || controller.renderedContent !== messageContent
+      ? controller.htmlCache
+      : linkEntityTitlesInHtml(
+          controller.htmlCache,
+          sourceEntitiesFor(
+            messageSources,
+            createVaultMentionSource(vault as any),
+          ),
+        ),
   );
 
   // ui-check-ignore: WCAG 1.4.3 exempts disabled controls; opacity provides a visible disabled cue on touch devices.
@@ -471,7 +498,7 @@
                       </div>
                     </div>
                   </button>
-                {:else if !isLore}
+                {:else if !effectiveIsLore}
                   <button
                     onclick={copyToChronicle}
                     disabled={controller.activeAction !== null}

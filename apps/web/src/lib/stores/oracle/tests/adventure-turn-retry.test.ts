@@ -111,15 +111,38 @@ describe("generateAcceptedTurn", () => {
 });
 
 describe("turnErrorCopy", () => {
-  it("shows plain copy, never the engine's reason, for a refused turn", () => {
+  it("shows plain copy and never logs raw cause.reason to console.warn", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const copy = turnErrorCopy(
-      new AdventureTurnRejectedError("hidden info"),
+      new AdventureTurnRejectedError("hidden info about the iron key"),
       "turn-rejected",
     );
     expect(copy).toBe(TURN_REJECTED_COPY);
     expect(copy).not.toContain("hidden");
     expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith("Adventure turn refused:", {
+      reason: "validation-rejected",
+    });
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain("hidden info");
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain("iron key");
+    warn.mockRestore();
+  });
+
+  it("logs only opaque diagnostic when present without leaking cause.reason", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const diagnostic = {
+      guard: "scenario-secret" as const,
+      field: "root.narration",
+      sourceRef: "session-secret",
+    };
+    const copy = turnErrorCopy(
+      new AdventureTurnRejectedError("iron key secret", diagnostic),
+      "turn-rejected",
+    );
+    expect(copy).toBe(TURN_REJECTED_COPY);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith("Adventure turn refused:", diagnostic);
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain("iron key");
     warn.mockRestore();
   });
 

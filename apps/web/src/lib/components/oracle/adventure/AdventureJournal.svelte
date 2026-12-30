@@ -1,10 +1,16 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import type { ProvisionalFact } from "@codex/adventure-engine";
+  import {
+    projectPlayScenarioMap,
+    type ProvisionalFact,
+  } from "@codex/adventure-engine";
   import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
   import { batchFilterPromotableFacts } from "#lib/services/adventure/adventure-provisional-fact-creator.js";
   import { extractHeardScenarios } from "#lib/stores/oracle/adventure-scenarios.js";
+  import type { SoloStructuredCharacterInput } from "#lib/components/solo/solo-player-journal.js";
+  import SoloAdventureCharacterPanel from "#lib/components/solo/SoloAdventureCharacterPanel.svelte";
   import {
+    AdventureCharacterSheetBridge,
     scenarioUpdateToken,
     discoveryToken,
     recapToken,
@@ -15,6 +21,8 @@
   import AdventureSituationsDialog from "./AdventureSituationsDialog.svelte";
   import AdventureRecapPanel from "./AdventureRecapPanel.svelte";
   import AdventureJournalTabs from "./AdventureJournalTabs.svelte";
+  import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
+  import { trackSourcePackage } from "./adventure-source-package.svelte.js";
   import {
     adventureJournalState,
     type AdventureJournalState,
@@ -28,6 +36,7 @@
     onAddAllProvisionalFacts,
     overlayHost,
     journalState = adventureJournalState,
+    structuredCharacter = null,
     onOpenChange,
   }: {
     manager: AdventureManager;
@@ -36,6 +45,7 @@
     onAddAllProvisionalFacts?: (facts: ProvisionalFact[]) => Promise<void>;
     overlayHost?: HTMLElement;
     journalState?: AdventureJournalState;
+    structuredCharacter?: SoloStructuredCharacterInput | null;
     onOpenChange?: (open: boolean) => void;
   } = $props();
 
@@ -43,6 +53,21 @@
   let triggerButton = $state<HTMLButtonElement>();
   let dialogPanel = $state<HTMLElement>();
   let activeTab = $state<JournalTab>("discoveries");
+  const characterBridge = new AdventureCharacterSheetBridge();
+  const source = trackSourcePackage(() => manager);
+  const mapProjection = $derived(
+    source.current && manager.session
+      ? projectPlayScenarioMap(source.current, manager.session, {
+          revealAllGmSpoilers: false,
+        })
+      : null,
+  );
+
+  $effect(() => characterBridge.bind(manager));
+
+  const characterSheet = $derived(
+    characterBridge.derive(manager, structuredCharacter),
+  );
 
   const sessionId = $derived(manager.session?.id ?? "");
   const discoveryIds = $derived(
@@ -67,6 +92,7 @@
     recap: sessionId
       ? journalState.unseenCount(sessionId, "recap", recapIds)
       : 0,
+    character: 0,
   });
   const discoveryProps = $derived({
     facts: manager.session?.provisionalFacts ?? [],
@@ -109,7 +135,7 @@
         journalState.markSeen(sessionId, "discoveries", discoveryIds);
       } else if (tab === "situation") {
         journalState.markSeen(sessionId, "situation", situationIds);
-      } else {
+      } else if (tab === "recap") {
         journalState.markSeen(sessionId, "recap", recapIds);
       }
     });
@@ -270,6 +296,15 @@
           activeTab === "situation" ? "flex" : "hidden",
         ]}
       >
+        {#if mapProjection}
+          <div class="shrink-0 max-h-[45dvh] overflow-y-auto px-4 pt-3">
+            <AdventurePlayMapPanel
+              projection={mapProjection}
+              title={manager.session?.title}
+              compact
+            />
+          </div>
+        {/if}
         <AdventureSituationsDialog
           variant="panel"
           {manager}
@@ -287,6 +322,18 @@
         ]}
       >
         <AdventureRecapPanel {manager} />
+      </div>
+      <div
+        id="adventure-journal-panel-character"
+        role="tabpanel"
+        aria-labelledby={tabId("character")}
+        hidden={activeTab !== "character"}
+        class={[
+          "adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4",
+          activeTab === "character" ? "block" : "hidden",
+        ]}
+      >
+        <SoloAdventureCharacterPanel character={characterSheet} />
       </div>
     </div>
   </div>

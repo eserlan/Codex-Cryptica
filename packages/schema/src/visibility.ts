@@ -1,14 +1,27 @@
-import { isPrivateArtworkSnapshotPath } from "./adventure-artwork";
 import type { Entity } from "./entity";
+import {
+  collectHiddenEntityImagePaths,
+  isHiddenEntityImagePath,
+  isPrivateImagePath,
+  sanitizePlayerSafeEntityImages,
+  type EntityImageAttachment,
+} from "./entity-image";
 
 export type VisibilitySettings = {
   sharedMode: boolean;
   defaultVisibility: "visible" | "hidden";
 };
 
+/** True when the entity's own `visibility` field keeps it from players. */
+function hasHiddenVisibility(entity: { visibility?: unknown }): boolean {
+  if (typeof entity.visibility !== "string") return false;
+  const visibility = entity.visibility.trim().toLowerCase();
+  return visibility === "hidden" || visibility === "gm-only";
+}
+
 /**
  * Core visibility check logic for Fog of War.
- * Precedence Rule: 'hidden' tag/label > 'revealed' tag/label > defaultVisibility.
+ * Precedence Rule: hidden `visibility` field > 'hidden' tag/label > 'revealed' tag/label > defaultVisibility.
  * Checks legacy tags as a fallback and current labels.
  *
  * @param entity The entity to check
@@ -23,6 +36,8 @@ export function isEntityVisible(
   if (!settings.sharedMode) {
     return true;
   }
+
+  if (hasHiddenVisibility(entity)) return false;
 
   // Optimization: Use imperative loops and simple string comparison
   // to avoid regex execution overhead on hot paths (~10x faster).
@@ -85,10 +100,7 @@ export function revealEntityPatch(
   if (tags?.some(isHiddenMarker)) {
     patch.tags = tags.filter((t) => !isHiddenMarker(t));
   }
-  const visibility = (entity as { visibility?: string }).visibility
-    ?.trim()
-    .toLowerCase();
-  if (visibility === "hidden" || visibility === "gm-only") {
+  if (hasHiddenVisibility(entity)) {
     patch.visibility = "visible";
   }
   return patch;
@@ -121,11 +133,7 @@ export function isPlayerSafeEntity(
   if (!entity) return false;
   if (entity.status === "draft" || entity.kind === "report") return false;
   if (entity.id && authorizedEntityIds?.has(entity.id)) return true;
-  const visibility =
-    typeof entity.visibility === "string"
-      ? entity.visibility.trim().toLowerCase()
-      : undefined;
-  if (visibility === "hidden" || visibility === "gm-only") return false;
+  if (hasHiddenVisibility(entity)) return false;
   if (hasHiddenLabelOrTag(entity)) return false;
   return isEntityVisible(entity as Entity, {
     sharedMode: true,
@@ -559,6 +567,43 @@ function sanitizeEntityMetadata(
     : undefined;
 }
 
+function sanitizeLegacyEntityMedia(
+  sanitized: Entity,
+  safeImages: readonly EntityImageAttachment[] | undefined,
+  hiddenImagePaths: ReadonlySet<string>,
+): void {
+  const legacyImageHidden =
+    isPrivateImagePath(sanitized.image) ||
+    isHiddenEntityImagePath(sanitized.image, hiddenImagePaths);
+  if (legacyImageHidden) {
+    const fallbackPrimary = safeImages?.[0];
+    if (!fallbackPrimary) {
+      delete sanitized.image;
+      delete sanitized.thumbnail;
+      return;
+    }
+    sanitized.image = fallbackPrimary.image;
+    if (fallbackPrimary.thumbnail) {
+      sanitized.thumbnail = fallbackPrimary.thumbnail;
+    } else {
+      delete sanitized.thumbnail;
+    }
+    if (fallbackPrimary.imageFocus) {
+      sanitized.imageFocus = fallbackPrimary.imageFocus;
+    } else {
+      delete sanitized.imageFocus;
+    }
+    return;
+  }
+
+  if (
+    isPrivateImagePath(sanitized.thumbnail) ||
+    isHiddenEntityImagePath(sanitized.thumbnail, hiddenImagePaths)
+  ) {
+    delete sanitized.thumbnail;
+  }
+}
+
 /**
  * Canonical player-safe entity projection shared by Guest export and
  * player-visible vault tools: strips GM-only fields (`lore`, `artDirection`,
@@ -582,10 +627,14 @@ export function sanitizePlayerSafeEntity(
   } else {
     sanitized.metadata = safeMetadata;
   }
-  if (isPrivateArtworkSnapshotPath(sanitized.image)) delete sanitized.image;
-  if (isPrivateArtworkSnapshotPath(sanitized.thumbnail)) {
-    delete sanitized.thumbnail;
+  const hiddenImagePaths = collectHiddenEntityImagePaths(sanitized.images);
+  const safeImages = sanitizePlayerSafeEntityImages(sanitized.images);
+  if (safeImages === undefined) {
+    delete sanitized.images;
+  } else {
+    sanitized.images = safeImages;
   }
+  sanitizeLegacyEntityMedia(sanitized, safeImages, hiddenImagePaths);
   delete (sanitized as { _path?: unknown })._path;
 
   const isTargetExcluded =
@@ -620,4 +669,20 @@ export function sanitizePlayerSafeEntity(
     );
   }
   return sanitized;
+}
+
+/**
+ * Effective player visibility for a single image attachment: both the parent
+ * entity and the individual attachment must be player-visible and non-private.
+ */
+export function isImageVisibleToPlayers(
+  entity: Parameters<typeof isPlayerSafeEntity>[0],
+  attachment: Pick<EntityImageAttachment, "visibility" | "image">,
+  defaultVisibility: VisibilitySettings["defaultVisibility"],
+): boolean {
+  return (
+    isPlayerSafeEntity(entity, defaultVisibility) &&
+    attachment.visibility !== "hidden" &&
+    !isPrivateImagePath(attachment.image)
+  );
 }

@@ -70,6 +70,7 @@ const STATIC_PUBLIC_ROUTES = new Set([
   "/llms-full.txt",
   "/terms",
   "/privacy",
+  "/support",
 ]);
 
 export interface RouteMappingResult {

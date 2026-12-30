@@ -5,6 +5,9 @@
 /_app/version.json
   Cache-Control: no-cache, must-revalidate
 
+/_app/immutable/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Build plumbing for the crawler-observability Pages Function; not a page.
 /_internal/*
   X-Robots-Tag: noindex, nofollow
@@ -29,6 +32,8 @@
 /decks*
   X-Robots-Tag: noindex, nofollow
 /dice*
+  X-Robots-Tag: noindex, nofollow
+/graph-lab*
   X-Robots-Tag: noindex, nofollow
 /guest*
   X-Robots-Tag: noindex, nofollow

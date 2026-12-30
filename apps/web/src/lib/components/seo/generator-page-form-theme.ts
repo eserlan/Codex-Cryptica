@@ -1,10 +1,4 @@
-import {
-  personalityConfig,
-  businessConfig,
-  magicSystemConfig,
-  rumourConfig,
-  puzzleConfig,
-} from "#lib/services/seo/generator-config.js";
+import { FACTION_THEMES } from "generator-engine/public-faction-themes";
 import {
   mapShipGenreToTheme,
   mapWorldGenreToTheme,
@@ -42,24 +36,18 @@ export function createPageGenreChangeHandlers(setActiveTheme: SetActiveTheme) {
   return {
     personality: createKnownGenreThemeChangeHandler(
       setActiveTheme,
-      personalityConfig.genres,
+      FACTION_THEMES,
     ),
     business: createKnownGenreThemeChangeHandler(
       setActiveTheme,
-      businessConfig.genres,
+      FACTION_THEMES,
     ),
     magicSystem: createKnownGenreThemeChangeHandler(
       setActiveTheme,
-      magicSystemConfig.genres,
+      FACTION_THEMES,
     ),
-    rumour: createKnownGenreThemeChangeHandler(
-      setActiveTheme,
-      rumourConfig.genres,
-    ),
-    puzzle: createKnownGenreThemeChangeHandler(
-      setActiveTheme,
-      puzzleConfig.genres,
-    ),
+    rumour: createKnownGenreThemeChangeHandler(setActiveTheme, FACTION_THEMES),
+    puzzle: createKnownGenreThemeChangeHandler(setActiveTheme, FACTION_THEMES),
     ship: createMappedThemeChangeHandler(setActiveTheme, mapShipGenreToTheme),
     world: createMappedThemeChangeHandler(setActiveTheme, mapWorldGenreToTheme),
     starSystem: createMappedThemeChangeHandler(

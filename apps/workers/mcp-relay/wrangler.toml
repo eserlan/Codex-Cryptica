@@ -1,0 +1,125 @@
+name = "cc-mcp-local"
+main = "index.js"
+compatibility_date = "2026-03-01"
+workers_dev = false
+preview_urls = false
+
+[env.staging]
+name = "cc-mcp-staging"
+workers_dev = true
+preview_urls = false
+
+# Not secret. The Worker answers "Access denied" to everything without ORIGIN and
+# CALLBACK, and a deploy drops variables that are set only in the dashboard, so
+# set any plain variable here. PILOT_SECRET, TURNSTILE_SECRET_KEY and
+# PUSH_KEY stay managed secrets.
+[env.staging.vars]
+ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
+CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+APP_ORIGIN = "https://staging.codexcryptica.com"
+# Allows PILOT_SECRET and /fixture. Never set this in production.
+TRIAL = "true"
+# New connections a day, for everybody together. Existing ones are not affected.
+MAX_NEW_PER_DAY = "200"
+# "false" stops all new connections.
+ACCEPT_NEW = "true"
+# Exact regional Azure storage hosts, comma separated (`*.oaiusercontent.com`
+# subdomains are allowed directly). Add an Azure host only after a real ChatGPT
+# transfer was refused with it as `host` (#6623). Never a pattern.
+OPENAI_EXTRA_FILE_HOSTS = "oaisdmntprdenmarkeast.blob.core.windows.net"
+
+[env.staging.observability]
+enabled = false
+
+[[env.staging.kv_namespaces]]
+binding = "OAUTH_KV"
+# Wrangler auto-provisions this isolated staging namespace.
+
+# See limits.js for what each one counts. Cloudflare counts per location, and
+# approximately. The IDs must stay unique within the Cloudflare account.
+[[env.staging.ratelimits]]
+name = "LIMITER"
+namespace_id = "6473"
+
+  [env.staging.ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "PAGE_LIMITER"
+namespace_id = "66461"
+
+  [env.staging.ratelimits.simple]
+  limit = 20
+  period = 60
+
+[[env.staging.ratelimits]]
+name = "CONNECTION_LIMITER"
+namespace_id = "66462"
+
+  [env.staging.ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[env.staging.durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "Relay"
+
+[[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]
+
+# Separate storage, secrets and limits, so nothing from staging works here. Needs
+# the managed secrets TURNSTILE_SECRET_KEY and a PUSH_KEY of its own.
+[env.production]
+name = "cc-mcp-production"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "mcp.codexcryptica.com", custom_domain = true }]
+
+[env.production.vars]
+ORIGIN = "https://mcp.codexcryptica.com"
+CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
+APP_ORIGIN = "https://codexcryptica.com"
+# Room for a public listing (#6647), and still a stop for abuse.
+MAX_NEW_PER_DAY = "2000"
+ACCEPT_NEW = "true"
+OPENAI_EXTRA_FILE_HOSTS = "oaisdmntprdenmarkeast.blob.core.windows.net"
+
+[env.production.observability]
+enabled = false
+
+[[env.production.kv_namespaces]]
+binding = "OAUTH_KV"
+
+[[env.production.ratelimits]]
+name = "LIMITER"
+namespace_id = "66463"
+
+  [env.production.ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[env.production.ratelimits]]
+name = "PAGE_LIMITER"
+namespace_id = "66464"
+
+  [env.production.ratelimits.simple]
+  limit = 20
+  period = 60
+
+[[env.production.ratelimits]]
+name = "CONNECTION_LIMITER"
+namespace_id = "66465"
+
+  [env.production.ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[env.production.durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "Relay"
+
+[[env.production.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Relay"]

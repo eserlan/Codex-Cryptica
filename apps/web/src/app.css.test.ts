@@ -1,8 +1,13 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { compile } from "tailwindcss";
 import { describe, expect, it } from "vitest";
 
 const appCssPath = resolve(process.cwd(), "src/app.css");
+const srcRoot = resolve(process.cwd(), "src");
+const webRoot = resolve(process.cwd());
+const require = createRequire(import.meta.url);
 
 async function getProseThemeOverrides() {
   const css = await readFile(appCssPath, "utf8");
@@ -203,5 +208,266 @@ describe("Theme token sources (#6061)", () => {
       token: "--color-theme-accent",
       source: "--color-accent-primary",
     });
+  });
+});
+
+const REQUIRED_ICON_BASE_DECLS = [
+  "display: inline-block",
+  "width: 1em",
+  "height: 1em",
+  "background-color: currentColor",
+  "-webkit-mask-image: var(--svg)",
+  "mask-image: var(--svg)",
+  "-webkit-mask-repeat: no-repeat",
+  "mask-repeat: no-repeat",
+  "-webkit-mask-size: 100% 100%",
+  "mask-size: 100% 100%",
+];
+
+const HEX_CRAWL_SAFELISTED_ICONS = [
+  "lucide--wheat",
+  "lucide--trees",
+  "lucide--land-plot",
+  "lucide--mountain",
+  "lucide--droplets",
+  "lucide--sun",
+  "lucide--waves",
+  "lucide--anchor",
+  "lucide--snowflake",
+  "lucide--map-pin",
+];
+
+function findClosingBrace(text: string, openBrace: number): number {
+  let depth = 0;
+  for (let i = openBrace; i < text.length; i += 1) {
+    if (text[i] === "{") depth += 1;
+    else if (text[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function extractAllBraceBlocks(css: string, headerRegex: RegExp): string[] {
+  const flags = headerRegex.flags.includes("g")
+    ? headerRegex.flags
+    : `${headerRegex.flags}g`;
+  const blocks: string[] = [];
+  for (const match of css.matchAll(new RegExp(headerRegex.source, flags))) {
+    const openBrace =
+      match.index === undefined ? -1 : css.indexOf("{", match.index);
+    const closeBrace = openBrace === -1 ? -1 : findClosingBrace(css, openBrace);
+    if (match.index !== undefined && closeBrace !== -1) {
+      blocks.push(css.slice(match.index, closeBrace + 1));
+    }
+  }
+  return blocks;
+}
+
+function validateIconBaseRulePlacement(css: string): string[] {
+  const errors: string[] = [];
+  const componentsBlocks = extractAllBraceBlocks(
+    css,
+    /@layer\s+components\s*\{/,
+  );
+  const utilitiesBlocks = extractAllBraceBlocks(css, /@layer\s+utilities\s*\{/);
+
+  if (componentsBlocks.length === 0) {
+    errors.push("Missing @layer components block");
+  } else {
+    const combined = componentsBlocks.join("\n");
+    if (
+      !combined.includes('[class^="icon-["]') ||
+      !combined.includes('[class*=" icon-["]')
+    ) {
+      errors.push(
+        '@layer components must contain [class^="icon-["] and [class*=" icon-["]',
+      );
+    }
+    for (const decl of REQUIRED_ICON_BASE_DECLS) {
+      if (!combined.includes(decl)) {
+        errors.push(`@layer components icon rule missing "${decl}"`);
+      }
+    }
+  }
+
+  if (utilitiesBlocks.some((block) => block.includes('class^="icon-["'))) {
+    errors.push(
+      "Shared icon mask rule must not sit inside @layer utilities (utilities would not override it)",
+    );
+  }
+
+  const outsideComponents = componentsBlocks.reduce(
+    (acc, block) => acc.replace(block, ""),
+    css,
+  );
+  if (outsideComponents.includes('class^="icon-["')) {
+    errors.push(
+      "Shared icon mask rule must not appear outside @layer components",
+    );
+  }
+
+  return errors;
+}
+
+async function listProductionSourceFiles(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const full = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "tests" && entry.name !== "test-utils") {
+        files.push(...(await listProductionSourceFiles(full)));
+      }
+      continue;
+    }
+    if (
+      /\.(svelte|ts|html)$/.test(entry.name) &&
+      !/\.(test|spec)\.(ts|js)$/.test(entry.name)
+    ) {
+      files.push(full);
+    }
+  }
+  return files;
+}
+
+async function compileAppCss() {
+  const css = await readFile(appCssPath, "utf8");
+  return compile(css, {
+    base: srcRoot,
+    loadStylesheet: async (id, fromBase) => {
+      const resolved =
+        id === "tailwindcss"
+          ? require.resolve("tailwindcss/index.css")
+          : resolve(fromBase, id);
+      return {
+        path: resolved,
+        base: dirname(resolved),
+        content: await readFile(resolved, "utf8"),
+      };
+    },
+    loadModule: async (id, fromBase) => {
+      const resolved = require.resolve(id, { paths: [fromBase, webRoot] });
+      const mod = await import(resolved);
+      return {
+        path: resolved,
+        base: dirname(resolved),
+        module: mod.default ?? mod,
+      };
+    },
+  });
+}
+
+describe("Iconify override-only & source scope contract (#6505)", () => {
+  it("disables Tailwind auto-detection, excludes test sources, and drops dead packages glob", async () => {
+    const css = await readFile(appCssPath, "utf8");
+    expect(css).toContain('@import "tailwindcss" source(none);');
+    expect(css).toContain('@source "./**/*.{svelte,ts,html}";');
+    expect(css).toContain('@source not "./**/*.{test,spec}.{ts,js}";');
+    expect(css).toContain('@source not "./**/tests/**";');
+    expect(css).toContain('@source not "./**/test-utils/**";');
+    expect(css).not.toContain("../../packages/");
+    expect(css).toMatch(
+      /@plugin\s+"@iconify\/tailwind4"\s*\{[\s\S]*override-only:\s*true;/,
+    );
+  });
+
+  it("places the shared icon mask rule in @layer components only", async () => {
+    const css = await readFile(appCssPath, "utf8");
+    expect(validateIconBaseRulePlacement(css)).toEqual([]);
+
+    // Negative checks: moving to @layer utilities, unlayering, or omitting mask-image must fail.
+    const movedToUtilities = css.replace(
+      /@layer\s+components\s*\{/,
+      "@layer utilities {",
+    );
+    expect(
+      validateIconBaseRulePlacement(movedToUtilities).length,
+    ).toBeGreaterThan(0);
+
+    const componentsBlock = extractAllBraceBlocks(
+      css,
+      /@layer\s+components\s*\{/,
+    )[0]!;
+    const innerRule = componentsBlock
+      .slice(componentsBlock.indexOf("{") + 1, componentsBlock.lastIndexOf("}"))
+      .trim();
+    const unlayered = css.replace(componentsBlock, innerRule);
+    expect(validateIconBaseRulePlacement(unlayered).length).toBeGreaterThan(0);
+
+    const missingMaskImage = css.replace("mask-image: var(--svg);", "");
+    expect(
+      validateIconBaseRulePlacement(missingMaskImage).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("compiles with Tailwind 4 override-only and keeps components layered below utilities", async () => {
+    const compiled = await compileAppCss();
+
+    expect(compiled.root).toBe("none");
+    expect(compiled.sources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          pattern: "./**/*.{svelte,ts,html}",
+          negated: false,
+        }),
+        expect.objectContaining({
+          pattern: "./**/*.{test,spec}.{ts,js}",
+          negated: true,
+        }),
+        expect.objectContaining({
+          pattern: "./**/tests/**",
+          negated: true,
+        }),
+        expect.objectContaining({
+          pattern: "./**/test-utils/**",
+          negated: true,
+        }),
+      ]),
+    );
+    expect(
+      compiled.sources.some((s) => s.pattern.includes("../../packages/")),
+    ).toBe(false);
+
+    const output = compiled.build(["icon-[lucide--check]", "w-4", "h-4"]);
+    const iconRuleMatch = output.match(
+      /\.icon-\\\[lucide--check\\\]\s*\{[^}]*\}/,
+    );
+    expect(iconRuleMatch).not.toBeNull();
+    expect(iconRuleMatch![0]).toContain('--svg: url("data:image/svg+xml,');
+    expect(iconRuleMatch![0]).not.toContain("mask-image:");
+    expect(iconRuleMatch![0]).not.toContain("display:");
+
+    expect(output).toMatch(
+      /@layer\s+theme,\s*base,\s*components,\s*utilities;/,
+    );
+    const componentsLayers = extractAllBraceBlocks(
+      output,
+      /@layer\s+components\s*\{/,
+    );
+    const utilitiesLayers = extractAllBraceBlocks(
+      output,
+      /@layer\s+utilities\s*\{/,
+    );
+    expect(componentsLayers.length).toBeGreaterThan(0);
+    expect(componentsLayers.join("\n")).toContain("mask-image: var(--svg)");
+    expect(utilitiesLayers.length).toBeGreaterThan(0);
+    for (const layer of utilitiesLayers) {
+      expect(layer).not.toContain('class^="icon-["');
+    }
+  });
+
+  it("excludes test-only mdi--account-group while retaining safelisted hex-crawl icons", async () => {
+    const productionFiles = await listProductionSourceFiles(srcRoot);
+    const contents = await Promise.all(
+      productionFiles.map((filePath) => readFile(filePath, "utf8")),
+    );
+    const combinedSource = contents.join("\n");
+
+    expect(combinedSource).not.toContain("mdi--account-group");
+    for (const hexIcon of HEX_CRAWL_SAFELISTED_ICONS) {
+      expect(combinedSource).toContain(`icon-[${hexIcon}]`);
+    }
   });
 });

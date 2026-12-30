@@ -6,7 +6,7 @@ import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { openImportWindow } from "#lib/stores/ui/navigation.js";
 import { vault } from "#lib/stores/vault.svelte.js";
-import { soloPlayGuard } from "#lib/stores/solo-session-instance.js";
+import { soloPlayGuard } from "#lib/stores/ui/solo-play-state.svelte.js";
 import { openCifLazy } from "#lib/stores/help-assistant/help-lazy-actions.js";
 import { goToFrontPage } from "./app-header-actions";
 import { isLiveSessionGuest } from "./live-session";

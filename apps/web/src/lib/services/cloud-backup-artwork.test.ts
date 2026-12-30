@@ -59,6 +59,32 @@ describe("adventure backup projection", () => {
     expect(original.image).toBe(snapshot.path);
     expect(original.thumbnail).toBe(`./${snapshot.path}`);
   });
+  it("strips private snapshot entries inside entity.images without touching public attachments", async () => {
+    const original = {
+      id: "e1",
+      images: [
+        {
+          id: "img_pub",
+          image: "images/pub.webp",
+          thumbnail: "images/pub_thumb.webp",
+        },
+        { id: "img_priv", image: snapshot.path },
+      ],
+    };
+    const result = await collectArtworkBackup(
+      false,
+      [original],
+      async () => [],
+    );
+    expect(result.entities[0].images).toEqual([
+      {
+        id: "img_pub",
+        image: "images/pub.webp",
+        thumbnail: "images/pub_thumb.webp",
+      },
+    ]);
+    expect(original.images).toHaveLength(2);
+  });
   it("refuses private map references without silently losing the map or fog mask", () => {
     const original = {
       assetPath: snapshot.path,

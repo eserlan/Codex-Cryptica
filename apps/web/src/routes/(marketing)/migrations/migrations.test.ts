@@ -46,6 +46,14 @@ describe("Migration Hub", () => {
     ).toBe("/import/chronica");
   });
 
+  it.each([
+    [/cif world file guide/i, "/cif-import"],
+    [/adventure json conversion guide/i, "/adventure-import"],
+  ])("links to the AI import guide %s", (name, href) => {
+    render(Page);
+    expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
+  });
+
   it("injects a breadcrumb JSON-LD schema", () => {
     render(Page);
 

@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Entity } from "schema";
 import {
+  SORT_KEYS,
+  DEFAULT_SORT_STATE,
+  parseSortState,
   sortEntities,
   nextSortState,
   getEntityCreatedAt,
   getEntityModifiedAt,
+  type SortDirection,
+  type SortKey,
   type SortState,
   type ConnectionSummary,
 } from "../entityTableSort";
@@ -209,5 +214,57 @@ describe("nextSortState", () => {
       key: "modified",
       direction: "asc",
     });
+  });
+});
+
+describe("parseSortState", () => {
+  it("exports DEFAULT_SORT_STATE and the six SORT_KEYS", () => {
+    expect(SORT_KEYS).toEqual([
+      "title",
+      "type",
+      "connections",
+      "labels",
+      "created",
+      "modified",
+    ]);
+    expect(DEFAULT_SORT_STATE).toEqual({ key: "title", direction: "asc" });
+  });
+
+  const validPairs: [SortKey, SortDirection][] = SORT_KEYS.flatMap((key) =>
+    (["asc", "desc"] as const).map(
+      (direction) => [key, direction] as [SortKey, SortDirection],
+    ),
+  );
+
+  it.each(validPairs)(
+    "accepts valid sort state %s (%s) and returns a fresh object",
+    (key, direction) => {
+      const input = { key, direction, extra: "ignored" };
+      const parsed = parseSortState(input);
+      expect(parsed).toEqual({ key, direction });
+      expect(parsed).not.toBe(input);
+    },
+  );
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["string", "title"],
+    ["number", 42],
+    ["boolean", true],
+    ["array", ["title", "asc"]],
+    ["empty object", {}],
+    ["missing direction", { key: "modified" }],
+    ["missing key", { direction: "asc" }],
+    ["unknown key", { key: "status", direction: "asc" }],
+    ["removed key", { key: "summary", direction: "asc" }],
+    ["invalid direction", { key: "title", direction: "up" }],
+    ["uppercase direction", { key: "title", direction: "ASC" }],
+    ["non-string key", { key: 123, direction: "asc" }],
+    ["non-string direction", { key: "title", direction: 1 }],
+    ["prototype key", { key: "__proto__", direction: "asc" }],
+    ["toString key", { key: "toString", direction: "asc" }],
+  ])("rejects invalid value (%s)", (_label, raw) => {
+    expect(parseSortState(raw)).toBeUndefined();
   });
 });

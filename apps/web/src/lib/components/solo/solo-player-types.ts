@@ -1,7 +1,9 @@
 import type {
   AdventureJsonV1,
   AdventureSession,
+  PlayScenarioMapProjection,
   PlayerCharacter,
+  PlayerClockProjection,
   ProvisionalFact,
 } from "@codex/adventure-engine";
 import type { TurnArtworkReveal } from "#lib/services/adventure/artwork/turn-artwork-reveals.js";
@@ -123,6 +125,8 @@ export interface SoloPlayerView {
   situation: string | null;
   elapsedMinutes: number | null;
   elapsedLabel: string | null;
+  clock: PlayerClockProjection | null;
+  isUnexpandedHorizon: boolean;
   playerCharacter: SoloPlayerCharacterView;
   transcript: SoloPlayerTurn[];
   oocExchanges: SoloPlayerOocExchange[];
@@ -135,6 +139,7 @@ export interface SoloPlayerView {
   provisionalFacts: SoloPlayerFact[];
   discoveries: SoloPlayerDiscovery[];
   leads: SoloPlayerLead[];
+  scenarioMap: PlayScenarioMapProjection | null;
   artworkByTurn: Record<number, SoloPlayerTurnArtwork>;
   completion: SoloPlayerCompletion | null;
 }

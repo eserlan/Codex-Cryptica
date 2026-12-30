@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    puzzleConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { puzzleConfig } from "generator-engine/public-puzzle";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

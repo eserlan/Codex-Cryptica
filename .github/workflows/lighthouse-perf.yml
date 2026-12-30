@@ -1,0 +1,114 @@
+name: Lighthouse Core Web Vitals
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Target origin URL (defaults to staging)"
+        required: false
+        type: string
+        default: "https://staging.codexcryptica.com"
+      enforce:
+        description: "Fail workflow when Core Web Vitals budgets are exceeded"
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    # 04:30 UTC weekdays, staggered between large-vault-performance (04:00) and crawler-access (05:00).
+    - cron: "30 4 * * 1-5"
+  workflow_run:
+    workflows: ["Deploy to Cloudflare Pages"]
+    types: [completed]
+    branches: [staging]
+
+concurrency:
+  group: lighthouse-perf-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    name: Lighthouse audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
+    env:
+      HUSKY: "0"
+      LIGHTHOUSE_RESULTS_DIR: lighthouse-results
+      LIGHTHOUSE_BUDGET_PATH: apps/web/tests/performance/budgets/lighthouse.v1.json
+      TARGET_BASE_URL: ${{ inputs.base_url || 'https://staging.codexcryptica.com' }}
+      ENFORCE_BUDGETS: ${{ inputs.enforce == true }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.3"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run Lighthouse audits
+        run: |
+          base_url="${TARGET_BASE_URL%/}"
+          CHROME_PATH="$(bun --cwd apps/web -e 'import { chromium } from "@playwright/test"; console.log(chromium.executablePath());')"
+          export CHROME_PATH
+
+          mkdir -p "$LIGHTHOUSE_RESULTS_DIR"
+          failed=0
+
+          for entry in \
+            "home|/" \
+            "generators-npc|/generators/npc" \
+            "answers-heist|/answers/how-do-you-run-a-heist-in-a-tabletop-rpg" \
+            "for-fantasy-worldbuilding|/for/fantasy-worldbuilding"; do
+            slug="${entry%%|*}"
+            route="${entry#*|}"
+            target_url="${base_url}${route}"
+            echo "Running Lighthouse for ${target_url}..."
+            if ! bunx lighthouse@13.9.1 "$target_url" \
+              --output=json \
+              --output-path="${LIGHTHOUSE_RESULTS_DIR}/${slug}.report.json" \
+              --form-factor=mobile \
+              --only-categories=performance,accessibility,best-practices,seo \
+              --chrome-flags="--headless=new --no-sandbox" \
+              --quiet; then
+              echo "::warning::Lighthouse audit failed for ${target_url}"
+              failed=1
+            fi
+          done
+
+          exit "$failed"
+
+      - name: Write Lighthouse summary
+        # scripts/lighthouse-summary.mjs appends to $GITHUB_STEP_SUMMARY (or stdout locally).
+        if: ${{ always() && hashFiles('lighthouse-results/*.json') != '' }}
+        run: |
+          base_url="${TARGET_BASE_URL%/}"
+          enforce_flag=""
+          if [ "$ENFORCE_BUDGETS" = "true" ]; then
+            enforce_flag="--enforce"
+          fi
+          bun scripts/lighthouse-summary.mjs \
+            --results-dir "$LIGHTHOUSE_RESULTS_DIR" \
+            --budget "$LIGHTHOUSE_BUDGET_PATH" \
+            --base-url "$base_url" \
+            $enforce_flag
+
+      - name: Upload Lighthouse evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lighthouse-perf-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            lighthouse-results/
+            apps/web/tests/performance/budgets/lighthouse.v1.json
+          retention-days: 30

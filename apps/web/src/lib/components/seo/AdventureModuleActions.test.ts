@@ -2,8 +2,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { generateAdventureLocal } from "generator-engine";
+import { expandAdventureHorizonTarget } from "generator-engine/adventure";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import AdventureModuleActions from "./AdventureModuleActions.svelte";
+import AdventureModuleActionsHost from "./test-fixtures/AdventureModuleActionsHost.svelte";
 
 describe("AdventureModuleActions", () => {
   it("exports a validated .v1.json file offline and shows Horizon helper note for Horizon drafts", async () => {
@@ -227,5 +229,218 @@ describe("AdventureModuleActions", () => {
       },
       { timeout: 5000 },
     );
+  });
+
+  it("expands all remaining acts sequentially locally via Expand all acts first", async () => {
+    let currentOutput = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    }) as GeneratorOutput;
+    const replacements: GeneratorOutput[] = [];
+    const viewRef: { current?: ReturnType<typeof render> } = {};
+    const onReplace = vi.fn((next: GeneratorOutput) => {
+      currentOutput = next;
+      replacements.push(next);
+      void viewRef.current?.rerender({
+        output: currentOutput,
+        slug: "adventure-generator",
+        useAI: false,
+        onReplace,
+      });
+    });
+
+    viewRef.current = render(AdventureModuleActions, {
+      props: {
+        output: currentOutput,
+        slug: "adventure-generator",
+        useAI: false,
+        onReplace,
+      },
+    });
+
+    const expandBtn = screen.getByTestId("expand-all-acts-first");
+    await fireEvent.click(expandBtn);
+
+    await waitFor(
+      () => {
+        expect(screen.queryByTestId("expand-all-acts-first")).toBeNull();
+      },
+      { timeout: 8000 },
+    );
+    expect(replacements.length).toBeGreaterThanOrEqual(2);
+    expect(
+      currentOutput.adventureScenario?.graph.nodes.some(
+        (n) => n.detailState === "horizon" && n.kind !== "outcome",
+      ),
+    ).toBe(false);
+    expect(await screen.findByRole("status")).toBeTruthy();
+  });
+
+  it.each([false, true])(
+    "expands every act when the parent keeps the output in deep $state (useAI: %s)",
+    async (useAI) => {
+      const onSeen = vi.fn();
+      const loadEngine = (async () => ({
+        expandAdventureHorizon: async (doc: any, target: any) =>
+          expandAdventureHorizonTarget(doc, target, { useAI: false }),
+      })) as any;
+      render(AdventureModuleActionsHost, {
+        props: {
+          initial: generateAdventureLocal({
+            genre: "Classic Fantasy",
+            scale: "Short Arc (2-3 Sessions)",
+            prepMode: "horizon",
+          }) as GeneratorOutput,
+          useAI,
+          loadEngine,
+          onSeen,
+        },
+      });
+
+      await fireEvent.click(screen.getByTestId("expand-all-acts-first"));
+
+      await waitFor(
+        () =>
+          expect(screen.getByRole("status").textContent).toContain(
+            "All acts expanded",
+          ),
+        { timeout: 8000 },
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByTestId("expand-all-acts-first")).toBeNull();
+      expect(onSeen.mock.calls.length).toBeGreaterThanOrEqual(2);
+    },
+  );
+
+  it("preserves partial act expansion progress when a later act fails", async () => {
+    let currentOutput = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    }) as GeneratorOutput;
+    const replacements: GeneratorOutput[] = [];
+    const viewRef: { current?: ReturnType<typeof render> } = {};
+    const onReplace = vi.fn((next: GeneratorOutput) => {
+      currentOutput = next;
+      replacements.push(next);
+      void viewRef.current?.rerender({
+        output: currentOutput,
+        slug: "adventure-generator",
+        useAI: true,
+        onReplace,
+        loadEngine,
+      });
+    });
+
+    let calls = 0;
+    const loadEngine = vi.fn(async () => ({
+      expandAdventureHorizon: vi.fn(async (doc: any, target: any) => {
+        calls += 1;
+        if (calls >= 2) {
+          throw new Error("Simulated Act 3 failure");
+        }
+        return expandAdventureHorizonTarget(doc, target, { useAI: false });
+      }),
+    })) as any;
+
+    viewRef.current = render(AdventureModuleActions, {
+      props: {
+        output: currentOutput,
+        slug: "adventure-generator",
+        useAI: true,
+        onReplace,
+        loadEngine,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("expand-all-acts-first"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Completed acts were kept");
+    expect(replacements).toHaveLength(1);
+    expect(screen.getByTestId("expand-all-acts-first")).toBeTruthy();
+  });
+
+  it("aborts and drops stale expansion results when output changes or component unmounts", async () => {
+    const firstOutput = generateAdventureLocal({
+      genre: "Classic Fantasy",
+      scale: "Short Arc (2-3 Sessions)",
+      prepMode: "horizon",
+    }) as GeneratorOutput;
+    const secondOutput = generateAdventureLocal({
+      genre: "Cyberpunk",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+    }) as GeneratorOutput;
+
+    let capturedSignal: AbortSignal | undefined;
+    let resolvePending!: (value: any) => void;
+    const pendingExpand = new Promise((resolve) => {
+      resolvePending = resolve;
+    });
+    const onReplace = vi.fn();
+    const loadEngine = vi.fn(async () => ({
+      expandAdventureHorizon: vi.fn(
+        async (_doc: any, _target: any, opts: any) => {
+          capturedSignal = opts?.signal;
+          return pendingExpand;
+        },
+      ),
+    })) as any;
+
+    const view = render(AdventureModuleActions, {
+      props: {
+        output: firstOutput,
+        slug: "adventure-generator",
+        useAI: true,
+        onReplace,
+        loadEngine,
+      },
+    });
+
+    await fireEvent.click(screen.getByTestId("expand-all-acts-first"));
+    await waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await view.rerender({
+      output: secondOutput,
+      slug: "adventure-generator",
+      useAI: true,
+      onReplace,
+      loadEngine,
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+
+    resolvePending({
+      document: firstOutput.adventureScenario,
+      output: firstOutput,
+      expandedNodeIds: [],
+      warnings: [],
+      aiFallback: false,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onReplace).not.toHaveBeenCalled();
+
+    // Also verify unmount aborts active expansion
+    let unmountSignal: AbortSignal | undefined;
+    const view2 = render(AdventureModuleActions, {
+      props: {
+        output: firstOutput,
+        slug: "adventure-generator",
+        useAI: true,
+        onReplace,
+        loadEngine: (async () => ({
+          expandAdventureHorizon: vi.fn((_d: any, _t: any, opts: any) => {
+            unmountSignal = opts?.signal;
+            return new Promise(() => {});
+          }),
+        })) as any,
+      },
+    });
+    await fireEvent.click(screen.getByTestId("expand-all-acts-first"));
+    await waitFor(() => expect(unmountSignal).toBeDefined());
+    view2.unmount();
+    expect(unmountSignal?.aborted).toBe(true);
   });
 });

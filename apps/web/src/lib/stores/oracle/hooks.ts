@@ -15,10 +15,17 @@ export interface ConnectionProposer {
     entityId: string,
     analysisText?: string,
   ): Promise<unknown>;
+  handleManualRemoval?(
+    vaultId: string,
+    sourceId: string,
+    targetId: string,
+    connectionType: string,
+  ): Promise<void>;
 }
 
 let apiKeyProvider: () => string | null = () => null;
 let connectionProposer: ConnectionProposer | null = null;
+let connectionProposerGeneration = 0;
 let vaultLoader: ((vaultId: string) => Promise<void>) | null = null;
 let pendingVaultId: string | null = null;
 
@@ -40,8 +47,19 @@ export function getOracleTier(): "lite" | "advanced" {
   return tierProvider();
 }
 
+export function hasConnectionProposer(): boolean {
+  return connectionProposer !== null;
+}
+
+export function getConnectionProposerGeneration(): number {
+  return connectionProposerGeneration;
+}
+
 export function setConnectionProposer(proposer: ConnectionProposer | null) {
   connectionProposer = proposer;
+  if (!proposer) {
+    connectionProposerGeneration += 1;
+  }
 }
 
 export function getConnectionProposer(): ConnectionProposer {

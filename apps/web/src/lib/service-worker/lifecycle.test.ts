@@ -22,6 +22,9 @@ const serviceWorkerHeaders = pagesHeaders.match(
 const versionJsonHeaders = pagesHeaders.match(
   /\/_app\/version\.json\s+([^\n]+)(?=\n\n|$)/,
 )?.[1];
+const immutableAssetsHeaders = pagesHeaders.match(
+  /\/_app\/immutable\/\*\s+([^\n]+)(?=\n\n|$)/,
+)?.[1];
 
 describe("Cloudflare Pages cache headers", () => {
   it("always revalidates the service worker after a deployment", () => {
@@ -38,6 +41,12 @@ describe("Cloudflare Pages cache headers", () => {
     expect(versionJsonHeaders).toBe("Cache-Control: no-cache, must-revalidate");
     expect(versionJsonHeaders).not.toContain("max-age=");
     expect(versionJsonHeaders).not.toContain("immutable");
+  });
+
+  it("caches content-hashed /_app/immutable/* assets immutably for one year", () => {
+    expect(immutableAssetsHeaders).toBe(
+      "Cache-Control: public, max-age=31536000, immutable",
+    );
   });
 
   it("accepts the adapter-static /_app/version.json payload contract when a newer deploy is live", () => {

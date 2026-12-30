@@ -100,7 +100,7 @@ Codex Cryptica provides multiple ways to visualize and interact with your lore, 
 
 ## 6. The Lore Oracle (AI Assistant)
 
-The Lore Oracle is your co-author and worldbuilding assistant, powered by OpenAI/Luna.
+The Lore Oracle is your co-author and worldbuilding assistant. It runs on the free shared AI, or on your own Google Gemini key.
 
 - **Context-Aware Chat**: Unlike generic AI chatbots, the Oracle retrieves relevant entities, notes, and local neighbor nodes from your graph to ground its responses in your specific world lore.
 - **Connection**: See **Settings → Intelligence** for system-proxy access or a personal key. See **Oracle AI Access and Personal Keys** for the provider and privacy details.

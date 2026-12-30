@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    newsSheetConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { newsSheetConfig } from "generator-engine/public-news-sheet";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

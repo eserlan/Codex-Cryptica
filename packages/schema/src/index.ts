@@ -1,4 +1,5 @@
 export * from "./entity";
+export * from "./entity-image";
 export * from "./image-focus";
 export * from "./placeholder-images";
 export * from "./connection";
@@ -6,12 +7,16 @@ export * from "./graph";
 export * from "./search";
 export * from "./theme";
 export * from "./visibility";
+export { sanitizeId } from "./sanitize-id";
 export * from "./jargon";
 export * from "./map";
 export * from "./ai";
 export * from "./sync";
+export * from "./art-direction-brief";
 export * from "./art-direction-catalogue";
 export * from "./art-direction-composer";
+export * from "./vault-image-prompt-validation";
+export * from "./art-direction-encounter";
 export * from "./art-direction-negatives";
 export * from "./art-direction-optics";
 export * from "./art-direction-override";
@@ -43,3 +48,83 @@ export * from "./trait-package";
 
 export * from "./adventure-artwork";
 export * from "./entity-evidence";
+export {
+  isEntryTitle,
+  parseCreation,
+  type Creation,
+} from "./chat-bridge-creation";
+export {
+  ACCEPTED_IMAGE_TRANSFER_MIME_TYPES,
+  addEntityImageTool,
+  addImageWriteTools,
+  detachEntityImageTool,
+  IMAGE_TRANSFER_ERROR_CODES,
+  IMAGE_TRANSFER_INTENTS,
+  IMAGE_TRANSFER_ROLES,
+  IMAGE_TRANSFER_STATES,
+  IMAGE_TRANSFER_TTL_MS,
+  imageManageWriteTools,
+  MAX_CONCURRENT_IMAGE_TRANSFERS,
+  MAX_IMAGE_TRANSFER_EDGE_PX,
+  MAX_IMAGE_TRANSFER_INPUT_BYTES,
+  MAX_IMAGE_TRANSFER_PIXELS,
+  MAX_IMAGE_TRANSFER_STORED_BYTES,
+  parseAddEntityImage,
+  parseDetachEntityImage,
+  parseImageTransferCommand,
+  parseImageTransferRequest,
+  parseImageTransferRequestWithFile,
+  parseImageTransferStatusQuery,
+  parseProvenanceInput,
+  parseRelayImageTransferPayload,
+  parseUpdateEntityImage,
+  RELAY_TRANSFER_ID_RE,
+  RELAY_TRANSFER_TOKEN_RE,
+  updateEntityImageTool,
+  type AcceptedImageTransferMimeType,
+  type AddEntityImageErrorCode,
+  type AddEntityImageInput,
+  type AddEntityImageOutput,
+  type AddEntityImageProvenanceInput,
+  type DetachEntityImageInput,
+  type DetachEntityImageOutput,
+  type EntityImageMutationErrorCode,
+  type ImageTransferCommand,
+  type ImageTransferErrorCode,
+  type ImageTransferIntent,
+  type ImageTransferRequestInput,
+  type ImageTransferRole,
+  type ImageTransferState,
+  type ImageTransferStatusQueryInput,
+  type OpenAiFileParam,
+  type ParsedImageTransferRequestWithFile,
+  type RelayImageTransferPayload,
+  type UpdateEntityImageInput,
+  type UpdateEntityImageOutput,
+} from "./chat-bridge-images";
+export {
+  EXPORT_ENTITY_IMAGE_MODES,
+  exportEntityImageTool,
+  getEntityImagePreviewTool,
+  MAX_IMAGE_PREVIEW_BASE64_CHARS,
+  MAX_IMAGE_PREVIEW_EDGE_PX,
+  MAX_IMAGE_PREVIEW_RAW_BYTES,
+  MAX_OUTBOUND_EXPORT_RAW_BYTES,
+  MAX_RESOURCE_EXPORT_RAW_BYTES,
+  OUTBOUND_IMAGE_ERROR_CODES,
+  outboundImageReadTools,
+  parseExportEntityImage,
+  parseGetEntityImagePreview,
+  parseStageEntityImageExport,
+  PREVIEW_IMAGE_MIME_TYPES,
+  RELAY_EXPORT_ID_RE,
+  RELAY_EXPORT_TOKEN_RE,
+  RELAY_EXPORT_TTL_MS,
+  type ExportEntityImageInput,
+  type ExportEntityImageMode,
+  type GetEntityImagePreviewInput,
+  type OutboundImageErrorCode,
+  type PreviewImageMimeType,
+  type StageEntityImageExportInput,
+} from "./chat-bridge-outbound-images";
+export * from "./labels";

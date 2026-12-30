@@ -242,6 +242,26 @@ export type NewCausalCommitment = Omit<
   "id" | "status" | "sourceTurnId" | "sourceRevision"
 > & { contested?: boolean };
 
+export type ItemCustodyAction = "set" | "clear";
+export type ItemCustodyVisibility = "player-visible" | "gm-only";
+
+export interface ItemCustodyUpdateProposal {
+  item: string;
+  action: ItemCustodyAction;
+  custodian?: string;
+  visibility: ItemCustodyVisibility;
+}
+
+export interface ItemCustodyRecord {
+  item: string;
+  itemKey: string;
+  status: "held" | "cleared";
+  custodian?: string;
+  custodianKey?: string;
+  visibility: ItemCustodyVisibility;
+  updatedOnTurnId?: string;
+}
+
 /**
  * One dice group or modifier from a resolved roll's trace. Structurally the
  * same shape as `dice-engine`'s `PartResult` (#3443), but declared locally
@@ -331,6 +351,27 @@ export interface OutcomeBand {
   label: string;
   minimum?: number;
   maximum?: number;
+}
+
+export interface MatchedOutcomeBand {
+  id: string;
+  label: string;
+  range: string;
+}
+
+export interface AdventureEndingPromptItem {
+  id: string;
+  title?: string;
+  description: string;
+  conditions?: string[];
+}
+
+export interface GatedRouteSoftLock {
+  fromLocationId: string;
+  toLocationId: string;
+  toLocationName: string;
+  condition: string;
+  unlockedByClueIds?: string[];
 }
 
 export interface PendingRoll {
@@ -430,6 +471,69 @@ export interface WorldTimeState {
     text: string;
   }>;
 }
+
+export interface EventClockEvent {
+  id: string;
+  turnId: string;
+  fromStep: number;
+  toStep: number;
+  cause: string;
+}
+
+export interface EventClockState {
+  version: 1;
+  steps: number;
+  currentStep: number;
+  movedBy?: string;
+  /** Private event ledger. Never expose `cause` to players. */
+  events: EventClockEvent[];
+}
+
+export interface ClockAdvanceProposal {
+  steps: number;
+  cause: string;
+}
+
+export interface ScenarioExtensionData {
+  prepMode?: "full" | "horizon";
+  horizonRecordIds?: string[];
+  clockSpec?: import("./adventure-json/compiler/types").CompilableClockSpec;
+  routeSummary?: import("./adventure-json/compiler/types").CompilableCompiledRouteSummary;
+}
+
+/** GM-only view of a `time` clock, in the clock's own unit. */
+export interface GmTimeLimit {
+  limit: number;
+  unit: string;
+  unitLasts?: string;
+  /** Absent when `unitLasts` is a story duration such as "a tide". */
+  used?: number;
+  left?: number;
+  longDelayCosts?: number;
+}
+
+export type PlayerClockProjection =
+  | {
+      mode: "time";
+      elapsedMinutes: number;
+      elapsedLabel: string;
+      unit?: string;
+      length?: number;
+      unitLasts?: string;
+      local?: boolean;
+      delayCost?: number;
+      hasTravelTimes: boolean;
+      elapsedUnits?: number;
+      remainingUnits?: number;
+      steps?: number;
+      reachedStepMarks?: Array<{ step: number; at: number }>;
+    }
+  | {
+      mode: "events";
+      steps: number;
+      currentStep: number;
+      movedBy?: string;
+    };
 
 /**
  * Privacy-conscious generation diagnostics stamped on a committed turn.
@@ -591,6 +695,10 @@ export interface CommittedAdventureTurn {
   committedAt: string;
   /** Player-safe time interval; private developments live in worldTime. */
   timeAdvance?: { minutes: number; cause: string };
+  /** Player-safe event-clock step delta; GM-only cause stays in `eventClock.events`. */
+  clockAdvance?: { steps: number };
+  /** Validated ID of a reached `pkg.endings[]` entry on this turn. */
+  reachedEndingId?: string;
   suggestedActions?: string[];
   /**
    * What the engine left out of this turn because the model got it wrong in a way
@@ -807,6 +915,8 @@ export interface AdventureSession {
   historicalAnchor?: HistoricalAnchor;
   /** Optional for backwards-compatible local-first sessions. */
   worldTime?: WorldTimeState;
+  /** Optional scenario event-stepped clock; absent when unclocked or time-based. */
+  eventClock?: EventClockState;
   /** Places visited so far. Absent on sessions from before places existed. */
   places?: Place[];
   /** Where the player is now. Absent when unknown; unplaced facts then apply everywhere. */
@@ -824,6 +934,8 @@ export interface AdventureSession {
   provisionalFacts: ProvisionalFact[];
   /** GM-only emergent causal commitments (#5111); absent on older sessions. */
   causalCommitments?: CausalCommitment[];
+  /** Durable structured item custody state (#6449); absent on legacy sessions. */
+  itemCustody?: ItemCustodyRecord[];
   /** Durable player-led emergent investigation threads (#5177); separate from scenarioCollection. */
   emergentThreads?: EmergentThread[];
   /** Optional player-focused emergent thread ID; never fabricates a scenarioId. */
@@ -875,6 +987,7 @@ export interface CompletedTurnProposal {
   kind: "complete";
   narration: string;
   timeAdvance?: TimeAdvanceProposal;
+  clockAdvance?: ClockAdvanceProposal;
   /** Set only when the player changes place in this turn. */
   moveTo?: PlaceMoveProposal;
   /** Optional artwork cues to attach to the current place if untagged. */
@@ -889,6 +1002,8 @@ export interface CompletedTurnProposal {
   provisionalFacts: NewProvisionalFact[];
   /** Meaningful emergent causal commitments only; never fleeting detail. */
   causalCommitments?: NewCausalCommitment[];
+  /** Structured item custody deltas for acquisition, transfer, drop, loss, or consumption. */
+  custodyUpdates?: ItemCustodyUpdateProposal[];
   sourceRecordIds: string[];
   suggestedActions?: string[];
   /** GM-only package progress; checked by the ledger reducer. */
@@ -899,6 +1014,8 @@ export interface CompletedTurnProposal {
   threadOutcomes?: ThreadOutcomeProposal[];
   /** ESSER vaults only; ignored elsewhere. Strikes the GM declares this turn. */
   esserStrikes?: EsserStrikeDeclaration[];
+  /** Package sessions only: exact ID of a reached `pkg.endings[]` entry. */
+  reachedEndingId?: string;
 }
 
 export interface RollRequiredProposal {
@@ -977,6 +1094,7 @@ export interface PackageProgress {
   actors?: PackageActorState[];
   actorEvents?: PackageActorEvent[];
   revealedSecretIds?: string[];
+  reachedEndingIds?: string[];
 }
 
 export interface CommitMetadata {
@@ -990,6 +1108,8 @@ export interface CommitMetadata {
   playerAction?: string;
   /** Scene IDs of the pinned package, so a reported scene move can be checked. */
   packageSceneIds?: readonly string[];
+  /** Ending IDs of the pinned package, so a proposed `reachedEndingId` can be checked. */
+  packageEndingIds?: readonly string[];
   /** Record ID to kind for the pinned package; turns the progress ledger on. */
   packageRecordKinds?: Readonly<Record<string, PackageRecordKind>>;
   /** Scene ID to the target scene IDs of its branches. */

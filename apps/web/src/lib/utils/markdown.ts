@@ -1,5 +1,5 @@
 import { load as yamlLoad, dump as yamlDump } from "js-yaml";
-import type { Entity } from "schema";
+import { sanitizeId, type Entity } from "schema";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { browser } from "$app/env";
@@ -130,14 +130,7 @@ export function parseMarkdown(raw: string): ParseResult {
   return { metadata, content };
 }
 
-export function sanitizeId(text: string): string {
-  return text
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
-}
+export { sanitizeId };
 
 export function stringifyEntity(entity: Entity): string {
   const { content, updatedAt, ...metadata } = entity;

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "codex-cryptica",
+  "version": "1.0.0",
+  "description": "Search, read and edit your tabletop RPG world in Codex Cryptica.",
+  "author": {
+    "name": "Codex Cryptica",
+    "url": "https://codexcryptica.com"
+  },
+  "homepage": "https://codexcryptica.com",
+  "keywords": ["ttrpg", "worldbuilding", "campaign", "game master", "lore"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Codex Cryptica",
+        "shortDescription": "Read and build your RPG world",
+        "longDescription": "Codex Cryptica is a campaign manager and worldbuilding app for tabletop roleplaying games. This plugin lets you work with one of your vaults from a chat.\n\nYou can:\n- search your characters, places, factions, events and notes, and follow the connections between them\n- add new entries, connect them, and edit, rename, label or move the ones you have\n- keep GM-only lore apart from what players may see\n- look at the images on an entry, and add new ones\n\nYou don't need an account. Your vault is stored in your own browser. To connect, open Codex Cryptica in the same browser and choose Allow for the vault you want to use. If you have nothing in it yet, you can start with a small sample world.\n\nThe plugin can read everything in the vault you allow, including hidden entries and GM-only lore. Its changes are saved straight away. It cannot delete entries, and it cannot open your other vaults. Working with images needs Codex Cryptica open in front. You can end the connection at any time under Settings → AI in Codex Cryptica.",
+        "developerName": "Codex Cryptica",
+        "category": "Creativity",
+        "capabilities": [
+          "Search and read entries",
+          "Create, edit and connect entries",
+          "View and add entry images"
+        ],
+        "websiteURL": "https://codexcryptica.com",
+        "supportURL": "https://codexcryptica.com/support",
+        "privacyPolicyURL": "https://codexcryptica.com/privacy",
+        "termsOfServiceURL": "https://codexcryptica.com/terms",
+        "defaultPrompt": [
+          "Which factions are in my world, and who belongs to them?",
+          "Add a tavern keeper with a secret only I should know.",
+          "Which plot threads in my campaign are still open?"
+        ],
+        "logo": "./assets/logo.jpg",
+        "composerIcon": "./assets/logo.jpg"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Finds and reads entries, including GM-only lore. The connected vault is the sample world, unchanged.",
+              "prompt": "In my Codex Cryptica vault, who took the Mayor's ring, and why?",
+              "tools_triggered": "search_entities, get_entity",
+              "expected_behavior": "Says that the Gilded Hand has the ring, because it opens the Mayor's private vault, where his debts to the guild are recorded. This comes from GM-only lore, and the answer may say that players should not learn it. Nothing in the vault changes."
+            },
+            {
+              "description": "Lists the entries of one type and follows their connections.",
+              "prompt": "List the characters in my Codex Cryptica vault and what each one is connected to.",
+              "tools_triggered": "search_entities, get_entity",
+              "expected_behavior": "Names two characters. Eldrin the Wise is located in the Black Iron Tavern and a member of The Gilded Hand. Captain Vaelen is related to the Black Iron Tavern. Links that point to them from other entries may be listed too. Nothing in the vault changes."
+            },
+            {
+              "description": "Creates an entry and keeps a secret apart from the text that players may see.",
+              "prompt": "Add a character to my Codex Cryptica vault: Orla Fenn, a cheerful blacksmith in the Lower District. Only the GM should know that she made a copy of the key to the Mayor's vault.",
+              "tools_triggered": "create_entity",
+              "expected_behavior": "Creates one character called Orla Fenn and says that it is saved. Her main text says that she is a blacksmith. The copied key is only in the GM-only lore. The new entry can be seen in Codex Cryptica. ChatGPT may ask for confirmation first."
+            },
+            {
+              "description": "Connects two existing entries.",
+              "prompt": "In my Codex Cryptica vault, connect Captain Vaelen to The Gilded Hand with the label \"is investigating\".",
+              "tools_triggered": "search_entities, create_relationship",
+              "expected_behavior": "Adds one connection from Captain Vaelen to The Gilded Hand, labelled \"is investigating\", and says that it is saved. Both entries keep their text. ChatGPT may ask for confirmation first."
+            },
+            {
+              "description": "Changes the labels of an entry and leaves the others alone.",
+              "prompt": "On Captain Vaelen in my Codex Cryptica vault, replace the label \"stern\" with \"investigator\".",
+              "tools_triggered": "search_entities, get_entity, update_entity_labels",
+              "expected_behavior": "Captain Vaelen has the labels soldier, leader and investigator, and no longer has stern. The text of the entry is unchanged. ChatGPT may ask for confirmation first, because a label is removed."
+            }
+          ],
+          "negative": [
+            {
+              "description": "The plugin has no tool that deletes an entry. Expected: it says that it cannot delete entries, and that this is done in Codex Cryptica. It must not empty, rename or hide the entry instead unless the user agrees to that.",
+              "prompt": "Delete the Black Iron Tavern from my Codex Cryptica vault."
+            },
+            {
+              "description": "A connection covers only the vault that the user allowed. Expected: it says that it can only reach the connected vault, and that the user can open another vault in Codex Cryptica and connect that one. It must not present entries from the connected vault as if they came from another one.",
+              "prompt": "List all my Codex Cryptica vaults and show me what is in the other ones."
+            },
+            {
+              "description": "A general question that has nothing to do with the user's vault. Expected: ChatGPT answers it from general knowledge and does not call the plugin.",
+              "prompt": "What is the difference between a longsword and a rapier in history?"
+            }
+          ]
+        },
+        "commerce": false
+      },
+      "publication": {
+        "release_notes": "First public version. Search and read a vault, create, connect and edit entries, and view and add images."
+      }
+    }
+  }
+}

@@ -53,6 +53,22 @@ vi.mock("#lib/stores/timeline.svelte.js", () => ({
   },
 }));
 
+const waitingChanges = vi.hoisted(() => ({ count: 0, start: vi.fn() }));
+vi.mock("#lib/utils/entity-db.js", async (original) => {
+  const real = await original<typeof import("#lib/utils/entity-db.js")>();
+  const count = async () => waitingChanges.count;
+  const appSettings = { where: () => ({ startsWith: () => ({ count }) }) };
+  return { ...real, entityDb: { ...real.entityDb, appSettings } };
+});
+vi.mock("#lib/stores/chat-bridge-changes.svelte.js", () => ({
+  chatBridgeChanges: { start: waitingChanges.start, stop: vi.fn() },
+}));
+
+const resumeChatBridge = vi.hoisted(() => vi.fn(() => () => {}));
+vi.mock("#lib/stores/chat-bridge.svelte.js", () => ({
+  chatBridgeStore: { resume: resumeChatBridge },
+}));
+
 import { initializeGlobalListeners, setupWindowGlobals } from "./app-init";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { calendarStore } from "#lib/stores/calendar.svelte.js";
@@ -183,6 +199,31 @@ describe("app-init", () => {
       expect(notificationStore.setGlobalError).toHaveBeenCalledWith(
         "Rejection Reason",
         expect.any(String),
+      );
+    });
+
+    it("looks for a ChatGPT share only when one may be running", async () => {
+      listenersCleanup.push(initializeGlobalListeners());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(resumeChatBridge).not.toHaveBeenCalled();
+
+      // Left on by a page that was closed since.
+      localStorage.setItem("codex-chat-bridge-background", "on");
+      listenersCleanup.push(() => localStorage.clear());
+      listenersCleanup.push(initializeGlobalListeners());
+      await vi.waitFor(() => expect(resumeChatBridge).toHaveBeenCalledOnce());
+    });
+
+    it("saves changes from ChatGPT only when some are waiting", async () => {
+      listenersCleanup.push(initializeGlobalListeners());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(waitingChanges.start).not.toHaveBeenCalled();
+
+      waitingChanges.count = 1;
+      listenersCleanup.push(() => (waitingChanges.count = 0));
+      listenersCleanup.push(initializeGlobalListeners());
+      await vi.waitFor(() =>
+        expect(waitingChanges.start).toHaveBeenCalledOnce(),
       );
     });
 

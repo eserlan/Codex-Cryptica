@@ -10,6 +10,8 @@ vi.mock("#lib/stores/oracle.svelte.js", () => ({
   oracle: {
     regenerateEntityPrompt: vi.fn(),
     regenerateMessagePrompt: vi.fn(),
+    generateEntityFromPrompt: vi.fn(),
+    generateMessageFromPrompt: vi.fn(),
     isVisualizingEntity: () => false,
     isVisualizingMessage: () => false,
   },
@@ -186,5 +188,175 @@ describe("ImagePromptReviewModal decorative icons", () => {
 
     const generatingButton = getByText("Generating").closest("button")!;
     expect(iconOf(generatingButton)?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("ImagePromptReviewModal status banner, controls, copy & provenance", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    HTMLElement.prototype.animate = vi.fn().mockReturnValue({
+      cancel: vi.fn(),
+      finished: Promise.resolve(),
+      onfinish: null,
+      oncancel: null,
+      pause: vi.fn(),
+      play: vi.fn(),
+      reverse: vi.fn(),
+    } as unknown as Animation);
+    (vault as any).isGuest = false;
+    (oracle.isVisualizingEntity as any) = vi.fn(() => false);
+    (oracle.generateEntityFromPrompt as any) = vi
+      .fn()
+      .mockResolvedValue(undefined);
+    modalUIStore.closeImagePromptReview();
+  });
+
+  it("shows no banner for a fresh AI-written prompt", () => {
+    modalUIStore.openImagePromptReview(
+      { kind: "entity", id: "entity-1", title: "Matilda" },
+      "Coach driver in patched waterproof coat",
+      ["watermark"],
+      "2:3",
+      {
+        enrichmentMode: "llm-authored",
+        themeResolutionSource: "context-inferred",
+      },
+    );
+
+    const { queryByTestId, getByLabelText } = render(ImagePromptReviewModal);
+    expect(getByLabelText("Prompt")).toBeTruthy();
+    expect(queryByTestId("image-prompt-status-banner")).toBeNull();
+  });
+
+  it("renders deterministic fallback banner with readable reason", () => {
+    modalUIStore.openImagePromptReview(
+      { kind: "entity", id: "entity-1", title: "Matilda" },
+      "Coach driver portrait",
+      ["watermark"],
+      "2:3",
+      {
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "ai-disabled",
+        themeResolutionSource: "neutral-editorial",
+      },
+    );
+
+    const { getByTestId } = render(ImagePromptReviewModal);
+    const banner = getByTestId("image-prompt-status-banner");
+    expect(banner.getAttribute("data-status-kind")).toBe("fallback");
+    expect(banner.textContent).toContain("Basic prompt");
+    expect(banner.textContent).toContain("AI is off in settings");
+  });
+
+  it("says when an earlier prompt is being reused", () => {
+    modalUIStore.openImagePromptReview(
+      { kind: "entity", id: "entity-1", title: "Matilda" },
+      "Legacy saved prompt",
+      ["watermark"],
+      "3:2",
+      { isSavedPrompt: true, enrichmentMode: "llm-authored" },
+    );
+
+    const { getByTestId } = render(ImagePromptReviewModal);
+    const banner = getByTestId("image-prompt-status-banner");
+    expect(banner.getAttribute("data-status-kind")).toBe("saved");
+    expect(banner.textContent).toContain("Saved prompt");
+  });
+
+  it("copies edited prompt and negative terms for manual workflows", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    modalUIStore.openImagePromptReview(
+      { kind: "entity", id: "entity-1", title: "Matilda" },
+      "Initial prompt",
+      ["watermark", "blurry"],
+      "2:3",
+      {
+        enrichmentMode: "deterministic-fallback",
+        fallbackReason: "ai-disabled",
+      },
+    );
+
+    const { getByLabelText, getByText } = render(ImagePromptReviewModal);
+    const textarea = getByLabelText("Prompt") as HTMLTextAreaElement;
+    await fireEvent.input(textarea, {
+      target: { value: "Edited manual prompt" },
+    });
+    await fireEvent.click(getByText("Copy").closest("button")!);
+
+    expect(writeText).toHaveBeenCalledWith(
+      "Edited manual prompt\n\nNegative prompt:\nwatermark, blurry",
+    );
+  });
+
+  it("updates aspectRatio and provenance on Revise Prompt and forwards them on Generate", async () => {
+    (oracle.regenerateEntityPrompt as any).mockResolvedValue({
+      prompt: "Revised portrait prompt",
+      negativeTerms: ["watermark", "extra limbs"],
+      aspectRatio: "2:3",
+      statureId: "renowned",
+      statureSource: "explicit",
+      enrichmentMode: "llm-authored",
+      themeResolutionSource: "explicit-theme",
+      visualAnchors: ["dark curls"],
+    });
+
+    modalUIStore.openImagePromptReview(
+      { kind: "entity", id: "entity-1", title: "Matilda" },
+      "Saved legacy prompt",
+      ["watermark"],
+      "16:9",
+      { isSavedPrompt: true },
+    );
+
+    const { getByTestId, getByText, queryByTestId } = render(
+      ImagePromptReviewModal,
+    );
+    expect(
+      getByTestId("image-prompt-status-banner").getAttribute(
+        "data-status-kind",
+      ),
+    ).toBe("saved");
+
+    await fireEvent.click(getByText(/advanced art direction/i));
+    await fireEvent.change(getByTestId("image-prompt-camera-variant"), {
+      target: { value: "portrait" },
+    });
+    await fireEvent.change(getByTestId("image-prompt-stature"), {
+      target: { value: "renowned" },
+    });
+    await fireEvent.change(getByTestId("image-prompt-style-mode"), {
+      target: { value: "name-free" },
+    });
+    await fireEvent.click(getByText("Revise Prompt").closest("button")!);
+
+    await waitFor(() => {
+      expect(oracle.regenerateEntityPrompt).toHaveBeenCalledWith("entity-1", {
+        cameraVariant: "portrait",
+        stature: "renowned",
+        styleReferenceMode: "name-free",
+      });
+      expect(queryByTestId("image-prompt-status-banner")).toBeNull();
+    });
+
+    await fireEvent.click(getByText("Generate").closest("button")!);
+
+    await waitFor(() => {
+      expect(oracle.generateEntityFromPrompt).toHaveBeenCalledWith(
+        "entity-1",
+        "Revised portrait prompt",
+        {
+          negativeTerms: ["watermark", "extra limbs"],
+          aspectRatio: "2:3",
+          enrichmentMode: "llm-authored",
+          themeResolutionSource: "explicit-theme",
+          visualAnchors: ["dark curls"],
+        },
+      );
+    });
   });
 });

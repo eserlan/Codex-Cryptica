@@ -299,6 +299,28 @@ export const ART_CATEGORIES: Record<string, ArtCategory> = {
     includesFigures: true,
   },
 
+  encounter: {
+    id: "category.encounter",
+    label: "Encounter",
+    prompt:
+      "a tense narrative scene caught at one decisive moment, with two or three central figures on clearly opposing sides. Each figure is distinct in ancestry, build, age, and working clothes, and reacts to the others through gaze, gesture, and posture. The object of the dispute is in plain view and bystanders pause to watch",
+    defaultCamera: {
+      id: "optics.encounter.default",
+      shotSize: "medium-full",
+      focalLength: "35mm",
+      aperture: "f/5.6",
+      angle: "eye-level",
+      aspectRatio: "3:2",
+      composition:
+        "natural triangular grouping of the central figures, surroundings readable behind them",
+    },
+    negativePrompt: CATEGORY_NEGATIVE_PROMPTS.encounter,
+    // The place comes from the entry and its linked location. The terrain
+    // clause would add ruins and ivy that the scene never mentions.
+    materialFocus: "craft",
+    includesFigures: true,
+  },
+
   note: {
     id: "category.note",
     label: "Note / Lore",

@@ -100,6 +100,10 @@ export function compileRumoursEndingsSecrets(
     scenes.openingSceneId,
     ...world.entryLocationIds,
   ]);
+  pushSecret("villain-motive", scenario.lockedTruth.villainMotive ?? "", [
+    scenes.openingSceneId,
+    ...world.crucibleLocationIds,
+  ]);
   pushSecret("midpoint-turn", scenario.lockedTruth.midpointTurn, [
     scenes.openingSceneId,
     ...world.crucibleLocationIds,

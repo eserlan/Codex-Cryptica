@@ -1,28 +1,61 @@
 import {
   ArtworkAssociationSchema,
   artworkDataUnchanged,
-  isPrivateArtworkSnapshotPath,
+  isPrivateImagePath,
   readAdventureArtworkState,
 } from "schema";
+
+type OwnerEntityImage = {
+  image?: string;
+  thumbnail?: string;
+};
 
 type OwnerEntity = {
   adventureArtwork?: unknown;
   image?: string;
   thumbnail?: string;
+  images?: readonly OwnerEntityImage[];
 };
 type AdventureDocument = { artwork?: unknown };
 
+function hasPrivateAttachment(
+  images: readonly OwnerEntityImage[] | undefined,
+): boolean {
+  return (
+    Array.isArray(images) &&
+    images.some(
+      (img) =>
+        isPrivateImagePath(img?.image) || isPrivateImagePath(img?.thumbnail),
+    )
+  );
+}
+
 export function omitArtworkForBackup<T extends OwnerEntity>(entity: T): T {
+  const hasPrivateImage = isPrivateImagePath(entity.image);
+  const hasPrivateThumb = isPrivateImagePath(entity.thumbnail);
+  const hasPrivateImages = hasPrivateAttachment(entity.images);
   if (
     !Object.hasOwn(entity, "adventureArtwork") &&
-    !isPrivateArtworkSnapshotPath(entity.image) &&
-    !isPrivateArtworkSnapshotPath(entity.thumbnail)
+    !hasPrivateImage &&
+    !hasPrivateThumb &&
+    !hasPrivateImages
   )
     return entity;
   const copy = { ...entity };
   delete copy.adventureArtwork;
-  if (isPrivateArtworkSnapshotPath(copy.image)) delete copy.image;
-  if (isPrivateArtworkSnapshotPath(copy.thumbnail)) delete copy.thumbnail;
+  if (hasPrivateImage) delete copy.image;
+  if (hasPrivateThumb) delete copy.thumbnail;
+  if (hasPrivateImages && Array.isArray(copy.images)) {
+    const safeImages = copy.images.filter(
+      (img) =>
+        !isPrivateImagePath(img?.image) && !isPrivateImagePath(img?.thumbnail),
+    );
+    if (safeImages.length > 0) {
+      copy.images = safeImages;
+    } else {
+      delete copy.images;
+    }
+  }
   return copy;
 }
 
@@ -32,7 +65,7 @@ export function omitPrivateMapArtwork(map: unknown): unknown {
   const original = map as Record<string, unknown>;
   if (
     typeof original.assetPath === "string" &&
-    isPrivateArtworkSnapshotPath(original.assetPath)
+    isPrivateImagePath(original.assetPath)
   )
     throw new Error(
       "Map references private adventure artwork; backup needs attention",
@@ -42,7 +75,7 @@ export function omitPrivateMapArtwork(map: unknown): unknown {
     const value = fog as Record<string, unknown>;
     if (
       typeof value.maskPath === "string" &&
-      isPrivateArtworkSnapshotPath(value.maskPath)
+      isPrivateImagePath(value.maskPath)
     ) {
       throw new Error(
         "Map mask references private adventure artwork; backup needs attention",

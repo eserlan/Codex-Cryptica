@@ -53,12 +53,14 @@ The Cloud Backup panel reports states such as:
 - **Changes pending…**
 - **Saving…**
 - **Offline — changes will sync later**
-- **Sync failed — retrying…**
+- **Sync failed — retrying…**, with the reason shown in the panel
 - **Sync paused — another device updated this backup**
 
 You can also use **Save to cloud** to push changes manually when you want an immediate backup.
 
-If Codex cannot read an entity body or one of the local image/map assets that Cloud Backup supports, it reports that the backup is partial rather than silently pretending everything was stored.
+While images are being sent, the panel counts only the new or changed files. Unchanged files are not uploaded again.
+
+If Codex cannot read an entity body or one of the local image/map assets that Cloud Backup supports, it reports that the backup is partial rather than silently pretending everything was stored. The panel lists the entries and maps whose images could not be read, and says whether the backup still holds an earlier copy. Saving never removes that copy just because this device cannot read the image.
 
 ## Recovery key
 

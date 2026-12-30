@@ -1,0 +1,86 @@
+{
+  "format": "codex-world-interchange",
+  "version": "1.1",
+  "source": {
+    "system": "example-publisher",
+    "worldKey": "lantern-ferry"
+  },
+  "world": {
+    "title": "The Lantern Ferry"
+  },
+  "entities": [
+    {
+      "key": "lantern-ferry",
+      "kind": "location",
+      "title": "The Lantern Ferry",
+      "summary": "A river crossing with a warm common room.",
+      "content": {
+        "format": "markdown",
+        "body": "Travellers wait here for the last boat."
+      },
+      "visibility": "visible"
+    },
+    {
+      "key": "odile-marsh",
+      "kind": "character",
+      "title": "Odile Marsh",
+      "content": {
+        "format": "markdown",
+        "body": "Odile runs the ferry and knows every regular."
+      },
+      "gmOnlyLore": {
+        "format": "markdown",
+        "body": "SECRET-LORE Odile sells passenger lists to the smugglers."
+      },
+      "visibility": "visible",
+      "parent": "lantern-ferry"
+    },
+    {
+      "key": "tobin-reed",
+      "kind": "character",
+      "title": "Tobin Reed",
+      "content": {
+        "format": "markdown",
+        "body": "Tobin mends the nets."
+      }
+    },
+    {
+      "key": "sunken-vault",
+      "kind": "location",
+      "title": "SECRET-SITE Sunken Vault",
+      "content": {
+        "format": "markdown",
+        "body": "SECRET-SITE-TEXT A door under the landing."
+      },
+      "visibility": "hidden",
+      "parent": "lantern-ferry"
+    },
+    {
+      "key": "midnight-ambush",
+      "kind": "event",
+      "title": "SECRET-ENCOUNTER Midnight Ambush",
+      "content": {
+        "format": "markdown",
+        "body": "SECRET-ENCOUNTER-TEXT Three smugglers wait in the reeds."
+      },
+      "visibility": "hidden",
+      "parent": "sunken-vault"
+    }
+  ],
+  "relationships": [
+    {
+      "from": "tobin-reed",
+      "to": "odile-marsh",
+      "kind": "works_for",
+      "label": "Hired hand"
+    },
+    {
+      "from": "odile-marsh",
+      "to": "tobin-reed",
+      "kind": "blackmails",
+      "label": "SECRET-LINK Blackmail",
+      "visibility": "hidden"
+    }
+  ],
+  "assets": []
+}

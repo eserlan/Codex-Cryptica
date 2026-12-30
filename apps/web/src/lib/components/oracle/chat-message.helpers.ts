@@ -41,34 +41,39 @@ export function canOverrideTarget(
   return !!activeEntityId && targetEntityId !== activeEntityId;
 }
 
+export function resolveIsLore(
+  content: string | null | undefined,
+  prevMessage?: Pick<ChatMessage, "role" | "content"> | null,
+): boolean {
+  if (prevMessage?.role === "user") {
+    const query = (prevMessage.content || "").toLowerCase();
+    if (
+      query.includes("blurb") ||
+      query.includes("chronicle") ||
+      query.includes("short desc")
+    ) {
+      return false;
+    }
+    if (
+      query.includes("expansive") ||
+      query.includes("detailed") ||
+      query.includes("lore") ||
+      query.includes("deep dive")
+    ) {
+      return true;
+    }
+  }
+
+  return (content?.length ?? 0) >= LORE_THRESHOLD;
+}
+
 export function isLoreMessage(
   message: Pick<ChatMessage, "id" | "content">,
   messages: Pick<ChatMessage, "id" | "role" | "content">[],
 ): boolean {
   const msgIndex = messages.findIndex((entry) => entry.id === message.id);
-  if (msgIndex > 0) {
-    const prevMsg = messages[msgIndex - 1];
-    if (prevMsg.role === "user") {
-      const query = (prevMsg.content || "").toLowerCase();
-      if (
-        query.includes("blurb") ||
-        query.includes("chronicle") ||
-        query.includes("short desc")
-      ) {
-        return false;
-      }
-      if (
-        query.includes("expansive") ||
-        query.includes("detailed") ||
-        query.includes("lore") ||
-        query.includes("deep dive")
-      ) {
-        return true;
-      }
-    }
-  }
-
-  return (message.content?.length ?? 0) >= LORE_THRESHOLD;
+  const prevMsg = msgIndex > 0 ? messages[msgIndex - 1] : undefined;
+  return resolveIsLore(message.content, prevMsg);
 }
 
 export function shouldShowActions(

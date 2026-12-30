@@ -5,6 +5,9 @@
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
+  "sideEffects": [
+    "./src/interaction-session.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config.ts",

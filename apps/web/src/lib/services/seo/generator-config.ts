@@ -3,14 +3,12 @@
 // from this module.
 export {
   HUMAN_ONLY_NPC_THEMES,
-  isHumanOnlyNpcTheme,
   npcConfig,
   npcThemeConfig,
 } from "generator-engine/public-npc";
 export { holidayConfig } from "generator-engine/public-holiday";
 export {
   factionConfig,
-  themeIdToLabel,
   vampireConfig,
   nomadClanConfig,
   darkFactionConfig,
@@ -36,16 +34,6 @@ export {
 } from "generator-engine/public-faction-presets";
 export { factionRosterConfig } from "generator-engine/public-faction-roster";
 export { settlementConfig } from "generator-engine/public-settlement";
-export { SETTLEMENT_PRESETS } from "generator-engine/public-settlement-presets";
-export { SETTLEMENT_LEXICON } from "generator-engine/public-settlement-lexicon";
-export { settlementSchema } from "generator-engine/public-settlement-schema";
-export {
-  presetsFor,
-  analyseIntent,
-  applyIntent,
-  resolveSmart,
-  type InferredChoice,
-} from "generator-engine/smart";
 // Magic item content data now lives in the package (#1351).
 export { magicItemConfig } from "generator-engine/public-magic-item";
 export {
@@ -54,19 +42,11 @@ export {
 } from "generator-engine/public-magic-system";
 export { minorMagicItemConfig } from "generator-engine/public-minor-magic-item";
 export { artifactConfig } from "generator-engine/public-artifact";
-export {
-  questConfig,
-  questGenreForTheme,
-  themedQuestPool,
-  themeToQuestGenre,
-} from "generator-engine/public-quest";
+export { questConfig, themeToQuestGenre } from "generator-engine/public-quest";
 export { rumourConfig } from "generator-engine/public-rumour";
 export { encounterConfig } from "generator-engine/public-encounter";
 export { puzzleConfig } from "generator-engine/public-puzzle";
-export {
-  getVillainThreatScales,
-  villainConfig,
-} from "generator-engine/public-villain";
+export { villainConfig } from "generator-engine/public-villain";
 export { comicBookEventConfig } from "generator-engine/public-comic-book-event";
 export { villainSchemeConfig } from "generator-engine/public-villain-scheme";
 export { oneShotConfig } from "generator-engine/public-one-shot";
@@ -83,14 +63,8 @@ export { nameGeneratorConfig } from "generator-engine/public-names";
 export { shipConfig } from "generator-engine/public-ship";
 export { languageConfig } from "generator-engine/public-language";
 export { newsSheetConfig } from "generator-engine/public-news-sheet";
-export {
-  dungeonConfig,
-  forGenre as forDungeonGenre,
-} from "generator-engine/public-dungeon";
-export {
-  adventureConfig,
-  forAdventureGenre,
-} from "generator-engine/public-adventure";
+export { dungeonConfig } from "generator-engine/public-dungeon";
+export { adventureConfig } from "generator-engine/public-adventure";
 export { plotTwistConfig } from "generator-engine/public-plot-twist";
 export { worldConfig } from "generator-engine/public-world";
 export { starSystemConfig } from "generator-engine/public-star-system";
@@ -101,9 +75,4 @@ export { tomeConfig } from "generator-engine/public-tome";
 export { pointCrawlConfig } from "generator-engine/public-point-crawl";
 export { businessConfig } from "generator-engine/public-business";
 export { mysteryConfig } from "generator-engine/public-mystery";
-export {
-  nameTable,
-  pickFrom,
-  getRandomItems,
-  generateName,
-} from "./generator-helpers";
+export { nameTable, getRandomItems, generateName } from "./generator-helpers";

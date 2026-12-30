@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { preloadCode } from "$app/navigation";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,14 +8,39 @@ import * as sessionBootstrap from "#lib/services/ai/session-bootstrap.js";
 import * as turnstileService from "#lib/services/publishing/turnstile.js";
 import * as capacitorBridgeModule from "#lib/services/mobile/capacitor-bridge.js";
 
-const { quickNoteScratchpadMock, setVaultSessionActiveMock } = vi.hoisted(
-  () => ({
-    quickNoteScratchpadMock: vi.fn(() => ({
-      $$render: () => "",
-    })),
-    setVaultSessionActiveMock: vi.fn(),
-  }),
-);
+const {
+  quickNoteScratchpadMock,
+  setVaultSessionActiveMock,
+  mockProposerStore,
+  releasesMockState,
+  soloBarMockState,
+  randomMockState,
+} = vi.hoisted(() => ({
+  quickNoteScratchpadMock: vi.fn(() => ({
+    $$render: () => "",
+  })),
+  setVaultSessionActiveMock: vi.fn(),
+  mockProposerStore: {
+    analyzeEntityById: vi.fn(),
+    analyzeAndApplyEntityById: vi.fn(),
+    handleManualRemoval: vi.fn().mockResolvedValue(undefined),
+  },
+  releasesMockState: {
+    entries: [{ version: "0.39.0" }] as Array<{ version?: string }>,
+    shouldThrow: false,
+    reads: 0,
+  },
+  soloBarMockState: {
+    shouldThrow: false,
+    reads: 0,
+  },
+  randomMockState: {
+    shouldThrow: false,
+    reads: 0,
+    ensureLoaded: vi.fn().mockResolvedValue(undefined),
+    gate: null as Promise<void> | null,
+  },
+}));
 
 vi.mock("$app/environment", () => ({ browser: true }));
 vi.mock("$app/paths", () => ({
@@ -67,12 +92,18 @@ vi.mock("#lib/components/layout/ActivityBar.svelte", () => ({
     return { $$render: () => "<div data-testid='activity-bar'></div>" };
   },
 }));
-vi.mock("#lib/stores/solo-session-instance.js", () => ({
-  soloPlayGuard: { toggleSharedMode: () => true, requestShare: () => true },
-}));
-vi.mock("#lib/components/solo/SoloSessionBar.svelte", () => ({
-  default: function SoloSessionBarStub() {},
-}));
+vi.mock("#lib/components/solo/SoloSessionBar.svelte", async () => {
+  const mod = await import("./__tests__/SoloSessionBarStub.svelte");
+  return {
+    get default() {
+      soloBarMockState.reads += 1;
+      if (soloBarMockState.shouldThrow) {
+        throw new Error("SoloSessionBar chunk failed");
+      }
+      return mod.default;
+    },
+  };
+});
 vi.mock("#lib/components/layout/SidebarPanelHost.svelte", () => ({
   default: function SidebarPanelHostMock() {
     return { $$render: () => "<div data-testid='sidebar-host'></div>" };
@@ -126,7 +157,7 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
   },
 }));
 vi.mock("#lib/stores/vault-registry.svelte.js", () => ({
-  vaultRegistry: {},
+  vaultRegistry: { activeVaultId: null as string | null },
 }));
 vi.mock("#lib/stores/theme.svelte.js", () => ({
   themeStore: {
@@ -164,7 +195,9 @@ vi.mock("@codex/gdrive-sync", () => ({
   initGDriveSync: vi.fn(),
   configureGDriveSync: vi.fn(),
 }));
-vi.mock("#lib/stores/proposer.svelte.js", () => ({}));
+vi.mock("#lib/stores/proposer.svelte.js", () => ({
+  proposerStore: mockProposerStore,
+}));
 vi.mock("#lib/cloud-bridge/p2p/guest-bootstrap.js", () => ({}));
 vi.mock("#lib/config/help-content.js", () => ({
   HELP_ARTICLES: [{ id: "family-tree" }],
@@ -175,7 +208,13 @@ vi.mock("#lib/config/index.js", () => ({
   DISCORD_URL: "https://discord.gg/codexcryptica",
 }));
 vi.mock("#lib/content/changelog/releases.json", () => ({
-  default: [],
+  get default() {
+    releasesMockState.reads += 1;
+    if (releasesMockState.shouldThrow) {
+      throw new Error("releases chunk failed");
+    }
+    return releasesMockState.entries;
+  },
 }));
 vi.mock("schema", async (importOriginal) => {
   const actual = await importOriginal<typeof import("schema")>();
@@ -216,6 +255,7 @@ vi.mock("#lib/stores/ui/session-mode.svelte.js", () => ({
     isGuestMode: false,
     isDemoMode: false,
     wasConverted: false,
+    sharedMode: false,
   },
 }));
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
@@ -228,6 +268,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     showMobileCreateSheet: false,
     closeZenMode: vi.fn(),
     openVaultThemePrompt: vi.fn(),
+    openShare: vi.fn(),
     lightbox: { show: false },
   },
 }));
@@ -242,6 +283,7 @@ vi.mock("#lib/stores/ui/vault-theme-prompt.svelte.js", () => ({
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: {
     confirmationDialog: { open: false },
+    notify: vi.fn(),
   },
 }));
 vi.mock("#lib/stores/ui/discovery-policy.svelte.js", () => ({
@@ -265,20 +307,35 @@ vi.mock("#lib/stores/graph.svelte.js", () => ({
 vi.mock("#lib/stores/oracle.svelte.js", () => ({
   oracle: {
     init: vi.fn(),
+    undo: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+vi.mock("#lib/features/random/index.js", () => ({
+  get ensureRandomSourcesLoaded() {
+    randomMockState.reads += 1;
+    if (randomMockState.shouldThrow) {
+      throw new Error("random sources chunk failed");
+    }
+    return randomMockState.ensureLoaded;
   },
 }));
 vi.mock("#lib/stores/calendar.svelte.js", () => ({
   calendarStore: {},
 }));
 
+import { flushSync } from "svelte";
 import LayoutHeader from "./LayoutHeader.svelte";
 import {
   registerServiceWorker,
   initializeGlobalListeners,
   bootSystem,
 } from "#lib/app/init/app-init.js";
+import { useGlobalShortcuts } from "#lib/hooks/useGlobalShortcuts.svelte.js";
+import { oracleShell } from "#lib/stores/oracle/shell-facade.svelte.js";
+import { oracle } from "#lib/stores/oracle.svelte.js";
 import { searchStore } from "#lib/stores/search.svelte.js";
 import LayoutTestHost from "./__tests__/LayoutTestHost.svelte";
+import SoloSessionBarStub from "./__tests__/SoloSessionBarStub.svelte";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { helpStore } from "#lib/stores/help.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
@@ -286,8 +343,15 @@ import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { themeStore } from "#lib/stores/theme.svelte.js";
 import { vaultThemePromptStore } from "#lib/stores/ui/vault-theme-prompt.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+import { soloPlayState } from "#lib/stores/ui/solo-play-state.svelte.js";
 import { page } from "$app/state";
+import {
+  hasConnectionProposer,
+  setConnectionProposer,
+} from "#lib/stores/oracle/hooks.js";
+import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 
 describe("+layout.svelte", () => {
   beforeAll(() => {
@@ -312,6 +376,23 @@ describe("+layout.svelte", () => {
   });
 
   beforeEach(() => {
+    oracleShell.resetForTests();
+    vi.mocked(oracle.undo).mockClear();
+    setConnectionProposer(null);
+    mockProposerStore.handleManualRemoval.mockClear();
+    releasesMockState.entries = [{ version: "0.39.0" }];
+    releasesMockState.shouldThrow = false;
+    releasesMockState.reads = 0;
+    soloBarMockState.shouldThrow = false;
+    soloBarMockState.reads = 0;
+    randomMockState.shouldThrow = false;
+    randomMockState.reads = 0;
+    randomMockState.ensureLoaded.mockClear();
+    randomMockState.ensureLoaded.mockResolvedValue(undefined);
+    soloPlayState.setLiveActiveReader(null);
+    (vaultRegistry as any).activeVaultId = null;
+    localStorage.clear();
+    soloPlayState.refresh();
     layoutUIStore.leftSidebarOpen = false;
     layoutUIStore.activeSidebarTool = "none";
     layoutUIStore.isWideViewport = false;
@@ -325,9 +406,13 @@ describe("+layout.svelte", () => {
     (onboardingStore as any).isLandingPageVisible = false;
     onboardingStore.dismissedWorldPage = true;
     onboardingStore.showChangelog = false;
+    onboardingStore.lastSeenVersion = "0.0.0";
+    vi.mocked(onboardingStore.markVersionAsSeen).mockClear();
     onboardingStore.goalInvitation = null;
     onboardingStore.firstRunGuidanceActive = false;
     sessionModeStore.isGuestMode = false;
+    sessionModeStore.isDemoMode = false;
+    sessionModeStore.sharedMode = false;
     (modalUIStore as any).isAnyModalOpen = false;
     modalUIStore.showVaultSwitcher = false;
     vi.mocked(modalUIStore.openVaultThemePrompt).mockClear();
@@ -739,6 +824,128 @@ describe("+layout.svelte", () => {
       expect(container.querySelector("header")).toBeNull();
       expect(screen.queryByTestId("cold-welcome-wordmark")).toBeNull();
     });
+
+    it("does not load SoloSessionBar or reserve bar height when no solo session is active", async () => {
+      render(LayoutHeader, { visible: true, coldWelcome: false });
+      await tick();
+
+      expect(soloBarMockState.reads).toBe(0);
+      expect(screen.queryByTestId("solo-bar-loading")).toBeNull();
+      expect(screen.queryByTestId("solo-bar-load-error")).toBeNull();
+      expect(screen.queryByTestId("solo-bar-stub")).toBeNull();
+    });
+
+    it("does not load SoloSessionBar in guest mode even when a solo session exists", async () => {
+      sessionModeStore.isGuestMode = true;
+      soloPlayState.setLiveActiveReader(() => true);
+
+      render(LayoutHeader, { visible: true, coldWelcome: false });
+      await tick();
+
+      expect(soloBarMockState.reads).toBe(0);
+      expect(screen.queryByTestId("solo-bar-loading")).toBeNull();
+      expect(screen.queryByTestId("solo-bar-stub")).toBeNull();
+    });
+
+    it("reserves height while loading and mounts SoloSessionBar once an active session loads", async () => {
+      let resolveLoad!: (mod: { default: typeof SoloSessionBarStub }) => void;
+      const loadSoloBar = vi.fn(
+        () =>
+          new Promise<{ default: typeof SoloSessionBarStub }>((resolve) => {
+            resolveLoad = resolve;
+          }),
+      );
+      soloPlayState.setLiveActiveReader(() => true);
+
+      render(LayoutHeader, {
+        visible: true,
+        coldWelcome: false,
+        loadSoloBar: loadSoloBar as any,
+      });
+      await tick();
+
+      const loading = screen.getByTestId("solo-bar-loading");
+      expect(loading.className).toContain("min-h-10");
+      expect(loadSoloBar).toHaveBeenCalledTimes(1);
+
+      // Re-triggering reactive read while in-flight keeps single-flight promise.
+      soloPlayState.setLiveActiveReader(() => true);
+      await tick();
+      expect(loadSoloBar).toHaveBeenCalledTimes(1);
+
+      resolveLoad({ default: SoloSessionBarStub });
+      await waitFor(() => {
+        expect(screen.getByTestId("solo-bar-stub")).toBeTruthy();
+      });
+      expect(screen.queryByTestId("solo-bar-loading")).toBeNull();
+    });
+
+    it("shows inline retry UI on chunk failure and recovers on retry", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      soloBarMockState.shouldThrow = true;
+      soloPlayState.setLiveActiveReader(() => true);
+
+      try {
+        render(LayoutHeader, { visible: true, coldWelcome: false });
+
+        const errorBar = await waitFor(() =>
+          screen.getByTestId("solo-bar-load-error"),
+        );
+        expect(errorBar.className).toContain("min-h-10");
+        expect(errorBar.className).toContain("bg-theme-surface");
+        expect(errorBar.className).toContain("border-theme-border");
+        expect(
+          errorBar.querySelector(".icon-\\[lucide--alert-circle\\]"),
+        ).toBeTruthy();
+        expect(soloBarMockState.reads).toBe(1);
+
+        soloBarMockState.shouldThrow = false;
+        await fireEvent.click(screen.getByTestId("solo-bar-retry"));
+
+        await waitFor(() => {
+          expect(screen.getByTestId("solo-bar-stub")).toBeTruthy();
+        });
+        expect(soloBarMockState.reads).toBe(2);
+        expect(screen.queryByTestId("solo-bar-load-error")).toBeNull();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("ignores late resolution and rejection when LayoutHeader unmounts mid-import", async () => {
+      let rejectLoad!: (reason?: unknown) => void;
+      const loadSoloBar = vi.fn(
+        () =>
+          new Promise<{ default: typeof SoloSessionBarStub }>(
+            (_resolve, rej) => {
+              rejectLoad = rej;
+            },
+          ),
+      );
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      soloPlayState.setLiveActiveReader(() => true);
+
+      try {
+        const { unmount } = render(LayoutHeader, {
+          visible: true,
+          coldWelcome: false,
+          loadSoloBar: loadSoloBar as any,
+        });
+        await tick();
+        expect(screen.getByTestId("solo-bar-loading")).toBeTruthy();
+
+        unmount();
+        rejectLoad(new Error("aborted after unmount"));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(warnSpy).not.toHaveBeenCalled();
+        expect(screen.queryByTestId("solo-bar-load-error")).toBeNull();
+        expect(screen.queryByTestId("solo-bar-stub")).toBeNull();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
   });
 
   describe("layout browser integration", () => {
@@ -815,6 +1022,289 @@ describe("+layout.svelte", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("does not read releases.json when lastSeenVersion is already recorded", async () => {
+      onboardingStore.lastSeenVersion = "0.39.0";
+      render(LayoutTestHost);
+      await tick();
+      expect(releasesMockState.reads).toBe(0);
+      expect(onboardingStore.markVersionAsSeen).not.toHaveBeenCalled();
+    });
+
+    it("dynamically loads releases.json on first launch and records the latest release version", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.entries = [{ version: "0.39.0" }];
+
+      render(LayoutTestHost);
+
+      await waitFor(() => {
+        expect(onboardingStore.markVersionAsSeen).toHaveBeenCalledWith(
+          "0.39.0",
+        );
+      });
+      expect(releasesMockState.reads).toBe(1);
+    });
+
+    it("falls back to VERSION and logs a warning when releases.json fails to load", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.shouldThrow = true;
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        render(LayoutTestHost);
+
+        await waitFor(() => {
+          expect(onboardingStore.markVersionAsSeen).toHaveBeenCalledWith(
+            "0.0.0",
+          );
+        });
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("falls back to VERSION when releases.json is empty", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.entries = [];
+
+      render(LayoutTestHost);
+
+      await waitFor(() => {
+        expect(onboardingStore.markVersionAsSeen).toHaveBeenCalledWith("0.0.0");
+      });
+    });
+
+    it("skips marking version as seen if the layout unmounts before releases.json resolves", async () => {
+      onboardingStore.lastSeenVersion = null;
+      releasesMockState.entries = [{ version: "0.39.0" }];
+      const { unmount } = render(LayoutTestHost);
+      unmount();
+      await tick();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(onboardingStore.markVersionAsSeen).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("proposer deferral and CONNECTION_REMOVED replay", () => {
+    it("does not eagerly load the proposer on mount before idle warmup or events", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      const queuedCallbacks: Array<() => void> = [];
+      (globalThis as any).requestIdleCallback = vi.fn((cb: () => void) => {
+        queuedCallbacks.push(cb);
+        return queuedCallbacks.length;
+      });
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+
+        expect(hasConnectionProposer()).toBe(false);
+        expect(queuedCallbacks).toHaveLength(1);
+
+        queuedCallbacks[0]();
+        await waitFor(() => {
+          expect(hasConnectionProposer()).toBe(true);
+        });
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+
+    it("skips idle proposer warmup in guest mode", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      const idleSpy = vi.fn(() => 1);
+      (globalThis as any).requestIdleCallback = idleSpy;
+      sessionModeStore.isGuestMode = true;
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+
+        expect(hasConnectionProposer()).toBe(false);
+        expect(idleSpy).not.toHaveBeenCalled();
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+
+    it("loads proposer and replays CONNECTION_REMOVED fired before proposer was loaded", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      (globalThis as any).requestIdleCallback = vi.fn(() => 1);
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+        expect(hasConnectionProposer()).toBe(false);
+
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-a",
+          targetId: "entity-b",
+          connectionType: "ally_of",
+        });
+
+        await waitFor(() => {
+          expect(mockProposerStore.handleManualRemoval).toHaveBeenCalledWith(
+            "v1",
+            "entity-a",
+            "entity-b",
+            "ally_of",
+          );
+        });
+        expect(mockProposerStore.handleManualRemoval).toHaveBeenCalledTimes(1);
+
+        // Once proposer is loaded, layout-bootstrap does not replay events for it.
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-c",
+          targetId: "entity-d",
+          connectionType: "rival_of",
+        });
+        await tick();
+        expect(mockProposerStore.handleManualRemoval).toHaveBeenCalledTimes(1);
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+
+    it("drops queued CONNECTION_REMOVED events if the vault is deleted or switched before proposer loads", async () => {
+      const originalIdle = (globalThis as any).requestIdleCallback;
+      (globalThis as any).requestIdleCallback = vi.fn(() => 1);
+
+      try {
+        const { unmount } = render(LayoutTestHost);
+        await tick();
+
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-a",
+          targetId: "entity-b",
+          connectionType: "ally_of",
+        });
+        vaultEventBus.emit({
+          type: "VAULT_DELETED",
+          vaultId: "v1",
+        });
+
+        await waitFor(() => {
+          expect(hasConnectionProposer()).toBe(true);
+        });
+        expect(mockProposerStore.handleManualRemoval).not.toHaveBeenCalled();
+
+        setConnectionProposer(null);
+        vaultEventBus.emit({
+          type: "CONNECTION_REMOVED",
+          vaultId: "v1",
+          sourceId: "entity-a",
+          targetId: "entity-b",
+          connectionType: "ally_of",
+        });
+        (vault as any).activeVaultId = "v2";
+        vaultEventBus.emit({
+          type: "VAULT_SWITCHED",
+          vaultId: "v2",
+        });
+
+        await waitFor(() => {
+          expect(hasConnectionProposer()).toBe(true);
+        });
+        expect(mockProposerStore.handleManualRemoval).not.toHaveBeenCalled();
+
+        unmount();
+      } finally {
+        (globalThis as any).requestIdleCallback = originalIdle;
+      }
+    });
+  });
+
+  describe("deferred random-source loading and oracle shell shortcuts (#6502 slice 3)", () => {
+    it("does not load random sources when no active vault exists", async () => {
+      (vault as any).activeVaultId = null;
+
+      render(LayoutTestHost);
+      await tick();
+
+      expect(randomMockState.reads).toBe(0);
+      expect(randomMockState.ensureLoaded).not.toHaveBeenCalled();
+    });
+
+    it("dynamically loads random sources when an active vault is open", async () => {
+      render(LayoutTestHost);
+
+      await waitFor(() => {
+        expect(randomMockState.ensureLoaded).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it("ignores stale random-source loads when the active vault switches mid-import", async () => {
+      flushSync(() => {
+        render(LayoutTestHost);
+      });
+      (vault as any).activeVaultId = "v2";
+
+      await tick();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(randomMockState.ensureLoaded).not.toHaveBeenCalled();
+    });
+
+    it("ignores stale random-source loads when the layout unmounts mid-import", async () => {
+      let unmount!: () => void;
+      flushSync(() => {
+        ({ unmount } = render(LayoutTestHost));
+      });
+      unmount();
+
+      await tick();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(randomMockState.ensureLoaded).not.toHaveBeenCalled();
+    });
+
+    it("logs a warning without crashing when random-source loading fails", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      randomMockState.shouldThrow = true;
+
+      try {
+        render(LayoutTestHost);
+
+        await waitFor(() => {
+          expect(randomMockState.reads).toBe(1);
+        });
+        expect(warnSpy).toHaveBeenCalledWith(
+          "[RandomSources] Failed to load random sources",
+          expect.any(Error),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("passes oracleShell to useGlobalShortcuts and lazily executes undo()", async () => {
+      render(LayoutTestHost);
+      await tick();
+
+      const shortcutConfig = vi
+        .mocked(useGlobalShortcuts)
+        .mock.calls.at(-1)?.[0];
+      expect(shortcutConfig?.oracle).toBe(oracleShell);
+
+      await shortcutConfig!.oracle.undo();
+      expect(oracle.undo).toHaveBeenCalledTimes(1);
     });
   });
 });

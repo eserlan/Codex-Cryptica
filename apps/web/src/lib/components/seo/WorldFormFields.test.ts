@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import WorldFormFields from "./WorldFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-world", () => ({
   worldConfig: {
     worldTypes: ["Terrestrial World", "Ocean World"],
     habitability: ["Earthlike", "Hostile"],
@@ -23,6 +23,9 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
       "Colonial Ownership and Labour",
     ],
   },
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
   pickFrom: <T>(items: readonly T[]) => items[0],
 }));
 

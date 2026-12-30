@@ -49,6 +49,21 @@ export class CloudBackupMediaCache {
     }
   }
 
+  /**
+   * Records what a full save left in the backup. Files kept there unread count
+   * as stored, so later edits can still go up as changes. Without a known hash,
+   * a copy that becomes readable is sent again.
+   */
+  commit(
+    vaultId: string,
+    fresh: Record<string, string>,
+    keptIds: readonly string[],
+  ): void {
+    const kept = keptIds.map((id) => [id, this.hashes[id] ?? ""]);
+    this.hashes = { ...Object.fromEntries(kept), ...fresh };
+    this.save(vaultId);
+  }
+
   private hashCacheKey(vaultId: string): string {
     return `codex.cloud-backup-hashes.${vaultId}`;
   }

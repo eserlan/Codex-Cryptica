@@ -1,7 +1,11 @@
+import { createBoundaryMatcher } from "./adventure-json/term-matcher";
+import { MAX_ITEM_CUSTODY_RECORDS } from "./session-schema";
 import type {
   AdventureSession,
-  AdventureTurnProposal,
   CausalCommitment,
+  ItemCustodyRecord,
+  ItemCustodyUpdateProposal,
+  ItemCustodyVisibility,
   ProvisionalFact,
 } from "./types";
 
@@ -11,14 +15,16 @@ export interface EstablishedItemCustody {
   custodian: string;
   custodianKey: string;
   factId?: string;
-  source: "known-fact" | "provisional-item" | "causal-commitment";
+  visibility?: ItemCustodyVisibility;
+  source:
+    | "known-fact"
+    | "provisional-item"
+    | "causal-commitment"
+    | "structured";
 }
 
-export interface ItemCustodyContradiction {
-  item: string;
-  expectedCustodian: string;
-  claimedCustodian: string;
-  excerpt: string;
+export interface ExtractCustodyOptions {
+  visibility?: ItemCustodyVisibility | "all";
 }
 
 const ARTICLE_RE = /^(?:the|an?|separate)\s+/i;
@@ -36,9 +42,6 @@ const PAST_OR_HYPOTHETICAL_RE =
 
 const UNKNOWN_OR_NEGATED_RE =
   /\b(?:unknown|missing|lost|unaccounted\s+for|nobody\s+(?:knows|holds|has|carries)|no\s+one\s+(?:knows|holds|has|carries)|neither\s+(?:holds|has|carries)|not\s+(?:hold|carry|have|possess)|does\s+not\s+(?:hold|carry|have)|doesn't\s+(?:hold|carry|have)|no\s+longer\s+(?:holds?|carries?|has|keeps?))\b/i;
-
-const TRANSFER_VERB_RE =
-  /\b(?:hands?\s+(?:over\s+)?|handed\s+(?:over\s+)?|gives?\s+|gave\s+|passes?\s+|passed\s+|delivers?\s+|delivered\s+|surrenders?\s+|surrendered\s+|transfers?\s+|transferred\s+|returns?\s+|returned\s+|places?\s+.+?\s+in\s+|placed\s+.+?\s+in\s+|tucks?\s+|slips?\s+|takes?\s+.+?\s+from\s+|took\s+.+?\s+from\s+|receives?\s+.+?\s+from\s+|received\s+.+?\s+from\s+|retrieves?\s+.+?\s+from\s+|retrieved\s+.+?\s+from\s+)\b/i;
 
 const SUMMARY_HELD_BY_RE =
   /(?:held|carried|kept|retained)\s+by\s+([^.;,]+)|in\s+([^.;,]+?)(?:'s|’s)\s+(?:possession|keeping|custody|hands)/i;
@@ -71,6 +74,10 @@ const CUSTODY_CLAUSE_PATTERNS: ReadonlyArray<{
 ];
 
 const HERO_TOKENS = new Set([
+  "i",
+  "me",
+  "my",
+  "myself",
   "you",
   "your",
   "hero",
@@ -83,7 +90,6 @@ const HERO_TOKENS = new Set([
 ]);
 
 const UNKNOWN_CUSTODIANS = new Set(["unknown", "nobody", "no one", "someone"]);
-const PRONOUN_CUSTODIANS = new Set(["her", "him", "them", "me", "my"]);
 
 function cleanPhrase(value: string): string {
   return value
@@ -175,12 +181,9 @@ function isNonCustodyStatement(text: string): boolean {
   );
 }
 
-interface ParsedCustodyClause {
-  item: string;
-  custodianRaw: string;
-}
-
-function parseCustodyClause(clause: string): ParsedCustodyClause | null {
+function parseCustodyClause(
+  clause: string,
+): { item: string; custodianRaw: string } | null {
   if (isNonCustodyStatement(clause)) return null;
   for (const pattern of CUSTODY_CLAUSE_PATTERNS) {
     const match = pattern.re.exec(clause);
@@ -199,7 +202,10 @@ function clearUnknownCustody(
 ): void {
   const lower = clause.toLowerCase();
   for (const [key, entry] of byItemKey.entries()) {
-    if (lower.includes(entry.itemKey)) byItemKey.delete(key);
+    if (!lower.includes(entry.itemKey)) continue;
+    if (createBoundaryMatcher([entry.itemKey])(clause)) {
+      byItemKey.delete(key);
+    }
   }
 }
 
@@ -209,6 +215,7 @@ function recordCustodyFromText(
   source: EstablishedItemCustody["source"],
   factId: string | undefined,
   byItemKey: Map<string, EstablishedItemCustody>,
+  visibility: ItemCustodyVisibility,
 ): void {
   for (const clause of splitClauses(text)) {
     if (UNKNOWN_OR_NEGATED_RE.test(clause)) {
@@ -233,9 +240,27 @@ function recordCustodyFromText(
       custodian: custodian.custodian,
       custodianKey: custodian.custodianKey,
       ...(factId ? { factId } : {}),
+      visibility,
       source,
     });
   }
+}
+
+function isActiveVisibleProvisionalItem(fact: ProvisionalFact): boolean {
+  return (
+    fact.kind === "item" &&
+    !fact.supersededById &&
+    fact.visibility === "player-visible"
+  );
+}
+
+function resolveSummaryCustodian(
+  summary: string,
+  session: AdventureSession,
+): { custodian: string; custodianKey: string } | null {
+  const heldMatch = SUMMARY_HELD_BY_RE.exec(summary);
+  const rawCustodian = heldMatch?.[1] ?? heldMatch?.[2];
+  return rawCustodian ? resolveCustodianIdentity(rawCustodian, session) : null;
 }
 
 function recordProvisionalItemCustody(
@@ -243,22 +268,12 @@ function recordProvisionalItemCustody(
   session: AdventureSession,
   byItemKey: Map<string, EstablishedItemCustody>,
 ): void {
-  if (
-    fact.kind !== "item" ||
-    fact.supersededById ||
-    fact.visibility !== "player-visible"
-  ) {
-    return;
-  }
+  if (!isActiveVisibleProvisionalItem(fact)) return;
   const summary = fact.summary.trim();
   const itemKey = normalizeItemKey(fact.name);
   if (!summary || !itemKey || isNonCustodyStatement(summary)) return;
 
-  const heldMatch = SUMMARY_HELD_BY_RE.exec(summary);
-  const rawCustodian = heldMatch?.[1] ?? heldMatch?.[2];
-  const custodian = rawCustodian
-    ? resolveCustodianIdentity(rawCustodian, session)
-    : null;
+  const custodian = resolveSummaryCustodian(summary, session);
   if (custodian) {
     byItemKey.set(itemKey, {
       item: cleanPhrase(fact.name),
@@ -266,6 +281,7 @@ function recordProvisionalItemCustody(
       custodian: custodian.custodian,
       custodianKey: custodian.custodianKey,
       factId: fact.id,
+      visibility: "player-visible",
       source: "provisional-item",
     });
     return;
@@ -276,6 +292,7 @@ function recordProvisionalItemCustody(
     "provisional-item",
     fact.id,
     byItemKey,
+    "player-visible",
   );
 }
 
@@ -296,283 +313,190 @@ function recordCommitmentCustody(
     "causal-commitment",
     undefined,
     byItemKey,
+    "gm-only",
   );
 }
 
-/**
- * Derive authoritative item custody from existing committed session state
- * (`knownFacts`, active `provisionalFacts` of kind `item`, and `supporting-explanation`
- * causal commitments). Never introduces a separate item store.
- */
-export function extractEstablishedItemCustody(
+function overlayStructuredCustody(
+  records: readonly ItemCustodyRecord[] | undefined,
+  visibility: ItemCustodyVisibility,
+  byItemKey: Map<string, EstablishedItemCustody>,
+): void {
+  for (const record of records ?? []) {
+    if (record.visibility !== visibility) continue;
+    if (record.status === "cleared") {
+      byItemKey.delete(record.itemKey);
+      continue;
+    }
+    if (!record.custodian || !record.custodianKey) continue;
+    byItemKey.set(record.itemKey, {
+      item: record.item,
+      itemKey: record.itemKey,
+      custodian: record.custodian,
+      custodianKey: record.custodianKey,
+      visibility,
+      source: "structured",
+    });
+  }
+}
+
+function extractChannelCustody(
   session: AdventureSession,
+  visibility: ItemCustodyVisibility,
 ): EstablishedItemCustody[] {
   const byItemKey = new Map<string, EstablishedItemCustody>();
-
-  for (const fact of session.visibleState?.knownFacts ?? []) {
-    recordCustodyFromText(fact.text, session, "known-fact", fact.id, byItemKey);
+  if (visibility === "player-visible") {
+    for (const fact of session.visibleState?.knownFacts ?? []) {
+      recordCustodyFromText(
+        fact.text,
+        session,
+        "known-fact",
+        fact.id,
+        byItemKey,
+        "player-visible",
+      );
+    }
+    for (const fact of session.provisionalFacts ?? []) {
+      recordProvisionalItemCustody(fact, session, byItemKey);
+    }
+  } else {
+    for (const commitment of session.causalCommitments ?? []) {
+      recordCommitmentCustody(commitment, session, byItemKey);
+    }
   }
-  for (const fact of session.provisionalFacts ?? []) {
-    recordProvisionalItemCustody(fact, session, byItemKey);
-  }
-  for (const commitment of session.causalCommitments ?? []) {
-    recordCommitmentCustody(commitment, session, byItemKey);
-  }
-
+  overlayStructuredCustody(session.itemCustody, visibility, byItemKey);
   return [...byItemKey.values()];
 }
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function clauseMentionsItem(
-  clauseLower: string,
-  entry: EstablishedItemCustody,
-): boolean {
-  return new RegExp(`\\b${escapeRegex(entry.itemKey)}\\b`, "i").test(
-    clauseLower,
-  );
-}
-
-function resolveClauseCustodian(
-  rawCustodian: string,
+/**
+ * Derive authoritative item custody from structured `session.itemCustody` records
+ * overlaid onto legacy committed session state (`knownFacts`, active
+ * `provisionalFacts` of kind `item`, and `supporting-explanation` commitments).
+ * Channels (`player-visible` vs `gm-only`) remain strictly isolated.
+ */
+export function extractEstablishedItemCustody(
   session: AdventureSession,
-  lastNamedNonHero: { custodian: string; custodianKey: string } | undefined,
-): { custodian: string; custodianKey: string } | null {
-  const cleaned = cleanPhrase(rawCustodian).toLowerCase();
-  if (PRONOUN_CUSTODIANS.has(cleaned) && lastNamedNonHero) {
-    return lastNamedNonHero;
+  options?: ExtractCustodyOptions,
+): EstablishedItemCustody[] {
+  const visibility = options?.visibility ?? "all";
+  if (visibility === "player-visible") {
+    return extractChannelCustody(session, "player-visible");
   }
-  return resolveCustodianIdentity(rawCustodian, session);
+  if (visibility === "gm-only") {
+    return extractChannelCustody(session, "gm-only");
+  }
+  return [
+    ...extractChannelCustody(session, "player-visible"),
+    ...extractChannelCustody(session, "gm-only"),
+  ];
 }
 
-function findLastNamedNonHero(
-  text: string,
-  session: AdventureSession,
-): { custodian: string; custodianKey: string } | undefined {
-  let bestIndex = -1;
-  let best: { custodian: string; custodianKey: string } | undefined;
-  const lower = text.toLowerCase();
-
-  for (const person of session.people ?? []) {
-    for (const alias of [person.name, ...(person.aliases ?? [])]) {
-      const token = alias.trim().toLowerCase();
-      const idx = token ? lower.lastIndexOf(token) : -1;
-      if (idx > bestIndex) {
-        bestIndex = idx;
-        best = { custodian: person.name, custodianKey: `person:${person.id}` };
-      }
-    }
-  }
-  return best;
+function custodyChannelKey(
+  visibility: ItemCustodyVisibility,
+  itemKey: string,
+): string {
+  return `${visibility}:${itemKey}`;
 }
 
-function extractCompoundCustodySpan(
-  clause: string,
-): { rawCustodian: string; itemSpan: string } | null {
-  const remainsMatch =
-    /(?:remains?|remained|stay(?:s)?|are|is)\s+(?:still\s+)?with\s+(her|him|them|me|you|[A-Z][A-Za-z0-9'’-]+(?:\s+[A-Z][A-Za-z0-9'’-]+){0,2})(?:\b|$)/i.exec(
-      clause,
-    ) ??
-    /(?:held|carried|kept)\s+by\s+(her|him|them|me|you|[A-Z][A-Za-z0-9'’-]+(?:\s+[A-Z][A-Za-z0-9'’-]+){0,2})(?:\b|$)/i.exec(
-      clause,
+function trimBounded(value: string, max = 120): string {
+  return value.length <= max ? value : value.slice(0, max).trim();
+}
+
+function evictExcessCustodyRecords(
+  records: ItemCustodyRecord[],
+): ItemCustodyRecord[] {
+  while (records.length > MAX_ITEM_CUSTODY_RECORDS) {
+    const clearedIdx = records.findIndex(
+      (record) => record.status === "cleared",
     );
-  if (remainsMatch?.[1]) {
-    return { rawCustodian: remainsMatch[1], itemSpan: clause };
+    records.splice(clearedIdx >= 0 ? clearedIdx : 0, 1);
   }
-  const activeMatch =
-    /^([A-Za-z0-9'’\-\s]{2,40}?)\s+(?:still\s+)?(?:holds?|carries?|keeps?|has)\s+(.+)$/i.exec(
-      clause,
-    );
-  if (activeMatch?.[1] && activeMatch[2]) {
-    return { rawCustodian: activeMatch[1], itemSpan: activeMatch[2] };
-  }
-  return null;
+  return records;
 }
 
-function checkCompoundCustodyClause(
-  clause: string,
-  established: readonly EstablishedItemCustody[],
-  session: AdventureSession,
-  lastNamedNonHero: { custodian: string; custodianKey: string } | undefined,
-): ItemCustodyContradiction | null {
-  if (isNonCustodyStatement(clause)) return null;
-  const span = extractCompoundCustodySpan(clause);
-  if (!span) return null;
-
-  const claimed = resolveClauseCustodian(
-    span.rawCustodian,
-    session,
-    lastNamedNonHero,
-  );
-  if (!claimed) return null;
-
-  const spanLower = span.itemSpan.toLowerCase();
-  const mismatch = established.find(
-    (entry) =>
-      clauseMentionsItem(spanLower, entry) &&
-      claimed.custodianKey !== entry.custodianKey,
-  );
-  if (!mismatch) return null;
-
-  return {
-    item: mismatch.item,
-    expectedCustodian: mismatch.custodian,
-    claimedCustodian: claimed.custodian,
-    excerpt: clause.slice(0, 160),
-  };
+function setCustodyRecord(
+  byKey: Map<string, ItemCustodyRecord>,
+  key: string,
+  record: ItemCustodyRecord,
+): void {
+  byKey.delete(key);
+  byKey.set(key, record);
 }
 
-function checkClauseForContradiction(
-  clause: string,
-  established: readonly EstablishedItemCustody[],
+function applySingleCustodyUpdate(
   session: AdventureSession,
-  lastNamedNonHero: { custodian: string; custodianKey: string } | undefined,
-): ItemCustodyContradiction | null {
-  const parsed = parseCustodyClause(clause);
-  if (parsed) {
-    const parsedKey = normalizeItemKey(parsed.item);
-    const match = established.find((e) => e.itemKey === parsedKey);
-    if (match) {
-      const claimed = resolveClauseCustodian(
-        parsed.custodianRaw,
-        session,
-        lastNamedNonHero,
-      );
-      if (claimed && claimed.custodianKey !== match.custodianKey) {
-        return {
-          item: match.item,
-          expectedCustodian: match.custodian,
-          claimedCustodian: claimed.custodian,
-          excerpt: clause.slice(0, 160),
-        };
-      }
-    }
-  }
-  return checkCompoundCustodyClause(
-    clause,
-    established,
-    session,
-    lastNamedNonHero,
+  byKey: Map<string, ItemCustodyRecord>,
+  update: ItemCustodyUpdateProposal,
+  turnId: string,
+  dropped: string[],
+): void {
+  const cleanedItem = cleanPhrase(update.item);
+  const itemKey = trimBounded(normalizeItemKey(cleanedItem));
+  const item = trimBounded(
+    cleanedItem.replace(/^(?:the|an?)\s+/i, "").trim() || cleanedItem,
   );
+  if (!itemKey || !item) {
+    dropped.push("custodyUpdates: invalid item name");
+    return;
+  }
+  const key = custodyChannelKey(update.visibility, itemKey);
+  const turnMeta = turnId ? { updatedOnTurnId: turnId } : {};
+  if (update.action === "clear") {
+    setCustodyRecord(byKey, key, {
+      item,
+      itemKey,
+      status: "cleared",
+      visibility: update.visibility,
+      ...turnMeta,
+    });
+    return;
+  }
+  const rawCustodian = update.custodian ? cleanPhrase(update.custodian) : "";
+  if (!rawCustodian) {
+    dropped.push(`custodyUpdates: missing custodian for ${item}`);
+    return;
+  }
+  const resolved = resolveCustodianIdentity(rawCustodian, session);
+  if (!resolved) {
+    setCustodyRecord(byKey, key, {
+      item,
+      itemKey,
+      status: "cleared",
+      visibility: update.visibility,
+      ...turnMeta,
+    });
+    return;
+  }
+  setCustodyRecord(byKey, key, {
+    item,
+    itemKey,
+    status: "held",
+    custodian: trimBounded(resolved.custodian),
+    custodianKey: trimBounded(resolved.custodianKey, 200),
+    visibility: update.visibility,
+    ...turnMeta,
+  });
 }
 
 /**
- * Detects when a completed turn's narration or visible state patch contradicts
- * established item custody without an explicit transfer, intention, or disputed-claim framing.
+ * Apply structured `custodyUpdates` onto `session.itemCustody`, isolating
+ * `player-visible` and `gm-only` channels and soft-dropping incomplete entries.
  */
-export function detectItemCustodyContradiction(
+export function applyCustodyUpdates(
   session: AdventureSession,
-  proposal: AdventureTurnProposal,
-  playerAction = "",
-): ItemCustodyContradiction | null {
-  const established = extractEstablishedItemCustody(session);
-  if (established.length === 0) return null;
-
-  const textsToCheck =
-    proposal.kind === "complete"
-      ? [
-          proposal.narration,
-          ...proposal.visiblePatch.knownFacts.add.map((f) => f.text),
-          ...proposal.visiblePatch.knownFacts.update.map((f) => f.text),
-          ...proposal.provisionalFacts
-            .filter((fact) => fact.kind === "item")
-            .flatMap((fact) => [
-              fact.summary,
-              `${fact.name} is ${fact.summary}`,
-            ]),
-          ...(proposal.causalCommitments ?? [])
-            .filter(
-              (commitment) =>
-                commitment.commitmentClass === "supporting-explanation",
-            )
-            .map((commitment) => commitment.summary),
-        ]
-      : [proposal.setupNarration ?? "", proposal.uncertainty, proposal.stakes];
-  const transferSources = [playerAction, ...textsToCheck];
-
-  for (const text of textsToCheck) {
-    let lastNamedNonHero:
-      | { custodian: string; custodianKey: string }
-      | undefined;
-    for (const clause of splitClauses(text)) {
-      lastNamedNonHero =
-        findLastNamedNonHero(clause, session) ?? lastNamedNonHero;
-      const hit = checkClauseForContradiction(
-        clause,
-        established,
-        session,
-        lastNamedNonHero,
-      );
-      if (
-        hit &&
-        !hasMatchingExplicitTransfer(
-          transferSources,
-          hit.item,
-          hit.claimedCustodian,
-          session,
-        )
-      )
-        return hit;
-    }
+  updates: readonly ItemCustodyUpdateProposal[],
+  turnId: string,
+  dropped: string[],
+): ItemCustodyRecord[] {
+  const byKey = new Map<string, ItemCustodyRecord>();
+  for (const existing of session.itemCustody ?? []) {
+    byKey.set(custodyChannelKey(existing.visibility, existing.itemKey), {
+      ...existing,
+    });
   }
-
-  return null;
-}
-
-function hasMatchingExplicitTransfer(
-  sources: readonly string[],
-  item: string,
-  custodian: string,
-  session: AdventureSession,
-): boolean {
-  const itemKey = normalizeItemKey(item);
-  const custodianEntry = resolveCustodianIdentity(custodian, session);
-  if (!custodianEntry) return false;
-  const aliases = custodianEntry.custodianKey.startsWith("person:")
-    ? (session.people ?? [])
-        .filter(
-          (person) => `person:${person.id}` === custodianEntry.custodianKey,
-        )
-        .flatMap((person) => [person.name, ...(person.aliases ?? [])])
-    : custodianEntry.custodianKey.startsWith("hero:")
-      ? [session.playerCharacter?.name ?? "", "you", "your", "the hero"]
-      : [custodianEntry.custodian];
-  const custodianPattern = aliases
-    .filter(Boolean)
-    .map((alias) => new RegExp(`\\b${escapeRegex(alias.trim())}\\b`, "i"));
-  const recipientPattern = aliases
-    .filter(Boolean)
-    .map(
-      (alias) =>
-        new RegExp(
-          `\\b(?:to|into|in)\\s+(?:the\\s+)?${escapeRegex(alias.trim())}\\b|\\b${escapeRegex(alias.trim())}\\s+(?:receives?|takes?|retrieves?)\\b`,
-          "i",
-        ),
-    );
-
-  return sources.some((source) =>
-    source
-      .split(
-        /(?:[.:;!?]+|\n+|,\s*|\s+\b(?:while|but|though|whereas|as)\b\s+|\s+\band\b(?=\s+(?:she|he|they|it|you|(?:the\s+)?[A-Z][A-Za-z'’.-]*(?:\s+[A-Z][A-Za-z'’.-]*){0,2})\s+(?:(?:now\s+)?(?:holds?|carries?|keeps?|has|tucks?|slips?|receives?|takes?|retrieves?|remains?|stays?)\b))\s+)/i,
-      )
-      .map((clause) => clause.trim())
-      .filter(Boolean)
-      .some(
-        (clause) =>
-          TRANSFER_VERB_RE.test(clause) &&
-          !INTENTION_RE.test(clause) &&
-          !DISPUTED_OR_UNVERIFIED_RE.test(clause) &&
-          clauseMentionsItem(clause.toLowerCase(), {
-            item,
-            itemKey,
-            custodian: custodianEntry.custodian,
-            custodianKey: custodianEntry.custodianKey,
-            source: "known-fact",
-          }) &&
-          custodianPattern.some((pattern) => pattern.test(clause)) &&
-          recipientPattern.some((pattern) => pattern.test(clause)),
-      ),
-  );
+  const boundedTurnId = trimBounded(turnId, 160);
+  for (const update of updates) {
+    applySingleCustodyUpdate(session, byKey, update, boundedTurnId, dropped);
+  }
+  return evictExcessCustodyRecords([...byKey.values()]);
 }

@@ -622,4 +622,239 @@ describe("AdventureTurnGenerationService vault tool calling", () => {
       expect(res.generationInfo?.toolCalls?.[0]?.ok).toBe(false);
     },
   );
+
+  it("sends round-0 generationConfig + tools + reasoningEffort, preserves reasoningEffort on synthesis/repair, and omits it for BYOK", async () => {
+    const vault = makeVault();
+    const finalText = validTurnJson("Maren checks the tide tables.");
+    const generateContent = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    functionCall: {
+                      name: "search_vault",
+                      args: { query: "Maren" },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          text: () => "",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [{ content: { parts: [{ text: finalText }] } }],
+          text: () => finalText,
+        },
+      });
+
+    const service = new AdventureTurnGenerationService({
+      getModel: vi.fn().mockResolvedValue({ generateContent }),
+    });
+
+    const res = await service.generate(
+      {
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Ask Maren about the tides.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: (call, signal) =>
+          executeVaultToolCall(call, {
+            vault,
+            signal,
+            secrecyPolicy: "player-visible",
+          }),
+      },
+      { reasoningEffort: "medium" },
+    );
+
+    expect(res.kind).toBe("complete");
+    // Round 0 includes tools + generationConfig + top-level reasoningEffort
+    const round0 = generateContent.mock.calls[0]![0];
+    expect(round0.tools).toBeDefined();
+    expect(round0.generationConfig?.responseMimeType).toBe("application/json");
+    expect(round0.generationConfig?.responseSchema).toBeDefined();
+    expect(round0.reasoningEffort).toBe("medium");
+
+    // Round 1 (after 1 tool call) keeps tools + generationConfig + reasoningEffort
+    const round1 = generateContent.mock.calls[1]![0];
+    expect(round1.tools).toBeDefined();
+    expect(round1.generationConfig?.responseMimeType).toBe("application/json");
+    expect(round1.reasoningEffort).toBe("medium");
+
+    // Post-hop-cap synthesis (round 3) omits tools, keeps generationConfig + reasoningEffort
+    const toolCallResponse = {
+      response: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  functionCall: {
+                    name: "search_vault",
+                    args: { query: "Maren" },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+        text: () => "",
+      },
+    };
+    const maxRoundsGenerate = vi
+      .fn()
+      .mockResolvedValueOnce(toolCallResponse)
+      .mockResolvedValueOnce(toolCallResponse)
+      .mockResolvedValueOnce(toolCallResponse)
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [{ content: { parts: [{ text: finalText }] } }],
+          text: () => finalText,
+        },
+      });
+    const maxRoundsService = new AdventureTurnGenerationService({
+      getModel: vi
+        .fn()
+        .mockResolvedValue({ generateContent: maxRoundsGenerate }),
+    });
+    await maxRoundsService.generate(
+      {
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Keep searching.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: (call, signal) =>
+          executeVaultToolCall(call, {
+            vault,
+            signal,
+            secrecyPolicy: "player-visible",
+          }),
+      },
+      { reasoningEffort: "medium" },
+    );
+    const synthesisPayload = maxRoundsGenerate.mock.calls[3]![0];
+    expect(synthesisPayload.tools).toBeUndefined();
+    expect(synthesisPayload.generationConfig?.responseMimeType).toBe(
+      "application/json",
+    );
+    expect(synthesisPayload.reasoningEffort).toBe("medium");
+
+    // Diagnostics on round 0 record generationConfig (responseSchemaChars > 0)
+    expect(
+      res.generationInfo?.contextDiagnostics?.attempts[0]?.responseSchemaChars,
+    ).toBeGreaterThan(0);
+
+    // 0-tool round 0 direct JSON commits in 1 round
+    const singleRoundGenerate = vi.fn().mockResolvedValueOnce({
+      response: {
+        candidates: [{ content: { parts: [{ text: finalText }] } }],
+        text: () => finalText,
+      },
+    });
+    const singleRoundService = new AdventureTurnGenerationService({
+      getModel: vi
+        .fn()
+        .mockResolvedValue({ generateContent: singleRoundGenerate }),
+    });
+    const directRes = await singleRoundService.generate(
+      {
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Look out to sea.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: vi.fn(),
+      },
+      { reasoningEffort: "low" },
+    );
+    expect(directRes.kind).toBe("complete");
+    expect(singleRoundGenerate).toHaveBeenCalledTimes(1);
+    expect(
+      singleRoundGenerate.mock.calls[0]![0].generationConfig?.responseSchema,
+    ).toBeDefined();
+    expect(singleRoundGenerate.mock.calls[0]![0].reasoningEffort).toBe("low");
+
+    // Invalid round-0 JSON repairs cleanly with tools omitted + generationConfig + reasoningEffort
+    const repairGenerate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [{ content: { parts: [{ text: "not-json" }] } }],
+          text: () => "not-json",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [{ content: { parts: [{ text: finalText }] } }],
+          text: () => finalText,
+        },
+      });
+    const repairService = new AdventureTurnGenerationService({
+      getModel: vi.fn().mockResolvedValue({ generateContent: repairGenerate }),
+    });
+    const repaired = await repairService.generate(
+      {
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Check the beacon.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: vi.fn(),
+      },
+      { reasoningEffort: "medium" },
+    );
+    expect(repaired.kind).toBe("complete");
+    expect(repairGenerate).toHaveBeenCalledTimes(2);
+    const repairPayload = repairGenerate.mock.calls[1]![0];
+    expect(repairPayload.tools).toBeUndefined();
+    expect(repairPayload.generationConfig?.responseMimeType).toBe(
+      "application/json",
+    );
+    expect(repairPayload.reasoningEffort).toBe("medium");
+
+    // BYOK (options.apiKey set) omits reasoningEffort on round 0 and repair
+    const byokGenerate = vi
+      .fn()
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [{ content: { parts: [{ text: "bad" }] } }],
+          text: () => "bad",
+        },
+      })
+      .mockResolvedValueOnce({
+        response: {
+          candidates: [{ content: { parts: [{ text: finalText }] } }],
+          text: () => finalText,
+        },
+      });
+    const byokService = new AdventureTurnGenerationService({
+      getModel: vi.fn().mockResolvedValue({ generateContent: byokGenerate }),
+    });
+    await byokService.generate(
+      {
+        session: makeSession(),
+        phase: "action",
+        playerAction: "Check with BYOK.",
+        anchors: [],
+        relevant: [],
+        executeVaultTool: vi.fn(),
+      },
+      { apiKey: "user-byok-key", reasoningEffort: "medium" },
+    );
+    expect(byokGenerate.mock.calls[0]![0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+    expect(byokGenerate.mock.calls[1]![0]).not.toHaveProperty(
+      "reasoningEffort",
+    );
+  });
 });

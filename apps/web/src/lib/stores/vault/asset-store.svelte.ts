@@ -1,7 +1,11 @@
-import { AssetManager } from "@codex/vault-engine";
+import { AssetManager, type SaveImageOptions } from "@codex/vault-engine";
 import { asset } from "$app/paths";
 import type { AssetPath } from "$app/types";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+
+export type AssetStoreSaveImageOptions = SaveImageOptions & {
+  vaultHandle?: FileSystemDirectoryHandle;
+};
 
 export interface AssetStoreDependencies {
   assetManager: AssetManager;
@@ -71,13 +75,25 @@ export class AssetStore {
     blob: Blob | File,
     entityId: string,
     originalName?: string,
+    options?: AssetStoreSaveImageOptions,
   ) {
-    return this.deps.assetManager.saveImageToVault(
-      await this.deps.getActiveVaultHandle(),
-      blob,
-      entityId,
-      originalName,
-    );
+    const { vaultHandle: explicitHandle, ...forwardOptions } = options ?? {};
+    const handle = explicitHandle ?? (await this.deps.getActiveVaultHandle());
+    const hasForwardOptions = Object.keys(forwardOptions).length > 0;
+    return hasForwardOptions
+      ? this.deps.assetManager.saveImageToVault(
+          handle,
+          blob,
+          entityId,
+          originalName,
+          forwardOptions,
+        )
+      : this.deps.assetManager.saveImageToVault(
+          handle,
+          blob,
+          entityId,
+          originalName,
+        );
   }
 
   async ensureAssetPersisted(

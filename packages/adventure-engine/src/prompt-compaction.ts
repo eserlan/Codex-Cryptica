@@ -364,6 +364,65 @@ function compactProvisionalFacts(
   );
 }
 
+function compactFactWindow(
+  state: JsonRecord,
+  recentFull: number,
+  briefChars: number,
+  relevance?: PromptRelevanceContext,
+): JsonRecord {
+  let next = state;
+  if ("playerVisibleState" in next) {
+    next = {
+      ...next,
+      playerVisibleState: compactVisibleState(
+        next.playerVisibleState,
+        recentFull,
+        briefChars,
+        relevance,
+      ),
+    };
+  }
+  return compactProvisionalFactBuckets(next, recentFull, briefChars, relevance);
+}
+
+function syncCompactedSecrets(
+  state: JsonRecord,
+  secretSource: unknown,
+  maxTextChars?: number,
+): JsonRecord {
+  if (!("GM-ONLY state" in state)) return state;
+  return {
+    ...state,
+    "GM-ONLY state": compactRevealedSecrets(
+      secretSource,
+      collectVisibleTextSet(state.playerVisibleState),
+      maxTextChars,
+    ),
+  };
+}
+function compactProvisionalFactBuckets(
+  state: JsonRecord,
+  recentFull: number,
+  briefChars: number,
+  relevance?: PromptRelevanceContext,
+): JsonRecord {
+  let next = state;
+  for (const key of ["provisionalFacts", "GM-ONLY provisionalFacts"] as const) {
+    if (Array.isArray(next[key])) {
+      next = {
+        ...next,
+        [key]: compactProvisionalFacts(
+          next[key],
+          recentFull,
+          briefChars,
+          relevance,
+        ),
+      };
+    }
+  }
+  return next;
+}
+
 function applyScenarioCompaction(
   state: JsonRecord,
   recentEvents: number,
@@ -424,93 +483,40 @@ export function compactHotPromptState<T extends JsonRecord>(
   }
 
   // Step 2: Strip revealCondition on already-revealed secrets (and omit text only when verified in playerVisibleState).
-  if ("GM-ONLY state" in next) {
-    next = {
-      ...next,
-      "GM-ONLY state": compactRevealedSecrets(
-        next["GM-ONLY state"],
-        collectVisibleTextSet(next.playerVisibleState),
-      ),
-    };
-  }
+  next = syncCompactedSecrets(next, next["GM-ONLY state"]);
   if (JSON.stringify(next).length <= targetChars) {
     return next as T;
   }
 
   // Step 3: Compact older visible-state facts and provisional facts (superseded + older active).
-  if ("playerVisibleState" in next) {
-    next = {
-      ...next,
-      playerVisibleState: compactVisibleState(
-        next.playerVisibleState,
-        HOT_FACT_RECENT_FULL,
-        HOT_FACT_BRIEF_CHARS,
-        relevance,
-      ),
-    };
-  }
-  if (Array.isArray(next.provisionalFacts)) {
-    next = {
-      ...next,
-      provisionalFacts: compactProvisionalFacts(
-        next.provisionalFacts,
-        HOT_FACT_RECENT_FULL,
-        HOT_FACT_BRIEF_CHARS,
-        relevance,
-      ),
-    };
-  }
-  if ("GM-ONLY state" in next) {
-    // Re-sync revealed secret text against the compacted playerVisibleState so clipped facts don't drop secret text.
-    next = {
-      ...next,
-      "GM-ONLY state": compactRevealedSecrets(
-        baseState["GM-ONLY state"],
-        collectVisibleTextSet(next.playerVisibleState),
-      ),
-    };
-  }
+  next = compactFactWindow(
+    next,
+    HOT_FACT_RECENT_FULL,
+    HOT_FACT_BRIEF_CHARS,
+    relevance,
+  );
+  // Re-sync revealed secret text against the compacted playerVisibleState so clipped facts don't drop secret text.
+  next = syncCompactedSecrets(next, baseState["GM-ONLY state"]);
   if (JSON.stringify(next).length <= targetChars) {
     return next as T;
   }
 
   // Step 4: Tighter hot-window fallback when both visible facts, provisional facts, and revealed secrets are large.
   next = applyScenarioCompaction(next, HOT_SCENARIO_TIGHT_EVENTS);
-  if ("playerVisibleState" in next) {
-    next = {
-      ...next,
-      playerVisibleState: compactVisibleState(
-        next.playerVisibleState,
-        HOT_FACT_TIGHT_FULL,
-        HOT_FACT_TIGHT_CHARS,
-        relevance,
-      ),
-    };
-  }
-  if (Array.isArray(next.provisionalFacts)) {
-    next = {
-      ...next,
-      provisionalFacts: compactProvisionalFacts(
-        next.provisionalFacts,
-        HOT_FACT_TIGHT_FULL,
-        HOT_FACT_TIGHT_CHARS,
-        relevance,
-      ),
-    };
-  }
+  next = compactFactWindow(
+    next,
+    HOT_FACT_TIGHT_FULL,
+    HOT_FACT_TIGHT_CHARS,
+    relevance,
+  );
   if (JSON.stringify(next).length <= targetChars) {
     return next as T;
   }
-  if ("GM-ONLY state" in next) {
-    next = {
-      ...next,
-      "GM-ONLY state": compactRevealedSecrets(
-        next["GM-ONLY state"],
-        collectVisibleTextSet(next.playerVisibleState),
-        HOT_FACT_BRIEF_CHARS,
-      ),
-    };
-  }
+  next = syncCompactedSecrets(
+    next,
+    next["GM-ONLY state"],
+    HOT_FACT_BRIEF_CHARS,
+  );
 
   return next as T;
 }

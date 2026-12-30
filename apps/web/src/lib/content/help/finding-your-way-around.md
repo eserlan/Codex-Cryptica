@@ -88,6 +88,8 @@ A player in a live session has **Leave session** (the door-and-arrow icon) in th
 
 ### On a phone
 
+The bars at the top of the screen fold away as you scroll down, so there is more room to read. In **Entities**, the title, tabs and search do the same. Scroll up a little and they come back. The bottom bar always stays.
+
 The top bar only keeps the menu button, the **CC** name, **Search** and **Create**.
 
 The **bottom bar** has four icons:

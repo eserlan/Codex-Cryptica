@@ -1,3 +1,4 @@
+import { ART_DIRECTION_VERSION } from "schema";
 import type {
   OracleCommandExecutor,
   OracleIntent,
@@ -154,6 +155,47 @@ export class VisualizationExecutor
     );
   }
 
+  private buildReviewedImageArtDirection(
+    prompt: VisualizationPromptInput,
+    context: OracleExecutionContext,
+    promptTextOverride?: string,
+  ) {
+    if (typeof prompt === "string") {
+      if (promptTextOverride === undefined) return undefined;
+      return {
+        artDirectionVersion: ART_DIRECTION_VERSION,
+        prompt: promptTextOverride,
+        provider: context.imageProvider,
+        generatedAt: this.clock.now(),
+      };
+    }
+
+    const negativePrompt = prompt.negativeTerms?.join(", ") || undefined;
+    const base = {
+      artDirectionVersion: ART_DIRECTION_VERSION,
+      prompt: promptTextOverride ?? prompt.prompt,
+      ...(negativePrompt ? { negativePrompt } : {}),
+      provider: context.imageProvider,
+      generatedAt: this.clock.now(),
+    };
+    if ("metadata" in prompt) {
+      return { ...prompt.metadata, ...base };
+    }
+
+    const provenanceKeys = [
+      "aspectRatio",
+      "enrichmentMode",
+      "fallbackReason",
+      "themeResolutionSource",
+      "visualAnchors",
+    ] as const;
+    const provenance: Record<string, unknown> = {};
+    for (const key of provenanceKeys) {
+      if (prompt[key] !== undefined) provenance[key] = prompt[key];
+    }
+    return { ...base, ...provenance };
+  }
+
   async generateEntityFromPrompt(
     entityId: string,
     prompt: VisualizationPromptInput,
@@ -187,20 +229,35 @@ export class VisualizationExecutor
           blob,
           entityId,
         );
+        const imageArtDirection = this.buildReviewedImageArtDirection(
+          prompt,
+          context,
+        );
         await context.vault.updateEntity(entityId, {
           image,
           thumbnail,
+          ...(imageArtDirection ? { imageArtDirection } : {}),
         });
       }
     } catch (err: any) {
       if (err.message && err.message.startsWith("MISSING_KEY_PROMPT|")) {
+        const extractedPrompt = err.message.slice("MISSING_KEY_PROMPT|".length);
+        const fallbackPrompt =
+          extractedPrompt ||
+          (typeof prompt === "string" ? prompt : prompt.prompt);
         await context.chatHistory.addMessage({
           id: this.idGenerator.uuid(),
           role: "assistant",
-          content: `Image generation requires an API key. You can copy and paste the generated prompt below into an external image generator:\n\n\`\`\`text\n${prompt}\n\`\`\``,
+          content: `Image generation requires an API key. You can copy and paste the generated prompt below into an external image generator:\n\n\`\`\`text\n${fallbackPrompt}\n\`\`\``,
         });
+        // Recorded as generation provenance, not `artDirection` (user style override).
+        const imageArtDirection = this.buildReviewedImageArtDirection(
+          prompt,
+          context,
+          fallbackPrompt,
+        );
         await context.vault.updateEntity(entityId, {
-          artDirection: prompt,
+          imageArtDirection,
         });
         return;
       }
@@ -308,10 +365,14 @@ export class VisualizationExecutor
       context.chatHistory.setMessages(updatedMsgs);
     } catch (err: any) {
       if (err.message && err.message.startsWith("MISSING_KEY_PROMPT|")) {
+        const extractedPrompt = err.message.slice("MISSING_KEY_PROMPT|".length);
+        const fallbackPrompt =
+          extractedPrompt ||
+          (typeof prompt === "string" ? prompt : prompt.prompt);
         await context.chatHistory.addMessage({
           id: this.idGenerator.uuid(),
           role: "assistant",
-          content: `Image generation requires an API key. You can copy and paste the generated prompt below into an external image generator:\n\n\`\`\`text\n${prompt}\n\`\`\``,
+          content: `Image generation requires an API key. You can copy and paste the generated prompt below into an external image generator:\n\n\`\`\`text\n${fallbackPrompt}\n\`\`\``,
         });
 
         const updatedMsgs = [...context.chatHistory.messages];

@@ -33,13 +33,6 @@ export class EntityConnectionMutations {
       this.context.entities = entities;
       await this.context.deps.persistence.scheduleSave(updatedSource);
 
-      const newConn = updatedSource.connections.find(
-        (c) => c.target === targetId && c.type === type,
-      );
-      if (newConn && this.context.deps.onConnectionAdded) {
-        this.context.deps.onConnectionAdded(sourceId, targetId, newConn);
-      }
-
       vaultEventBus.emit({
         type: "CONNECTION_ADDED",
         vaultId: this.context.deps.activeVaultId() || "unknown",
@@ -74,18 +67,6 @@ export class EntityConnectionMutations {
     if (updatedSource) {
       this.context.entities = entities;
       await this.context.deps.persistence.scheduleSave(updatedSource);
-
-      const updatedConn = updatedSource.connections.find(
-        (c) => c.target === targetId && c.type === newType,
-      );
-      if (updatedConn && this.context.deps.onConnectionUpdated) {
-        this.context.deps.onConnectionUpdated(
-          sourceId,
-          targetId,
-          oldType,
-          updatedConn,
-        );
-      }
 
       vaultEventBus.emit({
         type: "CONNECTION_UPDATED",
@@ -127,12 +108,6 @@ export class EntityConnectionMutations {
 
     this.context.entities = entities;
     await this.context.deps.persistence.scheduleSave(updatedSource);
-    this.context.deps.onConnectionUpdated?.(
-      sourceId,
-      targetId,
-      type,
-      updatedConnection,
-    );
     vaultEventBus.emit({
       type: "CONNECTION_UPDATED",
       vaultId: this.context.deps.activeVaultId() || "unknown",
@@ -160,10 +135,6 @@ export class EntityConnectionMutations {
     if (updatedSource) {
       this.context.entities = entities;
       await this.context.deps.persistence.scheduleSave(updatedSource);
-
-      if (this.context.deps.onConnectionRemoved) {
-        this.context.deps.onConnectionRemoved(sourceId, targetId, type);
-      }
 
       // CONNECTION_REMOVED carries the full semantic; ENTITY_UPDATED with a
       // connections-only patch was redundant and triggered unnecessary fan-out.

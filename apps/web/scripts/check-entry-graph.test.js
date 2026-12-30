@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { join } from "path";
+import { readFileSync } from "fs";
+import { join, resolve } from "path";
 import {
+  ANSWER_DETAIL_ROUTE_DENYLIST,
   ENTRY_GRAPH_DENYLIST,
+  GENERATOR_SLUG_DENYLIST,
+  GENERATOR_TOOLS_DENYLIST,
+  LIGHT_ROUTE_SCHEMA_DENYLIST,
   analyzeEntryGraph,
   analyzeRouteEntryGraph,
   checkEntryGraph,
@@ -200,12 +205,120 @@ describe("analyzeEntryGraph / findViolations", () => {
       "layout.worker",
       "packages/gdrive-sync/src/",
       "cytoscape",
+      "node_modules/three/",
+      "packages/graph-lab-engine/src/",
       "src/lib/cloud-bridge/p2p/",
       "packages/cloud-backup-sync/src/",
       "packages/stat-sheet-engine/src/",
       "src/lib/stores/vtt/",
       "packages/help-engine/src/",
+      "packages/proposer/src/",
+      "node_modules/@google/generative-ai/",
+      "src/lib/content/changelog/releases.json",
+      "packages/solo-session-engine/src/",
+      "src/lib/stores/solo-session-instance.ts",
+      "packages/oracle-engine/src/",
+      "src/lib/stores/oracle.svelte.ts",
+      "packages/random-source-engine/src/",
+      "src/lib/features/random/index.ts",
+      "src/lib/stores/guest-chat.svelte.ts",
+      "packages/audio-engine/src/",
+      "packages/ai-engine/src/vault-tools.ts",
     ]);
+  });
+
+  it("rejects deferred proposer, generative-ai, and releases.json modules when statically imported", () => {
+    const f = fixture({
+      pageImports: ["_a.js", "_b.js", "_releases.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../packages/proposer/src/service.ts",
+            "../../../node_modules/@google/generative-ai/dist/index.mjs",
+          ],
+        }),
+        "_app/immutable/chunks/releases.js": "export default [];",
+        "_app/immutable/chunks/releases.js.map": JSON.stringify({
+          sources: [],
+        }),
+      },
+    });
+    f.manifest["_releases.js"] = {
+      file: "_app/immutable/chunks/releases.js",
+      name: "releases",
+    };
+
+    const violations = findViolations(analyzeEntryGraph(f));
+    expect(violations).toHaveLength(3);
+    expect(violations.some((v) => v.includes("packages/proposer/src/"))).toBe(
+      true,
+    );
+    expect(
+      violations.some((v) => v.includes("node_modules/@google/generative-ai/")),
+    ).toBe(true);
+    expect(
+      violations.some((v) =>
+        v.includes("src/lib/content/changelog/releases.json"),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects deferred solo-session-engine and solo-session-instance modules when statically imported", () => {
+    const f = fixture({
+      pageImports: ["_a.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../packages/solo-session-engine/src/session.ts",
+            "../../../src/lib/stores/solo-session-instance.ts",
+          ],
+        }),
+      },
+    });
+
+    const violations = findViolations(analyzeEntryGraph(f));
+    expect(violations).toHaveLength(2);
+    expect(
+      violations.some((v) => v.includes("packages/solo-session-engine/src/")),
+    ).toBe(true);
+    expect(
+      violations.some((v) =>
+        v.includes("src/lib/stores/solo-session-instance.ts"),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects deferred oracle, random-source, guest-chat, audio-engine, and vault-tools modules when statically imported", () => {
+    const f = fixture({
+      pageImports: ["_a.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../packages/oracle-engine/src/index.ts",
+            "../../../src/lib/stores/oracle.svelte.ts",
+            "../../../packages/random-source-engine/src/index.ts",
+            "../../../src/lib/features/random/index.ts",
+            "../../../src/lib/stores/guest-chat.svelte.ts",
+            "../../../packages/audio-engine/src/index.ts",
+            "../../../packages/ai-engine/src/vault-tools.ts",
+          ],
+        }),
+      },
+    });
+
+    const violations = findViolations(analyzeEntryGraph(f));
+    expect(violations).toHaveLength(7);
+    for (const pattern of [
+      "packages/oracle-engine/src/",
+      "src/lib/stores/oracle.svelte.ts",
+      "packages/random-source-engine/src/",
+      "src/lib/features/random/index.ts",
+      "src/lib/stores/guest-chat.svelte.ts",
+      "packages/audio-engine/src/",
+      "packages/ai-engine/src/vault-tools.ts",
+    ]) {
+      expect(violations.some((v) => v.includes(pattern))).toBe(true);
+    }
   });
 
   it("rejects deferred root modules when they re-enter the static closure", () => {
@@ -331,6 +444,389 @@ describe("generator route entry graphs", () => {
     );
   });
 
+  it("applies GENERATOR_SLUG_DENYLIST to both [slug=generator_slug] routes and rejects all-slug data, QuickNamesPanel, and bootstrap modules", () => {
+    const slugRoutes = [
+      "/(marketing)/generators/[slug=generator_slug]",
+      "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
+    ];
+    for (const route of slugRoutes) {
+      const check = GENERATOR_ROUTE_CHECKS.find(
+        (entry) => entry.route === route,
+      );
+      expect(check?.denylist).toBe(GENERATOR_SLUG_DENYLIST);
+    }
+
+    const forbiddenSources = [
+      "../../../src/lib/components/seo/generator-page-meta.ts",
+      "../../../src/lib/components/seo/generator-page-guides.ts",
+      "../../../src/lib/components/seo/generator-page-drafts.ts",
+      "../../../src/lib/components/seo/generator-page-drafts-extended.ts",
+      "../../../src/lib/components/seo/QuickNamesPanel.svelte",
+      "../../../src/lib/components/seo/generator-page-bootstrap.ts",
+      "../../../src/lib/components/seo/generator-page-server-data.ts",
+      "../../../src/lib/services/seo/generator-config.ts",
+      "../../../src/lib/components/seo/generator-page-character-defaults.ts",
+      "../../../src/lib/components/seo/generator-page-setting-defaults.ts",
+      "../../../src/lib/components/seo/generator-page-adventure-defaults.ts",
+      "../../../packages/generator-engine/src/public-adventure.ts",
+      "../../../packages/generator-engine/src/public-one-shot.ts",
+      "../../../packages/generator-engine/src/public-business.ts",
+      "../../../packages/generator-engine/src/public-dungeon.ts",
+      "../../../packages/generator-engine/src/public-faction.ts",
+      "../../../packages/generator-engine/src/public-quest.ts",
+      "../../../packages/generator-engine/src/public-names.ts",
+      "../../../packages/generator-engine/src/public-point-crawl.ts",
+    ];
+
+    for (const [index, routePath] of slugRoutes.entries()) {
+      const leaky = fixture({
+        extraRoutes: [{ routePath, node: 15 + index, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: forbiddenSources,
+          }),
+        },
+      });
+      const leakyGraph = analyzeRouteEntryGraph({
+        manifest: leaky.manifest,
+        readText: leaky.readText,
+        routePath,
+      });
+      const violations = findViolations(leakyGraph, GENERATOR_SLUG_DENYLIST);
+      expect(violations).toHaveLength(forbiddenSources.length);
+      for (const pattern of [
+        "generator-page-meta.ts",
+        "generator-page-guides.ts",
+        "generator-page-drafts",
+        "QuickNamesPanel.svelte",
+        "generator-page-bootstrap.ts",
+        "generator-page-server-data.ts",
+        "services/seo/generator-config.ts",
+        "generator-page-character-defaults.ts",
+        "generator-page-setting-defaults.ts",
+        "generator-page-adventure-defaults.ts",
+        "public-adventure.ts",
+        "public-one-shot.ts",
+        "public-business.ts",
+        "public-dungeon.ts",
+        "public-faction.ts",
+        "public-quest.ts",
+        "public-names.ts",
+        "public-point-crawl.ts",
+      ]) {
+        expect(violations.some((msg) => msg.includes(pattern))).toBe(true);
+      }
+
+      const clean = fixture({
+        extraRoutes: [{ routePath, node: 15 + index, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../src/lib/components/seo/GeneratorPageContent.svelte",
+            ],
+          }),
+        },
+      });
+      const cleanGraph = analyzeRouteEntryGraph({
+        manifest: clean.manifest,
+        readText: clean.readText,
+        routePath,
+      });
+      expect(findViolations(cleanGraph, GENERATOR_SLUG_DENYLIST)).toEqual([]);
+    }
+  });
+
+  it("keeps decoupled shared SEO helpers, loaders, and forms free of heavy generator-engine barrel imports", () => {
+    const seoDir = resolve(process.cwd(), "src/lib/components/seo");
+    const forbiddenStaticImports = [
+      /from\s+["']#lib\/services\/seo\/generator-config\.js["']/,
+      /from\s+["']generator-engine\/public-(?:dungeon|faction|quest|names|point-crawl)["']/,
+    ];
+    const decoupledFiles = [
+      "generator-page-local-generation.ts",
+      "generator-page-generation.ts",
+      "generator-theme-maps.ts",
+      "generator-page-mount.ts",
+      "generator-page-form-theme.ts",
+      "generator-page-hub-state.ts",
+      "quick-names.ts",
+      "GeneratorPageContent.svelte",
+      "GeneratorPageFormFields.svelte",
+      "generator-page-form-loader.ts",
+      "generator-page-defaults-loader.ts",
+    ];
+    for (const file of decoupledFiles) {
+      const source = readFileSync(join(seoDir, file), "utf8");
+      for (const pattern of forbiddenStaticImports) {
+        expect(
+          source,
+          `${file} must not statically import ${pattern}`,
+        ).not.toMatch(pattern);
+      }
+    }
+  });
+
+  it("decodes negative and ~node server-load indexes in app.js route dictionaries", () => {
+    const routePath = "/(marketing)/generators/[slug=generator_slug]";
+    for (const encodedNode of ["-35", "~34"]) {
+      const f = fixture({
+        extraRoutes: [{ routePath, node: 34, imports: ["_a.js"] }],
+      });
+      f.files["_app/immutable/entry/app.js"] =
+        `x={"/(app)":[4,[2]],${JSON.stringify(routePath)}:[${encodedNode},[3]]}`;
+
+      const graph = analyzeRouteEntryGraph({
+        manifest: f.manifest,
+        readText: f.readText,
+        routePath,
+      });
+      expect(graph.chunks).toContain("_app/immutable/nodes/34.js");
+      expect(graph.chunks).toContain("_app/immutable/nodes/3.js");
+      expect(graph.chunks).toContain("_app/immutable/chunks/a.js");
+    }
+  });
+
+  it("applies ANSWER_DETAIL_ROUTE_DENYLIST to /(marketing)/answers/[slug] and catches each forbidden module", () => {
+    const answerRouteCheck = MARKETING_ROUTE_CHECKS.find(
+      ({ route }) => route === "/(marketing)/answers/[slug]",
+    );
+    expect(answerRouteCheck?.denylist).toBe(ANSWER_DETAIL_ROUTE_DENYLIST);
+
+    const forbiddenSources = [
+      "../../../src/lib/content/answers/discover-metadata.vite.ts",
+      "../../../src/lib/content/answers/pages/metadata.ts",
+      "../../../src/lib/content/answers/metadata-registry.ts",
+      "../../../src/lib/content/answers/pages/related.ts",
+      "../../../src/lib/content/answers/loader.ts",
+    ];
+    const leaky = fixture({
+      extraRoutes: [
+        {
+          routePath: "/(marketing)/answers/[slug]",
+          node: 15,
+          imports: ["_a.js"],
+        },
+      ],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: forbiddenSources,
+        }),
+      },
+    });
+    const leakyGraph = analyzeRouteEntryGraph({
+      manifest: leaky.manifest,
+      readText: leaky.readText,
+      routePath: "/(marketing)/answers/[slug]",
+    });
+    const violations = findViolations(leakyGraph, ANSWER_DETAIL_ROUTE_DENYLIST);
+    expect(violations).toHaveLength(forbiddenSources.length);
+    for (const pattern of [
+      "discover-metadata.vite.ts",
+      "answers/pages/metadata",
+      "answers/metadata-registry.ts",
+      "answers/pages/related.ts",
+      "answers/loader.ts",
+    ]) {
+      expect(violations.some((msg) => msg.includes(pattern))).toBe(true);
+    }
+
+    const clean = fixture({
+      extraRoutes: [
+        {
+          routePath: "/(marketing)/answers/[slug]",
+          node: 15,
+          imports: ["_a.js"],
+        },
+      ],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: [
+            "../../../src/lib/content/answers/path.ts",
+            "../../../src/lib/content/answers/json-ld.ts",
+          ],
+        }),
+      },
+    });
+    const cleanGraph = analyzeRouteEntryGraph({
+      manifest: clean.manifest,
+      readText: clean.readText,
+      routePath: "/(marketing)/answers/[slug]",
+    });
+    expect(findViolations(cleanGraph, ANSWER_DETAIL_ROUTE_DENYLIST)).toEqual(
+      [],
+    );
+  });
+
+  it("enforces LIGHT_ROUTE_SCHEMA_DENYLIST on /for/[slug] and keeps heavy schema modules off /answers/[slug] and /for/[slug]", () => {
+    const forCheck = MARKETING_ROUTE_CHECKS.find(
+      ({ route }) => route === "/(marketing)/for/[slug]",
+    );
+    const answersCheck = MARKETING_ROUTE_CHECKS.find(
+      ({ route }) => route === "/(marketing)/answers/[slug]",
+    );
+    expect(forCheck?.denylist).toBe(LIGHT_ROUTE_SCHEMA_DENYLIST);
+    expect(answersCheck?.denylist).toBe(ANSWER_DETAIL_ROUTE_DENYLIST);
+
+    const sharedForbidden = [
+      "../../../packages/schema/src/art-direction-catalogue.ts",
+      "../../../packages/schema/src/silhouettes/loader.ts",
+      "../../../packages/schema/src/game-system.ts",
+    ];
+    for (const routePath of [
+      "/(marketing)/for/[slug]",
+      "/(marketing)/answers/[slug]",
+    ]) {
+      const denylist =
+        routePath === "/(marketing)/answers/[slug]"
+          ? ANSWER_DETAIL_ROUTE_DENYLIST
+          : LIGHT_ROUTE_SCHEMA_DENYLIST;
+      const leaky = fixture({
+        extraRoutes: [{ routePath, node: 16, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              ...sharedForbidden,
+              ...(routePath === "/(marketing)/answers/[slug]"
+                ? ["../../../packages/schema/src/stat-sheet.ts"]
+                : []),
+            ],
+          }),
+        },
+      });
+      const leakyGraph = analyzeRouteEntryGraph({
+        manifest: leaky.manifest,
+        readText: leaky.readText,
+        routePath,
+      });
+      const violations = findViolations(leakyGraph, denylist);
+      expect(violations).toHaveLength(
+        routePath === "/(marketing)/answers/[slug]" ? 4 : 3,
+      );
+      expect(
+        violations.some((m) => m.includes("art-direction-catalogue.ts")),
+      ).toBe(true);
+      expect(violations.some((m) => m.includes("silhouettes/"))).toBe(true);
+      expect(violations.some((m) => m.includes("game-system.ts"))).toBe(true);
+
+      const clean = fixture({
+        extraRoutes: [{ routePath, node: 16, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../packages/schema/src/theme.ts",
+              "../../../packages/schema/src/theme-templates.ts",
+            ],
+          }),
+        },
+      });
+      const cleanGraph = analyzeRouteEntryGraph({
+        manifest: clean.manifest,
+        readText: clean.readText,
+        routePath,
+      });
+      expect(findViolations(cleanGraph, denylist)).toEqual([]);
+    }
+  });
+
+  it("enforces GENERATOR_TOOLS_DENYLIST on /tools/session-prep-builder and /tools/idea-developer", () => {
+    for (const routePath of [
+      "/(marketing)/tools/session-prep-builder",
+      "/(marketing)/tools/idea-developer",
+    ]) {
+      const check = GENERATOR_ROUTE_CHECKS.find(
+        (entry) => entry.route === routePath,
+      );
+      expect(check?.denylist).toBe(GENERATOR_TOOLS_DENYLIST);
+
+      const leaky = fixture({
+        extraRoutes: [{ routePath, node: 17, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../packages/adventure-artwork-engine/src/catalogue.ts",
+              "../../../packages/adventure-artwork-engine/src/matching.ts",
+            ],
+          }),
+        },
+      });
+      const leakyGraph = analyzeRouteEntryGraph({
+        manifest: leaky.manifest,
+        readText: leaky.readText,
+        routePath,
+      });
+      const violations = findViolations(leakyGraph, GENERATOR_TOOLS_DENYLIST);
+      expect(violations).toHaveLength(2);
+      expect(violations.some((m) => m.includes("catalogue.ts"))).toBe(true);
+      expect(violations.some((m) => m.includes("matching.ts"))).toBe(true);
+
+      const clean = fixture({
+        extraRoutes: [{ routePath, node: 17, imports: ["_a.js"] }],
+        extraFiles: {
+          "_app/immutable/chunks/a.js.map": JSON.stringify({
+            sources: [
+              "../../../packages/adventure-artwork-engine/src/cues.ts",
+              "../../../packages/adventure-artwork-engine/src/public-generator-cues.ts",
+            ],
+          }),
+        },
+      });
+      const cleanGraph = analyzeRouteEntryGraph({
+        manifest: clean.manifest,
+        readText: clean.readText,
+        routePath,
+      });
+      expect(findViolations(cleanGraph, GENERATOR_TOOLS_DENYLIST)).toEqual([]);
+    }
+  });
+
+  it("places schema subpath aliases before bare schema in vite.config.ts and resolves narrow artwork subpath", async () => {
+    const viteConfig = readFileSync(
+      resolve(process.cwd(), "vite.config.ts"),
+      "utf8",
+    );
+    const bareSchemaIdx = viteConfig.search(/\bschema:\s*resolve\(/);
+    expect(bareSchemaIdx).toBeGreaterThan(-1);
+    for (const subpath of [
+      "schema/theme",
+      "schema/theme-templates",
+      "schema/jargon",
+    ]) {
+      const idx = viteConfig.indexOf(JSON.stringify(subpath));
+      expect(
+        idx,
+        `${subpath} alias must exist in vite.config.ts`,
+      ).toBeGreaterThan(-1);
+      expect(
+        idx,
+        `${subpath} alias must precede bare schema prefix alias`,
+      ).toBeLessThan(bareSchemaIdx);
+    }
+
+    const cuesMod =
+      await import("@codex/adventure-artwork-engine/public-generator-cues");
+    expect(typeof cuesMod.sanitizePublicGeneratorCues).toBe("function");
+    expect(typeof cuesMod.suppressCoveredComponentCues).toBe("function");
+  });
+
+  it("decodes negative ~node server-load indexes in app.js route dictionaries", () => {
+    const routePath = "/(marketing)/answers/[slug]";
+    const f = fixture({
+      extraRoutes: [{ routePath, node: 34, imports: ["_a.js"] }],
+    });
+    // SvelteKit encodes routes with +page.server.ts using bitwise-NOT `~34 === -35`.
+    f.files["_app/immutable/entry/app.js"] =
+      `x={"/(app)":[4,[2]],${JSON.stringify(routePath)}:[-35,[3]]}`;
+
+    const graph = analyzeRouteEntryGraph({
+      manifest: f.manifest,
+      readText: f.readText,
+      routePath,
+    });
+    expect(graph.chunks).toContain("_app/immutable/nodes/34.js");
+    expect(graph.chunks).toContain("_app/immutable/nodes/3.js");
+    expect(graph.chunks).toContain("_app/immutable/chunks/a.js");
+  });
+
   it("fails clearly when a configured route cannot be resolved from app.js", () => {
     const f = fixture();
     expect(() =>
@@ -450,6 +946,42 @@ describe("checkEntryGraph", () => {
     ).toBe(true);
   });
 
+  it("rejects vault, canvas registry, vault-engine, and dexie on marketing routes", () => {
+    const publicRoutes = MARKETING_ROUTE_CHECKS.map(({ route }, index) => ({
+      routePath: route,
+      node: 20 + index,
+      imports: ["_vault-leak.js"],
+    }));
+    const f = fixture({ extraRoutes: publicRoutes });
+    f.manifest["_vault-leak.js"] = {
+      file: "_app/immutable/chunks/vault-leak.js",
+    };
+    f.files["_app/immutable/chunks/vault-leak.js"] = "export {}";
+    f.files["_app/immutable/chunks/vault-leak.js.map"] = JSON.stringify({
+      sources: [
+        "../../../src/lib/stores/vault.svelte.ts",
+        "../../../src/lib/stores/canvas-registry.svelte.ts",
+        "../../packages/vault-engine/src/repository.svelte.ts",
+        "../../node_modules/dexie/dist/dexie.mjs",
+      ],
+    });
+
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      exists: () => true,
+      read: (path) =>
+        path.endsWith("manifest.json")
+          ? JSON.stringify(f.manifest)
+          : f.readText(path.replace("/app/build/", "")),
+    });
+
+    expect(errors).toHaveLength(publicRoutes.length * 4);
+    expect(
+      errors.some((m) => m.includes("src/lib/stores/vault.svelte.ts")),
+    ).toBe(true);
+    expect(errors.some((m) => m.includes("node_modules/dexie/"))).toBe(true);
+  });
+
   it("reports a missing manifest as an error", () => {
     const { errors } = checkEntryGraph({
       appDir: "/nowhere",
@@ -485,5 +1017,55 @@ describe("checkEntryGraph", () => {
     });
     expect(errors).toHaveLength(1);
     expect(report).toContain("Chunks on the entry graph");
+  });
+
+  it("fails loudly when a route graph has JS chunks but zero sourcemaps exist", () => {
+    const f = fixture();
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      generatorRouteChecks: [],
+      exists: (path) => !path.endsWith(".map"),
+      read: (path) =>
+        path.endsWith("manifest.json")
+          ? JSON.stringify(f.manifest)
+          : f.readText(path.replace("/app/build/", "")),
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("No sourcemaps found");
+    expect(errors[0]).toContain("/(app)");
+  });
+
+  it("falls back to .svelte-kit/output/client/ when .map files are stripped from build/", () => {
+    const f = fixture({
+      pageImports: ["_a.js"],
+      extraFiles: {
+        "_app/immutable/chunks/a.js.map": JSON.stringify({
+          sources: ["../../../src/lib/workers/oracle.worker.ts"],
+        }),
+      },
+    });
+    const { errors } = checkEntryGraph({
+      appDir: "/app",
+      generatorRouteChecks: [],
+      exists: (path) => {
+        if (path.startsWith("/app/build/") && path.endsWith(".map")) {
+          return false;
+        }
+        return true;
+      },
+      read: (path) => {
+        if (path.endsWith("manifest.json")) {
+          return JSON.stringify(f.manifest);
+        }
+        const rel = path
+          .replace("/app/build/", "")
+          .replace("/app/.svelte-kit/output/client/", "");
+        return f.readText(rel);
+      },
+    });
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("src/lib/workers/oracle.worker.ts");
   });
 });

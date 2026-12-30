@@ -36,7 +36,18 @@ export interface VaultWriterStoreLike {
     type: string,
     label?: string,
     strength?: number,
+    options?: { hidden?: boolean },
   ): Promise<boolean>;
+  setConnectionHidden?(
+    sourceId: string,
+    targetId: string,
+    type: string,
+    hidden: boolean,
+    label?: string,
+  ): Promise<unknown>;
+  /** False while only a preview of the entity's text is in memory. */
+  isContentLoaded?(id: string): boolean;
+  loadEntityContent?(id: string): Promise<void>;
   /** Persists an image into the vault (OPFS) and returns its stored paths. */
   saveImageToVault?(
     blob: Blob | File,
@@ -133,6 +144,7 @@ export class WebVaultWriter implements VaultWriter {
         parent: entity.parent,
         start_date: toTemporalMetadata(entity.startDate),
         end_date: toTemporalMetadata(entity.endDate),
+        ...(entity.visibility ? { visibility: entity.visibility } : {}),
         connections: (entity.connections ?? []) as Entity["connections"],
       },
     );
@@ -184,6 +196,7 @@ export class WebVaultWriter implements VaultWriter {
           parent: entity.parent,
           start_date: toTemporalMetadata(entity.startDate),
           end_date: toTemporalMetadata(entity.endDate),
+          ...(entity.visibility ? { visibility: entity.visibility } : {}),
           connections: (entity.connections ?? []) as Entity["connections"],
         },
       })),
@@ -227,30 +240,7 @@ export class WebVaultWriter implements VaultWriter {
   }
 
   async updateEntity(id: string, patch: EntityPatch): Promise<void> {
-    // `"key" in patch` (not `!== undefined`) so a caller can still explicitly
-    // clear a field by passing `undefined` for it (replace-all reimports do
-    // this deliberately) — only a key genuinely absent from the patch (as
-    // CIF's update policy relies on for fields it never wants to touch, e.g.
-    // `type`) is left untouched here.
-    const updates: Partial<Entity> = {};
-    if ("type" in patch) updates.type = patch.type as Entity["type"];
-    if ("title" in patch) updates.title = patch.title;
-    if ("content" in patch) updates.content = patch.content;
-    if ("lore" in patch) updates.lore = patch.lore;
-    if ("labels" in patch) updates.labels = patch.labels;
-    if ("aliases" in patch) updates.aliases = patch.aliases;
-    if ("image" in patch) updates.image = patch.image;
-    if ("thumbnail" in patch) updates.thumbnail = patch.thumbnail;
-    if ("metadata" in patch)
-      updates.metadata = patch.metadata as Entity["metadata"];
-    if ("parent" in patch) updates.parent = patch.parent;
-    if ("startDate" in patch)
-      updates.start_date = toTemporalMetadata(patch.startDate);
-    if ("endDate" in patch)
-      updates.end_date = toTemporalMetadata(patch.endDate);
-    if ("connections" in patch)
-      updates.connections = patch.connections as Entity["connections"];
-    const success = await this.store.updateEntity(id, updates);
+    const success = await this.store.updateEntity(id, toEntityUpdates(patch));
 
     if (!success) {
       throw new Error(`Entity ${id} not found`);
@@ -293,6 +283,7 @@ export class WebVaultWriter implements VaultWriter {
       connection.type,
       connection.label,
       1,
+      ...(connection.hidden ? [{ hidden: true }] : []),
     );
 
     if (!success) {
@@ -301,7 +292,35 @@ export class WebVaultWriter implements VaultWriter {
     return { created: true };
   }
 
+  async setConnectionHidden(
+    id: string,
+    { target, type, label }: Connection,
+    hidden: boolean,
+  ): Promise<void> {
+    // An empty label matches only the unlabelled link; leaving it out would
+    // change every link of this type to the same target.
+    const changed = await this.store.setConnectionHidden?.(
+      id,
+      target,
+      type,
+      hidden,
+      label ?? "",
+    );
+    if (!changed) {
+      throw new Error(`Failed to change link visibility for entity ${id}`);
+    }
+  }
+
+  /**
+   * The entity as stored. Its text loads on demand, so it is loaded first:
+   * GM Notes that merely aren't in memory must not look absent. `null` when
+   * the text can't be read, so callers treat the entity as unknown.
+   */
   async getEntityFields(id: string): Promise<ExistingEntityFields | null> {
+    if (this.store.isContentLoaded?.(id) === false) {
+      await this.store.loadEntityContent?.(id);
+      if (!this.store.isContentLoaded(id)) return null;
+    }
     const entity = this.store.entities[id];
     if (!entity) return null;
     return {
@@ -314,6 +333,8 @@ export class WebVaultWriter implements VaultWriter {
       parent: entity.parent,
       startDate: fromTemporalMetadata(entity.start_date),
       endDate: fromTemporalMetadata(entity.end_date),
+      visibility: toDraftVisibility(entity.visibility),
+      connections: entity.connections,
     };
   }
 
@@ -355,6 +376,29 @@ export class WebVaultWriter implements VaultWriter {
     await this.store.updateEntity(asset.entityId, { image, thumbnail });
     return { ref: image };
   }
+}
+
+/**
+ * Copies only the keys present in the patch. Presence, not `!== undefined`:
+ * a replace-all reimport clears a field by passing `undefined` for it, and an
+ * absent key (as the CIF update policy relies on, e.g. for `type`) is left
+ * untouched.
+ */
+function toEntityUpdates(patch: EntityPatch): Partial<Entity> {
+  const { startDate, endDate, tags: _tags, ...sameNamed } = patch;
+  const updates = { ...sameNamed } as Partial<Entity>;
+  if ("startDate" in patch) updates.start_date = toTemporalMetadata(startDate);
+  if ("endDate" in patch) updates.end_date = toTemporalMetadata(endDate);
+  return updates;
+}
+
+/** Anything stored that isn't plainly "visible" counts as hidden. */
+function toDraftVisibility(
+  visibility: string | undefined,
+): ExistingEntityFields["visibility"] {
+  const value = visibility?.trim().toLowerCase();
+  if (!value) return undefined;
+  return value === "visible" ? "visible" : "hidden";
 }
 
 function toTemporalMetadata(

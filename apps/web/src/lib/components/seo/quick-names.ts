@@ -1,4 +1,4 @@
-import { nameGeneratorConfig } from "#lib/services/seo/generator-config.js";
+import { nameGeneratorConfig } from "generator-engine/public-names-constants";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 
 /** How many names a Quick Names batch shows. */

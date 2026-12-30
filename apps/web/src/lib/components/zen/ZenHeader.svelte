@@ -199,6 +199,22 @@
             class="text-micro md:text-xs font-bold tracking-widest text-theme-primary uppercase font-header"
             >{entity?.type || ""}</span
           >
+          {#if canEditParent && !parentEntity}
+            <button
+              type="button"
+              onclick={() => modalUIStore.openParentPicker(entity.id)}
+              class="touch-target -my-2 ml-2 flex items-center gap-1.5 text-xs text-theme-text hover:underline focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none md:my-0"
+              title="Nest this under another entity"
+              aria-label="Set parent entity"
+              data-testid="zen-set-parent-button"
+            >
+              <span
+                aria-hidden="true"
+                class="icon-[lucide--folder-plus] h-3.5 w-3.5"
+              ></span>
+              <span>Set parent</span>
+            </button>
+          {/if}
         </div>
       {/if}
       {#if editState.isEditing}
@@ -272,23 +288,6 @@
                 </button>
               {/if}
             </div>
-          {:else if canEditParent}
-            <div class="mt-1.5">
-              <button
-                type="button"
-                onclick={() => modalUIStore.openParentPicker(entity.id)}
-                class="touch-target flex items-center gap-1.5 text-xs text-theme-text hover:text-theme-text transition-colors focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
-                title="Nest this under another entity"
-                aria-label="Set parent entity"
-                data-testid="zen-set-parent-button"
-              >
-                <span
-                  aria-hidden="true"
-                  class="icon-[lucide--folder-plus] h-3.5 w-3.5"
-                ></span>
-                <span>Set parent</span>
-              </button>
-            </div>
           {/if}
         </div>
       {/if}
@@ -356,6 +355,7 @@
         </button>
         <button
           onclick={onSave}
+          aria-label="Save"
           disabled={isSaving}
           class="touch-target px-2 md:px-4 py-1.5 bg-theme-primary hover:bg-theme-secondary disabled:opacity-50 text-theme-bg text-micro md:text-xs font-bold rounded tracking-widest transition flex items-center gap-2"
         >

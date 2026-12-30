@@ -465,9 +465,14 @@ export function compileScenesAndBranches(
   const primaryEntryLocId = sitLocId ?? world.entryLocationIds[0];
   const openingReadAloud = scenario.lockedTruth.coldOpen.trim() || undefined;
   const openingSummary =
-    scenario.lockedTruth.initialSituation.trim() ||
     scenario.summary.trim() ||
+    openingReadAloud ||
     `The crisis of ${scenario.title} begins.`;
+  const openingGmNote = scenario.lockedTruth.initialSituation.trim();
+  const hasDistinctGmNote =
+    Boolean(openingGmNote) &&
+    openingGmNote !== openingSummary &&
+    openingGmNote !== openingReadAloud;
 
   const openingScene: AdventureJsonScene = {
     id: openingSceneId,
@@ -475,6 +480,12 @@ export function compileScenesAndBranches(
     summary: openingSummary,
     ...(primaryEntryLocId ? { locationId: primaryEntryLocId } : {}),
     ...(openingReadAloud ? { readAloud: openingReadAloud } : {}),
+    ...(hasDistinctGmNote
+      ? {
+          body: openingGmNote,
+          fieldVisibility: { body: "gm-only" as const },
+        }
+      : {}),
     visibility: "player-visible",
     epistemicStatus: "explicit",
     sourceRef: { section: "Initial Situation", anchor: "situation" },

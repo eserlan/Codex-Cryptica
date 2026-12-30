@@ -109,4 +109,118 @@ describe("AssetStorage", () => {
       warn.mockRestore();
     }
   });
+
+  it("avoids filename collisions with uniqueSuffix and optionally returns digest/dimension metadata", async () => {
+    const { root, io, processor, storage } = setup();
+    processor.getImageDimensions = vi
+      .fn()
+      .mockResolvedValue({ width: 1600, height: 1000 });
+    const blob = new Blob(["floorplan-bytes"], { type: "image/png" });
+
+    const first = await storage.saveImageToVault(
+      root,
+      blob,
+      "tavern",
+      "floorplan.png",
+      { uniqueSuffix: "img_1" },
+    );
+    const second = await storage.saveImageToVault(
+      root,
+      blob,
+      "tavern",
+      "floorplan.png",
+      { uniqueSuffix: "img_2", includeMetadata: true, quality: 0.92 },
+    );
+
+    expect(first).toEqual({
+      image: "images/floorplan_img_1.webp",
+      thumbnail: "images/floorplan_img_1_thumb.webp",
+    });
+    expect(first.image).not.toBe(second.image);
+    expect(second.image).toBe("images/floorplan_img_2.webp");
+    expect(second.thumbnail).toBe("images/floorplan_img_2_thumb.webp");
+    expect(second.mimeType).toBe("image/webp");
+    expect(second.width).toBe(1600);
+    expect(second.height).toBe(1000);
+    expect(second.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(processor.convertToWebP).toHaveBeenLastCalledWith(blob, 0.92);
+    expect(io.writeOpfsFile).toHaveBeenCalledTimes(4);
+  });
+
+  it("cleans up the written main image if thumbnail generation or write fails", async () => {
+    const deleteFile = vi.fn().mockResolvedValue(undefined);
+    const thumbGen = setup();
+    thumbGen.io.deleteFile = deleteFile;
+    vi.mocked(thumbGen.processor.generateThumbnail).mockRejectedValueOnce(
+      new Error("thumbnail decode failed"),
+    );
+
+    await expect(
+      thumbGen.storage.saveImageToVault(
+        thumbGen.root,
+        new Blob(["orig"]),
+        "tavern",
+        "map.png",
+        { uniqueSuffix: "img_fail_gen" },
+      ),
+    ).rejects.toThrow("thumbnail decode failed");
+    expect(deleteFile).toHaveBeenCalledTimes(1);
+    expect(deleteFile).toHaveBeenCalledWith(
+      ["images", "map_img_fail_gen.webp"],
+      thumbGen.root,
+      "vault",
+    );
+
+    deleteFile.mockClear();
+    const thumbWrite = setup();
+    thumbWrite.io.deleteFile = deleteFile;
+    vi.mocked(thumbWrite.io.writeOpfsFile)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("quota exceeded"));
+
+    await expect(
+      thumbWrite.storage.saveImageToVault(
+        thumbWrite.root,
+        new Blob(["orig"]),
+        "tavern",
+        "map.png",
+        { uniqueSuffix: "img_fail_write" },
+      ),
+    ).rejects.toThrow("quota exceeded");
+    expect(deleteFile).toHaveBeenCalledTimes(1);
+    expect(deleteFile).toHaveBeenCalledWith(
+      ["images", "map_img_fail_write.webp"],
+      thumbWrite.root,
+      "vault",
+    );
+  });
+
+  it("cleans up both written files if post-write metadata computation fails", async () => {
+    const deleteFile = vi.fn().mockRejectedValue(new Error("cleanup failed"));
+    const { root, io, processor, storage } = setup();
+    io.deleteFile = deleteFile;
+    processor.getImageDimensions = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("dimension read failed"));
+
+    await expect(
+      storage.saveImageToVault(root, new Blob(["orig"]), "tavern", "map.png", {
+        uniqueSuffix: "img_fail_meta",
+        includeMetadata: true,
+      }),
+    ).rejects.toThrow("dimension read failed");
+    expect(deleteFile).toHaveBeenCalledTimes(2);
+    expect(deleteFile).toHaveBeenNthCalledWith(
+      1,
+      ["images", "map_img_fail_meta_thumb.webp"],
+      root,
+      "vault",
+    );
+    expect(deleteFile).toHaveBeenNthCalledWith(
+      2,
+      ["images", "map_img_fail_meta.webp"],
+      root,
+      "vault",
+    );
+  });
 });

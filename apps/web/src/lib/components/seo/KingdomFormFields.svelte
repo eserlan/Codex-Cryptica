@@ -1,8 +1,6 @@
 <script lang="ts">
-  import {
-    kingdomConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  import { kingdomConfig } from "generator-engine/public-kingdom";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {

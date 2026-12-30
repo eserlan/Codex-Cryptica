@@ -1,15 +1,26 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  applyCompletedTurn,
+  authorisedPackageRevelationScope,
   compileAdventureToJsonV1,
+  createEventClockFromSpec,
+  detectPackageLeakage,
   preflightAdventureJson,
+  projectPlayerClock,
   retrieveAdventureJsonContext,
   saveApprovedAdventureJson,
+  selectPendingAdventureCompletion,
   loadStoredAdventurePackage,
   validateAdventureJson,
   type AdventurePackageFileIO,
+  type AdventureSession,
 } from "@codex/adventure-engine";
+import { parseAdventureResponse } from "../../../../../../../packages/ai-engine/src/adventure-response-schema";
+import { AdventureGroundingService } from "#lib/services/adventure/adventure-grounding-service.js";
+import { deriveSoloPlayerView } from "#lib/components/solo/solo-player-view.js";
 import { generateAdventureLocal } from "generator-engine";
-import { rollProposal } from "./adventure-fixtures";
+import { toShareAdventureTopology } from "generator-engine/adventure-share-topology";
+import { packageCacheFor, rollProposal } from "./adventure-fixtures";
 import { assertNoGmLeak, collectGmOnlyStrings } from "./gm-leak-harness";
 import { createPlay, turn } from "./gm-play-support";
 
@@ -279,5 +290,279 @@ describe("adventure-engine compiler <-> generator-engine <-> oracle secrecy cont
     play.queue.push(turn("Waves lap against the pilings as the fog lifts."));
     await play.start();
     await play.checkPlayerOutputs("short secret opening");
+  });
+
+  it("preserves #6420 clocks, routes, and GM-only villainMotive across JSON, Markdown, and Markdown + adventureTopology without leaking", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+      seed: "Clocked Harbour",
+    });
+    const baseScenario = structuredClone(generated.adventureScenario!);
+    const entryLoc = baseScenario.locations[0]!;
+    const climaxLoc =
+      baseScenario.locations[baseScenario.locations.length - 1]!;
+    baseScenario.lockedTruth.villainMotive =
+      "CANARY_MOTIVE_CONTRACT: The factor needs the insurance payout.";
+    baseScenario.lockedTruth.clockSpec = {
+      mode: "events",
+      hasTravelTimes: false,
+      steps: 3,
+      movedBy: "a harbour chain snaps",
+    };
+    baseScenario.lockedTruth.routeSummary = {
+      hasTravelTimes: false,
+      entryPlace: entryLoc.name,
+      climaxPlace: climaxLoc.name,
+      entries: [
+        {
+          from: entryLoc.name,
+          to: climaxLoc.name,
+          twoWay: false,
+          status: "locked",
+          gatedBy: "Harbour Key",
+        },
+      ],
+    };
+
+    const jsonCompiled = await compileAdventureToJsonV1(baseScenario);
+    expect(jsonCompiled.ok).toBe(true);
+    if (!jsonCompiled.ok) return;
+
+    const topology = toShareAdventureTopology({
+      adventureScenario: baseScenario,
+    });
+    expect(topology).not.toBeNull();
+
+    const mdContent = [
+      String(generated.content),
+      "",
+      "## GM Briefing",
+      `**Hidden Truth:** ${baseScenario.lockedTruth.hiddenTruth}`,
+      "",
+      `**Villain Motive:** ${baseScenario.lockedTruth.villainMotive}`,
+      "",
+      `**Midpoint Turn:** ${baseScenario.lockedTruth.midpointTurn}`,
+    ].join("\n");
+
+    const mdPlusTopoCompiled = await compileAdventureToJsonV1({
+      output: {
+        title: generated.title,
+        summary: generated.summary,
+        content: mdContent,
+        lore: generated.lore,
+      },
+      adventureTopology: topology!,
+    });
+    expect(mdPlusTopoCompiled.ok).toBe(true);
+    if (!mdPlusTopoCompiled.ok) return;
+
+    for (const pkg of [jsonCompiled.package, mdPlusTopoCompiled.package]) {
+      expect(validateAdventureJson(pkg).ok).toBe(true);
+      const ext = pkg.extensions?.["com.codexcryptica.scenario"] as Record<
+        string,
+        unknown
+      >;
+      expect(ext.clockSpec).toMatchObject({ mode: "events", steps: 3 });
+      expect(ext.routeSummary).toMatchObject({
+        hasTravelTimes: false,
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            from: entryLoc.name,
+            to: climaxLoc.name,
+            fromLocationId: expect.any(String),
+            toLocationId: expect.any(String),
+            status: "locked",
+          }),
+        ]),
+      });
+      expect(JSON.stringify(ext)).not.toContain("CANARY_MOTIVE_CONTRACT");
+      expect(JSON.stringify(ext)).not.toContain(
+        baseScenario.lockedTruth.hiddenTruth,
+      );
+      expect(JSON.stringify(ext)).not.toContain(
+        baseScenario.lockedTruth.midpointTurn,
+      );
+
+      const io = createMemoryIo();
+      const saved = await saveApprovedAdventureJson(io, pkg);
+      const reloaded = await loadStoredAdventurePackage(io, saved.hash);
+      expect(reloaded?.package).toEqual(pkg);
+
+      const guarded = collectGmOnlyStrings(pkg);
+      expect(
+        guarded.some((g) => g.text.includes("CANARY_MOTIVE_CONTRACT")),
+      ).toBe(true);
+      for (const scene of pkg.scenes) {
+        const ctx = retrieveAdventureJsonContext(pkg, { sceneId: scene.id });
+        assertNoGmLeak(guarded, ctx.playerSafe, `clock contract ${scene.id}`);
+      }
+    }
+
+    const play = createPlay(mdPlusTopoCompiled.package);
+    cleanups.push(() => play.stop());
+    play.queue.push(turn("Salt mist curls across the harbour chains."));
+    await play.start();
+    const activeSession: AdventureSession = {
+      ...play.session!,
+      eventClock: createEventClockFromSpec({
+        mode: "events",
+        hasTravelTimes: false,
+        steps: 3,
+        movedBy: "a harbour chain snaps",
+      }),
+    };
+    const next = applyCompletedTurn(
+      activeSession,
+      {
+        ...turn("A heavy link parts beneath the pier."),
+        clockAdvance: {
+          steps: 1,
+          cause: "GM_SECRET_CLOCK_CAUSE: Divers cut the main shackle.",
+        },
+      },
+      {
+        turnId: "turn-clock-1",
+        inputId: "input-clock-1",
+        now: "2026-12-26T12:00:00.000Z",
+      },
+    );
+    expect(next.ok).toBe(true);
+    if (next.ok) {
+      const projection = projectPlayerClock(
+        next.value,
+        mdPlusTopoCompiled.package,
+      );
+      expect(projection).toEqual({
+        mode: "events",
+        steps: 3,
+        currentStep: 1,
+        movedBy: "a harbour chain snaps",
+      });
+      expect(JSON.stringify(projection)).not.toContain("GM_SECRET_CLOCK_CAUSE");
+      expect(next.value.turns.at(-1)?.clockAdvance).toEqual({ steps: 1 });
+    }
+  });
+
+  it("grounds multi-ending packages with soft locks, commits reachedEndingId without leakage, and protects unreached endings across solo view", async () => {
+    const generated = generateAdventureLocal({
+      themeId: "fantasy",
+      genre: "Classic Fantasy",
+      archetype: "Investigation & Mystery",
+      scale: "One-Shot (Single Session)",
+      prepMode: "full",
+      tone: "Tense & Atmospheric",
+      seed: "Ending Contract",
+    });
+    const scenario = structuredClone(generated.adventureScenario!);
+    scenario.outcomes = [
+      "Harbour Saved: Maren secures the sea-wall sluice and the fleet sails.",
+      "Harbour Lost: UNREACHED_CANARY_EPILOGUE: The breakwater collapses at midnight.",
+    ];
+    const compiled = await compileAdventureToJsonV1(scenario);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const pkg = compiled.package;
+    expect(pkg.endings.length).toBeGreaterThanOrEqual(2);
+    const [reachedEnding, unreachedEnding] = pkg.endings;
+    expect(reachedEnding).toBeDefined();
+    expect(unreachedEnding).toBeDefined();
+    expect(unreachedEnding!.description).toContain("UNREACHED_CANARY_EPILOGUE");
+
+    const play = createPlay(pkg);
+    cleanups.push(() => play.stop());
+    play.queue.push(turn("Lanterns sway over the breakwater."));
+    await play.start();
+
+    const grounding = new AdventureGroundingService(
+      {
+        resolveAnchors: async () => [],
+        resolveOpeningRelevant: async () => [],
+        resolveActionRelevant: async () => [],
+      },
+      async () => {},
+      () => undefined,
+      packageCacheFor(pkg),
+    );
+    const prepared = await grounding.prepare({
+      session: play.session!,
+      purpose: "action",
+      playerAction: "Inspect the gated approach",
+    });
+    expect(prepared.adventurePackage?.endings?.map((e) => e.id)).toEqual(
+      pkg.endings.map((e) => e.id),
+    );
+    const ooc = await grounding.prepareOoc(
+      play.session!,
+      "What can my character see from here?",
+    );
+    expect(JSON.stringify(ooc)).not.toContain("UNREACHED_CANARY_EPILOGUE");
+
+    const rawEndingTurn = JSON.stringify({
+      ...turn(
+        "Maren locks the sea-wall lever into place as the tide recedes.",
+        {
+          fact: {
+            name: "Sea-Wall Lever",
+            summary: "Pinned tight against the incoming surge.",
+          },
+        },
+      ),
+      reachedEndingId: reachedEnding!.id,
+    });
+    const parsedProposal = parseAdventureResponse(rawEndingTurn);
+    expect(parsedProposal.kind).toBe("complete");
+    if (parsedProposal.kind !== "complete") return;
+
+    const commitMeta = {
+      turnId: "turn-ending-contract",
+      inputId: "input-ending-contract",
+      now: "2026-12-26T14:00:00.000Z",
+      packageSceneIds: pkg.scenes.map((s) => s.id),
+      packageEndingIds: pkg.endings.map((e) => e.id),
+      packageRecordIds: pkg.secrets.map((s) => s.id),
+      packageGmOnlyText: collectGmOnlyStrings(pkg).map((g) => g.text),
+    };
+    expect(
+      detectPackageLeakage(parsedProposal, commitMeta, play.session!),
+    ).toEqual([]);
+
+    const applied = applyCompletedTurn(
+      play.session!,
+      parsedProposal,
+      commitMeta,
+    );
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) return;
+
+    const scope = authorisedPackageRevelationScope(
+      applied.value.packageProgress,
+    );
+    expect(scope.revealedEndingIds?.has(reachedEnding!.id)).toBe(true);
+    expect(scope.revealedEndingIds?.has(unreachedEnding!.id)).toBe(false);
+
+    const completion = selectPendingAdventureCompletion(applied.value, {
+      sourcePackage: pkg,
+    });
+    expect(completion).toMatchObject({
+      source: "ending",
+      targetId: reachedEnding!.id,
+      heading: "Harbour Saved",
+      epilogue: "Maren secures the sea-wall sluice and the fleet sails.",
+    });
+
+    const soloView = deriveSoloPlayerView({
+      session: applied.value,
+      sourcePackage: pkg,
+    });
+    expect(JSON.stringify(soloView)).not.toContain("UNREACHED_CANARY_EPILOGUE");
+    expect(JSON.stringify(soloView)).toContain(
+      "Maren locks the sea-wall lever into place",
+    );
   });
 });

@@ -1,11 +1,14 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { focusTrap } from "#lib/actions/focusTrap.js";
   import {
     containTab,
     portalTo,
   } from "#lib/components/oracle/adventure/adventure-phone-surface.js";
+  import AdventureClockReadout from "#lib/components/oracle/adventure/AdventureClockReadout.svelte";
+  import AdventureHorizonBadge from "#lib/components/oracle/adventure/AdventureHorizonBadge.svelte";
   import SoloAdventureCharacterPanel from "./SoloAdventureCharacterPanel.svelte";
+  import AdventurePlayMapPanel from "#lib/components/oracle/adventure/AdventurePlayMapPanel.svelte";
   import {
     SOLO_JOURNAL_TABS,
     type SoloJournalPersonDetail,
@@ -18,11 +21,14 @@
     overlayHost,
     getScrollTop,
     onCloseRestore,
+    characterTools,
   }: {
     journal: SoloPlayerJournalData;
     overlayHost?: HTMLElement;
     getScrollTop?: () => number;
     onCloseRestore?: (savedScrollTop: number) => void;
+    /** Editable counters; replaces the read-only copies on the sheet. */
+    characterTools?: Snippet;
   } = $props();
 
   const RECAP_PAGE_SIZE = 40;
@@ -35,6 +41,16 @@
   let dialogPanel = $state<HTMLElement>();
   let savedScrollTop = 0;
 
+  const character = $derived(
+    characterTools
+      ? {
+          ...journal.character,
+          resources: journal.character.resources.filter(
+            (item) => !item.id.startsWith("counter:"),
+          ),
+        }
+      : journal.character,
+  );
   const recapStartIndex = $derived(
     Math.max(0, journal.recapTurns.length - visibleRecapLimit),
   );
@@ -256,6 +272,7 @@
 
 {#snippet discoveriesPanel()}
   {@const hasAnything =
+    Boolean(journal.scenarioMap) ||
     journal.discoveries.length > 0 ||
     journal.facts.length > 0 ||
     journal.people.length > 0 ||
@@ -274,6 +291,13 @@
     {/if}
     {#if journal.facts.length > 0}
       {@render factsSection()}
+    {/if}
+    {#if journal.scenarioMap}
+      <AdventurePlayMapPanel
+        projection={journal.scenarioMap}
+        title={journal.location ?? undefined}
+        compact
+      />
     {/if}
     {#if journal.places.length > 0}
       {@render placesSection()}
@@ -345,6 +369,19 @@
 
 {#snippet situationPanel()}
   <div class="space-y-5 text-theme-text">
+    {#if journal.clock || journal.isUnexpandedHorizon}
+      <section
+        class="flex flex-wrap items-center gap-2"
+        data-testid="solo-journal-clock-status"
+      >
+        {#if journal.clock}
+          <AdventureClockReadout clock={journal.clock} />
+        {/if}
+        {#if journal.isUnexpandedHorizon}
+          <AdventureHorizonBadge />
+        {/if}
+      </section>
+    {/if}
     {#if journal.situation}
       <section class="space-y-1">
         <h4
@@ -519,7 +556,10 @@
           tabindex="0"
           class="adventure-scrollbar min-h-0 flex-1 overflow-y-auto p-4 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-theme-primary"
         >
-          <SoloAdventureCharacterPanel character={journal.character} />
+          <SoloAdventureCharacterPanel {character} />
+          {#if characterTools}
+            <div class="mt-5">{@render characterTools()}</div>
+          {/if}
         </div>
       {/if}
     </div>

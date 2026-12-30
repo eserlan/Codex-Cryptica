@@ -440,6 +440,30 @@ describe("adventure-share-topology (#6421)", () => {
     );
   });
 
+  it("cuts a long clue between words and marks the cut (#6451)", () => {
+    const opensOf = (opens: string) => {
+      const scenario = makeScenario();
+      scenario.discoveries[0]!.opens = opens;
+      const topology = toShareAdventureTopology({
+        adventureScenario: scenario,
+      });
+      return topology!.discoveries[0]!.opens;
+    };
+    expect(
+      opensOf(
+        "The decision to broadcast Wendel’s kitchen improvements from the Wirework Tunnels booth",
+      ),
+    ).toBe(
+      "The decision to broadcast Wendel’s kitchen improvements from the Wirework…",
+    );
+    // Text that fits is left alone, up to the last character.
+    const fits = `${"word ".repeat(15)}ended`;
+    expect(fits).toHaveLength(GENERATOR_SHARE_ADVENTURE_LIMITS.maxTitleLength);
+    expect(opensOf(fits)).toBe(fits);
+    // One word too long to fit still stays within the limit.
+    expect(opensOf("x".repeat(200))).toBe(`${"x".repeat(79)}…`);
+  });
+
   it("returns null for empty/legacy graphs and when topology exceeds 12 KiB", () => {
     expect(toShareAdventureTopology(null)).toBeNull();
     expect(

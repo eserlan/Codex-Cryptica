@@ -73,11 +73,10 @@ export async function generateAcceptedTurn<Generated, Accepted>(options: {
 /** What the player sees for a failed turn: plain copy for a refusal, the message otherwise. */
 export function turnErrorCopy(cause: unknown, message: string): string {
   if (!(cause instanceof AdventureTurnRejectedError)) return message;
-  // The engine's reason and opaque guard diagnostic are for the console only.
-  if (cause.diagnostic) {
-    console.warn("Adventure turn refused:", cause.reason, cause.diagnostic);
-  } else {
-    console.warn("Adventure turn refused:", cause.reason);
-  }
+  // Log only the opaque guard diagnostic so raw GM-only rejection reasons never leak to logs.
+  console.warn(
+    "Adventure turn refused:",
+    cause.diagnostic ?? { reason: "validation-rejected" },
+  );
   return TURN_REJECTED_COPY;
 }

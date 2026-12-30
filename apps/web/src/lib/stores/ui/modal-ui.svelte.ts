@@ -1,4 +1,10 @@
-import type { AspectRatio, Entity } from "schema";
+import type {
+  AspectRatio,
+  Entity,
+  ImagePromptEnrichmentMode,
+  ImagePromptFallbackReason,
+  ThemeResolutionSource,
+} from "schema";
 import {
   toEntityDetailTab,
   type EntityDetailTab,
@@ -26,6 +32,28 @@ export type SettingsTab =
 export type ImagePromptReviewTarget =
   | { kind: "entity"; id: string; title: string }
   | { kind: "message"; id: string; title: string; entityId?: string };
+
+export interface ImagePromptReviewMeta {
+  enrichmentMode?: ImagePromptEnrichmentMode;
+  fallbackReason?: ImagePromptFallbackReason;
+  themeResolutionSource?: ThemeResolutionSource;
+  visualAnchors?: string[];
+  isSavedPrompt?: boolean;
+}
+
+export function pickImagePromptProvenance(
+  source?: Partial<ImagePromptReviewMeta>,
+): ImagePromptReviewMeta | undefined {
+  if (!source) return undefined;
+  const next: ImagePromptReviewMeta = {};
+  if (source.enrichmentMode) next.enrichmentMode = source.enrichmentMode;
+  if (source.fallbackReason) next.fallbackReason = source.fallbackReason;
+  if (source.themeResolutionSource) {
+    next.themeResolutionSource = source.themeResolutionSource;
+  }
+  if (source.visualAnchors) next.visualAnchors = source.visualAnchors;
+  return Object.keys(next).length > 0 ? next : undefined;
+}
 
 export class ModalUIStore {
   constructor(
@@ -152,6 +180,7 @@ export class ModalUIStore {
      * the reviewed prompt rather than being recomposed.
      */
     aspectRatio?: AspectRatio;
+    meta?: ImagePromptReviewMeta;
   }>({
     open: false,
     target: null,
@@ -167,6 +196,17 @@ export class ModalUIStore {
     open: false,
     entityId: null,
     instructions: "",
+  });
+
+  /** A chat client asks to use a vault. Set by `chatBridgeConnect`. */
+  showChatConnect = $state(false);
+
+  imageTransferDialog = $state<{
+    open: boolean;
+    transferId: string | null;
+  }>({
+    open: false,
+    transferId: null,
   });
 
   silhouettePickerState = $state<{
@@ -220,8 +260,9 @@ export class ModalUIStore {
     title?: string,
     originRect?: LightboxOriginRect | null,
     imagePath?: string,
+    onRelease?: () => void,
   ) {
-    this.lightboxState.open(imageUrl, title, originRect, imagePath);
+    this.lightboxState.open(imageUrl, title, originRect, imagePath, onRelease);
   }
 
   closeLightbox() {
@@ -445,6 +486,7 @@ export class ModalUIStore {
     prompt: string,
     negativeTerms: string[] = [],
     aspectRatio?: AspectRatio,
+    meta?: ImagePromptReviewMeta,
   ) {
     this.imagePromptReview = {
       open: true,
@@ -452,6 +494,7 @@ export class ModalUIStore {
       prompt,
       negativeTerms,
       aspectRatio,
+      meta,
     };
   }
 
@@ -462,6 +505,7 @@ export class ModalUIStore {
       prompt: "",
       negativeTerms: [],
       aspectRatio: undefined,
+      meta: undefined,
     };
   }
 
@@ -478,6 +522,20 @@ export class ModalUIStore {
       open: false,
       entityId: null,
       instructions: "",
+    };
+  }
+
+  openImageTransfer(transferId: string) {
+    this.imageTransferDialog = {
+      open: true,
+      transferId,
+    };
+  }
+
+  closeImageTransfer() {
+    this.imageTransferDialog = {
+      open: false,
+      transferId: null,
     };
   }
 
@@ -591,6 +649,8 @@ export class ModalUIStore {
       this.lightbox.show,
       this.soundBite.show,
       this.revisionDialog.open,
+      this.imageTransferDialog.open,
+      this.showChatConnect,
       this.generatorWorkflow.open,
       this.statBlockImport.open,
       this.showIntentCreateMenu,
@@ -612,7 +672,7 @@ export class ModalUIStore {
 // cached instance that predates the current class definition — which would
 // cause new properties to be undefined and their reactive assignments to be
 // silently dropped.
-const KEY = "__codex_modal_ui_store__v19__";
+const KEY = "__codex_modal_ui_store__v20__";
 export const modalUIStore: ModalUIStore =
   (globalThis as any)[KEY] ??
   ((globalThis as any)[KEY] = new ModalUIStore(lightboxStore));

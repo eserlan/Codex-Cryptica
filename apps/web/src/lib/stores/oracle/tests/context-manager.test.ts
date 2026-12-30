@@ -1,7 +1,19 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { OracleTurnDiagnostic } from "@codex/oracle-engine";
+import * as Comlink from "comlink";
+import { oracleBridge } from "../../../cloud-bridge/oracle-bridge";
 import { OracleContextManager } from "../context-manager.svelte";
 import type { IOracleStore } from "../types";
+
+vi.mock("comlink", () => ({
+  proxy: vi.fn((fn) => Object.assign(fn, { __comlinkProxy: true })),
+}));
+
+vi.mock("../../../cloud-bridge/oracle-bridge", () => ({
+  oracleBridge: {
+    isReady: false,
+  },
+}));
 
 describe("OracleContextManager", () => {
   let manager: OracleContextManager;
@@ -287,5 +299,93 @@ describe("OracleContextManager", () => {
     });
     expect(await pending).toBeUndefined();
     expect(repo.load).not.toHaveBeenCalled();
+  });
+
+  it("flushes pending stream updates inside getMessages and forwards streaming lifecycle methods", async () => {
+    const flushStreamUpdates = vi.fn(() => {
+      mockStore.chatHistoryService.messages[0].content = "flushed";
+    });
+    const cancelStreamUpdates = vi.fn();
+    const setStreamingMessageId = vi.fn();
+
+    mockStore.chatHistoryService = {
+      messages: [{ id: "m1", role: "assistant", content: "stale" }],
+      flushStreamUpdates,
+      cancelStreamUpdates,
+      setStreamingMessageId,
+    };
+
+    const ctx = manager.getExecutionContext();
+    const result = await ctx.chatHistory.getMessages();
+
+    expect(flushStreamUpdates).toHaveBeenCalledTimes(1);
+    expect(result).toEqual([
+      { id: "m1", role: "assistant", content: "flushed" },
+    ]);
+
+    ctx.chatHistory.cancelStreamUpdates("m1");
+    expect(cancelStreamUpdates).toHaveBeenCalledWith("m1");
+
+    ctx.chatHistory.setStreamingMessageId(null);
+    expect(setStreamingMessageId).toHaveBeenCalledWith(null);
+  });
+
+  it("keeps minimal chatHistory mocks working via optional chaining", async () => {
+    mockStore.chatHistoryService = { messages: [] };
+    const ctx = manager.getExecutionContext();
+
+    expect(await ctx.chatHistory.getMessages()).toEqual([]);
+    expect(ctx.chatHistory.flushStreamUpdates).toBeUndefined();
+    expect(ctx.chatHistory.cancelStreamUpdates).toBeUndefined();
+    expect(ctx.chatHistory.setStreamingMessageId).toBeUndefined();
+  });
+
+  it("forwards buildEntityImageContext and authorImagePrompt in plain and Comlink.proxy modes", async () => {
+    const buildEntityImageContext = vi.fn().mockResolvedValue({
+      entityId: "e1",
+      title: "Matilda",
+    });
+    const authorImagePrompt = vi.fn().mockResolvedValue({
+      prompt: "authored prompt",
+    });
+    const loadEntityContent = vi.fn();
+
+    mockStore.vault.loadEntityContent = loadEntityContent;
+    mockStore.contextRetrieval.buildEntityImageContext =
+      buildEntityImageContext;
+    mockStore.imageGeneration.authorImagePrompt = authorImagePrompt;
+
+    (oracleBridge as any).isReady = false;
+    const plainCtx = manager.getExecutionContext();
+    await expect(
+      plainCtx.contextRetrieval.buildEntityImageContext("e1", plainCtx.vault),
+    ).resolves.toEqual({ entityId: "e1", title: "Matilda" });
+    await expect(
+      plainCtx.imageGeneration.authorImagePrompt({ modelName: "m" }),
+    ).resolves.toEqual({ prompt: "authored prompt" });
+    expect(Comlink.proxy).not.toHaveBeenCalled();
+
+    (oracleBridge as any).isReady = true;
+    const workerCtx = manager.getExecutionContext();
+    expect(workerCtx.contextRetrieval.buildEntityImageContext).toHaveProperty(
+      "__comlinkProxy",
+      true,
+    );
+    expect(workerCtx.imageGeneration.authorImagePrompt).toHaveProperty(
+      "__comlinkProxy",
+      true,
+    );
+    expect(workerCtx.vault.loadEntityContent).toHaveProperty(
+      "__comlinkProxy",
+      true,
+    );
+
+    (oracleBridge as any).isReady = false;
+  });
+
+  it("leaves buildEntityImageContext and authorImagePrompt undefined when absent on minimal mocks", () => {
+    const ctx = manager.getExecutionContext();
+    expect(ctx.contextRetrieval.buildEntityImageContext).toBeUndefined();
+    expect(ctx.imageGeneration.authorImagePrompt).toBeUndefined();
   });
 });

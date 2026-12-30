@@ -16,7 +16,15 @@
   import { GraphContextMenuController } from "./graph-context-menu-controller.svelte";
   import ImageFocusMenu from "#lib/components/ui/ImageFocusMenu.svelte";
 
-  let { cy }: { cy: Core } = $props();
+  let {
+    cy,
+    mainGraph = true,
+  }: {
+    cy: Core;
+    /** False where the menu is used outside the main graph view, which hides
+     *  the actions that only that view can carry out. */
+    mainGraph?: boolean;
+  } = $props();
 
   const controller = new GraphContextMenuController(() => cy, {
     graph,
@@ -149,16 +157,21 @@
           <span>Open in Zen Mode</span>
         </button>
       {/if}
-      <button
-        role="menuitem"
-        class="w-full text-left px-4 py-2 text-sm text-theme-text hover:bg-theme-primary/10 hover:text-theme-primary transition whitespace-nowrap"
-        onclick={controller.setCentralNode}
-        aria-label="Set as Central Node"
-      >
-        Set as Central Node
-      </button>
+      {#if mainGraph}
+        <button
+          role="menuitem"
+          class={[
+            // ui-check-ignore: Existing menu colours, only indented here.
+            "w-full text-left px-4 py-2 text-sm text-theme-text hover:bg-theme-primary/10 hover:text-theme-primary transition whitespace-nowrap",
+          ]}
+          onclick={controller.setCentralNode}
+          aria-label="Set as Central Node"
+        >
+          Set as Central Node
+        </button>
+      {/if}
       {#if !vault.isGuest}
-        {#if controller.selectedNodes.length === 2}
+        {#if mainGraph && controller.selectedNodes.length === 2}
           <button
             role="menuitem"
             class="w-full text-left px-4 py-2 text-sm text-theme-text hover:bg-theme-primary/10 hover:text-theme-primary transition border-t border-theme-border whitespace-nowrap"

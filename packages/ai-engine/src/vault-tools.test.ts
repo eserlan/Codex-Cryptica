@@ -5,6 +5,7 @@ import {
   VAULT_TOOL_DECLARATIONS,
   createVaultToolHandleRegistry,
   executeVaultToolCall,
+  hasSearchablePlayerSafeEntities,
 } from "./vault-tools";
 
 describe("vault-tools", () => {
@@ -1399,5 +1400,106 @@ describe("vault-tools canonical player-safe projection & caching", () => {
       valuesSpy.mockRestore();
       for (const s of spies) s.mockRestore();
     }
+  });
+
+  describe("hasSearchablePlayerSafeEntities", () => {
+    it("returns false for empty, draft, report, gm-only, hidden, and Fog-of-War hidden vaults", () => {
+      expect(hasSearchablePlayerSafeEntities(undefined)).toBe(false);
+      expect(hasSearchablePlayerSafeEntities([])).toBe(false);
+
+      const nonSearchable = [
+        makeEntity({ id: "d1", status: "draft" }),
+        makeEntity({ id: "r1", kind: "report" as any }),
+        makeEntity({ id: "g1", visibility: "gm-only" as any }),
+        makeEntity({ id: "h1", visibility: "hidden" }),
+        makeEntity({ id: "lh1", labels: [" Hidden "] }),
+        makeEntity({ id: "th1", labels: [], tags: ["HIDDEN"] } as any),
+      ];
+      expect(hasSearchablePlayerSafeEntities(nonSearchable)).toBe(false);
+
+      const visibleByDefault = makeEntity({ id: "v1", visibility: "visible" });
+      expect(
+        hasSearchablePlayerSafeEntities([visibleByDefault], {
+          defaultVisibility: "hidden",
+        }),
+      ).toBe(false);
+    });
+
+    it("returns true for revealed, authorized, or live-promoted player-safe entities", () => {
+      const hiddenDefaultEntity = makeEntity({
+        id: "v1",
+        visibility: "visible",
+      });
+      expect(
+        hasSearchablePlayerSafeEntities([hiddenDefaultEntity], {
+          defaultVisibility: "hidden",
+          authorizedEntityIds: new Set(["v1"]),
+        }),
+      ).toBe(true);
+
+      const revealedEntity = makeEntity({
+        id: "v2",
+        visibility: "visible",
+        labels: ["revealed"],
+      });
+      expect(
+        hasSearchablePlayerSafeEntities([revealedEntity], {
+          defaultVisibility: "hidden",
+        }),
+      ).toBe(true);
+
+      // Uses liveEntities fallback to reflect updated live visibility over stale allEntities snapshot.
+      const staleSnapshot = makeEntity({ id: "v3", visibility: "hidden" });
+      const liveUpdated = makeEntity({ id: "v3", visibility: "visible" });
+      expect(
+        hasSearchablePlayerSafeEntities([staleSnapshot], {
+          liveEntities: { v3: liveUpdated },
+        }),
+      ).toBe(true);
+
+      const liveDemoted = makeEntity({
+        id: "v4",
+        visibility: "gm-only" as any,
+      });
+      expect(
+        hasSearchablePlayerSafeEntities([makeEntity({ id: "v4" })], {
+          liveEntities: { v4: liveDemoted },
+        }),
+      ).toBe(false);
+    });
+
+    it("enforces temporal applicability when temporalPolicy is supplied", () => {
+      const future = makeEntity({ id: "evt-future" });
+      const uncertain = makeEntity({ id: "evt-uncertain" });
+      const contradictory = makeEntity({ id: "evt-contra" });
+      const established = makeEntity({ id: "evt-est" });
+      const historical = makeEntity({ id: "evt-hist" });
+
+      const classify = (entity: Entity) => {
+        if (entity.id === "evt-future") return "future" as const;
+        if (entity.id === "evt-uncertain") return "uncertain" as const;
+        if (entity.id === "evt-contra") return "contradictory" as const;
+        if (entity.id === "evt-hist") return "historical" as const;
+        return "established" as const;
+      };
+
+      expect(
+        hasSearchablePlayerSafeEntities([future, uncertain, contradictory], {
+          temporalPolicy: { cacheKey: "k", classifyEntity: classify },
+        }),
+      ).toBe(false);
+
+      expect(
+        hasSearchablePlayerSafeEntities([future, established], {
+          temporalPolicy: { cacheKey: "k", classifyEntity: classify },
+        }),
+      ).toBe(true);
+
+      expect(
+        hasSearchablePlayerSafeEntities([uncertain, historical], {
+          temporalPolicy: { cacheKey: "k", classifyEntity: classify },
+        }),
+      ).toBe(true);
+    });
   });
 });

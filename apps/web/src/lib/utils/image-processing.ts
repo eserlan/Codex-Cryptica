@@ -136,3 +136,30 @@ export async function convertToWebP(
     img.src = url;
   });
 }
+
+/** Reads decoded pixel dimensions of an image blob without mutating it. */
+export async function getImageDimensions(
+  blob: Blob,
+): Promise<{ width: number; height: number } | undefined> {
+  if (typeof Image === "undefined" || typeof URL === "undefined") {
+    return undefined;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(blob);
+
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const width = img.naturalWidth || img.width;
+      const height = img.naturalHeight || img.height;
+      resolve(width > 0 && height > 0 ? { width, height } : undefined);
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(undefined);
+    };
+
+    img.src = url;
+  });
+}

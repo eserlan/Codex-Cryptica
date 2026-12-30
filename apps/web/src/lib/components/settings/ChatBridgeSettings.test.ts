@@ -1,0 +1,250 @@
+/** @vitest-environment jsdom */
+
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import type { BridgeState } from "chat-bridge-engine";
+import { describe, expect, it, vi } from "vitest";
+import ChatBridgeSettings from "./ChatBridgeSettings.svelte";
+
+const OFF: BridgeState = {
+  status: "off",
+  grant: null,
+  pairingCode: null,
+  codeExpiresAt: null,
+  client: null,
+  endReason: null,
+};
+const grant = { vaultId: "a", expiresAt: 0 };
+function setup(
+  state: Partial<BridgeState> = {},
+  {
+    isGuest = false,
+    aiDisabled = false,
+    aiDisabledSyncError = null as string | null,
+    flagOn = true,
+    background = {} as object,
+    includesImages = true,
+  } = {},
+) {
+  const status = state.status ?? "off";
+  const bridge = {
+    state: { ...OFF, ...state },
+    isActive: status !== "off" && status !== "ended",
+    disconnect: vi.fn(),
+    background: {
+      isSupported: true,
+      isOn: false,
+      isBusy: false,
+      failure: null,
+      ...background,
+    },
+    turnOnBackground: vi.fn(async () => {}),
+    includesImages,
+  };
+  let connectElsewhere = () => {};
+  const stopListening = vi.fn();
+  const writeText = vi.fn(async (_: string) => {});
+  const props = {
+    bridge,
+    vault: { vaultName: "Dalespire", isGuest },
+    policy: { aiDisabled, aiDisabledSyncError },
+    clipboard: { writeText },
+    flags: { isEnabled: () => flagOn },
+    vaults: { availableVaults: [{ id: "a", name: "Saltmarsh" }] as never },
+    whenConnectedElsewhere: (listener: () => void) => {
+      connectElsewhere = listener;
+      return stopListening;
+    },
+  };
+  const view = render(ChatBridgeSettings, { props });
+  return {
+    bridge,
+    writeText,
+    props,
+    stopListening,
+    connectElsewhere: () => connectElsewhere(),
+    ...view,
+  };
+}
+describe("ChatBridgeSettings", () => {
+  it("says the whole vault is shared, and how to start from ChatGPT", async () => {
+    const { writeText } = setup();
+    expect(screen.getByText("Dalespire")).toBeTruthy();
+    expect(
+      screen.getByText(/hidden from players and GM-only lore/),
+    ).toBeTruthy();
+    expect(screen.getByText(/saved at once/)).toBeTruthy();
+    expect(screen.getByText(/see and download your images/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Open ChatGPT plugins" })
+        .getAttribute("href"),
+    ).toBe("https://chatgpt.com/plugins");
+    expect(screen.getByText("Open Codex Cryptica to allow this")).toBeTruthy();
+    expect(screen.queryByText(/password/i)).toBeNull();
+    for (const [name, value] of [
+      ["Name", "Codex Cryptica"],
+      ["Description", "Read and edit my Codex Cryptica vault."],
+      ["Server URL", expect.stringMatching(/^https:.*\/mcp$/)],
+    ]) {
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Copy " + name }),
+      );
+      expect(writeText).toHaveBeenLastCalledWith(value);
+    }
+    expect(await screen.findByText("Server URL copied.")).toBeTruthy();
+  });
+
+  it("says so when the address cannot be copied", async () => {
+    const { writeText } = setup();
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Copy Server URL" }),
+    );
+    expect(await screen.findByText(/Could not copy/)).toBeTruthy();
+  });
+
+  it("ends the setup once another tab has connected", async () => {
+    const { connectElsewhere, stopListening, unmount } = setup();
+    connectElsewhere();
+    expect(await screen.findByText(/another Codex Cryptica/)).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Open ChatGPT plugins" }),
+    ).toBeNull();
+    unmount();
+    expect(stopListening).toHaveBeenCalledOnce();
+  });
+
+  it("keeps showing its own connection when it hears of one", async () => {
+    const { connectElsewhere } = setup({
+      status: "paired",
+      grant,
+      client: "ChatGPT",
+    });
+    connectElsewhere();
+    await Promise.resolve();
+    expect(screen.queryByText(/another Codex Cryptica/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+  });
+
+  it.each(["waiting-for-client", "reconnecting"] as const)(
+    "never shows a pairing code while %s",
+    (status) => {
+      const { container } = setup({ status, grant, pairingCode: "the-code" });
+      expect(container.textContent).toMatch(
+        /Nothing is shared yet|Trying again/,
+      );
+      expect(container.textContent).not.toMatch(/\bcode\b|the-code/i);
+    },
+  );
+
+  it("names the client and the vault, and disconnects", async () => {
+    const { bridge } = setup({ status: "paired", grant, client: "ChatGPT" });
+    expect(screen.getByText("ChatGPT")).toBeTruthy();
+    expect(screen.getByText("Dalespire")).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(bridge.disconnect).toHaveBeenCalled();
+  });
+
+  it("shows immediate editing for a write-capable pairing", () => {
+    setup({
+      status: "paired",
+      client: "ChatGPT",
+      grant,
+      canWrite: true,
+    });
+    expect(screen.getByText(/saved immediately/)).toBeTruthy();
+    // A date, because a share lasts for weeks.
+    const status = screen
+      .getAllByRole("status")[0]
+      .textContent?.replace(/\s+/g, " ");
+    expect(status).toMatch(/until\s+[^:.]*(January|December)[^:.]*\./);
+    expect(status).toContain("Each use moves that date forward");
+  });
+
+  const paired = { status: "paired", grant, client: "ChatGPT" } as const;
+
+  it("has no switches, as Allow covered everything", () => {
+    setup(paired, { background: { isOn: true } });
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent?.trim()),
+    ).toEqual(["Disconnect"]);
+    expect(screen.getByText(/in the background\s+or closed/)).toBeTruthy();
+    expect(screen.queryByText(/Keep this tab open/)).toBeNull();
+    expect(screen.queryByText(/before images were included/)).toBeNull();
+  });
+
+  it("asks for notifications while the browser has not allowed them", async () => {
+    const { bridge, unmount } = setup(paired);
+    expect(screen.getByText(/Keep this tab open/)).toBeTruthy();
+    const name = "Allow notifications";
+    await fireEvent.click(screen.getByRole("button", { name }));
+    expect(bridge.turnOnBackground).toHaveBeenCalledOnce();
+    unmount();
+    setup(paired, { background: { isSupported: false } });
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.getByText(/Keep this tab open/)).toBeTruthy();
+  });
+
+  it("explains blocked notifications", () => {
+    setup(paired, { background: { failure: "blocked" } });
+    expect(screen.getByText(/blocks notifications/)).toBeTruthy();
+  });
+
+  it("tells an older connection without images to connect again", () => {
+    setup(paired, { includesImages: false });
+    expect(screen.getByText(/before images were included/)).toBeTruthy();
+  });
+
+  it("shows a pause with the connected vault's name, and Disconnect", async () => {
+    const { bridge } = setup({
+      status: "paired",
+      grant,
+      client: "ChatGPT",
+      canWrite: true,
+      paused: true,
+    });
+    const status = screen.getAllByRole("status")[0].textContent;
+    expect(status).toMatch(/Paused/);
+    expect(status).toMatch(/Saltmarsh/);
+    expect(status).not.toMatch(/Dalespire|can read/);
+    await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(bridge.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("explains why sharing ended", () => {
+    setup({ status: "ended", endReason: "vault-changed" });
+    expect(screen.getByText(/because you changed vault/)).toBeTruthy();
+  });
+
+  it("is hidden while its flag is off", () => {
+    setup({}, { flagOn: false });
+    expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+  });
+
+  it("is hidden for guests, and turning AI off ends a live share", () => {
+    setup({}, { isGuest: true });
+    expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+    const { bridge } = setup(
+      { status: "paired", grant, client: "ChatGPT" },
+      { aiDisabled: true },
+    );
+    expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+    expect(bridge.disconnect).toHaveBeenCalled();
+  });
+
+  it("shows an alert when AI Disabled could not be persisted to background storage", () => {
+    setup(
+      {},
+      {
+        aiDisabled: true,
+        aiDisabledSyncError:
+          "Could not save AI Disabled to background storage.",
+      },
+    );
+    expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Could not save AI Disabled to background storage.",
+    );
+  });
+});

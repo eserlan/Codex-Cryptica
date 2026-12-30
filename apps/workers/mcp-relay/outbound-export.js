@@ -1,0 +1,559 @@
+import {
+  isKnownUnsupportedFormat,
+  sanitiseFileName,
+  sniffImageMagicBytes,
+} from "./image-fetch.js";
+
+const MAX_OUTBOUND_EXPORT_RAW_BYTES = 10 * 1024 * 1024;
+export const MAX_RESOURCE_EXPORT_RAW_BYTES = 48 * 1024;
+const MAX_STAGED_EXPORTS_PER_SESSION = 2;
+const MAX_STAGED_EXPORT_BYTES_PER_SESSION = 15 * 1024 * 1024;
+const STAGED_EXPORT_TTL_MS = 120_000;
+const MAX_EXPORT_FAILED_ATTEMPTS = 3;
+export const EXPORT_UPLOAD_HOLD_MS = 15_000;
+
+const RELAY_EXPORT_ID_RE = /^ex_([0-9a-f]{32})_([0-9a-f]{32})$/;
+const RELAY_EXPORT_TOKEN_RE = /^[0-9a-f]{64}$/;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+export const OUTBOUND_IMAGE_PROBE = { name: "awake", value: "outbound_image" };
+
+export const OUTBOUND_TAB_OFFLINE_MESSAGE =
+  "Codex Cryptica was not open in front, so the vault image could not be read or exported. No bytes were stored. The request waits up to 25 seconds for it. If the user is on a phone, tell them to switch to Codex Cryptica as soon as you retry and to stay there for a few seconds, then call this tool again.";
+
+export const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again.";
+
+const MIME_TO_EXT = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+};
+
+export const newSecret = () =>
+  [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+
+export async function sha256Bytes(value) {
+  const bytes =
+    value instanceof Uint8Array ? value : new TextEncoder().encode(value);
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+async function sha256Hex(bytes) {
+  const digest = await sha256Bytes(bytes);
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function hashesMatch(expected, offered) {
+  if (expected.byteLength !== offered.byteLength) return false;
+  if (typeof crypto.subtle?.timingSafeEqual === "function") {
+    return crypto.subtle.timingSafeEqual(expected, offered);
+  }
+  let diff = 0;
+  for (let i = 0; i < expected.byteLength; i++) {
+    diff |= expected[i] ^ offered[i];
+  }
+  return diff === 0;
+}
+
+export function byteLengthBucket(byteLength) {
+  if (!byteLength) return "0";
+  if (byteLength <= 32 * 1024) return "<=32KiB";
+  if (byteLength <= 256 * 1024) return "<=256KiB";
+  if (byteLength <= 1024 * 1024) return "<=1MiB";
+  if (byteLength <= 5 * 1024 * 1024) return "<=5MiB";
+  return "<=10MiB";
+}
+
+export function bytesToBase64(bytes) {
+  const CHUNK_SIZE = 0x2000;
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i += CHUNK_SIZE) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK_SIZE));
+  }
+  return btoa(binary);
+}
+
+/** Builds a stateless DO-routable `exportId = ex_<32-hex-session>_<32-hex-rand>`. */
+export function newExportId(sessionUuid) {
+  const cleanSession =
+    typeof sessionUuid === "string"
+      ? sessionUuid.replace(/-/g, "").toLowerCase()
+      : "";
+  if (!/^[0-9a-f]{32}$/.test(cleanSession)) {
+    throw new Error("Invalid session UUID for exportId");
+  }
+  const random = [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return `ex_${cleanSession}_${random}`;
+}
+
+/** Extracts the session UUID embedded in a valid `exportId`, or returns null. */
+export function parseExportSession(exportId) {
+  if (typeof exportId !== "string") return null;
+  const match = RELAY_EXPORT_ID_RE.exec(exportId);
+  if (!match) return null;
+  const hex = match[1];
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Parses the browser's `awake` `outbound_image` probe response. */
+export function parseOutboundProbeAck(message) {
+  if (typeof message?.text !== "string") {
+    return { ok: false, status: 503, errorCode: "tab_offline" };
+  }
+  try {
+    const parsed = JSON.parse(message.text);
+    // First, because coming to the front would not help without it.
+    if (parsed?.outboundImageConsented === false) {
+      return { ok: false, status: 403, errorCode: "consent_required" };
+    }
+    if (parsed?.visible !== true) {
+      return { ok: false, status: 503, errorCode: "tab_offline" };
+    }
+    if (parsed.outboundImageConsented !== true) {
+      return { ok: false, status: 403, errorCode: "consent_required" };
+    }
+    return { ok: true, status: 200 };
+  } catch {
+    return { ok: false, status: 503, errorCode: "tab_offline" };
+  }
+}
+
+/** Sanitizes a filename to safe ASCII suitable for `Content-Disposition: attachment`. */
+export function sanitiseExportFilename(name, mimeType) {
+  const ext = MIME_TO_EXT[mimeType] ?? "bin";
+  const cleaned = sanitiseFileName(name)
+    ?.replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/\.{2,}/g, ".")
+    .replace(/-+\./g, ".")
+    .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+  const base = cleaned ? cleaned.slice(0, 80) : `entity-image.${ext}`;
+  const lower = base.toLowerCase();
+  const hasKnownExt =
+    lower.endsWith(".png") ||
+    lower.endsWith(".jpg") ||
+    lower.endsWith(".jpeg") ||
+    lower.endsWith(".webp");
+  return hasKnownExt ? base : `${base}.${ext}`;
+}
+
+const TOO_LARGE_RESULT = {
+  ok: false,
+  status: 422,
+  errorCode: "too_large",
+  message: "Image exceeds the 10 MiB export limit.",
+};
+
+function isDeclaredOversize(request) {
+  const declaredLength = request.headers.get("Content-Length");
+  if (!declaredLength) return false;
+  const parsedLength = Number(declaredLength);
+  return (
+    Number.isFinite(parsedLength) &&
+    parsedLength > MAX_OUTBOUND_EXPORT_RAW_BYTES
+  );
+}
+
+async function collectReaderChunks(reader) {
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_OUTBOUND_EXPORT_RAW_BYTES) {
+        await reader.cancel().catch(() => {});
+        return TOO_LARGE_RESULT;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return {
+      ok: false,
+      status: 400,
+      errorCode: "unavailable",
+      message: "Failed to read outbound image upload stream.",
+    };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
+}
+
+async function readUploadStream(request) {
+  if (isDeclaredOversize(request)) {
+    await request.body?.cancel?.().catch(() => {});
+    return TOO_LARGE_RESULT;
+  }
+  if (!request.body) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    return bytes.byteLength > MAX_OUTBOUND_EXPORT_RAW_BYTES
+      ? TOO_LARGE_RESULT
+      : { ok: true, bytes };
+  }
+  return collectReaderChunks(request.body.getReader());
+}
+
+/** Validates uploaded export bytes (`<= 10 MiB`, PNG/JPEG/WebP magic bytes, SHA-256). */
+async function readBoundedExportUpload(request, expectedSha256) {
+  if (
+    typeof expectedSha256 !== "string" ||
+    !SHA256_HEX_RE.test(expectedSha256)
+  ) {
+    await request.body?.cancel?.().catch(() => {});
+    return {
+      ok: false,
+      status: 422,
+      errorCode: "invalid_magic_bytes",
+      message: "Missing or invalid X-Export-Sha256 header.",
+    };
+  }
+  const streamRes = await readUploadStream(request);
+  if (!streamRes.ok) return streamRes;
+  const { bytes } = streamRes;
+  if (bytes.byteLength === 0) {
+    return {
+      ok: false,
+      status: 422,
+      errorCode: "invalid_magic_bytes",
+      message: "Uploaded image is empty.",
+    };
+  }
+  const mimeType = sniffImageMagicBytes(bytes);
+  if (!mimeType) {
+    bytes.fill(0);
+    return isKnownUnsupportedFormat(bytes)
+      ? {
+          ok: false,
+          status: 422,
+          errorCode: "unsupported_mime",
+          message: "Only PNG, JPEG, and WebP images are supported.",
+        }
+      : {
+          ok: false,
+          status: 422,
+          errorCode: "invalid_magic_bytes",
+          message:
+            "Uploaded bytes do not match a valid PNG, JPEG, or WebP image.",
+        };
+  }
+  const actualSha256 = await sha256Hex(bytes);
+  if (actualSha256 !== expectedSha256.toLowerCase()) {
+    bytes.fill(0);
+    return {
+      ok: false,
+      status: 422,
+      errorCode: "invalid_magic_bytes",
+      message: "Uploaded image SHA-256 did not match X-Export-Sha256.",
+    };
+  }
+  return { ok: true, bytes, mimeType, sha256: actualSha256 };
+}
+
+function failJson(status, errorCode, message) {
+  return Response.json(
+    { status: "unavailable", errorCode, message },
+    { status },
+  );
+}
+
+/**
+ * Ephemeral in-memory manager for outbound image previews & file exports.
+ * Zero DO storage, KV, or R2 writes; every byte buffer is wiped synchronously
+ * on first consumption, expiry, revocation, disconnect, or alarm.
+ */
+export class OutboundExportStore {
+  pendingExportUploads = new Map();
+  stagedExports = new Map();
+  stagedExportBytes = 0;
+  inFlightUploads = 0;
+  revocationEpoch = 0;
+
+  hasCapacity(extraBytes = 0) {
+    const activeCount =
+      this.pendingExportUploads.size +
+      this.stagedExports.size +
+      this.inFlightUploads;
+    return (
+      activeCount < MAX_STAGED_EXPORTS_PER_SESSION &&
+      this.stagedExportBytes + extraBytes <= MAX_STAGED_EXPORT_BYTES_PER_SESSION
+    );
+  }
+
+  purgePendingUpload(exportId) {
+    const pending = this.pendingExportUploads.get(exportId);
+    if (!pending) return false;
+    pending.aborted = true;
+    clearTimeout(pending.timer);
+    this.pendingExportUploads.delete(exportId);
+    return true;
+  }
+
+  purgeStagedExport(exportId) {
+    const entry = this.stagedExports.get(exportId);
+    if (!entry) return false;
+    clearTimeout(entry.timer);
+    this.stagedExports.delete(exportId);
+    this.stagedExportBytes = Math.max(
+      0,
+      this.stagedExportBytes - entry.byteLength,
+    );
+    entry.bytes?.fill(0);
+    entry.bytes = null;
+    return true;
+  }
+
+  takeStagedExport(exportId) {
+    const entry = this.stagedExports.get(exportId);
+    if (!entry) return null;
+    clearTimeout(entry.timer);
+    this.stagedExports.delete(exportId);
+    this.stagedExportBytes = Math.max(
+      0,
+      this.stagedExportBytes - entry.byteLength,
+    );
+    const bytes = entry.bytes;
+    entry.bytes = null;
+    if (!bytes) return null;
+    return {
+      bytes,
+      byteLength: entry.byteLength,
+      mimeType: entry.mimeType,
+      sha256: entry.sha256,
+      fileName: entry.fileName,
+    };
+  }
+
+  purgeAll() {
+    this.revocationEpoch++;
+    for (const exportId of [...this.pendingExportUploads.keys()]) {
+      this.purgePendingUpload(exportId);
+    }
+    for (const exportId of [...this.stagedExports.keys()]) {
+      this.purgeStagedExport(exportId);
+    }
+  }
+
+  reservePendingUpload({
+    exportId,
+    uploadTokenHash,
+    downloadTokenHash,
+    mode,
+    ws,
+  }) {
+    const timer = setTimeout(
+      () => this.purgePendingUpload(exportId),
+      EXPORT_UPLOAD_HOLD_MS,
+    );
+    this.pendingExportUploads.set(exportId, {
+      uploadTokenHash,
+      downloadTokenHash,
+      mode,
+      ws,
+      expiresAt: Date.now() + EXPORT_UPLOAD_HOLD_MS,
+      timer,
+      aborted: false,
+    });
+  }
+
+  async authorizeUpload(request, exportId, liveSession) {
+    const reject = async (response) => {
+      await request.body?.cancel?.().catch(() => {});
+      return { ok: false, response };
+    };
+    if (!RELAY_EXPORT_ID_RE.test(exportId)) {
+      return reject(failJson(404, "not_found", "Invalid export ID."));
+    }
+    const session = await liveSession();
+    if (!session) {
+      this.purgeAll();
+      return reject(new Response(null, { status: 410 }));
+    }
+    const secret = request.headers.get("X-Browser-Secret") ?? "";
+    const expectedSecret = Uint8Array.from(
+      session.browser.split(",").map(Number),
+    );
+    if (!secret || !hashesMatch(expectedSecret, await sha256Bytes(secret))) {
+      return reject(new Response(null, { status: 403 }));
+    }
+    const pending = this.pendingExportUploads.get(exportId);
+    if (!pending || Date.now() >= pending.expiresAt || pending.aborted) {
+      this.purgePendingUpload(exportId);
+      return reject(new Response(null, { status: 404 }));
+    }
+    const uploadToken =
+      request.headers.get("X-Relay-Export-Upload-Token") ?? "";
+    const tokenOk =
+      RELAY_EXPORT_TOKEN_RE.test(uploadToken) &&
+      hashesMatch(pending.uploadTokenHash, await sha256Bytes(uploadToken));
+    if (!tokenOk) {
+      this.purgePendingUpload(exportId);
+      return reject(new Response(null, { status: 403 }));
+    }
+    if (
+      this.pendingExportUploads.get(exportId) !== pending ||
+      pending.aborted
+    ) {
+      return reject(new Response(null, { status: 404 }));
+    }
+    // Consume upload reservation synchronously so uploadToken is strictly single-use.
+    this.purgePendingUpload(exportId);
+    return { ok: true, pending };
+  }
+
+  async stageValidatedUpload(
+    exportId,
+    pending,
+    read,
+    startEpoch,
+    { liveSession, hasSocket },
+  ) {
+    if (!(await liveSession())) {
+      read.bytes.fill(0);
+      this.purgeAll();
+      return new Response(null, { status: 410 });
+    }
+    if (this.revocationEpoch !== startEpoch) {
+      read.bytes.fill(0);
+      return failJson(
+        403,
+        "consent_required",
+        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+      );
+    }
+    if (!hasSocket()) {
+      read.bytes.fill(0);
+      return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
+    }
+    if (
+      pending.mode === "resource" &&
+      read.bytes.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
+    ) {
+      read.bytes.fill(0);
+      return failJson(
+        422,
+        "too_large_for_resource",
+        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+      );
+    }
+    if (
+      this.stagedExports.size >= MAX_STAGED_EXPORTS_PER_SESSION ||
+      this.stagedExportBytes + read.bytes.byteLength >
+        MAX_STAGED_EXPORT_BYTES_PER_SESSION
+    ) {
+      read.bytes.fill(0);
+      return failJson(
+        429,
+        "transfer_busy",
+        "Too many outbound image exports are currently staged. Wait a moment and try again.",
+      );
+    }
+    const expiresAt = Date.now() + STAGED_EXPORT_TTL_MS;
+    const timer = setTimeout(
+      () => this.purgeStagedExport(exportId),
+      STAGED_EXPORT_TTL_MS,
+    );
+    this.stagedExports.set(exportId, {
+      bytes: read.bytes,
+      byteLength: read.bytes.byteLength,
+      mimeType: read.mimeType,
+      sha256: read.sha256,
+      downloadTokenHash: pending.downloadTokenHash,
+      fileName: undefined,
+      expiresAt,
+      failedAttempts: 0,
+      timer,
+    });
+    this.stagedExportBytes += read.bytes.byteLength;
+    return new Response(null, { status: 204 });
+  }
+
+  async handleUpload(request, exportId, { liveSession, hasSocket }) {
+    const auth = await this.authorizeUpload(request, exportId, liveSession);
+    if (!auth.ok) return auth.response;
+
+    const startEpoch = this.revocationEpoch;
+    this.inFlightUploads++;
+    try {
+      const read = await readBoundedExportUpload(
+        request,
+        request.headers.get("X-Export-Sha256"),
+      );
+      if (!read.ok) {
+        return failJson(read.status, read.errorCode, read.message);
+      }
+      return await this.stageValidatedUpload(
+        exportId,
+        auth.pending,
+        read,
+        startEpoch,
+        { liveSession, hasSocket },
+      );
+    } finally {
+      this.inFlightUploads = Math.max(0, this.inFlightUploads - 1);
+    }
+  }
+
+  async verifyDownloadEntry(exportId, token, liveSession) {
+    if (!RELAY_EXPORT_ID_RE.test(exportId)) return { status: 404 };
+    if (!(await liveSession())) {
+      this.purgeAll();
+      return { status: 404 };
+    }
+    const entry = this.stagedExports.get(exportId);
+    if (!entry) return { status: 404 };
+    if (Date.now() >= entry.expiresAt) {
+      this.purgeStagedExport(exportId);
+      return { status: 404 };
+    }
+    const validToken =
+      typeof token === "string" &&
+      RELAY_EXPORT_TOKEN_RE.test(token) &&
+      hashesMatch(entry.downloadTokenHash, await sha256Bytes(token));
+    if (!validToken) {
+      if (this.stagedExports.get(exportId) === entry) {
+        entry.failedAttempts += 1;
+        if (entry.failedAttempts >= MAX_EXPORT_FAILED_ATTEMPTS) {
+          this.purgeStagedExport(exportId);
+        }
+      }
+      return { status: 403 };
+    }
+    if (this.stagedExports.get(exportId) !== entry || !entry.bytes) {
+      return { status: 404 };
+    }
+    return { status: 200 };
+  }
+
+  async handleDownload(exportId, token, liveSession) {
+    const check = await this.verifyDownloadEntry(exportId, token, liveSession);
+    if (check.status !== 200)
+      return new Response(null, { status: check.status });
+    const taken = this.takeStagedExport(exportId);
+    if (!taken) return new Response(null, { status: 404 });
+
+    const safeName = sanitiseExportFilename(taken.fileName, taken.mimeType);
+    return new Response(taken.bytes, {
+      status: 200,
+      headers: {
+        "Content-Type": taken.mimeType,
+        "Content-Length": String(taken.byteLength),
+        "Content-Disposition": `attachment; filename="${safeName}"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+}

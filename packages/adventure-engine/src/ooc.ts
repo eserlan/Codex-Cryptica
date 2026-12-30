@@ -538,6 +538,7 @@ function markSupersededFacts(
   for (let i = 0; i < facts.length; i += 1) {
     const fact = facts[i]!;
     const matches =
+      fact.visibility === "player-visible" &&
       fact.id !== survivingFactId &&
       !fact.supersededById &&
       fact.name.trim().toLowerCase() === normTarget;
@@ -569,21 +570,24 @@ function upsertOocProvisionalFact(
   decision: NewOocDecision,
   exchangeId: string,
   createId: () => string,
-): string {
+): string | null {
   const normName = decision.name.trim().toLowerCase();
   const existingIndex = facts.findIndex(
     (fact) =>
+      fact.visibility === "player-visible" &&
       fact.kind === decision.kind &&
       !fact.supersededById &&
       fact.name.trim().toLowerCase() === normName,
   );
   if (existingIndex < 0) {
+    const summary = decision.summary.trim();
+    if (!summary) return null;
     const factId = createId();
     facts.push({
       id: factId,
       kind: decision.kind,
       name: decision.name.trim(),
-      summary: decision.summary.trim(),
+      summary,
       ...(decision.aliases?.length ? { aliases: decision.aliases } : {}),
       sourceOocExchangeId: exchangeId,
       provenance: "ooc",
@@ -592,14 +596,10 @@ function upsertOocProvisionalFact(
     return factId;
   }
   const existing = facts[existingIndex]!;
-  const promoteVisibility =
-    existing.visibility === "gm-only" &&
-    decision.visibility === "player-visible";
   facts[existingIndex] = {
     ...existing,
     summary: decision.summary.trim() || existing.summary,
     ...(decision.aliases?.length ? { aliases: decision.aliases } : {}),
-    ...(promoteVisibility ? { visibility: "player-visible" as const } : {}),
   };
   return existing.id;
 }
@@ -620,6 +620,7 @@ function applyOocDecision(
     exchangeId,
     createId,
   );
+  if (!factId) return null;
 
   let nextPeople = people;
   let survivingPersonId: string | undefined;

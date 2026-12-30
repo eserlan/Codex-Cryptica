@@ -41,6 +41,7 @@ export async function acknowledgePendingAdventureCompletion(
   if (!manager.session) return true;
   const pending = selectPendingAdventureCompletion(manager.session, {
     includeUnacknowledged: true,
+    sourcePackage: manager.peekSourcePackage?.() ?? undefined,
   });
   if (pending) {
     await acknowledgeCompletionSafely(manager, pending.eventId, notifications);
@@ -69,6 +70,7 @@ export class AdventureFocusCompletion {
       latestOoc.lifecycleIntent === "finish-arc";
     return selectPendingAdventureCompletion(manager.session, {
       includeUnacknowledged: hasOocFinishIntent,
+      sourcePackage: manager.peekSourcePackage?.() ?? undefined,
     });
   });
 

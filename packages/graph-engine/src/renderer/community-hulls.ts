@@ -1,3 +1,4 @@
+import { onNodeHover } from "../events/node-hover";
 import type { Core, NodeSingular } from "cytoscape";
 import { detectCommunities, linkedPieces } from "../communities";
 
@@ -375,8 +376,6 @@ export function attachCommunityHulls(
     if (regroup) groups = null;
     schedule();
   };
-  const onHover = (evt: { target: NodeSingular }) => highlight(evt.target.id());
-  const onLeave = () => highlight(null);
 
   const bitmapFor = (
     group: CommunityGroup,
@@ -467,8 +466,10 @@ export function attachCommunityHulls(
   cy.on("add remove", onStructure);
   cy.on("position style data", onMove);
   cy.on("viewport resize", onViewport);
-  cy.on("mouseover", "node", onHover);
-  cy.on("mouseout", "node", onLeave);
+  const stopNodeHover = onNodeHover(cy, {
+    enter: (node) => highlight(node.id()),
+    leave: () => highlight(null),
+  });
   schedule();
 
   return {
@@ -486,8 +487,7 @@ export function attachCommunityHulls(
       cy.off("add remove", onStructure);
       cy.off("position style data", onMove);
       cy.off("viewport resize", onViewport);
-      cy.off("mouseover", "node", onHover);
-      cy.off("mouseout", "node", onLeave);
+      stopNodeHover();
       if (frame !== null) cancelAnimationFrame(frame);
       if (sharpenTimer !== undefined) clearTimeout(sharpenTimer);
       bitmaps.clear();

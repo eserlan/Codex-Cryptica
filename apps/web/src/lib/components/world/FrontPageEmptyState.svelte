@@ -18,7 +18,7 @@
 
 <div
   data-testid="start-your-world-card"
-  class="rounded-3xl border border-theme-primary/30 bg-theme-surface/90 p-6 sm:p-8 flex flex-col gap-4 shadow-xl backdrop-blur-sm"
+  class="rounded-3xl border border-theme-primary/30 bg-theme-surface/90 flex flex-col gap-4 shadow-xl max-md:panel-flat md:p-8 md:backdrop-blur-sm"
 >
   {#if readOnly}
     <div>

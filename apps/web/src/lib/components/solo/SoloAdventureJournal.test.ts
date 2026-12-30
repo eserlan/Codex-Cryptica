@@ -1,10 +1,19 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AdventureJsonV1Schema,
   applyCompletedTurn,
+  compileAdventureJsonV1Sync,
   parseAdventureSession,
+  type AdventureJsonV1,
   type AdventureSession,
   type AdventureTurnProposal,
 } from "@codex/adventure-engine";
@@ -341,13 +350,13 @@ describe("SoloAdventureJournal", () => {
         .getByTestId("solo-journal-tab-character")
         .getAttribute("aria-selected"),
     ).toBe("true");
-    expect(screen.getByTestId("solo-character-unstructured-note")).toBeTruthy();
-    expect(screen.queryByTestId("solo-character-abilities")).toBeNull();
-    expect(screen.queryByTestId("solo-character-conditions")).toBeNull();
-    expect(screen.queryByTestId("solo-character-resources")).toBeNull();
     expect(
       screen.getByTestId("solo-character-inventory").textContent,
     ).toContain("brass ferry token");
+    expect(screen.queryByTestId("solo-character-unstructured-note")).toBeNull();
+    expect(screen.queryByTestId("solo-character-abilities")).toBeNull();
+    expect(screen.queryByTestId("solo-character-conditions")).toBeNull();
+    expect(screen.queryByTestId("solo-character-resources")).toBeNull();
 
     await fireEvent.keyDown(screen.getByTestId("solo-journal-tab-character"), {
       key: "Home",
@@ -431,6 +440,14 @@ describe("SoloAdventureJournal", () => {
     const inv = screen.getByTestId("solo-character-inventory");
     expect(inv.textContent).not.toContain("brass ferry token");
     expect(inv.textContent).toContain("No carried items recorded yet.");
+    expect(
+      screen
+        .getByTestId("solo-character-unstructured-note")
+        .textContent?.replace(/\s+/g, " ")
+        .trim(),
+    ).toContain(
+      "Narrative character — items, resources, and strikes earned in play appear below.",
+    );
     view2.unmount();
   });
 
@@ -472,6 +489,207 @@ describe("SoloAdventureJournal", () => {
     expect(
       screen.getByTestId("solo-character-resources-item-coins").textContent,
     ).toContain("0");
+    unmount();
+  });
+
+  it("renders Turn 1 fog-of-war map inside Journal Discoveries even when places is empty and leaks zero GM rooms", async () => {
+    const pkg: AdventureJsonV1 = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "solo-journal-map-pkg",
+      title: "Harbor Lantern",
+      version: "1.0.0",
+      premise: { background: "Mist", hook: "Find the bell" },
+      source: { title: "Harbor Lantern" },
+      locations: [
+        {
+          id: "loc-quay",
+          name: "Stone Quay",
+          summary: "Quay",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [
+            { targetLocationId: "loc-tower" },
+            { targetLocationId: "loc-secret" },
+          ],
+        },
+        {
+          id: "loc-tower",
+          name: "Bell Tower",
+          summary: "Tower",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [
+            {
+              targetLocationId: "loc-vault",
+              travelConditions: ["Gated by: CANARY_SOLO_KEY"],
+            },
+          ],
+        },
+        {
+          id: "loc-vault",
+          name: "Deep Vault",
+          summary: "Vault",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+        {
+          id: "loc-secret",
+          name: "CANARY_SOLO_SECRET_ROOM",
+          summary: "Hidden",
+          visibility: "gm-only",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-quay",
+          title: "Quay Arrival",
+          summary: "Mist rolls in.",
+          locationId: "loc-quay",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const root = createMemoryDirectory();
+    const { controller, repository } = makeHarness(root);
+    const base = initialSession({
+      vaultId: "vault-journal-ui",
+      title: "Harbor Lantern",
+      premise: "Find the bell.",
+      playerCharacter: {
+        kind: "provisional",
+        name: "Mara",
+        description: "Courier",
+      },
+      now: "2026-12-20T05:00:00.000Z",
+      idGenerator: () => "sess-solo-map",
+    });
+    const turn1Session: AdventureSession = {
+      ...base,
+      packageProgress: { sceneId: "scene-quay" },
+      places: undefined,
+    };
+    const saved = await repository.save(null, turn1Session);
+    expect(saved.ok).toBe(true);
+    vi.spyOn(controller.manager, "loadSourcePackage").mockResolvedValue(pkg);
+    expect(
+      await controller.openSession(turn1Session.vaultId, turn1Session.id),
+    ).toBe(true);
+    await waitFor(() => expect(controller.sourcePackage).not.toBeNull());
+
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    const journalDialog = screen.getByTestId("solo-journal-overlay");
+    const panel = await within(journalDialog).findByTestId(
+      "adventure-play-map-panel",
+    );
+    expect(panel).toBeTruthy();
+    // The desktop scene sidebar has the same map, and the same shield.
+    const sidebar = screen.getByTestId("solo-scene-panel");
+    expect(
+      within(sidebar).getByTestId("adventure-play-map-panel"),
+    ).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("CANARY_SOLO");
+
+    await fireEvent.click(panel.querySelector("summary")!);
+    const map = await screen.findByTestId("adventure-scenario-map");
+    expect(map.textContent).toContain("Stone Quay");
+    expect(map.textContent).toContain("Bell Tower");
+    expect(map.textContent).not.toContain("Deep Vault");
+    expect(map.textContent).not.toContain("CANARY_SOLO_SECRET_ROOM");
+    expect(map.textContent).not.toContain("CANARY_SOLO_KEY");
+    expect(screen.queryByTestId("solo-journal-places")).toBeNull();
+    unmount();
+  });
+
+  it("renders clock readout and Horizon badge inside the Situation tab while keeping Character tab intact", async () => {
+    const root = createMemoryDirectory();
+    const { controller, repository } = makeHarness(root);
+    const seed = {
+      ...buildSeedSession(),
+      eventClock: {
+        version: 1 as const,
+        steps: 3,
+        currentStep: 2,
+        movedBy: "a bell cracks",
+        events: [
+          {
+            id: "t1:clock",
+            turnId: "t1",
+            fromStep: 0,
+            toStep: 2,
+            cause: "SECRET_JOURNAL_CAUSE",
+          },
+        ],
+      },
+    };
+    const compiled = compileAdventureJsonV1Sync({
+      title: "Harbor Lantern",
+      summary: "Cross the bay.",
+      content: [
+        "## Initial Situation",
+        "**Cold Open:** Fog settles.",
+        "",
+        "## Primary Objective & Pressure",
+        "Cross the bay.",
+        "",
+        "| Clock | Value |",
+        "|---|---|",
+        "| Mode | Events |",
+        "| Steps | 3 |",
+        "| Trigger | a bell cracks |",
+        "",
+        "## Key Locations",
+        "- **Dock**: Timber pier.",
+        "- **[Horizon — Act 2] Fog Shoal**: Distant shoal.",
+        "  - **Hook:** Lights flicker.",
+        "  - **Stakes:** Secret shoal stakes.",
+      ].join("\n"),
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const saved = await repository.save(null, seed);
+    expect(saved.ok).toBe(true);
+    await controller.openSession(seed.vaultId, seed.id);
+    controller.sourcePackage = compiled.package;
+
+    const { unmount } = render(SoloAdventureSessionView, {
+      props: { controller },
+    });
+
+    await fireEvent.click(screen.getByTestId("solo-journal-trigger"));
+    await fireEvent.click(screen.getByTestId("solo-journal-tab-situation"));
+
+    const clockSection = screen.getByTestId("solo-journal-clock-status");
+    expect(clockSection.textContent).toContain("2/3 steps");
+    expect(clockSection.textContent).toContain("Advances when a bell cracks");
+    expect(clockSection.textContent).toContain(
+      "Act I prepped · AI improvising beyond Act I",
+    );
+    expect(clockSection.textContent).not.toContain("SECRET_JOURNAL_CAUSE");
+
+    // Character tab remains intact
+    await fireEvent.click(screen.getByTestId("solo-journal-tab-character"));
+    expect(
+      screen.getByTestId("solo-character-inventory").textContent,
+    ).toContain("brass ferry token");
     unmount();
   });
 });

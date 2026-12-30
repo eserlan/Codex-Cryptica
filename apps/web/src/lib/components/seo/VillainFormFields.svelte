@@ -2,13 +2,13 @@
   import {
     getVillainThreatScales,
     villainConfig,
-    factionConfig,
-    pickFrom,
-  } from "#lib/services/seo/generator-config.js";
+  } from "generator-engine/public-villain";
+  import { FACTION_THEMES } from "generator-engine/public-faction-themes";
+  import { pickFrom } from "#lib/services/seo/generator-helpers.js";
   import SelectWithCustomOption from "#lib/components/forms/SelectWithCustomOption.svelte";
 
   let {
-    theme = $bindable(factionConfig.themes[0]),
+    theme = $bindable(FACTION_THEMES[0]),
     tone = $bindable(villainConfig.tones[0]),
     threatScale = $bindable(villainConfig.threatScales[0]),
     archetype = $bindable(villainConfig.archetypes[0]),
@@ -60,7 +60,7 @@
   id="villain-theme-select"
   label="Choose a vibe"
   bind:value={theme}
-  choices={factionConfig.themes.map((t: string) => ({ value: t, label: t }))}
+  choices={FACTION_THEMES.map((t: string) => ({ value: t, label: t }))}
   className="flex flex-col gap-1.5"
   {labelClass}
   inputClass={selectClass}

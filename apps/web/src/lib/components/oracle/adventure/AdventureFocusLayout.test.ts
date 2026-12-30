@@ -7,13 +7,33 @@ import {
 } from "@testing-library/svelte";
 import { createRawSnippet, type ComponentProps } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AdventureJsonV1Schema,
+  type AdventureJsonV1,
+} from "@codex/adventure-engine";
 import type { AdventureManager } from "#lib/stores/oracle/adventure-manager.svelte.js";
+
+const mapLoaderControl = vi.hoisted(() => ({ failOnce: false }));
+
+vi.mock("#lib/components/seo/AdventureScenarioMap.svelte", async () => {
+  if (mapLoaderControl.failOnce) {
+    mapLoaderControl.failOnce = false;
+    throw new Error("Simulated chunk load failure");
+  }
+  return await vi.importActual(
+    "#lib/components/seo/AdventureScenarioMap.svelte",
+  );
+});
+
 import AdventureFocusControls from "./AdventureFocusControls.svelte";
 import AdventureFocusFullscreenButton from "./AdventureFocusFullscreenButton.svelte";
 import AdventureFocusHeader from "./AdventureFocusHeader.svelte";
 import AdventureFocusTools from "./AdventureFocusTools.svelte";
 import AdventureFocusScene from "./AdventureFocusScene.svelte";
-import AdventureFocusStory from "./AdventureFocusStory.svelte";
+import PlayShellHarness from "./__fixtures__/PlayShellHarness.svelte";
+import type { AdventurePlayLayout } from "./adventure-play-layout.svelte.js";
+import AdventureJournal from "./AdventureJournal.svelte";
+import AdventurePlayMapPanel from "./AdventurePlayMapPanel.svelte";
 import { AdventureFocusCompletion } from "./adventure-focus-completion.svelte.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -214,23 +234,282 @@ describe("AdventureFocusScene", () => {
       expect(screen.queryByTestId("adventure-artwork-panel")).toBeNull();
     },
   );
+
+  it("mounts AdventurePlayMapPanel only in the desktop panel variant for packaged multi-location sessions", async () => {
+    const pkg: AdventureJsonV1 = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "panel-map-pkg",
+      title: "Panel Map",
+      version: "1.0.0",
+      premise: { background: "Fog", hook: "Explore" },
+      source: { title: "Panel Map" },
+      locations: [
+        {
+          id: "loc-1",
+          name: "Lantern Road",
+          summary: "Road",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [{ targetLocationId: "loc-2" }],
+        },
+        {
+          id: "loc-2",
+          name: "Mill Gate",
+          summary: "Gate",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Road",
+          summary: "Road",
+          locationId: "loc-1",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const packagedManager = manager({
+      session: {
+        id: "sess-panel-map",
+        title: "Panel Map",
+        sourcePackage: {
+          packageId: pkg.id,
+          version: pkg.version,
+          formatVersion: "adventure-json/v1",
+          hash: "a".repeat(64),
+        },
+        packageProgress: { sceneId: "scene-1" },
+      } as unknown as NonNullable<AdventureManager["session"]>,
+      recap: {
+        location: { id: "road", text: "Lantern Road" },
+        situation: { id: "ward", text: "Mist gathers" },
+        objectives: [],
+        activeCharacters: [],
+        knownFacts: [],
+        recentTurnSummaries: [],
+      } as unknown as NonNullable<AdventureManager["recap"]>,
+      loadSourcePackage: vi.fn().mockResolvedValue(pkg),
+    });
+
+    const strip = render(AdventureFocusScene, {
+      manager: packagedManager,
+      artwork: props().artwork,
+      variant: "strip",
+    });
+    await Promise.resolve();
+    expect(screen.queryByTestId("adventure-play-map-panel")).toBeNull();
+    strip.unmount();
+
+    render(AdventureFocusScene, {
+      manager: packagedManager,
+      artwork: props().artwork,
+      variant: "panel",
+    });
+    expect(await screen.findByTestId("adventure-play-map-panel")).toBeTruthy();
+  });
 });
 
-describe("AdventureFocusStory", () => {
+describe("AdventurePlayMapPanel", () => {
+  const sampleProjection = {
+    hasTravelTimes: false,
+    nodes: [
+      {
+        id: "loc-1",
+        title: "Ash Pier",
+        act: 1 as const,
+        tier: "entry" as const,
+        detailState: "detailed" as const,
+        isEntry: true,
+        isCrucible: false,
+        isCurrent: true,
+        playState: "visited" as const,
+        connectsTo: ["Lantern Gate"],
+      },
+      {
+        id: "loc-2",
+        title: "Lantern Gate",
+        act: 1 as const,
+        tier: "core" as const,
+        detailState: "detailed" as const,
+        isEntry: false,
+        isCrucible: false,
+        playState: "frontier" as const,
+        connectsTo: ["Ash Pier"],
+      },
+    ],
+    edges: [
+      {
+        id: "edge-0",
+        from: "loc-1",
+        to: "loc-2",
+        twoWay: true,
+        status: "open" as const,
+      },
+    ],
+  };
+
+  it("renders nothing when projection is null", () => {
+    render(AdventurePlayMapPanel, { projection: null });
+    expect(screen.queryByTestId("adventure-play-map-panel")).toBeNull();
+  });
+
+  it("lazy-loads AdventureScenarioMap on expand and recovers cleanly from chunk failure", async () => {
+    mapLoaderControl.failOnce = true;
+    render(AdventurePlayMapPanel, {
+      projection: sampleProjection,
+      title: "The Sunken Belfry",
+      compact: true,
+    });
+
+    const panel = screen.getByTestId(
+      "adventure-play-map-panel",
+    ) as HTMLDetailsElement;
+    expect(panel.open).toBe(false);
+    expect(screen.queryByTestId("adventure-scenario-map")).toBeNull();
+
+    await fireEvent.click(panel.querySelector("summary")!);
+    expect(
+      await screen.findByText("Couldn't load the map right now."),
+    ).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("adventure-scenario-map")).toBeTruthy();
+    expect(screen.getByText("Ash Pier")).toBeTruthy();
+  });
+});
+
+describe("AdventureJournal", () => {
+  it("mounts AdventurePlayMapPanel in the Situation tab while preserving the Character tab", async () => {
+    const pkg: AdventureJsonV1 = AdventureJsonV1Schema.parse({
+      formatVersion: "adventure-json/v1",
+      id: "journal-map-pkg",
+      title: "Journal Map",
+      version: "1.0.0",
+      premise: { background: "Fog", hook: "Explore" },
+      source: { title: "Journal Map" },
+      locations: [
+        {
+          id: "loc-1",
+          name: "Lantern Road",
+          summary: "Road",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [{ targetLocationId: "loc-2" }],
+        },
+        {
+          id: "loc-2",
+          name: "Mill Gate",
+          summary: "Gate",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+          connections: [],
+        },
+      ],
+      actors: [],
+      factions: [],
+      scenes: [
+        {
+          id: "scene-1",
+          title: "Road",
+          summary: "Road",
+          locationId: "loc-1",
+          visibility: "player-visible",
+          epistemicStatus: "explicit",
+        },
+      ],
+      encounters: [],
+      clues: [],
+      rumours: [],
+      items: [],
+      secrets: [],
+      endings: [],
+      unresolved: [],
+    });
+
+    const activeManager = manager({
+      session: {
+        id: "sess-journal-map",
+        title: "Journal Map",
+        playerCharacter: {
+          kind: "provisional",
+          name: "Mara",
+          description: "Courier",
+        },
+        sourcePackage: {
+          packageId: pkg.id,
+          version: pkg.version,
+          formatVersion: "adventure-json/v1",
+          hash: "d".repeat(64),
+        },
+        packageProgress: { sceneId: "scene-1" },
+        provisionalFacts: [],
+        visibleState: {
+          objectives: [],
+          activeCharacters: [],
+          knownFacts: [],
+          relationships: [],
+        },
+        turns: [],
+        dicePresets: [],
+        resourceCounters: [],
+      } as unknown as NonNullable<AdventureManager["session"]>,
+      loadSourcePackage: vi.fn().mockResolvedValue(pkg),
+    });
+
+    render(AdventureJournal, {
+      manager: activeManager,
+      existingTitles: [],
+      onAddProvisionalFact: vi.fn().mockResolvedValue(undefined),
+    });
+
+    await fireEvent.click(screen.getByTestId("adventure-journal-trigger"));
+    expect(
+      document.getElementById("adventure-journal-tab-character"),
+    ).toBeTruthy();
+
+    await fireEvent.click(
+      document.getElementById("adventure-journal-tab-situation")!,
+    );
+    const situationPanel = document.getElementById(
+      "adventure-journal-panel-situation",
+    )!;
+    await waitFor(() => {
+      expect(
+        situationPanel.querySelector(
+          '[data-testid="adventure-play-map-panel"]',
+        ),
+      ).toBeTruthy();
+    });
+  });
+});
+
+describe("AdventurePlayShell story", () => {
   function props(
     activeManager: AdventureManager,
-  ): ComponentProps<typeof AdventureFocusStory> {
+  ): ComponentProps<typeof PlayShellHarness> {
     return {
       manager: activeManager,
       completion: new AdventureFocusCompletion(() => activeManager, vi.fn()),
-      phone: false,
-      keyboardOpen: false,
     };
   }
 
   it("follows generation while keeping the composer mounted outside the transcript", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     const composer = screen.getByLabelText("What do you do?");
     const scrollTo = vi.fn();
@@ -254,7 +533,7 @@ describe("AdventureFocusStory", () => {
 
   it("avoids smooth scrolling when reduced motion is requested", async () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
-    render(AdventureFocusStory, props(manager()));
+    render(PlayShellHarness, props(manager()));
     const viewport = screen.getByTestId("adventure-play-viewport");
     const scrollTo = vi.fn();
     Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
@@ -265,7 +544,7 @@ describe("AdventureFocusStory", () => {
 
   it("preserves scroll position when reading older turns and resumes follow at the bottom", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     const scrollTo = vi.fn();
     let scrollTop = 100;
@@ -318,7 +597,7 @@ describe("AdventureFocusStory", () => {
 
   it("keeps following through intermediate smooth-scroll events", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     let scrollTop = 700;
     const scrollTo = vi.fn(() => {
@@ -357,7 +636,7 @@ describe("AdventureFocusStory", () => {
 
   it("pauses follow when a scrollbar pointer drag moves away during smooth scrolling", async () => {
     const options = props(manager());
-    const { rerender } = render(AdventureFocusStory, options);
+    const { rerender } = render(PlayShellHarness, options);
     const viewport = screen.getByTestId("adventure-play-viewport");
     let scrollTop = 700;
     const scrollTo = vi.fn();
@@ -394,25 +673,18 @@ describe("AdventureFocusStory", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  it("reports viewport element lifecycle and programmatic scrolls", async () => {
-    const onViewportElement = vi.fn();
-    const onProgrammaticScroll = vi.fn();
-    const { unmount } = render(AdventureFocusStory, {
+  it("gives the collapsing header the story element, and releases it", async () => {
+    let layout!: AdventurePlayLayout;
+    const { unmount } = render(PlayShellHarness, {
       ...props(manager()),
-      onViewportElement,
-      onProgrammaticScroll,
+      onLayout: (value) => (layout = value),
     });
     const viewport = screen.getByTestId("adventure-play-viewport");
-    const scrollTo = vi.fn();
-    Object.defineProperty(viewport, "scrollTo", { value: scrollTo });
-    Object.defineProperty(viewport, "scrollHeight", { value: 640 });
     expect(viewport.getAttribute("tabindex")).toBe("-1");
-    expect(onViewportElement).toHaveBeenCalledWith(viewport);
-    await waitFor(() =>
-      expect(onProgrammaticScroll).toHaveBeenCalledWith(640, "smooth"),
-    );
+    await waitFor(() => expect(layout.header.viewportElement).toBe(viewport));
+    const { header } = layout;
     unmount();
-    expect(onViewportElement).toHaveBeenLastCalledWith(undefined);
+    expect(header.viewportElement).toBeUndefined();
   });
 });
 
@@ -503,6 +775,25 @@ describe("AdventureFocusControls", () => {
     expect(dismiss.disabled).toBe(true);
     dismiss.click();
     expect(options.manager.dismissDiscoveries).not.toHaveBeenCalled();
+  });
+
+  it("opens the desktop Character sheet dialog with structured stats when provided", async () => {
+    const options = props(false);
+    options.structuredCharacter = {
+      abilities: [{ id: "wit", label: "Wit", value: 4 }],
+      resources: [{ id: "hp", label: "HP", value: 8, detail: "of 10" }],
+      inventory: [{ id: "inv-1", name: "Lantern", source: "sheet" }],
+    };
+    render(AdventureFocusControls, options);
+    await fireEvent.click(screen.getByTestId("adventure-character-trigger"));
+    const dialog = screen.getByTestId("adventure-character-dialog");
+    expect(dialog.textContent).toContain("Wit");
+    expect(dialog.textContent).toContain("of 10");
+    expect(dialog.textContent).toContain("Lantern");
+    await fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByTestId("adventure-character-dialog")).toBeNull();
+    });
   });
 });
 

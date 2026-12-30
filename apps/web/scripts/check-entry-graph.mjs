@@ -45,11 +45,25 @@ export const ENTRY_GRAPH_DENYLIST = [
   "layout.worker",
   "packages/gdrive-sync/src/",
   "cytoscape",
+  "node_modules/three/",
+  "packages/graph-lab-engine/src/",
   "src/lib/cloud-bridge/p2p/",
   "packages/cloud-backup-sync/src/",
   "packages/stat-sheet-engine/src/",
   "src/lib/stores/vtt/",
   "packages/help-engine/src/",
+  "packages/proposer/src/",
+  "node_modules/@google/generative-ai/",
+  "src/lib/content/changelog/releases.json",
+  "packages/solo-session-engine/src/",
+  "src/lib/stores/solo-session-instance.ts",
+  "packages/oracle-engine/src/",
+  "src/lib/stores/oracle.svelte.ts",
+  "packages/random-source-engine/src/",
+  "src/lib/features/random/index.ts",
+  "src/lib/stores/guest-chat.svelte.ts",
+  "packages/audio-engine/src/",
+  "packages/ai-engine/src/vault-tools.ts",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public marketing routes. */
@@ -67,29 +81,92 @@ export const MARKETING_ROUTE_DENYLIST = [
   "prosemirror-",
   "cytoscape",
   "packages/graph-engine/src/",
+  "src/lib/stores/vault.svelte.ts",
+  "src/lib/stores/canvas-registry.svelte.ts",
+  "packages/vault-engine/src/",
+  "node_modules/dexie/",
+];
+
+/** Light marketing routes must not retain heavy schema catalogue, silhouette, or game-system modules. */
+export const LIGHT_ROUTE_SCHEMA_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "packages/schema/src/art-direction-catalogue.ts",
+  "packages/schema/src/silhouettes/",
+  "packages/schema/src/game-system.ts",
+];
+
+/** Answer detail pages must never pull the eager metadata glob, registry, or loader into the client bundle. */
+export const ANSWER_DETAIL_ROUTE_DENYLIST = [
+  ...LIGHT_ROUTE_SCHEMA_DENYLIST,
+  "packages/schema/src/stat-sheet.ts",
+  "discover-metadata.vite.ts",
+  "answers/pages/metadata",
+  "answers/metadata-registry.ts",
+  "answers/pages/related.ts",
+  "answers/loader.ts",
+];
+
+/** All-slug generator data modules and lazy/server-only modules kept off [slug] static entry graphs. */
+export const GENERATOR_SLUG_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "generator-page-meta.ts",
+  "generator-page-guides.ts",
+  "generator-page-drafts",
+  "QuickNamesPanel.svelte",
+  "generator-page-bootstrap.ts",
+  "generator-page-server-data.ts",
+  "services/seo/generator-config.ts",
+  "generator-page-character-defaults.ts",
+  "generator-page-setting-defaults.ts",
+  "generator-page-adventure-defaults.ts",
+  "public-adventure.ts",
+  "public-one-shot.ts",
+  "public-business.ts",
+  "public-dungeon.ts",
+  "public-faction.ts",
+  "public-quest.ts",
+  "public-names.ts",
+  "public-point-crawl.ts",
+];
+
+/** Public tool pages must not pull artwork catalogue or matching tables into the static entry graph. */
+export const GENERATOR_TOOLS_DENYLIST = [
+  ...MARKETING_ROUTE_DENYLIST,
+  "packages/adventure-artwork-engine/src/catalogue.ts",
+  "packages/adventure-artwork-engine/src/matching.ts",
 ];
 
 /** Heavy runtime that must stay off the first-load graph of public generators. */
 export const GENERATOR_ROUTE_CHECKS = [
-  "/(marketing)/generators/[slug=generator_slug]",
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
-  "/(marketing)/tools/session-prep-builder",
-  "/(marketing)/tools/idea-developer",
-].map((route) => ({
-  route,
-  denylist: MARKETING_ROUTE_DENYLIST,
-}));
+  {
+    route: "/(marketing)/generators/[slug=generator_slug]",
+    denylist: GENERATOR_SLUG_DENYLIST,
+  },
+  {
+    route: "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]",
+    denylist: GENERATOR_SLUG_DENYLIST,
+  },
+  {
+    route: "/(marketing)/tools/session-prep-builder",
+    denylist: GENERATOR_TOOLS_DENYLIST,
+  },
+  {
+    route: "/(marketing)/tools/idea-developer",
+    denylist: GENERATOR_TOOLS_DENYLIST,
+  },
+];
 
 /** Representative marketing routes checked alongside `/` on every build. */
 export const MARKETING_ROUTE_CHECKS = [
-  "/(marketing)/for/[slug]",
-  "/(marketing)/answers/[slug]",
-]
-  .map((route) => ({
-    route,
-    denylist: MARKETING_ROUTE_DENYLIST,
-  }))
-  .concat(GENERATOR_ROUTE_CHECKS);
+  {
+    route: "/(marketing)/for/[slug]",
+    denylist: LIGHT_ROUTE_SCHEMA_DENYLIST,
+  },
+  {
+    route: "/(marketing)/answers/[slug]",
+    denylist: ANSWER_DETAIL_ROUTE_DENYLIST,
+  },
+].concat(GENERATOR_ROUTE_CHECKS);
 
 /**
  * Per-route compressed (gzip) static JS+CSS budgets in KiB (~17% headroom
@@ -99,21 +176,19 @@ export const MARKETING_ROUTE_CHECKS = [
  * adjust the route's entry here with a brief note in the PR description.
  */
 export const ROUTE_GZIP_BUDGETS_KB = {
-  "/(app)": 750,
-  "/(marketing)/for/[slug]": 290,
-  // Adding the public gallery link in GeneratorShareModal (loaded via ShareButton
-  // on answer pages) brings the CI measured route to 570.03 KiB gzip (#6287).
-  "/(marketing)/answers/[slug]": 575,
-  // Per-card spoiler-safe adventure handoffs in GeneratorOutputCard and
-  // GeneratorPageContent bring the CI measured routes to 1600.92 / 1601.06 KiB gzip (#6423).
-  "/(marketing)/generators/[slug=generator_slug]": 1615,
-  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 1615,
-  // Typed topology / top-loaded GM briefing additions in @codex/generator-engine
-  // bring the CI measured route to 625.09 KiB gzip (from ~621 KiB in #6382/#6384).
-  "/(marketing)/tools/session-prep-builder": 635,
-  // Spoiler shield (#6422) and adventure topology schema additions (#6421)
-  // bring the CI measured route to ~617 KiB gzip (from 615.77 KiB in #6422).
-  "/(marketing)/tools/idea-developer": 625,
+  // #6503 slice 1+2 + #6505 slice 2 measured: 527.09 KiB gzip.
+  "/(app)": 565,
+  // #6503 slice 1+2 + #6505 slice 2 measured: 212.85 KiB gzip.
+  "/(marketing)/for/[slug]": 245,
+  // #6503 slice 1+2 + #6505 slice 2 measured: 188.03 KiB gzip.
+  "/(marketing)/answers/[slug]": 220,
+  // #6503 slice 2 drops artwork catalogue/matching (~-13.94 KiB vs 7a6dcef): 597.07 / 597.08 KiB gzip.
+  "/(marketing)/generators/[slug=generator_slug]": 645,
+  "/(marketing)/generators/[theme=theme_hub]/[slug=generator_slug]": 645,
+  // #6503 slice 2 drops artwork barrel (~-16.36 KiB vs 7a6dcef): 406.66 KiB gzip.
+  "/(marketing)/tools/session-prep-builder": 435,
+  // #6503 slice 2 drops artwork barrel (~-16.36 KiB vs 7a6dcef): 396.12 KiB gzip.
+  "/(marketing)/tools/idea-developer": 425,
 };
 
 const MANIFEST_PATH = ".svelte-kit/output/client/.vite/manifest.json";
@@ -146,16 +221,23 @@ function escapeRegExp(value) {
 /** Manifest entry nodes for one built route plus its shared layout nodes. */
 export function findRouteEntryKeys(manifest, appCode, routePath) {
   const route = new RegExp(
-    `${escapeRegExp(JSON.stringify(routePath))}:\\[(\\d+),\\[([\\d,]*)\\]\\]`,
+    `${escapeRegExp(JSON.stringify(routePath))}:\\[([~-]?\\d+),\\[([\\d,~-]*)\\]\\]`,
   ).exec(appCode);
   if (!route) {
     throw new Error(
       `Could not find the "${routePath}" route in the built app.js`,
     );
   }
-  const nodeIndexes = new Set([0, Number(route[1])]);
+  // SvelteKit emits bitwise-NOT `~index` for routes with server loads (`+page.server.ts`),
+  // which Rollup/esbuild may keep as `~index` or constant-fold to `-(index + 1)`.
+  const decodeNodeIndex = (raw) => {
+    if (raw.startsWith("~")) return Number(raw.slice(1));
+    const n = Number(raw);
+    return n < 0 ? ~n : n;
+  };
+  const nodeIndexes = new Set([0, decodeNodeIndex(route[1])]);
   for (const n of route[2].split(",").filter(Boolean))
-    nodeIndexes.add(Number(n));
+    nodeIndexes.add(decodeNodeIndex(n));
   const keys = [];
   for (const [key, item] of Object.entries(manifest)) {
     if (!item.isEntry) continue;
@@ -202,9 +284,15 @@ function measureGzipBytes(text) {
   return gzipSync(Buffer.from(text, "utf8")).length;
 }
 
-function inspectJsChunk(file, readText, modules, workers) {
+function inspectJsChunk(item, readText, modules, workers) {
+  const file = item.file;
   const code = readText(file);
   if (code === null) throw new Error(`Missing build file ${file}`);
+  // Vite's JSON plugin emits empty `sources` in the chunk sourcemap, so track
+  // the `releases` manifest chunk name explicitly for denylist enforcement.
+  if (item.name === "releases") {
+    addChunkRef(modules, "src/lib/content/changelog/releases.json", file);
+  }
   // Rollup emits no map for some tiny helper chunks; they list no modules.
   const map = readText(`${file}.map`);
   const sources = map === null ? [] : (JSON.parse(map).sources ?? []);
@@ -214,7 +302,7 @@ function inspectJsChunk(file, readText, modules, workers) {
   for (const ref of new Set(code.match(WORKER_REF) ?? [])) {
     addChunkRef(workers, ref, file);
   }
-  return measureGzipBytes(code);
+  return { gzipBytes: measureGzipBytes(code), hasMap: map === null ? 0 : 1 };
 }
 
 function measureCssFiles(seenCss, readText) {
@@ -243,16 +331,23 @@ export function analyzeRouteEntryGraph({ manifest, readText, routePath }) {
   const modules = new Map(); // module -> chunk files
   const workers = new Map(); // worker file -> chunk files
   let jsGzipBytes = 0;
+  let foundMaps = 0;
 
   for (const key of keys) {
     const item = manifest[key];
     for (const cssFile of item.css ?? []) seenCss.add(cssFile);
-    if (item.file.endsWith(".css")) {
-      seenCss.add(item.file);
-    } else if (item.file.endsWith(".js") && !seenJs.has(item.file)) {
+    if (item.file.endsWith(".css")) seenCss.add(item.file);
+    else if (item.file.endsWith(".js") && !seenJs.has(item.file)) {
       seenJs.add(item.file);
-      jsGzipBytes += inspectJsChunk(item.file, readText, modules, workers);
+      const chunk = inspectJsChunk(item, readText, modules, workers);
+      jsGzipBytes += chunk.gzipBytes;
+      foundMaps += chunk.hasMap;
     }
+  }
+  if (seenJs.size > 0 && foundMaps === 0) {
+    throw new Error(
+      `No sourcemaps found for ${routePath} (${seenJs.size} JS chunks); refusing to skip module denylist checks.`,
+    );
   }
 
   const cssGzipBytes = measureCssFiles(seenCss, readText);
@@ -343,6 +438,7 @@ export function checkEntryGraph({
 }) {
   const manifestPath = join(appDir, MANIFEST_PATH);
   const buildDir = join(appDir, "build");
+  const clientDir = join(appDir, ".svelte-kit/output/client");
   if (!exists(manifestPath)) {
     return {
       errors: [`Client manifest not found: ${manifestPath}`],
@@ -356,7 +452,10 @@ export function checkEntryGraph({
     const manifest = JSON.parse(read(manifestPath));
     const readText = (file) => {
       const path = join(buildDir, file);
-      return exists(path) ? read(path) : null;
+      if (exists(path)) return read(path);
+      if (!file.endsWith(".map")) return null;
+      const fallback = join(clientDir, file);
+      return exists(fallback) ? read(fallback) : null;
     };
     const graph = analyzeEntryGraph({ manifest, readText });
     const routeGraphs = generatorRouteChecks.map(({ route }) =>

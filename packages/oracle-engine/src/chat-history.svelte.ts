@@ -5,6 +5,11 @@ import {
   type Clock,
   type IdGenerator,
 } from "./runtime";
+import {
+  StreamUpdateCoalescer,
+  systemFrameScheduler,
+  type FrameScheduler,
+} from "./stream-coalescer";
 
 interface AppSettingsStore {
   appSettings: {
@@ -21,21 +26,72 @@ interface ChatHistoryRecord extends Omit<ChatMessage, "imageBlob"> {
 export class ChatHistoryService {
   messages = $state<ChatMessage[]>([]);
   lastUpdated = $state<number>(0);
+  streamingMessageId = $state<string | null>(null);
   private db: AppSettingsStore | null = null;
   private debounceTimeout: ReturnType<typeof setTimeout> | null = null;
   private vaultId: string | null = null;
   private switchSequence = 0;
+  private streamCoalescer: StreamUpdateCoalescer<ChatMessage>;
 
   constructor(
     private clock: Clock = systemClock,
     private idGenerator: IdGenerator = systemIdGenerator,
-  ) {}
+    private frameScheduler: FrameScheduler = systemFrameScheduler,
+  ) {
+    this.streamCoalescer = new StreamUpdateCoalescer<ChatMessage>(
+      (id, updates) => {
+        this.applyMessageUpdateInPlace(id, updates);
+      },
+      this.frameScheduler,
+    );
+  }
 
   private get key() {
     return `chat_history_${this.vaultId ?? "default"}`;
   }
 
+  private clearPendingSave(): void {
+    if (this.debounceTimeout) {
+      clearTimeout(this.debounceTimeout);
+      this.debounceTimeout = null;
+    }
+  }
+
+  private scheduleSave(delayMs = 500): void {
+    this.clearPendingSave();
+    this.debounceTimeout = setTimeout(() => {
+      this.debounceTimeout = null;
+      void this.saveToDB();
+    }, delayMs);
+  }
+
+  private applyMessageUpdateInPlace(
+    id: string,
+    updates: Partial<ChatMessage>,
+  ): boolean {
+    const msgIndex = this.messages.findIndex((m) => m.id === id);
+    if (msgIndex === -1) return false;
+    Object.assign(this.messages[msgIndex], updates);
+    this.lastUpdated = this.clock.now();
+    return true;
+  }
+
+  setStreamingMessageId(id: string | null): void {
+    this.streamingMessageId = id;
+  }
+
+  flushStreamUpdates(id?: string): void {
+    this.streamCoalescer.flush(id);
+  }
+
+  cancelStreamUpdates(id?: string): void {
+    this.streamCoalescer.cancel(id);
+  }
+
   async init(db: AppSettingsStore, vaultId: string) {
+    this.streamCoalescer.cancel();
+    this.streamingMessageId = null;
+    this.clearPendingSave();
     this.db = db;
     this.vaultId = vaultId;
 
@@ -78,9 +134,15 @@ export class ChatHistoryService {
   async switchVault(newVaultId: string) {
     const seq = ++this.switchSequence;
 
-    if (this.debounceTimeout) {
-      clearTimeout(this.debounceTimeout);
-      this.debounceTimeout = null;
+    const wasStreaming = this.streamingMessageId !== null;
+    const hadPendingStream = this.streamCoalescer.hasPending();
+    this.flushStreamUpdates();
+    this.streamingMessageId = null;
+
+    const hadPendingDebounce = this.debounceTimeout !== null;
+    this.clearPendingSave();
+
+    if (wasStreaming || hadPendingStream || hadPendingDebounce) {
       await this.saveToDB();
     }
 
@@ -112,10 +174,9 @@ export class ChatHistoryService {
   }
 
   destroy() {
-    if (this.debounceTimeout) {
-      clearTimeout(this.debounceTimeout);
-      this.debounceTimeout = null;
-    }
+    this.cancelStreamUpdates();
+    this.streamingMessageId = null;
+    this.clearPendingSave();
     this.messages.forEach((m) => {
       if (m.imageUrl?.startsWith("blob:")) {
         URL.revokeObjectURL(m.imageUrl);
@@ -124,22 +185,30 @@ export class ChatHistoryService {
   }
 
   async addMessage(msg: ChatMessage) {
-    this.messages = [...this.messages, msg];
+    this.messages = [...this.messages, { ...msg }];
     this.lastUpdated = this.clock.now();
+    this.clearPendingSave();
     await this.saveToDB();
   }
 
   async removeMessage(id: string) {
+    this.cancelStreamUpdates(id);
+    if (this.streamingMessageId === id) {
+      this.streamingMessageId = null;
+    }
     const msg = this.messages.find((m) => m.id === id);
     if (msg?.imageUrl?.startsWith("blob:")) {
       URL.revokeObjectURL(msg.imageUrl);
     }
     this.messages = this.messages.filter((m) => m.id !== id);
     this.lastUpdated = this.clock.now();
+    this.clearPendingSave();
     await this.saveToDB();
   }
 
   async clearMessages() {
+    this.cancelStreamUpdates();
+    this.streamingMessageId = null;
     this.messages.forEach((m) => {
       if (m.imageUrl?.startsWith("blob:")) {
         URL.revokeObjectURL(m.imageUrl);
@@ -147,6 +216,7 @@ export class ChatHistoryService {
     });
     this.messages = [];
     this.lastUpdated = this.clock.now();
+    this.clearPendingSave();
     await this.saveToDB();
   }
 
@@ -159,14 +229,17 @@ export class ChatHistoryService {
     updates: Partial<ChatMessage>,
     persist = true,
   ) {
-    const msgIndex = this.messages.findIndex((m) => m.id === id);
-    if (msgIndex !== -1) {
-      this.messages[msgIndex] = { ...this.messages[msgIndex], ...updates };
-      this.messages = [...this.messages];
-      this.lastUpdated = this.clock.now();
-      if (persist) {
-        await this.saveToDB();
-      }
+    if (!persist) {
+      if (!this.messages.some((m) => m.id === id)) return;
+      this.streamingMessageId = id;
+      this.streamCoalescer.enqueue(id, updates);
+      return;
+    }
+
+    this.flushStreamUpdates(id);
+    if (this.applyMessageUpdateInPlace(id, updates)) {
+      this.clearPendingSave();
+      await this.saveToDB();
     }
   }
 
@@ -178,17 +251,10 @@ export class ChatHistoryService {
       if (existing.some((p: any) => p.title === proposal.title)) return;
 
       const proposals = [...existing, proposal];
-      this.messages[msgIndex] = { ...msg, proposals };
-      this.messages = [...this.messages];
+      this.messages[msgIndex].proposals = proposals;
       this.lastUpdated = this.clock.now();
 
-      if (this.debounceTimeout) {
-        clearTimeout(this.debounceTimeout);
-      }
-      this.debounceTimeout = setTimeout(() => {
-        void this.saveToDB();
-        this.debounceTimeout = null;
-      }, 500);
+      this.scheduleSave(500);
     }
   }
 
@@ -214,8 +280,11 @@ export class ChatHistoryService {
   }
 
   async setMessages(messages: ChatMessage[]) {
+    this.cancelStreamUpdates();
+    this.streamingMessageId = null;
     this.messages = messages;
     this.lastUpdated = this.clock.now();
+    this.clearPendingSave();
     await this.saveToDB();
   }
 
@@ -232,8 +301,9 @@ export class ChatHistoryService {
   updateMessageEntity(messageId: string, entityId: string | null) {
     const target = this.messages.find((m) => m.id === messageId);
     if (target) {
+      this.flushStreamUpdates(messageId);
       target.archiveTargetId = entityId || undefined;
-      this.setMessages([...this.messages]);
+      void this.setMessages([...this.messages]);
     }
   }
 

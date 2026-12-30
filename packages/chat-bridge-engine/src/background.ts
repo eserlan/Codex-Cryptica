@@ -1,0 +1,404 @@
+import { normalizeEntityLabels, parseImageTransferStatusQuery } from "schema";
+import { answerCommand, isGrantCurrent, rankNotes } from "./answer";
+import {
+  storeChange,
+  withChanges,
+  type AddResult,
+  type StoredChange,
+  type StoredVault,
+} from "./changes";
+import { addRevision } from "./edits";
+import {
+  connectionsOf,
+  toEntityImageDiscoverySource,
+  toSharedNote,
+  type VaultEntry,
+} from "./entries";
+import { formatTransferStatusReply } from "./image-transfers";
+import { aggregateLabels } from "./labels";
+import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
+
+// A browser stops a service worker that runs for five minutes. Whatever comes
+// after this gets a new wake-up.
+const MAX_RUN_MS = 4 * 60 * 1000;
+// The time limit of each try. An awake relay answers at once.
+const QUICK_MS = [5000, 10_000, 10_000];
+// It holds a call for up to 20 seconds when there is nothing to do.
+const WAITING_MS = [25_000, 25_000, 25_000];
+// After a wake-up there should be work. If not, the next try can wait for it.
+const FIRST_MS = [5000, 25_000, 25_000];
+const RETRY_MS = 500;
+
+/** What a service worker needs to answer without the page. */
+export interface BackgroundShare {
+  key: string;
+  relayUrl: string;
+  grant: ShareGrant;
+  /** Another vault is open in the app, so refuse everything. */
+  paused?: boolean;
+}
+
+export interface BackgroundDependencies {
+  /** The share as it is right now, or null once the user has ended it. */
+  loadShare(): Promise<BackgroundShare | null>;
+  /** Whether AI features are currently disabled on this device. */
+  isAiDisabled?: () => Promise<boolean>;
+  /** Forgets this share, unless another one has replaced it. */
+  forgetShare(key: string): Promise<void>;
+  /** Stores a new end for this share, unless the user has ended it. */
+  renewShare(key: string, expiresAt: number): Promise<void>;
+  /** Reads the vault as it is stored on this device now. */
+  openVault(share: BackgroundShare): Promise<OpenedVault>;
+  /** Stores a change for the page. See `ChangeStore.add`. */
+  addChange(
+    share: BackgroundShare,
+    change: StoredChange,
+    seen: StoredChange[],
+  ): Promise<AddResult>;
+  /** A change is stored, and so many are waiting for the page in all. */
+  onStored(change: StoredChange, waiting: number): Promise<void>;
+  /** A change is waiting at a relay that leaves it to the page. */
+  onWaitingWrite(): Promise<void>;
+  /** ChatGPT asks for a picture, which only the page in front may send. */
+  onWaitingPicture?(): Promise<void>;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  now?: () => number;
+  appOrigin?: string;
+  /** A signal that aborts after this long. */
+  timeLimit?: (ms: number) => AbortSignal;
+}
+
+/** The stored vault, and which of its entries players cannot see. */
+export interface OpenedVault extends StoredVault {
+  isSecret: (entry: VaultEntry) => boolean;
+  /** True when AI features were disabled on this device as the vault opened. */
+  aiDisabled?: boolean;
+}
+
+/** A vault as stored on this device: entries, and their text by entry ID. */
+export function storedVault<Entry extends VaultEntry>(
+  vaultId: string,
+  entries: Entry[],
+  texts: Map<string, { content: string; lore: string }>,
+  isSecret: (entry: Entry) => boolean,
+  aiDisabled = false,
+): NoteSource {
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const read = (id: string) => {
+    if (aiDisabled) return null;
+    const entry = byId.get(id);
+    const text = texts.get(id);
+    // Without its text, an entry would look empty, so say nothing instead.
+    return entry && text ? toSharedNote(entry, text, isSecret(entry)) : null;
+  };
+  return {
+    activeVaultId: () => vaultId,
+    readNote: async (id) => read(id),
+    findNotes: async (query, limit) =>
+      aiDisabled
+        ? []
+        : rankNotes(
+            entries.map(({ id }) => read(id)).filter((note) => note !== null),
+            query,
+            limit,
+          ),
+    connectionsOf: (id) =>
+      aiDisabled
+        ? []
+        : connectionsOf(id, (other) => byId.get(other), entries, isSecret),
+    listLabels: async () =>
+      aiDisabled
+        ? []
+        : aggregateLabels(
+            (function* () {
+              for (const entry of entries) {
+                if (texts.has(entry.id)) {
+                  yield { labels: entry.labels, hidden: isSecret(entry) };
+                }
+              }
+            })(),
+          ),
+    listNotes: async () =>
+      aiDisabled
+        ? []
+        : entries
+            .filter((entry) => texts.has(entry.id))
+            .map((entry) => ({
+              id: entry.id,
+              title: entry.title,
+              type: entry.type,
+              labels: normalizeEntityLabels(entry.labels),
+              hidden: isSecret(entry),
+            })),
+    readEntityImages: async (id) => {
+      if (aiDisabled) return null;
+      const entry = byId.get(id);
+      return entry && texts.has(id)
+        ? toEntityImageDiscoverySource(entry, isSecret(entry))
+        : null;
+    },
+  };
+}
+
+interface Work {
+  reads: Request[];
+  writes: number;
+  /** Requests for a picture. Missing at a relay that does not wait for them. */
+  pictures?: number;
+  /** Missing at a relay that leaves changes to the page. */
+  changes?: Request[];
+  /** A change came in while this waited. Ask again to get it. */
+  again?: boolean;
+  /** When the share ends now. Missing at a relay that never renews. */
+  expiresAt?: number;
+}
+type Request = { id: string } & BridgeCommand;
+
+/** One wake-up. Each round reads the share again, as the user can end it. */
+class BackgroundRun {
+  private readonly send: NonNullable<BackgroundDependencies["fetch"]>;
+  private readonly now: () => number;
+  private readonly timeLimit: (ms: number) => AbortSignal;
+  /**
+   * The relay uses no cookies. This only picks which of the browser's two sets
+   * of open connections to use, see `post`.
+   */
+  private credentials: "omit" | "include" = "omit";
+
+  constructor(private readonly deps: BackgroundDependencies) {
+    this.send = deps.fetch ?? ((url, init) => fetch(url, init));
+    this.now = deps.now ?? (() => Date.now());
+    this.timeLimit = deps.timeLimit ?? ((ms) => AbortSignal.timeout(ms));
+  }
+
+  private isDisabled(): Promise<boolean> {
+    return this.deps.isAiDisabled
+      ? this.deps.isAiDisabled()
+      : Promise.resolve(false);
+  }
+
+  async run(): Promise<void> {
+    const stopAt = this.now() + MAX_RUN_MS;
+    let limits = FIRST_MS;
+    while (this.now() < stopAt) {
+      if (await this.isDisabled()) return;
+      const share = await this.deps.loadShare();
+      const work = share && (await this.take(share, limits));
+      if (!work) return;
+      limits = work.again ? QUICK_MS : WAITING_MS;
+      // Asked again, because the relay can take a while to hand over work.
+      if (await this.isPaused(share)) {
+        await this.refusePaused(share, work);
+        continue;
+      }
+      // In order and first, so that a read after a change shows it.
+      if (!(await this.storeChanges(share, work.changes ?? []))) return;
+      await this.handle(share, work);
+    }
+  }
+
+  private async isPaused({ key }: BackgroundShare): Promise<boolean> {
+    const saved = await this.deps.loadShare();
+    return saved?.key === key && saved.paused === true;
+  }
+
+  private async refusePaused(
+    share: BackgroundShare,
+    { reads, changes = [] }: Work,
+  ): Promise<void> {
+    await Promise.all(
+      [...changes, ...reads].map(({ id }) => this.replyPaused(share, id)),
+    );
+  }
+
+  private replyPaused(share: BackgroundShare, id: string) {
+    return this.post(share, "/answer", { id, refused: "true", paused: "true" });
+  }
+
+  private async storeChanges(
+    share: BackgroundShare,
+    changes: Request[],
+  ): Promise<boolean> {
+    for (const change of changes) {
+      if (await this.isDisabled()) return false;
+      await this.store(share, change);
+    }
+    return !(await this.isDisabled());
+  }
+
+  /** What is waiting. Null when there is nothing, or the share has ended. */
+  private async take(
+    share: BackgroundShare,
+    limits: number[],
+  ): Promise<Work | null> {
+    const expired = this.now() >= share.grant.expiresAt;
+    const response = expired
+      ? null
+      : await this.post(
+          share,
+          "/take",
+          { changes: "true", asksAgain: "true" },
+          limits,
+        );
+    if (!response || response.status === 410 || response.status === 403) {
+      await this.deps.forgetShare(share.key);
+      return null;
+    }
+    if (!response.ok) return null;
+    const work = (await response.json()) as Work;
+    const { expiresAt } = work;
+    if (Number.isFinite(expiresAt) && expiresAt !== share.grant.expiresAt)
+      await this.deps.renewShare(share.key, expiresAt!);
+    // The relay already waited for a while, so an empty answer is the end.
+    const count =
+      work.reads.length +
+      work.writes +
+      (work.pictures ?? 0) +
+      (work.changes ?? []).length;
+    return count > 0 || work.again ? work : null;
+  }
+
+  private async handle(
+    share: BackgroundShare,
+    { reads, writes, pictures = 0 }: Work,
+  ) {
+    if (await this.isDisabled()) return;
+    if (pictures > 0) await this.deps.onWaitingPicture?.();
+    if (writes > 0) await this.deps.onWaitingWrite();
+    if (reads.length === 0) return;
+    const vault = await this.deps.openVault(share);
+    if (vault.aiDisabled || (await this.isDisabled())) return;
+    const { byId, texts } = withChanges(vault);
+    const source = storedVault(
+      share.grant.vaultId,
+      [...byId.values()],
+      texts,
+      vault.isSecret,
+      vault.aiDisabled,
+    );
+    await Promise.all(
+      reads.map((read) => this.answer(share, source, vault.changes, read)),
+    );
+  }
+
+  private async answer(
+    share: BackgroundShare,
+    source: NoteSource,
+    changes: StoredChange[],
+    { id, ...command }: Request,
+  ) {
+    let text: string | null;
+    if (command.name === "get_image_transfer_status") {
+      text = this.answerTransferStatus(share, source, changes, command.value);
+    } else {
+      text = await answerCommand(command, share.grant, source, this.now)
+        .then((found) =>
+          found && command.name === "get_entity" ? addRevision(found) : found,
+        )
+        .catch(() => null);
+    }
+    // The user can end the share or disable AI while the vault loads.
+    if (await this.isDisabled()) return;
+    const latest = await this.deps.loadShare();
+    if (latest?.key !== share.key) return;
+    if (latest.paused) await this.replyPaused(share, id);
+    else await this.reply(share, id, text);
+  }
+
+  private answerTransferStatus(
+    share: BackgroundShare,
+    source: NoteSource,
+    changes: StoredChange[],
+    rawValue: string,
+  ): string | null {
+    const now = this.now();
+    if (!isGrantCurrent(share.grant, source, now)) return null;
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawValue);
+    } catch {
+      return null;
+    }
+    const query = parseImageTransferStatusQuery(parsedJson);
+    if (!query) return null;
+    const match = changes.find(
+      (change): change is Extract<StoredChange, { kind: "image-transfer" }> =>
+        change.kind === "image-transfer" &&
+        change.transferId === query.transferId,
+    );
+    if (!match) return null;
+    return formatTransferStatusReply({
+      transferId: match.transferId,
+      state: now >= match.expiresAt ? "expired" : "awaiting_upload",
+      entityId: match.command.entityId,
+      intent: match.command.intent,
+      expiresAt: match.expiresAt,
+    });
+  }
+
+  private async store(share: BackgroundShare, { id, ...command }: Request) {
+    const { openVault, addChange, onStored, appOrigin } = this.deps;
+    // An error means that it was not stored, which is what a refusal says.
+    const answer = await storeChange(
+      command,
+      {
+        open: async () => {
+          const vault = await openVault(share);
+          if (vault.aiDisabled) throw new Error("AI disabled");
+          if (await this.isPaused(share)) throw new Error("Paused");
+          return vault;
+        },
+        add: (change, seen) => addChange(share, change, seen),
+      },
+      { now: this.now, appOrigin },
+    ).catch(() => null);
+    if (await this.isDisabled()) return;
+    if (!answer && (await this.isPaused(share)))
+      return this.replyPaused(share, id);
+    // One that was stored just before a pause still waits for its own vault.
+    await this.reply(share, id, answer?.text ?? null);
+    if (answer?.added)
+      await onStored(answer.added.change, answer.added.waiting);
+  }
+
+  private reply(share: BackgroundShare, id: string, text: string | null) {
+    const answer = text === null ? { refused: "true" } : { text };
+    return this.post(share, "/answer", { id, ...answer });
+  }
+
+  /**
+   * After a network change, the browser can keep using a connection that is
+   * dead. It may take minutes to notice, and a plain retry goes to the same one.
+   * Calls with and without credentials never share a connection, so switching
+   * gets a fresh one (#6588). The relay ignores a repeated answer, so trying
+   * again is safe.
+   */
+  private async post(
+    share: BackgroundShare,
+    path: string,
+    fields = {},
+    limits = QUICK_MS,
+  ) {
+    for (let tries = 0; ; tries++) {
+      const { credentials } = this;
+      try {
+        return await this.send(share.relayUrl + path, {
+          method: "POST",
+          body: new URLSearchParams({ key: share.key, ...fields }),
+          credentials,
+          signal: this.timeLimit(limits[tries]),
+        });
+      } catch (error) {
+        // Several answers can fail together, and only the first may switch.
+        if (this.credentials === credentials)
+          this.credentials = credentials === "omit" ? "include" : "omit";
+        if (tries === limits.length - 1) throw error;
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
+    }
+  }
+}
+
+/** Answers what is waiting at the relay, then stays for follow-ups. */
+export const answerInBackground = (deps: BackgroundDependencies) =>
+  new BackgroundRun(deps).run();

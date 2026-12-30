@@ -16,6 +16,7 @@ describe("vault tool contract", () => {
       "VAULT_TOOL_DECLARATIONS",
       "createVaultToolHandleRegistry",
       "executeVaultToolCall",
+      "hasSearchablePlayerSafeEntities",
       "isRetrievalEntityVisible",
     ]);
     expect(publicTools.VAULT_TOOL_DECLARATIONS).toBe(VAULT_TOOL_DECLARATIONS);

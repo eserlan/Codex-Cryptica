@@ -1,3 +1,7 @@
+import type {
+  PlayerCharacter,
+  SourceRecordReference,
+} from "@codex/adventure-engine";
 import { type SoloSessionIdentity } from "./solo-adventure-eligibility.js";
 import {
   buildPremiseStarterSeed,
@@ -5,6 +9,11 @@ import {
   validateIncomingAdventurePackage,
   type SoloLaunchIntent,
 } from "./solo-adventure-launch.js";
+import {
+  resolveDefaultPackageCharacter,
+  resolvePackagePlayerCharacter,
+  type SoloPackageCharacterChoice,
+} from "./solo-package-character.js";
 import type { SoloAdventureSessionController } from "./solo-session-runtime.svelte.js";
 
 export function openChooser(this: SoloAdventureSessionController): void {
@@ -41,6 +50,7 @@ export function closeChooser(this: SoloAdventureSessionController): void {
   this.chooserOpen = false;
   this.handoffPrompt = null;
   this.pendingLaunchConsent = null;
+  this.selectedPackageCharacter = null;
   this.handoffError = null;
   this.recovery = null;
 }
@@ -49,6 +59,7 @@ export function dismissHandoff(this: SoloAdventureSessionController): void {
   cancelInFlightHandoffResume(this);
   this.handoffPrompt = null;
   this.pendingLaunchConsent = null;
+  this.selectedPackageCharacter = null;
   this.handoffError = null;
 }
 
@@ -170,6 +181,8 @@ export async function prepareAndLaunchPackage(
     forceFresh?: boolean;
     request?: number;
     launchToken?: number;
+    playerCharacter?: PlayerCharacter;
+    sourceRecords?: SourceRecordReference[];
   } = {},
 ): Promise<boolean> {
   const prevalidated = validateIncomingAdventurePackage(raw);
@@ -210,6 +223,7 @@ export async function prepareAndLaunchPackage(
   if (!options.forceFresh && prepared.prompt) {
     this.handoffPrompt = prepared.prompt;
     this.pendingLaunchConsent = null;
+    this.selectedPackageCharacter = null;
     this.chooserOpen = true;
     return false;
   }
@@ -221,6 +235,10 @@ export async function prepareAndLaunchPackage(
     ownerToken: options.ownerToken,
     forceFresh: options.forceFresh,
     launchToken: options.launchToken,
+    ...(options.playerCharacter
+      ? { playerCharacter: options.playerCharacter }
+      : {}),
+    ...(options.sourceRecords ? { sourceRecords: options.sourceRecords } : {}),
   });
 }
 
@@ -281,6 +299,7 @@ export async function launchPremiseStarter(
   this.chooserOpen = false;
   this.handoffPrompt = null;
   this.pendingLaunchConsent = null;
+  this.selectedPackageCharacter = null;
   this.handoffError = null;
   this.startViewOpen = true;
   return this.runStartFlow(seed);
@@ -363,6 +382,7 @@ export async function confirmHandoffResume(
     }
     this.handoffPrompt = null;
     this.pendingLaunchConsent = null;
+    this.selectedPackageCharacter = null;
     this.chooserOpen = false;
     return true;
   } finally {
@@ -372,8 +392,22 @@ export async function confirmHandoffResume(
   }
 }
 
+export function setPendingLaunchCharacter(
+  this: SoloAdventureSessionController,
+  choice: SoloPackageCharacterChoice | null,
+): void {
+  this.selectedPackageCharacter = choice;
+  if (this.handoffError) {
+    this.handoffError = null;
+  }
+}
+
 export async function confirmHandoffFresh(
   this: SoloAdventureSessionController,
+  selection?: {
+    playerCharacter?: PlayerCharacter;
+    sourceRecords?: SourceRecordReference[];
+  },
 ): Promise<boolean> {
   const prompt = this.handoffPrompt;
   if (!prompt) return false;
@@ -391,15 +425,47 @@ export async function confirmHandoffFresh(
     card: prompt.card,
     ownerToken: prompt.ownerToken,
     forceFresh: true,
+    ...(selection?.playerCharacter
+      ? { playerCharacter: selection.playerCharacter }
+      : {}),
+    ...(selection?.sourceRecords
+      ? { sourceRecords: selection.sourceRecords }
+      : {}),
   });
 }
 
 export async function continuePendingPackageLaunch(
   this: SoloAdventureSessionController,
+  selection?: SoloPackageCharacterChoice,
 ): Promise<boolean> {
   const pending = this.pendingLaunchConsent;
   if (!pending) return false;
-  return this.startValidatedPackage(pending);
+  if (!this.aiDisclosureAccepted) {
+    this.handoffError =
+      "Confirm the AI disclosure below before starting this adventure.";
+    this.chooserOpen = true;
+    return false;
+  }
+  const activeChoice = selection ?? this.selectedPackageCharacter;
+  if (activeChoice) {
+    const resolved = resolvePackagePlayerCharacter(activeChoice, pending.pkg);
+    if (!resolved.ok) {
+      this.handoffError = resolved.message;
+      this.chooserOpen = true;
+      return false;
+    }
+    return this.startValidatedPackage({
+      ...pending,
+      playerCharacter: resolved.playerCharacter,
+      ...(resolved.sourceRecords
+        ? { sourceRecords: resolved.sourceRecords }
+        : {}),
+    });
+  }
+  return this.startValidatedPackage({
+    ...pending,
+    playerCharacter: resolveDefaultPackageCharacter(pending.pkg),
+  });
 }
 
 function isPackageCheckCurrent(

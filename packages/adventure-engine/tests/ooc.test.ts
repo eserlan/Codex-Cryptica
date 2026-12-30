@@ -3,6 +3,7 @@ import {
   buildAdventureOocPrompt,
   buildAdventureRecap,
   buildStorySummaryRequest,
+  commitAdventureOocExchange,
   createPlayerTranscript,
   createScenarioState,
   guardAdventureOocAnswer,
@@ -839,5 +840,126 @@ describe("Adventure OOC clarification engine", () => {
       "Are we done with the customs check? Yes, that check is finished.",
     );
     expect(plain.lifecycleIntent).toBeUndefined();
+  });
+
+  it("isolates gm-only provisionalFacts from OOC upsert, promotion, blank-summary exposure, and supersession (#6443)", () => {
+    const gmSecretSummary = "Agent Voss secretly poisoned the air scrubber.";
+    const base = makeSession({
+      provisionalFacts: [
+        {
+          id: "gm-fact-voss",
+          kind: "person",
+          name: "Agent Voss",
+          summary: gmSecretSummary,
+          provenance: "play",
+          visibility: "gm-only",
+        },
+        {
+          id: "vis-fact-alias",
+          kind: "person",
+          name: "Old Voss",
+          summary: "Retired dock inspector.",
+          provenance: "play",
+          visibility: "player-visible",
+        },
+      ],
+    });
+    let seq = 0;
+    const nextId = () => `ooc-fact-${++seq}`;
+
+    // 1. Whitespace-only summary sharing (kind, name) with gm-only fact inserts nothing and leaves gm-only untouched
+    const blankCommitted = commitAdventureOocExchange(
+      base,
+      {
+        id: "ooc-blank",
+        kind: "ooc",
+        question: "Who is Agent Voss?",
+        answer: "An official you heard mentioned.",
+        status: "answered",
+        classification: "established",
+        afterTurnCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+      [
+        {
+          kind: "person",
+          name: "Agent Voss",
+          summary: "   ",
+          visibility: "player-visible",
+        },
+      ],
+      now,
+      nextId,
+    );
+    expect(blankCommitted.provisionalFacts).toEqual(base.provisionalFacts);
+    expect(
+      blankCommitted.oocExchanges?.at(-1)?.committedFactIds,
+    ).toBeUndefined();
+    expect(JSON.stringify(blankCommitted.people ?? [])).not.toContain(
+      gmSecretSummary,
+    );
+
+    // 2. Non-blank summary sharing (kind, name) inserts a separate player-visible fact and never mutates/supersedes gm-only
+    const nonBlankCommitted = commitAdventureOocExchange(
+      base,
+      {
+        id: "ooc-public-voss",
+        kind: "ooc",
+        question: "What is Agent Voss's public role?",
+        answer: "She is a transit clerk at Gate 3.",
+        status: "answered",
+        classification: "established",
+        afterTurnCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+      [
+        {
+          kind: "person",
+          name: "Agent Voss",
+          summary: "Transit clerk at Gate 3.",
+          supersedesName: "Agent Voss",
+          visibility: "player-visible",
+        },
+        {
+          kind: "person",
+          name: "Dock Inspector",
+          summary: "Now known as Dock Inspector.",
+          supersedesName: "Old Voss",
+          visibility: "player-visible",
+        },
+      ],
+      now,
+      nextId,
+    );
+    const gmFact = nonBlankCommitted.provisionalFacts.find(
+      (f) => f.id === "gm-fact-voss",
+    );
+    const newPublicFact = nonBlankCommitted.provisionalFacts.find(
+      (f) => f.id === "ooc-fact-1",
+    );
+    const supersededVisible = nonBlankCommitted.provisionalFacts.find(
+      (f) => f.id === "vis-fact-alias",
+    );
+    expect(gmFact).toEqual({
+      id: "gm-fact-voss",
+      kind: "person",
+      name: "Agent Voss",
+      summary: gmSecretSummary,
+      provenance: "play",
+      visibility: "gm-only",
+    });
+    expect(newPublicFact).toMatchObject({
+      id: "ooc-fact-1",
+      kind: "person",
+      name: "Agent Voss",
+      summary: "Transit clerk at Gate 3.",
+      visibility: "player-visible",
+    });
+    const newDockFact = nonBlankCommitted.provisionalFacts.find(
+      (f) => f.name === "Dock Inspector",
+    );
+    expect(supersededVisible?.supersededById).toBe(newDockFact?.id);
   });
 });

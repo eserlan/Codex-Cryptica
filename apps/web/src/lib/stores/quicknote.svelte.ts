@@ -7,7 +7,6 @@ import { vaultRegistry as defaultVaultRegistry } from "./vault-registry.svelte";
 import { lazyOracleAIServices } from "#lib/stores/oracle/lazy-ai-engine-services.js";
 import { vaultEventBus } from "./vault/events.svelte";
 import { vault } from "./vault.svelte";
-import { oracle } from "./oracle.svelte";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 
 /**
@@ -305,6 +304,7 @@ export class QuickNoteStore {
 
     this.elevationError = null;
     try {
+      const { oracle } = await import("./oracle.svelte");
       const apiKey = oracle.effectiveApiKey || "";
       const modelName = oracle.modelName || "gemini-3.5-flash-lite";
 

@@ -3,7 +3,9 @@ import {
   canOverrideTarget,
   getTargetEntityId,
   isLoreMessage,
+  LORE_THRESHOLD,
   renderMessageHtml,
+  resolveIsLore,
   shouldShowActions,
   shouldShowCreateAction,
 } from "./chat-message.helpers";
@@ -47,6 +49,49 @@ describe("chat-message helpers", () => {
         { id: "assistant-3", role: "assistant", content: "x".repeat(401) },
       ]),
     ).toBe(true);
+  });
+
+  it("resolves lore intent directly from content and previous message without scanning", () => {
+    // Previous user short-form keywords override long responses
+    expect(
+      resolveIsLore("x".repeat(LORE_THRESHOLD + 50), {
+        role: "user",
+        content: "Give me a quick BLURB",
+      }),
+    ).toBe(false);
+    expect(
+      resolveIsLore("x".repeat(LORE_THRESHOLD + 50), {
+        role: "user",
+        content: "Write a short desc",
+      }),
+    ).toBe(false);
+
+    // Previous user long-form keywords override short responses
+    expect(
+      resolveIsLore("short", { role: "user", content: "EXPANSIVE history" }),
+    ).toBe(true);
+    expect(
+      resolveIsLore("short", { role: "user", content: "Detailed account" }),
+    ).toBe(true);
+
+    // Non-user previous messages do not apply user-intent keywords
+    expect(
+      resolveIsLore("short", {
+        role: "assistant",
+        content: "deep dive lore",
+      }),
+    ).toBe(false);
+    expect(
+      resolveIsLore("x".repeat(LORE_THRESHOLD), {
+        role: "system",
+        content: "blurb",
+      }),
+    ).toBe(true);
+
+    // Missing prevMessage falls back to length threshold
+    expect(resolveIsLore("x".repeat(LORE_THRESHOLD - 1))).toBe(false);
+    expect(resolveIsLore("x".repeat(LORE_THRESHOLD), null)).toBe(true);
+    expect(resolveIsLore(undefined)).toBe(false);
   });
 
   it("gates action visibility and create affordances", () => {

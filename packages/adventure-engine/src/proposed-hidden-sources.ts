@@ -56,8 +56,21 @@ export function proposedHiddenSources(
       status: "hidden" as const,
     }),
   );
+  const gmProvisionalFacts = (proposal.provisionalFacts ?? []).flatMap(
+    (entry, index) =>
+      entry.visibility === "gm-only"
+        ? [
+            {
+              id: `proposed-provisional-fact-${index}`,
+              text: entry.summary,
+              status: "hidden" as const,
+            },
+          ]
+        : [],
+  );
   return [
     ...commitments,
+    ...gmProvisionalFacts,
     ...proposedSecretSources(proposal.hiddenPatch?.secrets),
     ...proposedThreadSources(session, proposal.hiddenPatch?.gmThreads),
   ];

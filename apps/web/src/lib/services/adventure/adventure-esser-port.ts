@@ -37,7 +37,20 @@ export type EsserCheckOutcomeResult =
   | { ok: false; reason: string };
 
 export type EsserLedgerApplyResult =
-  | { ok: true; note: string }
+  | { ok: true; note: string; appliedDelta?: -1 | 0 | 1 }
+  | { ok: false; reason: string };
+
+export type EsserStrikeReversalResult =
+  | { ok: true; appliedDelta: number }
+  | { ok: false; reason: string };
+
+export type EsserCheckBonusPreview =
+  | {
+      ok: true;
+      bonus: number;
+      attributeLabel: string;
+      skillLabel: string;
+    }
   | { ok: false; reason: string };
 
 export interface AdventureEsserPort {
@@ -45,6 +58,11 @@ export interface AdventureEsserPort {
   isActive(): boolean;
   /** Compact rules and sheet state for the GM prompt, or undefined. */
   promptContext(session: AdventureSession): string | undefined;
+  /** Read-only bonus preview for the pending ESSER check, or an error reason. */
+  previewCheck?(
+    session: AdventureSession,
+    check: EsserCheckRequest,
+  ): EsserCheckBonusPreview;
   runCheck(
     session: AdventureSession,
     check: EsserCheckRequest,
@@ -53,6 +71,10 @@ export interface AdventureEsserPort {
     session: AdventureSession,
     entry: EsserLedgerEntry,
   ): Promise<EsserLedgerApplyResult>;
+  reverseStrikeDelta?(
+    session: AdventureSession,
+    netDelta: number,
+  ): Promise<EsserStrikeReversalResult>;
 }
 
 export interface AdventureEsserPortDependencies {
@@ -154,6 +176,32 @@ function esserOutcomeFromRun(
   };
 }
 
+function withAppliedDelta(
+  okResult: { ok: true; note: string },
+  appliedDelta: -1 | 0 | 1,
+): Extract<EsserLedgerApplyResult, { ok: true }> {
+  // Keep appliedDelta non-enumerable so existing structural equality checks on { ok, note } stay intact.
+  return Object.defineProperty(okResult, "appliedDelta", {
+    value: appliedDelta,
+    enumerable: false,
+  }) as Extract<EsserLedgerApplyResult, { ok: true }>;
+}
+
+async function writeSheetWithRollback(
+  writeSheet: AdventureEsserPortDependencies["writeSheet"],
+  entityId: string,
+  original: NonNullable<Entity["statSheet"]>,
+  fields: StatSheetField[],
+): Promise<void> {
+  try {
+    await writeSheet(entityId, { ...original, fields });
+  } catch (cause) {
+    // Restore the original sheet so a later retry or undo stays consistent.
+    await writeSheet(entityId, original).catch(() => {});
+    throw cause;
+  }
+}
+
 export function createAdventureEsserPort(
   deps: AdventureEsserPortDependencies,
 ): AdventureEsserPort {
@@ -168,6 +216,22 @@ export function createAdventureEsserPort(
         fields: sheet?.fields ?? [],
         npcStrikes: esserNpcStrikeTally(session),
       });
+    },
+
+    previewCheck(session, check) {
+      if (!deps.isActive()) {
+        return { ok: false, reason: "This vault does not use ESSER." };
+      }
+      const sheet = sheetOf(deps.getPlayerEntity(session));
+      if (!sheet) return { ok: false, reason: NO_SHEET };
+      const actor = resolveEsserAiActorBonus(sheet.fields, check);
+      if (!actor.ok) return actor;
+      return {
+        ok: true,
+        bonus: actor.bonus,
+        attributeLabel: actor.attributeLabel,
+        skillLabel: actor.skillLabel,
+      };
     },
 
     async runCheck(session, check) {
@@ -201,26 +265,66 @@ export function createAdventureEsserPort(
       if (!result.ok) return result;
       const { change } = result;
       if (change.clamped) {
-        return { ok: true, note: change.reason ?? "Nothing to change." };
+        return withAppliedDelta(
+          {
+            ok: true,
+            note: change.reason ?? "Nothing to change.",
+          },
+          0,
+        );
       }
       const fields = sheet.fields.map((f) =>
         f.id === result.fieldId ? { ...f, value: change.value } : f,
       );
-      const original = sheet.entity.statSheet!;
-      try {
-        await deps.writeSheet(sheet.entity.id, { ...original, fields });
-      } catch (cause) {
-        // The in-memory sheet may already show the change; put it back so a
-        // later retry cannot apply the same Strike twice.
-        await deps.writeSheet(sheet.entity.id, original).catch(() => {});
-        throw cause;
+      await writeSheetWithRollback(
+        deps.writeSheet,
+        sheet.entity.id,
+        sheet.entity.statSheet!,
+        fields,
+      );
+      return withAppliedDelta(
+        {
+          ok: true,
+          note: change.out
+            ? `Strikes now ${change.value}: out.`
+            : `Strikes now ${change.value}.`,
+        },
+        entry.action === "strike" ? 1 : -1,
+      );
+    },
+
+    async reverseStrikeDelta(session, netDelta) {
+      const steps = Math.abs(Math.trunc(netDelta));
+      if (steps === 0) return { ok: true, appliedDelta: 0 };
+      const sheet = sheetOf(deps.getPlayerEntity(session));
+      if (!sheet) return { ok: false, reason: NO_SHEET };
+      const reverseAction = netDelta > 0 ? "recover" : "strike";
+      let fields = sheet.fields;
+      let appliedDelta = 0;
+      for (let i = 0; i < steps; i += 1) {
+        const step = applyEsserSheetStrike(fields, reverseAction);
+        if (!step.ok) return { ok: false, reason: step.reason };
+        if (step.change.clamped) break;
+        fields = fields.map((f) =>
+          f.id === step.fieldId ? { ...f, value: step.change.value } : f,
+        );
+        appliedDelta += reverseAction === "recover" ? -1 : 1;
       }
-      return {
-        ok: true,
-        note: change.out
-          ? `Strikes now ${change.value}: out.`
-          : `Strikes now ${change.value}.`,
-      };
+      if (appliedDelta === 0) return { ok: true, appliedDelta: 0 };
+      try {
+        await writeSheetWithRollback(
+          deps.writeSheet,
+          sheet.entity.id,
+          sheet.entity.statSheet!,
+          fields,
+        );
+      } catch (cause) {
+        return {
+          ok: false,
+          reason: cause instanceof Error ? cause.message : String(cause),
+        };
+      }
+      return { ok: true, appliedDelta };
     },
   };
 }
@@ -229,11 +333,19 @@ export function createAdventureEsserPort(
 export const inactiveAdventureEsserPort: AdventureEsserPort = {
   isActive: () => false,
   promptContext: () => undefined,
+  previewCheck: () => ({
+    ok: false,
+    reason: "This vault does not use ESSER.",
+  }),
   runCheck: async () => ({
     ok: false,
     reason: "This vault does not use ESSER.",
   }),
   applyLedgerEntry: async () => ({
+    ok: false,
+    reason: "This vault does not use ESSER.",
+  }),
+  reverseStrikeDelta: async () => ({
     ok: false,
     reason: "This vault does not use ESSER.",
   }),

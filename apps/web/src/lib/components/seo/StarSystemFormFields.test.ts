@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import StarSystemFormFields from "./StarSystemFormFields.svelte";
 
-vi.mock("#lib/services/seo/generator-config.js", () => ({
+vi.mock("generator-engine/public-star-system", () => ({
   starSystemConfig: {
     systemTypes: ["Single Star", "Binary System"],
     genres: ["Hard Sci-Fi", "Cyberpunk"],
@@ -12,6 +12,9 @@ vi.mock("#lib/services/seo/generator-config.js", () => ({
     systemCharacters: ["Prosperous", "Contested"],
     scientificRealism: ["Cinematic", "Grounded"],
   },
+}));
+
+vi.mock("#lib/services/seo/generator-helpers.js", () => ({
   pickFrom: <T>(items: readonly T[]) => items[0],
 }));
 

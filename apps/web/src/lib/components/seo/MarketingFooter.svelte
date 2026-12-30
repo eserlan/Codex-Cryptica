@@ -48,6 +48,10 @@
         class="hover:text-theme-primary transition-colors">Privacy</a
       >
       <a
+        href="{cleanBase}/support"
+        class="hover:text-theme-text transition-colors">Support</a
+      >
+      <a
         href="{cleanBase}/explore"
         class="hover:text-theme-primary transition-colors">Explore</a
       >

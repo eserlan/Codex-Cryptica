@@ -67,3 +67,45 @@ test.describe("Settings Modal", () => {
     await context.setOffline(false);
   });
 });
+
+test.describe("Settings on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("fills the screen and no tab scrolls sideways", async ({ page }) => {
+    await setupVaultPage(page);
+    await page
+      .getByTestId("phone-activity-bar")
+      .getByRole("button")
+      .last()
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByText("Settings", { exact: true })
+      .click();
+
+    const modal = page.getByTestId("settings-modal");
+    await expect(modal).toBeVisible();
+    await expect
+      .poll(() => modal.boundingBox())
+      .toEqual({ x: 0, y: 0, width: 390, height: 844 });
+
+    for (const tab of await modal.locator('[id^="settings-tab-"]').all()) {
+      await tab.click();
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      const overflow = await modal
+        .locator(".custom-scrollbar")
+        .first()
+        .evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, (await tab.textContent()) ?? "").toBeLessThanOrEqual(0);
+    }
+
+    // Touch has no hover, so row actions must show without it.
+    await modal.getByRole("tab", { name: "Schema" }).click();
+    await expect(
+      modal.getByRole("button", { name: /^Delete category/ }).first(),
+    ).toHaveCSS("opacity", "1");
+
+    await modal.getByRole("button", { name: "Close Settings" }).click();
+    await expect(modal).not.toBeVisible();
+  });
+});

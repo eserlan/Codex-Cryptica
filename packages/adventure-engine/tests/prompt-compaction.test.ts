@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_GENERATION_INPUT_CHARS,
   MAX_SERIALIZED_STATE_CHARS,
+  boundPromptState,
   buildAdventurePrompt,
   compactHotPromptState,
   parseAdventureSession,
@@ -321,5 +322,135 @@ describe("prompt-compaction (#5204)", () => {
       (fact) => fact.id === "prov-orin-promise",
     );
     expect(retained?.summary).toBe(promiseText);
+  });
+
+  it("splits gm-only provisionalFacts under 'GM-ONLY provisionalFacts', omits when empty, and preserves provenance under compaction/bounding (#6443)", () => {
+    // Omitted when empty
+    const emptyPrompt = buildAdventurePrompt({
+      session: session(),
+      phase: "action",
+      playerAction: "Look around",
+      anchors: [],
+      relevant: [],
+    });
+    const parsedEmpty = JSON.parse(emptyPrompt.state) as Record<
+      string,
+      unknown
+    >;
+    expect("GM-ONLY provisionalFacts" in parsedEmpty).toBe(false);
+    expect(parsedEmpty.provisionalFacts).toEqual([]);
+
+    // Splits gm-only vs player-visible and compacts oversized GM-ONLY provisionalFacts while preserving provenance & relevance
+    const s = session();
+    const relevantGmSummary =
+      "Blacksmith Varn secretly melted the toll bell into ingots. " +
+      "g".repeat(260);
+    s.provisionalFacts = [
+      {
+        id: "prov-vis-1",
+        kind: "clue",
+        name: "Public Toll Notice",
+        summary: "Toll fees doubled this spring.",
+        visibility: "player-visible",
+      },
+      {
+        id: "prov-gm-relevant",
+        kind: "person",
+        name: "Blacksmith Varn",
+        summary: relevantGmSummary,
+        introducedOnTurnId: "turn-0",
+        provenance: "play",
+        visibility: "gm-only",
+        scenarioId: "scenario-1",
+      },
+      ...Array.from({ length: 50 }, (_, i) => ({
+        id: `prov-gm-${i}`,
+        kind: "clue" as const,
+        name: `Hidden GM Clue ${i}: ${"n".repeat(450)}`,
+        summary: `Secret GM summary ${i}: ${"s".repeat(550)}`,
+        introducedOnTurnId: `turn-${i}`,
+        provenance: i % 2 === 0 ? ("play" as const) : ("ooc" as const),
+        ...(i % 2 === 1 ? { sourceOocExchangeId: `ooc-${i}` } : {}),
+        ...(i < 10 ? { supersededById: `prov-gm-${i + 10}` } : {}),
+        visibility: "gm-only" as const,
+        scenarioId: "scenario-1",
+      })),
+    ];
+
+    const prompt = buildAdventurePrompt({
+      session: s,
+      phase: "action",
+      playerAction: "Question Blacksmith Varn about the bell",
+      anchors: [],
+      relevant: [],
+    });
+    expect(prompt.state.length).toBeLessThanOrEqual(MAX_SERIALIZED_STATE_CHARS);
+
+    const parsed = JSON.parse(prompt.state) as {
+      provisionalFacts: Array<Record<string, unknown>>;
+      "GM-ONLY provisionalFacts": Array<Record<string, unknown>>;
+    };
+    expect(parsed.provisionalFacts.map((f) => f.id)).toEqual(["prov-vis-1"]);
+    expect(parsed["GM-ONLY provisionalFacts"]).toHaveLength(51);
+    expect(parsed["GM-ONLY provisionalFacts"][1]).toMatchObject({
+      id: "prov-gm-0",
+      supersededById: "prov-gm-10",
+      introducedOnTurnId: "turn-0",
+      provenance: "play",
+      visibility: "gm-only",
+      scenarioId: "scenario-1",
+    });
+    expect(parsed["GM-ONLY provisionalFacts"][1]!.summary).toBeUndefined();
+    const keptRelevant = parsed["GM-ONLY provisionalFacts"].find(
+      (f) => f.id === "prov-gm-relevant",
+    );
+    expect(keptRelevant?.summary).toBe(relevantGmSummary);
+
+    // boundPromptState caps and keeps GM-ONLY provisionalFacts ahead of lower-priority player collections
+    const hugeState = {
+      playerVisibleState: {
+        knownFacts: Array.from({ length: 10 }, (_, i) => ({
+          id: `kf-${i}`,
+          text: `Known fact ${i}: ${"k".repeat(400)}`,
+          source: "provisional",
+        })),
+        objectives: [],
+        activeCharacters: [],
+        relationships: [],
+      },
+      provisionalFacts: [
+        {
+          id: "pv-1",
+          kind: "clue",
+          name: "Player clue",
+          summary: "v".repeat(600),
+          visibility: "player-visible",
+        },
+      ],
+      "GM-ONLY provisionalFacts": [
+        {
+          id: "gm-old",
+          kind: "clue",
+          name: "Old hidden clue",
+          summary: "o".repeat(1_500),
+          visibility: "gm-only",
+        },
+        {
+          id: "gm-varn",
+          kind: "person",
+          name: "Blacksmith Varn",
+          summary: "h".repeat(1_500),
+          visibility: "gm-only",
+        },
+      ],
+    };
+    const bounded = boundPromptState(hugeState, 3_500);
+    expect(JSON.stringify(bounded).length).toBeLessThanOrEqual(3_500);
+    expect(
+      (bounded["GM-ONLY provisionalFacts"] as Array<{ summary: string }>).every(
+        (item) => item.summary.length <= 1_200,
+      ),
+    ).toBe(true);
+    expect(bounded["GM-ONLY provisionalFacts"].length).toBeGreaterThan(0);
   });
 });

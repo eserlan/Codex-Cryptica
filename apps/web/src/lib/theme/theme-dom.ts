@@ -1,7 +1,6 @@
 import {
   THEMES,
   DEFAULT_THEME,
-  DEFAULT_JARGON,
   WORKSPACE_DARK,
   FANTASY_DARK,
   PIRATE_DARK,
@@ -21,14 +20,15 @@ import {
   SUPERHERO_DARK,
   SPACE_OPERA_RESISTANCE_DARK,
   SPACE_WESTERN_LIGHT,
-} from "schema";
-import type {
-  StylingTemplate,
-  JargonMap,
-  AppAppearanceId,
-  ResolvedAppAppearanceId,
-  WorldThemeId,
-} from "schema";
+  type WorldThemeId,
+} from "schema/theme-templates";
+import {
+  DEFAULT_JARGON,
+  type StylingTemplate,
+  type AppAppearanceId,
+  type ResolvedAppAppearanceId,
+} from "schema/theme";
+import type { JargonMap } from "schema/jargon";
 import { hexToRgb } from "../utils/color.js";
 
 export const THEME_STORAGE_KEY = "codex-cryptica-active-theme";
@@ -45,7 +45,7 @@ function defaultStorageReader(): StorageReader | null {
   }
 }
 
-export function normalizeWorldThemeId(
+function normalizeWorldThemeId(
   rawThemeId: string | null | undefined,
 ): WorldThemeId {
   if (!rawThemeId) return DEFAULT_THEME.id;

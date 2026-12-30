@@ -26,6 +26,7 @@ function renderRow(overrides: Record<string, unknown> = {}) {
     onOpenChild: vi.fn(),
     onDelete: vi.fn(),
     onNavigate: vi.fn(),
+    onShow: vi.fn(),
     ...overrides,
   };
   render(ZenConnectionRow, { props });
@@ -41,7 +42,7 @@ describe("ZenConnectionRow mobile typography", () => {
     expect(title.className).toContain("line-clamp-2");
     expect(title.className).toContain("md:truncate");
     const row = title.closest(".group");
-    expect(row?.className).toContain("[contain-intrinsic-size:auto_96px]");
+    expect(row?.className).toContain("[contain-intrinsic-size:auto_64px]");
     expect(row?.className).toContain("md:[contain-intrinsic-size:auto_56px]");
   });
 

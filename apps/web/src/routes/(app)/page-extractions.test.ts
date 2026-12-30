@@ -202,7 +202,7 @@ describe("FrontPageOverlay", () => {
 });
 
 describe("AppWorkspace", () => {
-  function workspace(isPickerOpen = false) {
+  function workspace(isPickerOpen = false, showWorldPage = true) {
     const components = new PageComponents();
     components.GraphView = GraphStub;
     components.FrontPage = FrontPageStub;
@@ -212,6 +212,7 @@ describe("AppWorkspace", () => {
       isGuestMode: false,
       isShowingAppSurface: true,
       isPickerOpen,
+      showWorldPage,
     });
   }
 
@@ -229,6 +230,14 @@ describe("AppWorkspace", () => {
     workspace(owner === "picker");
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(vault.selectedEntityId).toBe("selected");
+    expect(onboardingStore.dismissWorldPage).not.toHaveBeenCalled();
+  });
+
+  it("leaves the world page out where only the graph is wanted", async () => {
+    workspace(false, false);
+    expect(screen.getByTestId("graph-view-stub")).toBeTruthy();
+    expect(screen.queryByTestId("front-page-stub")).toBeNull();
+    await fireEvent.keyDown(window, { key: "Escape" });
     expect(onboardingStore.dismissWorldPage).not.toHaveBeenCalled();
   });
 

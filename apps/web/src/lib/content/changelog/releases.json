@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.40.0",
+    "title": "The Galleries, Solo Play & Phone Update",
+    "date": "2026-12-30",
+    "type": "minor",
+    "highlights": [
+      "Image Galleries: Give a character, place or item as many pictures as you like, pick the main one, and keep some hidden from your players.",
+      "Better AI Pictures: Pictures now match what you've written about a character or place more closely, and encounters are shown as full scenes.",
+      "Take Back a Turn: In a solo adventure, undo your last turn, change what you did, or ask for a different outcome.",
+      "Know Where You Are: Solo adventures now have a map that fills in as you explore, and a clock that shows when time is running out.",
+      "Choose Your Hero: Pick a ready-made character or create your own before a ready-made adventure begins.",
+      "Play Shared Adventures: Start playing an adventure somebody shared with you straight from its page. The game master's secrets stay hidden unless you choose to see them.",
+      "More Room on Phones: Menus move out of the way as you scroll, tables are easier to browse, and reading puts the story first."
+    ]
+  },
+  {
     "version": "0.39.0",
     "title": "The Adventure Canvas & Alien Worlds Update",
     "date": "2026-12-18",

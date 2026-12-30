@@ -29,10 +29,10 @@ function renderFor(slug: string) {
 }
 
 describe("GeneratorPageFormFields business slug", () => {
-  it("renders the business selectors and Surprise Me on /generators/business", () => {
+  it("renders the business selectors and Surprise Me on /generators/business", async () => {
     renderFor("business");
     expect(
-      screen.getByRole("combobox", { name: /Business type/i }),
+      await screen.findByRole("combobox", { name: /Business type/i }),
     ).toBeTruthy();
     expect(screen.getByLabelText(/Scale/i)).toBeTruthy();
     expect(
@@ -41,8 +41,9 @@ describe("GeneratorPageFormFields business slug", () => {
     expect(screen.getByRole("button", { name: /Surprise Me/i })).toBeTruthy();
   });
 
-  it("does not render the business form on another generator's page", () => {
+  it("does not render the business form on another generator's page", async () => {
     renderFor("point-crawl");
+    await vi.dynamicImportSettled();
     expect(
       screen.queryByRole("checkbox", { name: /Players own this business/i }),
     ).toBeNull();

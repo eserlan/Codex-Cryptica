@@ -89,3 +89,70 @@ test.describe("Public shell", () => {
     expect(href).toContain("utm_campaign=seo-funnel");
   });
 });
+
+test.describe("Public header on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  const scrollBy = async (page: Page, y: number) => {
+    await page.mouse.move(195, 500);
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.wheel(0, y / 6);
+      await page.waitForTimeout(30);
+    }
+    await page.waitForTimeout(500);
+  };
+  /** Scrolls down until the header is gone; the first tries may come before the
+   *  page's code has loaded. */
+  const scrollHeaderAway = (page: Page) =>
+    expect(async () => {
+      await scrollBy(page, 300);
+      await expect(page.getByTestId("shell-header")).not.toBeInViewport({
+        timeout: 200,
+      });
+    }).toPass({ timeout: 20_000 });
+  /** Where the text sits on the page, whatever the scroll position. */
+  const textTop = (page: Page) =>
+    page.evaluate(
+      () =>
+        document.querySelector("main")!.getBoundingClientRect().top +
+        window.scrollY,
+    );
+
+  test("slides away while reading and returns, without moving the text", async ({
+    page,
+  }) => {
+    await page.goto("/features");
+    const header = page.getByTestId("shell-header");
+    await expect(header).toBeInViewport();
+    const before = await textTop(page);
+
+    await scrollHeaderAway(page);
+    expect(await textTop(page)).toBeCloseTo(before, 0);
+
+    await scrollBy(page, -120);
+    await expect(header).toBeInViewport();
+    expect(await textTop(page)).toBeCloseTo(before, 0);
+  });
+
+  test("returns for the keyboard and for a new page", async ({ page }) => {
+    await page.goto("/features");
+    const header = page.getByTestId("shell-header");
+    await scrollHeaderAway(page);
+    await page.getByTestId("shell-cta").focus();
+    await expect(header).toBeInViewport();
+
+    await page.getByTestId("shell-cta").blur();
+    await scrollHeaderAway(page);
+    await page.locator("footer a[href$='/terms']").first().click();
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(header).toBeInViewport();
+  });
+
+  test("stays in place on a wider screen", async ({ page }) => {
+    await page.goto("/features");
+    await scrollHeaderAway(page);
+    await page.setViewportSize({ width: 820, height: 1000 });
+    await scrollBy(page, 300);
+    await expect(page.getByTestId("shell-header")).toBeInViewport();
+  });
+});

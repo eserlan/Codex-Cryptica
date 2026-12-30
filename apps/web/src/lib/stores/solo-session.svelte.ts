@@ -33,13 +33,13 @@ import {
   type JournalCapturePayload,
 } from "session-journal-engine";
 
-export const SOLO_SESSION_KEY_PREFIX = "codex-solo-session:";
-export const SHARED_SOLO_NOTE = "End shared play to start a solo session.";
-export const SOLO_SHARED_NOTE =
-  "End your solo session to share or preview as a player.";
+import {
+  SHARED_SOLO_NOTE,
+  SOLO_SESSION_KEY_PREFIX,
+  soloSessionKey,
+} from "./ui/solo-play-guard";
 
-export const soloSessionKey = (vaultId: string) =>
-  `${SOLO_SESSION_KEY_PREFIX}${vaultId}`;
+export { SHARED_SOLO_NOTE, SOLO_SESSION_KEY_PREFIX };
 
 /** The active map's name is the place used by random-event subjects. */
 export function resolveSoloPlaceName(
@@ -94,6 +94,8 @@ export interface SoloSessionDeps {
   openThreads?: () => { id: string; title: string }[];
   /** The name of the current place, for events about the place (FR-015). */
   placeName?: () => string | null;
+  /** Optional in-tab hook notified whenever the active session state updates. */
+  onSessionChange?: () => void;
 }
 
 const secureRandom = (): number => {
@@ -155,6 +157,7 @@ export class SoloSessionStore {
   syncVault(): void {
     const vaultId = this.deps.vaultId();
     this.session = vaultId ? this.read(vaultId) : null;
+    this.deps.onSessionChange?.();
   }
 
   defaultMapId(): string | null {
@@ -451,6 +454,7 @@ export class SoloSessionStore {
     } catch (err) {
       console.warn("[SoloSession] Could not save the session", err);
     }
+    this.deps.onSessionChange?.();
   }
 
   private clear(vaultId: string): void {
@@ -460,5 +464,6 @@ export class SoloSessionStore {
     } catch (err) {
       console.warn("[SoloSession] Could not clear the session", err);
     }
+    this.deps.onSessionChange?.();
   }
 }

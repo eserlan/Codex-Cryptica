@@ -264,4 +264,42 @@ describe("WorldStore", () => {
     expect(store.error).toBe("AI returned an empty world briefing.");
     expect(store.isSaving).toBe(false);
   });
+
+  it("prepares Oracle lazily before briefing and cover image generation and surfaces load failures", async () => {
+    const generateWorldBriefing = vi.fn().mockResolvedValue("Briefing");
+    const generateCoverImage = vi.fn().mockResolvedValue("cover.webp");
+    const prepareOracle = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("oracle chunk failed"))
+      .mockResolvedValue(undefined);
+
+    const store = new WorldStore(
+      {
+        getMetadata: vi
+          .fn()
+          .mockResolvedValue({ id: "vault-1", name: "Moonfall" }),
+        getFrontPageEntity: vi.fn().mockResolvedValue(null),
+        getRecentActivity: vi.fn().mockResolvedValue([]),
+        updateMetadata: vi.fn(),
+        generateWorldBriefing,
+        generateCoverImage,
+      } as any,
+      { getRecentActivity: vi.fn().mockResolvedValue([]) } as any,
+      prepareOracle,
+    );
+
+    await store.load("vault-1", 6);
+
+    const failed = await store.generateBriefing("Prompt");
+    expect(failed).toBe("");
+    expect(store.error).toBe("oracle chunk failed");
+    expect(store.isSaving).toBe(false);
+    expect(generateWorldBriefing).not.toHaveBeenCalled();
+
+    const image = await store.generateCoverImage("Cover prompt");
+    expect(image).toBe("cover.webp");
+    expect(prepareOracle).toHaveBeenCalledTimes(2);
+    expect(generateCoverImage).toHaveBeenCalledWith("vault-1", "Cover prompt");
+    expect(store.error).toBeNull();
+  });
 });

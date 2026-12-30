@@ -27,6 +27,10 @@ export type {
   VaultToolTemporalPolicy,
 } from "./vault-tool-contract";
 export { createVaultToolHandleRegistry } from "./vault-tool-handles";
+export {
+  hasSearchablePlayerSafeEntities,
+  type SearchablePlayerSafeEntitiesOptions,
+} from "./vault-tool-projection";
 
 export { isRetrievalEntityVisible } from "./context-retrieval-records";
 

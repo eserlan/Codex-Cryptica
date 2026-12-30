@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import {
   seedOnboardingComplete,
   waitForVaultReady,
@@ -46,6 +46,25 @@ async function setupMobileFrontPage(
       onboarding.dismissedWorldPage = false;
       onboarding.skipWelcomeScreen = true;
     }
+  });
+}
+
+/** Fill the front page with enough entries to scroll. */
+async function seedFrontPageEntities(page: Page) {
+  await page.evaluate(async () => {
+    const vault = (window as any).vault;
+    vault.isInitialized = true;
+    vault.rootHandle = {};
+    for (const title of ["Ashford", "The Last Grind", "Mira Vale", "Old Mill"])
+      await vault.createEntity("location", title, {
+        content:
+          "A weather-darkened coaching inn near the river bridge, where carters and iron merchants trade news, rumours and the occasional threat.",
+        labels: ["business", "publishing"],
+      });
+  });
+  await page.evaluate(async () => {
+    const { vault, worldStore } = window as any;
+    await worldStore.load(vault.activeVaultId, 6);
   });
 }
 
@@ -142,6 +161,32 @@ test.describe("Enter your world footer (#1298)", () => {
     await expect(overlay).not.toBeVisible({ timeout: 5000 });
   });
 
+  test("the footer stays at the bottom while the page scrolls", async ({
+    page,
+  }) => {
+    await seedFrontPageEntities(page);
+    const overlay = page.getByTestId("front-page-overlay");
+    await expect(overlay.getByTestId("entity-card")).toHaveCount(4);
+
+    const gapBelowFooter = () =>
+      overlay.evaluate((el) => {
+        const bar = el.querySelector(
+          '[data-testid="enter-world-button"]',
+        )!.parentElement!;
+        return Math.round(
+          el.getBoundingClientRect().bottom -
+            bar.getBoundingClientRect().bottom,
+        );
+      });
+
+    expect(await gapBelowFooter()).toBe(0);
+    for (const top of [400, 100000]) {
+      await overlay.evaluate((el, y) => (el.scrollTop = y), top);
+      expect(await overlay.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+      await expect.poll(gapBelowFooter).toBe(0);
+    }
+  });
+
   test("Enter your world footer is not visible on desktop", async ({
     page,
   }) => {
@@ -176,6 +221,51 @@ test.describe("Enter your world footer (#1298)", () => {
     // The button is md:hidden — it must not be visible at desktop width
     const footer = page.getByTestId("enter-world-button");
     await expect(footer).not.toBeVisible();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Front page sections drop their frames on phones only
+// ---------------------------------------------------------------------------
+test.describe("Front page frames", () => {
+  const frameWidths = (page: Page) =>
+    page.evaluate(() =>
+      ["front-page-shell", "entities-section", "entity-card"].map(
+        (id) =>
+          getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!)
+            .borderLeftWidth,
+      ),
+    );
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await page.addInitScript(seedOnboardingComplete);
+    await setupMobileFrontPage(page);
+    await seedFrontPageEntities(page);
+    await expect(page.getByTestId("entity-card")).toHaveCount(4);
+  });
+
+  test("a phone frames only the entity cards", async ({ page }) => {
+    expect(await frameWidths(page)).toEqual(["0px", "0px", "1px"]);
+
+    const { card, overflow } = await page.evaluate(() => ({
+      card: document
+        .querySelector('[data-testid="entity-card"]')!
+        .getBoundingClientRect().width,
+      overflow: (() => {
+        const el = document.querySelector(
+          '[data-testid="front-page-overlay"]',
+        )!;
+        return el.scrollWidth - el.clientWidth;
+      })(),
+    }));
+    expect(card).toBeGreaterThan(340);
+    expect(overflow).toBe(0);
+  });
+
+  test("a wide screen keeps the frames", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(() => frameWidths(page)).toEqual(["1px", "1px", "1px"]);
   });
 });
 

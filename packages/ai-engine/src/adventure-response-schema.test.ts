@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { turnProposalSchema } from "@codex/adventure-engine";
 import {
   adventureTurnResponseSchema,
   buildAdventureContentInput,
@@ -652,5 +653,204 @@ describe("response patch normalization edge cases", () => {
       ]);
       expect(parsed.suggestedActions).toEqual(suggestedActions);
     }
+  });
+
+  it("keeps custodyUpdates in 3-way lockstep across turnProposalSchema, adventureTurnResponseSchema, and contract formatter", () => {
+    const completeJsonSchema = adventureTurnResponseSchema.oneOf[0];
+    const custodySchema = completeJsonSchema.properties.custodyUpdates;
+    expect(completeJsonSchema.required).not.toContain("custodyUpdates");
+    expect(custodySchema.maxItems).toBe(8);
+    expect(custodySchema.items).toEqual({
+      type: "object",
+      additionalProperties: false,
+      required: ["item", "action", "visibility"],
+      properties: {
+        item: { type: "string", minLength: 1, maxLength: 120 },
+        action: { type: "string", enum: ["set", "clear"] },
+        custodian: { type: "string", minLength: 1, maxLength: 120 },
+        visibility: { type: "string", enum: ["player-visible", "gm-only"] },
+      },
+    });
+    const order = completeJsonSchema.propertyOrdering;
+    expect(order.indexOf("custodyUpdates")).toBeGreaterThan(
+      order.indexOf("provisionalFacts"),
+    );
+    expect(order.indexOf("custodyUpdates")).toBeLessThan(
+      order.indexOf("sourceRecordIds"),
+    );
+
+    const full = formatAdventureTurnResponseSchemaContract();
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+    });
+    const expectedLine =
+      'custodyUpdates?: Array<{ item: string /* <=120 */; action: "set" | "clear"; custodian?: string /* <=120 */; visibility: "player-visible" | "gm-only" }>; // <=8';
+    expect(full).toContain(expectedLine);
+    expect(minimal).toContain(expectedLine);
+    expect(full.length).toBeLessThan(4_500);
+    expect(minimal.length).toBeLessThan(3_000);
+
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    const validUpdates = [
+      {
+        item: "brass testimony seal",
+        action: "set",
+        custodian: "Envoy Mara",
+        visibility: "player-visible",
+      },
+      {
+        item: "obsidian crown",
+        action: "clear",
+        visibility: "gm-only",
+      },
+    ];
+    expect(
+      turnProposalSchema.parse({ ...base, custodyUpdates: validUpdates }),
+    ).toMatchObject({
+      custodyUpdates: validUpdates,
+    });
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({ ...base, custodyUpdates: validUpdates }),
+      ),
+    ).toMatchObject({ custodyUpdates: validUpdates });
+
+    for (const invalid of [
+      Array(9).fill(validUpdates[0]),
+      [{ ...validUpdates[0], extra: "nope" }],
+      [{ ...validUpdates[0], action: "transfer" }],
+      [{ ...validUpdates[0], visibility: "public" }],
+      [{ ...validUpdates[0], item: "x".repeat(121) }],
+      [{ ...validUpdates[0], custodian: "x".repeat(121) }],
+    ]) {
+      expect(() =>
+        parseAdventureResponse(
+          JSON.stringify({ ...base, custodyUpdates: invalid }),
+        ),
+      ).toThrow("invalid-adventure-response");
+    }
+  });
+
+  it("keeps clockAdvance in 3-way lockstep and gates its contract line behind hasEventClock", () => {
+    const completeJsonSchema = adventureTurnResponseSchema.oneOf[0];
+    expect(completeJsonSchema.required).not.toContain("clockAdvance");
+    expect(completeJsonSchema.properties.clockAdvance).toEqual({
+      type: "object",
+      additionalProperties: false,
+      required: ["steps", "cause"],
+      properties: {
+        steps: { type: "integer", minimum: 1, maximum: 4 },
+        cause: { type: "string", minLength: 1, maxLength: 240 },
+      },
+    });
+    const order = completeJsonSchema.propertyOrdering;
+    expect(order.indexOf("clockAdvance")).toBeLessThan(
+      order.indexOf("narration"),
+    );
+
+    const withoutClock = formatAdventureTurnResponseSchemaContract();
+    const withClock = formatAdventureTurnResponseSchemaContract({
+      hasEventClock: true,
+    });
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+      hasEventClock: false,
+    });
+    const expectedLine =
+      "  clockAdvance?: { steps: number /* int 1..4 */; cause: string /* <=240 */ };";
+    expect(withoutClock).not.toContain("clockAdvance?:");
+    expect(withClock).toContain(expectedLine);
+    expect(withClock.length).toBeLessThan(4_500);
+    expect(minimal.length).toBeLessThan(3_000);
+
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    const validAdvance = { steps: 2, cause: "A floodgate ruptures." };
+    expect(
+      turnProposalSchema.parse({ ...base, clockAdvance: validAdvance }),
+    ).toMatchObject({ clockAdvance: validAdvance });
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({ ...base, clockAdvance: validAdvance }),
+      ),
+    ).toMatchObject({ clockAdvance: validAdvance });
+
+    for (const invalid of [
+      { steps: 0, cause: "Too small" },
+      { steps: 5, cause: "Too big" },
+      { steps: 1.5, cause: "Not integer" },
+      { steps: 1, cause: "" },
+      { steps: 1, cause: "x".repeat(241) },
+      { steps: 1, cause: "Valid", extra: true },
+    ]) {
+      expect(() =>
+        parseAdventureResponse(
+          JSON.stringify({ ...base, clockAdvance: invalid }),
+        ),
+      ).toThrow("invalid-adventure-response");
+    }
+  });
+
+  it("keeps reachedEndingId in 3-way lockstep, gates behind hasPackage, and respects combined char budgets", () => {
+    const completeJsonSchema = adventureTurnResponseSchema.oneOf[0];
+    expect(completeJsonSchema.required).not.toContain("reachedEndingId");
+    expect(completeJsonSchema.properties.reachedEndingId).toEqual({
+      type: "string",
+      minLength: 1,
+    });
+    const order = completeJsonSchema.propertyOrdering;
+    expect(order.indexOf("reachedEndingId")).toBeGreaterThan(
+      order.indexOf("threadOutcomes"),
+    );
+    expect(order.indexOf("reachedEndingId")).toBeLessThan(
+      order.indexOf("narration"),
+    );
+
+    const withoutPackage = formatAdventureTurnResponseSchemaContract({
+      hasPackage: false,
+    });
+    const withPackage = formatAdventureTurnResponseSchemaContract({
+      hasPackage: true,
+    });
+    expect(withoutPackage).not.toContain("reachedEndingId?:");
+    expect(withPackage).toContain("  reachedEndingId?: Id;");
+
+    const fullCombined = formatAdventureTurnResponseSchemaContract({
+      hasPackage: true,
+      hasEventClock: true,
+      esser: true,
+    });
+    const minimal = formatAdventureTurnResponseSchemaContract({
+      phase: "roll-resolution",
+      hasPackage: false,
+      directorEnabled: false,
+      hasScenariosOrThreads: false,
+      hasEventClock: false,
+    });
+    expect(fullCombined.length).toBeLessThan(4_500);
+    expect(minimal.length).toBeLessThan(3_000);
+    expect(minimal).not.toContain("reachedEndingId?:");
+
+    const base = JSON.parse(completeResponse) as Record<string, unknown>;
+    expect(
+      turnProposalSchema.parse({ ...base, reachedEndingId: "ending-restored" }),
+    ).toMatchObject({ reachedEndingId: "ending-restored" });
+    expect(
+      parseAdventureResponse(
+        JSON.stringify({ ...base, reachedEndingId: "ending-restored" }),
+      ),
+    ).toMatchObject({ reachedEndingId: "ending-restored" });
+
+    expect(() =>
+      parseAdventureResponse(JSON.stringify({ ...base, reachedEndingId: "" })),
+    ).toThrow("invalid-adventure-response");
+    expect(() =>
+      turnProposalSchema.parse({ ...base, reachedEndingId: "" }),
+    ).toThrow();
   });
 });

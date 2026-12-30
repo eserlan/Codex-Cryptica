@@ -1,4 +1,5 @@
 import { isEntityVisible, type Entity } from "schema";
+import { connectionLabel } from "#lib/components/entity-detail/entity-connections.js";
 
 export interface ConnectionListItem {
   id: string;
@@ -11,6 +12,8 @@ export interface ConnectionListItem {
   isChild?: boolean;
   isParent?: boolean;
   strength?: number;
+  /** Kept off the graph and the Connections diagram. */
+  hidden?: boolean;
 }
 
 export type VisibilityChecker = (targetId: string) => boolean;
@@ -41,12 +44,13 @@ export function getOutboundConnections(
       result.push({
         id: c.target,
         key: `${c.target}-out-${c.type}-${i}`,
-        displayLabel: c.label || c.type,
+        displayLabel: connectionLabel(c),
         rawLabel: c.label,
         title: vault.entities?.[c.target]?.title || c.target,
         type: c.type,
         isOutbound: true,
         strength: c.strength,
+        hidden: c.hidden === true,
       });
     }
   }
@@ -67,12 +71,13 @@ export function getInboundConnections(
       result.push({
         id: item.sourceId,
         key: `${item.sourceId}-in-${item.connection.type}-${i}`,
-        displayLabel: item.connection.label || item.connection.type,
+        displayLabel: connectionLabel(item.connection),
         rawLabel: item.connection.label,
         title: vault.entities?.[item.sourceId]?.title || item.sourceId,
         type: item.connection.type,
         isOutbound: false,
         strength: item.connection.strength,
+        hidden: item.connection.hidden === true,
       });
     }
   }

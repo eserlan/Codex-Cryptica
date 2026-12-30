@@ -60,6 +60,69 @@ describe("Vault Data Validation", () => {
     warnSpy.mockRestore();
   });
 
+  it("should quarantine corrupted cached records from getCachedEntitiesBulk and fall back to disk", async () => {
+    const mockFileHandle = {
+      getFile: async () => ({ lastModified: 1000 }) as unknown as File,
+    } as unknown as FileSystemFileHandle;
+
+    const mockFileEntry: FileEntry = {
+      handle: mockFileHandle,
+      path: ["test.md"],
+    };
+
+    const mockVaultHandle = {} as FileSystemDirectoryHandle;
+
+    const mockValidEntity: LocalEntity = {
+      id: "valid-bulk-1",
+      type: "note",
+      title: "Valid Bulk Note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Valid content",
+    };
+
+    const getCachedEntity = vi.fn();
+    const ioAdapter: IFileIOAdapter = {
+      walkDirectory: async () => [mockFileEntry],
+      readFileAsText: async () => "valid content from disk",
+      parseMarkdown: () => mockValidEntity,
+      getCachedEntity,
+      getCachedEntitiesBulk: async () =>
+        new Map([
+          [
+            "test.md",
+            {
+              lastModified: 1000,
+              entity: { id: "corrupt-bulk-1" } as unknown as LocalEntity,
+            },
+          ],
+        ]),
+      writeEntityFile: async () => {},
+      setCachedEntity: async () => {},
+      isNotFoundError: () => false,
+    };
+
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const repo = new VaultRepository(ioAdapter);
+      const entities = await repo.loadFiles("test-vault", mockVaultHandle);
+
+      expect(getCachedEntity).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "[VaultRepository] Quarantined corrupted cached entity at test.md",
+        ),
+        expect.any(Object),
+      );
+      expect(entities["valid-bulk-1"]).toBeDefined();
+      expect(entities["valid-bulk-1"].title).toBe("Valid Bulk Note");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it("should reject invalid YAML frontmatter", () => {
     const validMarkdown = `---
 type: "note"

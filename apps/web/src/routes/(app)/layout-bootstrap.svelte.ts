@@ -3,7 +3,6 @@ import { match, resolve } from "$app/paths";
 import { basePath } from "#lib/utils/base-path.js";
 import { page } from "$app/state";
 import { onMount, onDestroy } from "svelte";
-import { ensureRandomSourcesLoaded } from "#lib/features/random/index.js";
 import { preloadCode } from "$app/navigation";
 import { helpStore } from "#lib/stores/help.svelte.js";
 import { searchStore } from "#lib/stores/search.svelte.js";
@@ -13,7 +12,6 @@ import { themeStore } from "#lib/stores/theme.svelte.js";
 import { categories } from "#lib/stores/categories.svelte.js";
 import { appEventBus, CrossTabBroadcaster } from "@codex/events";
 import { configureGDriveSyncLoader } from "#lib/services/gdrive-sync-loader.js";
-import { createLazyAIClientManager } from "#lib/services/lazy-ai-client-manager.js";
 import { getDB, DB_NAME, DB_VERSION } from "#lib/utils/idb.js";
 import { isEntityVisible } from "schema";
 import {
@@ -34,16 +32,21 @@ import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js"
 import { connectionModeStore } from "#lib/stores/ui/connection-mode.svelte.js";
 import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
 import { worldStore } from "#lib/stores/world.svelte.js";
-import { initAudioEngine } from "@codex/audio-engine";
-import { debugStore } from "#lib/stores/debug.svelte.js";
-import { oracle } from "#lib/stores/oracle.svelte.js";
-import { oracleBridge } from "#lib/cloud-bridge/oracle-bridge.js";
-import { writeOpfsFile, deleteOpfsEntry } from "#lib/utils/opfs.js";
+import {
+  vaultEventBus,
+  type VaultEvent,
+} from "#lib/stores/vault/events.svelte.js";
+import {
+  hasConnectionProposer,
+  type ConnectionProposer,
+} from "#lib/stores/oracle/hooks.js";
+import { loadConnectionProposer } from "#lib/stores/oracle/proposer-loader.js";
 
 export function initializeLayoutBootstrap(
   isPopup: () => boolean,
   setDocumentVisible: (visible: boolean) => void,
 ) {
+  let disposed = false;
   let hasBooted = $state(false);
   let globalListenersCleanup: (() => void) | null = null;
   let crossTabBroadcaster: InstanceType<typeof CrossTabBroadcaster> | null =
@@ -51,6 +54,107 @@ export function initializeLayoutBootstrap(
   let serviceWorkerSession = $state<VaultServiceWorkerSession | undefined>(
     undefined,
   );
+  let pendingConnectionRemovals: Array<
+    Extract<VaultEvent, { type: "CONNECTION_REMOVED" }>
+  > = [];
+  let proposerWarmupScheduled = false;
+  let proposerWarmupIdleId: number | undefined;
+  let proposerWarmupTimerId: ReturnType<typeof setTimeout> | undefined;
+
+  const replayPendingConnectionRemovals = (proposer: ConnectionProposer) => {
+    if (disposed || pendingConnectionRemovals.length === 0) {
+      pendingConnectionRemovals = [];
+      return;
+    }
+    const queued = pendingConnectionRemovals;
+    pendingConnectionRemovals = [];
+    for (const removal of queued) {
+      if (vault.activeVaultId !== removal.vaultId) continue;
+      void proposer
+        .handleManualRemoval?.(
+          removal.vaultId,
+          removal.sourceId,
+          removal.targetId,
+          removal.connectionType,
+        )
+        ?.catch((error) => {
+          console.warn(
+            "[Proposer] Failed to replay manual connection removal",
+            error,
+          );
+        });
+    }
+  };
+
+  const unsubscribeVaultProposerRelay = browser
+    ? vaultEventBus.subscribe((event) => {
+        if (event.type === "VAULT_DELETED") {
+          pendingConnectionRemovals = pendingConnectionRemovals.filter(
+            (queued) => queued.vaultId !== event.vaultId,
+          );
+          return;
+        }
+        if (event.type === "VAULT_SWITCHED") {
+          pendingConnectionRemovals = pendingConnectionRemovals.filter(
+            (queued) => queued.vaultId === event.vaultId,
+          );
+          return;
+        }
+        if (event.type !== "CONNECTION_REMOVED") return;
+        if (hasConnectionProposer()) return;
+
+        pendingConnectionRemovals.push(event);
+        void loadConnectionProposer()
+          .then((proposer) => {
+            replayPendingConnectionRemovals(proposer);
+          })
+          .catch((error) => {
+            console.warn(
+              "[Proposer] Failed to load proposer for connection removal",
+              error,
+            );
+          });
+      })
+    : null;
+
+  $effect(() => {
+    const activeVaultId = vault.activeVaultId;
+    if (
+      !browser ||
+      !activeVaultId ||
+      sessionModeStore.isGuestMode ||
+      hasConnectionProposer() ||
+      proposerWarmupScheduled
+    ) {
+      return;
+    }
+    proposerWarmupScheduled = true;
+    const warmUp = () => {
+      proposerWarmupIdleId = undefined;
+      proposerWarmupTimerId = undefined;
+      if (
+        disposed ||
+        !vault.activeVaultId ||
+        sessionModeStore.isGuestMode ||
+        hasConnectionProposer()
+      ) {
+        return;
+      }
+      void loadConnectionProposer()
+        .then((proposer) => {
+          replayPendingConnectionRemovals(proposer);
+        })
+        .catch((error) => {
+          console.warn("[Proposer] Idle warmup failed", error);
+        });
+    };
+    if (typeof requestIdleCallback === "function") {
+      proposerWarmupIdleId = requestIdleCallback(warmUp, { timeout: 3000 });
+    } else {
+      proposerWarmupTimerId = setTimeout(warmUp, 1500);
+    }
+  });
+
   const isVaultCacheSessionActive = () => {
     const base = basePath();
     const pathname =
@@ -101,8 +205,23 @@ export function initializeLayoutBootstrap(
   // Tables and decks are needed wherever /table and /deck can be typed, which
   // is anywhere the Oracle is — not only on their own routes (#2247, FR-039).
   $effect(() => {
-    void vault.activeVaultId;
-    void ensureRandomSourcesLoaded();
+    const activeVaultId = vault.activeVaultId;
+    if (!browser || !activeVaultId) return;
+    let cancelled = false;
+    void import("#lib/features/random/index.js")
+      .then(({ ensureRandomSourcesLoaded }) => {
+        if (cancelled || disposed || vault.activeVaultId !== activeVaultId) {
+          return;
+        }
+        return ensureRandomSourcesLoaded();
+      })
+      .catch((error) => {
+        if (cancelled || disposed) return;
+        console.warn("[RandomSources] Failed to load random sources", error);
+      });
+    return () => {
+      cancelled = true;
+    };
   });
 
   // Map and canvas only matter once a real Vault session is active. Keeping
@@ -148,16 +267,6 @@ export function initializeLayoutBootstrap(
         m.capacitorBridge.init(),
       );
     }
-
-    initAudioEngine({
-      vault,
-      oracle,
-      debugStore,
-      oracleBridge,
-      aiClientManager: createLazyAIClientManager(),
-      writeOpfsFile,
-      deleteOpfsEntry,
-    });
 
     (async () => {
       setDocumentVisible(!document.hidden);
@@ -243,6 +352,18 @@ export function initializeLayoutBootstrap(
     serviceWorkerSession?.setVaultSessionActive(isVaultCacheSessionActive());
   });
   onDestroy(() => {
+    disposed = true;
+    unsubscribeVaultProposerRelay?.();
+    pendingConnectionRemovals = [];
+    if (
+      proposerWarmupIdleId !== undefined &&
+      typeof cancelIdleCallback === "function"
+    ) {
+      cancelIdleCallback(proposerWarmupIdleId);
+    }
+    if (proposerWarmupTimerId !== undefined) {
+      clearTimeout(proposerWarmupTimerId);
+    }
     serviceWorkerSession?.destroy();
     serviceWorkerSession = undefined;
     crossTabBroadcaster?.destroy();

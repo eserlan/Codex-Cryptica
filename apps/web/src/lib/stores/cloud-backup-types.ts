@@ -319,6 +319,8 @@ export interface CloudBackupViewState {
   recoveryKey: string | null;
   knownBackups: import("@codex/cloud-backup-sync").KnownCloudBackup[];
   skippedAssets: string[];
+  /** The skipped ones the backup still holds an earlier copy of. */
+  keptAssets: string[];
   skippedEntities: string[];
   uploadProgress: { uploaded: number; total: number } | null;
   consented: boolean;

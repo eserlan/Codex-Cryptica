@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { GENERATOR_SLUGS, type ValidSlug } from "./generator-slugs";
+import { FORM_LOADERS } from "./generator-page-form-loader";
 
 const rendererSource = readFileSync(
   resolve(
@@ -9,17 +11,13 @@ const rendererSource = readFileSync(
   ),
   "utf8",
 );
-const groupSources = ["Core", "Social", "Identity", "Story", "World"]
-  .map((group) =>
-    readFileSync(
-      resolve(
-        process.cwd(),
-        `src/lib/components/seo/Generator${group}FormFields.svelte`,
-      ),
-      "utf8",
-    ),
-  )
-  .join("\n");
+const loaderSource = readFileSync(
+  resolve(
+    process.cwd(),
+    "src/lib/components/seo/generator-page-form-loader.ts",
+  ),
+  "utf8",
+);
 const pageSource = readFileSync(
   resolve(process.cwd(), "src/lib/components/seo/GeneratorPageContent.svelte"),
   "utf8",
@@ -32,7 +30,7 @@ const formPanelSource = readFileSync(
   "utf8",
 );
 
-describe("GeneratorPageFormFields extraction", () => {
+describe("GeneratorPageFormFields per-slug lazy dispatch", () => {
   it("owns every generator slug branch", () => {
     const expectedBranches = [
       'slug === "npc"',
@@ -48,18 +46,19 @@ describe("GeneratorPageFormFields extraction", () => {
     ];
 
     for (const branch of expectedBranches) {
-      expect(groupSources).toContain(branch);
+      expect(rendererSource).toContain(branch);
     }
 
     expect(rendererSource).not.toContain("handlePersonalityGenreChange");
   });
 
-  it("dispatches the urban fantasy faction form through the social group", () => {
-    expect(
-      rendererSource.match(
-        /const socialSlugs = new Set\(\[([\s\S]*?)\]\);/,
-      )?.[1],
-    ).toContain('"urban-fantasy-faction"');
+  it("registers dynamic loaders for all 52 valid slugs including urban-fantasy-faction", () => {
+    const validSlugs = GENERATOR_SLUGS.filter(
+      (slug): slug is ValidSlug => slug !== "random",
+    );
+    expect(Object.keys(FORM_LOADERS).sort()).toEqual([...validSlugs].sort());
+    expect(loaderSource).toContain('"urban-fantasy-faction"');
+    expect(loaderSource).toContain("UrbanFantasyFactionFormFields.svelte");
   });
 
   it("is rendered through the original SEO layout snippet", () => {
@@ -74,9 +73,11 @@ describe("GeneratorPageFormFields extraction", () => {
     expect(rendererSource).toContain("{isBusy}");
   });
 
-  it("dispatches each form group through a dedicated component", () => {
+  it("dispatches leaf forms asynchronously without statically importing group or leaf form components", () => {
+    expect(rendererSource).toContain("./generator-page-form-loader");
+    expect(rendererSource).not.toMatch(/import\s+[^;]*FormFields\.svelte["']/);
     for (const group of ["Core", "Social", "Identity", "Story", "World"]) {
-      expect(rendererSource).toContain(`<Generator${group}FormFields`);
+      expect(rendererSource).not.toContain(`Generator${group}FormFields`);
     }
   });
 });

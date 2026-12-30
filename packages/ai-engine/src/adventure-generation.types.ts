@@ -22,6 +22,10 @@ export type AdventureVaultToolExecutor = (
   signal?: AbortSignal,
 ) => Promise<VaultToolExecutionResult>;
 
+export interface NarrationPreviewMeta {
+  revealSecretIds?: readonly string[];
+}
+
 export interface AdventureTurnGenerationRequest {
   session: AdventureSession;
   /** Local diagnostic metadata only, never part of the model prompt. */
@@ -45,7 +49,7 @@ export interface AdventureTurnGenerationRequest {
   contextMode?: "retained" | "reconstructed";
   signal?: AbortSignal;
   /** Ephemeral player-facing preview; never a committed or trusted turn. */
-  onNarration?: (text: string) => void;
+  onNarration?: (text: string, meta?: NarrationPreviewMeta) => void;
   /** Optional read-only local vault tool executor (runs on main thread). */
   executeVaultTool?: AdventureVaultToolExecutor;
   /** Ephemeral UI status callback while local vault tools are executing. */

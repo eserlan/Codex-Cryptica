@@ -1950,6 +1950,87 @@ describe("SEOGeneratorLayout Theming Sync", () => {
       await fireEvent.click(quickRollBtn);
       expect(generate).not.toHaveBeenCalled();
     });
+
+    it("surfaces and hides the mobile quick-roll button when a Surprise Me button mounts and unmounts asynchronously (#6498)", async () => {
+      const generate = vi.fn().mockResolvedValue({
+        type: "location",
+        title: "Vega Drift",
+        content: "A quiet binary.",
+        labels: [],
+        status: "draft",
+      });
+      const onSurpriseClick = vi.fn();
+      let containerNode: HTMLElement | null = null;
+
+      const asyncFields = createRawSnippet(() => ({
+        render: () => '<div data-testid="async-fields-slot"></div>',
+        setup: (node) => {
+          containerNode = node as HTMLElement;
+        },
+      }));
+
+      const disconnectSpy = vi.spyOn(MutationObserver.prototype, "disconnect");
+
+      try {
+        const { unmount } = render(SEOGeneratorLayout, {
+          props: {
+            canonicalPath: "/generators/star-system",
+            eyebrow: "Star System Generator",
+            autoGenerateExplicit: true,
+            generate,
+            formFields: asyncFields,
+          },
+        });
+
+        await tick();
+        expect(screen.queryByTestId("mobile-quick-roll-button")).toBeNull();
+        expect(containerNode).not.toBeNull();
+
+        // Simulate lazy GeneratorPageFormFields mounting its Surprise Me button after initial render
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.testid = "lazy-inner-surprise";
+        btn.textContent = "Surprise Me";
+        btn.addEventListener("click", () => {
+          onSurpriseClick();
+          containerNode?.closest("form")?.requestSubmit();
+        });
+        containerNode!.appendChild(btn);
+
+        const quickRollBtn = await vi.waitFor(() =>
+          screen.getByTestId("mobile-quick-roll-button"),
+        );
+        await fireEvent.click(quickRollBtn);
+        expect(onSurpriseClick).toHaveBeenCalledTimes(1);
+        expect(generate).toHaveBeenCalledTimes(1);
+
+        // Removing the lazy button hides the mobile quick-roll button cleanly
+        btn.remove();
+        await vi.waitFor(() => {
+          expect(screen.queryByTestId("mobile-quick-roll-button")).toBeNull();
+        });
+
+        // Re-append then unmount to verify observer disconnects cleanly without errors
+        const secondBtn = document.createElement("button");
+        secondBtn.type = "button";
+        secondBtn.textContent = "Surprise Me";
+        containerNode!.appendChild(secondBtn);
+        await vi.waitFor(() =>
+          expect(screen.getByTestId("mobile-quick-roll-button")).toBeTruthy(),
+        );
+
+        const disconnectsBeforeUnmount = disconnectSpy.mock.calls.length;
+        unmount();
+        expect(disconnectSpy.mock.calls.length).toBeGreaterThan(
+          disconnectsBeforeUnmount,
+        );
+
+        // Mutating the detached node after unmount must not throw or warn
+        expect(() => secondBtn.remove()).not.toThrow();
+      } finally {
+        disconnectSpy.mockRestore();
+      }
+    });
   });
 
   describe("Star System CTA impression and placement tracking (#5046)", () => {

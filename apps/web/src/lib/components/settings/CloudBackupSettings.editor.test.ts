@@ -1,4 +1,10 @@
-import { cleanup, render, screen } from "@testing-library/svelte";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
@@ -9,11 +15,13 @@ const store = vi.hoisted(() => ({
   keptLocal: false,
   consented: true,
   lastPushedAt: null,
-  uploadProgress: null,
+  uploadProgress: null as { uploaded: number; total: number } | null,
   autoState: "idle",
   knownBackups: [],
-  skippedAssets: [],
-  skippedEntities: [],
+  skippedAssets: [] as string[],
+  keptAssets: [] as string[],
+  skippedEntities: [] as string[],
+  backUpNow: vi.fn(async () => true),
   errorMessage: null as string | null,
   recoveryKey: null,
   sharing: null as { linkVersion: number; enabledAt: string } | null,
@@ -47,7 +55,18 @@ vi.mock("#lib/stores/shared-vault-identity.js", () => ({
   sharedVaultIdentity: { displayName: () => "Zed" },
 }));
 vi.mock("#lib/stores/vault.svelte.js", () => ({
-  vault: { activeVaultId: "v1" },
+  vault: {
+    activeVaultId: "v1",
+    entities: {
+      e1: { id: "e1", title: "Mira", image: "images/mira.webp" },
+      e2: { id: "e2", title: "Fine", image: "images/fine.webp" },
+    },
+  },
+}));
+vi.mock("#lib/stores/map-registry.svelte.js", () => ({
+  mapRegistry: {
+    allMaps: [{ id: "m1", name: "Fens", assetPath: "maps/fens.webp" }],
+  },
 }));
 vi.mock("#lib/stores/vault-registry.svelte.js", () => ({
   vaultRegistry: { availableVaults: [], listVaults: vi.fn() },
@@ -57,9 +76,11 @@ vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
 }));
 
 import CloudBackupSettings from "./CloudBackupSettings.svelte";
+import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
 beforeEach(() => {
   Object.assign(store, {
+    status: "idle",
     role: "owner",
     linkGone: false,
     syncStopped: false,
@@ -67,6 +88,10 @@ beforeEach(() => {
     autoState: "idle",
     errorMessage: null,
     sharing: null,
+    uploadProgress: null,
+    skippedAssets: [],
+    keptAssets: [],
+    skippedEntities: [],
   });
 });
 
@@ -83,6 +108,30 @@ describe("CloudBackupSettings for a member of a shared vault", () => {
     }
     expect(screen.getAllByText("Share with group").length).toBeGreaterThan(0);
     expect(screen.queryByText(/You joined this shared vault/)).toBeNull();
+  });
+
+  it("says why an automatic save failed while it retries", () => {
+    store.autoState = "retrying";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "This vault is too large to back up.",
+    );
+  });
+
+  it("shows no failure reason once a save is under way", () => {
+    store.autoState = "saving";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("hides the failure reason while Save to cloud runs during a retry", () => {
+    store.status = "syncing";
+    store.autoState = "retrying";
+    store.errorMessage = "This vault is too large to back up.";
+    render(CloudBackupSettings);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("hides the owner controls for an editor and says who they are", () => {
@@ -173,5 +222,52 @@ describe("restore points section", () => {
     render(CloudBackupSettings);
     expect(screen.queryByText("Restore points")).toBeNull();
     store.ownerCode = "owner-code";
+  });
+});
+
+describe("images the last save could not read", () => {
+  const region = () =>
+    screen.queryByRole("region", { name: "Images that could not be read" });
+
+  it("names each entry and map, and says which copies the backup holds", () => {
+    store.skippedAssets = ["images/mira.webp", "maps/fens.webp"];
+    store.keptAssets = ["maps/fens.webp"];
+    render(CloudBackupSettings);
+    const items = [...region()!.querySelectorAll("li")].map((item) =>
+      item.textContent!.replace(/\s+/g, " ").trim(),
+    );
+    expect(items).toEqual([
+      "Mira (entry): not in the backup",
+      "Fens (map): an earlier copy is still in the backup",
+    ]);
+  });
+
+  it("shows nothing once no entry or map refers to the image", () => {
+    store.skippedAssets = ["images/replaced.webp"];
+    render(CloudBackupSettings);
+    expect(region()).toBeNull();
+  });
+
+  it("says after a save which notes are missing from the backup", async () => {
+    store.skippedAssets = ["images/mira.webp", "maps/fens.webp"];
+    store.skippedEntities = ["e2"];
+    render(CloudBackupSettings);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save to cloud" }),
+    );
+    await waitFor(() =>
+      expect(notificationStore.notify).toHaveBeenCalledWith(
+        "Vault saved, but 2 images could not be read on this device (listed in the Cloud Backup panel), and 1 note could not be read and is not in the backup.",
+        "info",
+      ),
+    );
+  });
+
+  it("counts only the files being sent", () => {
+    store.uploadProgress = { uploaded: 1, total: 2 };
+    render(CloudBackupSettings);
+    expect(
+      screen.getAllByText("Uploading 1 of 2 new or changed files…").length,
+    ).toBeGreaterThan(0);
   });
 });

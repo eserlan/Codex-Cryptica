@@ -9,7 +9,6 @@ import { demoService } from "#lib/services/demo.js";
 import { getHelpArticleIdFromHash } from "#lib/components/help/help-direct-link.js";
 import { HELP_ARTICLE_IDS } from "#lib/config/help-article-metadata.js";
 import { VERSION } from "#lib/config/index.js";
-import releases from "#lib/content/changelog/releases.json";
 import { shouldConsiderVaultThemePrompt as themePromptGate } from "#lib/app/onboarding/vault-theme-prompt-gate.js";
 import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
@@ -20,6 +19,8 @@ export function initializeLayoutOnboarding(
   isPopup: () => boolean,
   isDocumentVisible: () => boolean,
 ) {
+  let disposed = false;
+  let versionMarkInFlight = false;
   if (browser) {
     const requestedTheme = page.url.searchParams.get("theme");
     if (requestedTheme && requestedTheme in THEMES) {
@@ -120,9 +121,44 @@ export function initializeLayoutOnboarding(
       vault.isInitialized &&
       !sessionModeStore.isDemoMode &&
       !onboardingStore.isLandingPageVisible &&
-      !onboardingStore.lastSeenVersion
+      !onboardingStore.lastSeenVersion &&
+      !versionMarkInFlight
     ) {
-      onboardingStore.markVersionAsSeen(releases[0]?.version ?? VERSION);
+      versionMarkInFlight = true;
+      void import("#lib/content/changelog/releases.json")
+        .then((mod) => {
+          if (
+            disposed ||
+            !vault.isInitialized ||
+            sessionModeStore.isDemoMode ||
+            onboardingStore.isLandingPageVisible ||
+            onboardingStore.lastSeenVersion
+          ) {
+            return;
+          }
+          onboardingStore.markVersionAsSeen(
+            mod.default?.[0]?.version ?? VERSION,
+          );
+        })
+        .catch((error) => {
+          console.warn(
+            "[Onboarding] Failed to load changelog releases, falling back to app version",
+            error,
+          );
+          if (
+            disposed ||
+            !vault.isInitialized ||
+            sessionModeStore.isDemoMode ||
+            onboardingStore.isLandingPageVisible ||
+            onboardingStore.lastSeenVersion
+          ) {
+            return;
+          }
+          onboardingStore.markVersionAsSeen(VERSION);
+        })
+        .finally(() => {
+          versionMarkInFlight = false;
+        });
     }
   });
 
@@ -155,5 +191,8 @@ export function initializeLayoutOnboarding(
     });
   });
 
-  onDestroy(() => vaultThemePromptStore.stopTracking());
+  onDestroy(() => {
+    disposed = true;
+    vaultThemePromptStore.stopTracking();
+  });
 }

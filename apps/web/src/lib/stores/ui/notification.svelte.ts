@@ -3,13 +3,20 @@ export interface NotificationAction {
   run: () => void;
 }
 
+/** How long a dismissed series must pause before it may show toasts again. */
+const SERIES_QUIET_MS = 30_000;
+
 export class NotificationStore {
   notification = $state<{
     message: string;
     type: "success" | "info" | "error";
     persistent: boolean;
     action?: NotificationAction;
+    series?: string;
   } | null>(null);
+
+  /** Dismissed series, with the time until which each stays quiet. */
+  private quietSeries = new Map<string, number>();
 
   private notificationTimeoutId: number | null = null;
   globalError = $state<{ message: string; stack?: string } | null>(null);
@@ -55,6 +62,28 @@ export class NotificationStore {
         this.getDisplayDuration(type, action),
       ) as unknown as number;
     }
+  }
+
+  /**
+   * Shows an info toast that is one of a run, such as edits from ChatGPT. Once
+   * the user dismisses one, the rest of the run stays quiet.
+   */
+  notifySeries(series: string, message: string, action?: NotificationAction) {
+    const now = Date.now();
+    if (now < (this.quietSeries.get(series) ?? 0)) {
+      this.quietSeries.set(series, now + SERIES_QUIET_MS);
+      return;
+    }
+    this.quietSeries.delete(series);
+    this.notify(message, "info", false, action);
+    if (this.notification) this.notification.series = series;
+  }
+
+  /** The user closed the toast, as opposed to it running out. */
+  dismissNotification() {
+    const series = this.notification?.series;
+    if (series) this.quietSeries.set(series, Date.now() + SERIES_QUIET_MS);
+    this.clearNotification();
   }
 
   private getDisplayDuration(

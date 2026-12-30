@@ -148,8 +148,9 @@ describe("adventure narration streaming", () => {
     // Clean start published, then immediately withdrawn when secret appears.
     expect(previews).toEqual(["A lantern flickers.", ""]);
 
-    // Authorised reveal of an existing session secret streams without suppression.
-    const revealedPreviews: string[] = [];
+    // Authorised reveal of an existing session secret streams with revealSecretIds metadata,
+    // while empty revealSecretIds omits the metadata argument.
+    const revealedCalls: Array<[string, unknown]> = [];
     const publishRevealed = createNarrationPreviewPublisher({
       session: {
         ...session,
@@ -161,11 +162,23 @@ describe("adventure narration streaming", () => {
       phase: "action",
       anchors: [],
       relevant: [],
-      onNarration: (text) => revealedPreviews.push(text),
+      onNarration: (text, meta) => revealedCalls.push([text, meta]),
     });
     const revealedPrefix = `{"kind":"complete","hiddenPatch":{"secrets":{"add":[],"update":[],"removeIds":[]},"gmThreads":{"add":[],"update":[],"removeIds":[]}},"revealSecretIds":["sec-1"],"narration":"`;
     publishRevealed(`${revealedPrefix}${secret}`);
-    expect(revealedPreviews).toEqual([secret]);
+    expect(revealedCalls).toEqual([[secret, { revealSecretIds: ["sec-1"] }]]);
+
+    const emptyMetaCalls: Array<[string, unknown]> = [];
+    const publishPlain = createNarrationPreviewPublisher({
+      session,
+      phase: "action",
+      anchors: [],
+      relevant: [],
+      onNarration: (text, meta) => emptyMetaCalls.push([text, meta]),
+    });
+    const plainPrefix = `{"kind":"complete","hiddenPatch":{"secrets":{"add":[],"update":[],"removeIds":[]},"gmThreads":{"add":[],"update":[],"removeIds":[]}},"revealSecretIds":[],"narration":"`;
+    publishPlain(`${plainPrefix}A quiet road.`);
+    expect(emptyMetaCalls).toEqual([["A quiet road.", undefined]]);
   });
 
   it("preserves escaped blank-line paragraph breaks in streamed narration previews", () => {

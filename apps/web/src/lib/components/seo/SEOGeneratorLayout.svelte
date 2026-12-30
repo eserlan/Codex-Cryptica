@@ -30,7 +30,7 @@
   } from "#lib/services/ClipboardService.js";
   import { when } from "#lib/utils/when.js";
   import { themeBootstrapScript } from "#lib/theme/theme-bootstrap.js";
-  import type { GeneratorBootstrapConfig } from "./generator-page-hub-state";
+  import type { GeneratorBootstrapConfig } from "./generator-page-bootstrap";
   import { preloadTurnstile } from "#lib/services/publishing/turnstile.js";
   import { registerShellCtaHandler } from "./marketing-shell";
 

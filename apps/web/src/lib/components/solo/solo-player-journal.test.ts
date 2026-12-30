@@ -457,4 +457,52 @@ describe("solo-player-journal", () => {
     expect(journal.activeLeads.map((l) => l.id)).toEqual(["l-open"]);
     expect(journal.resolvedLeads.map((l) => l.id)).toEqual(["l-done"]);
   });
+
+  it("projects structured player-visible hero custody, honors clear tombstones over legacy facts, and excludes gm-only custody", () => {
+    const session = buildJournalSession();
+    const withStructured: AdventureSession = {
+      ...session,
+      itemCustody: [
+        {
+          item: "brass ferry token",
+          itemKey: "brass ferry token",
+          status: "cleared",
+          visibility: "player-visible",
+          updatedOnTurnId: "turn-2",
+        },
+        {
+          item: "silver compass",
+          itemKey: "silver compass",
+          status: "held",
+          custodian: "Mara",
+          custodianKey: "hero:mara",
+          visibility: "player-visible",
+          updatedOnTurnId: "turn-2",
+        },
+        {
+          item: "poisoned signet",
+          itemKey: "poisoned signet",
+          status: "held",
+          custodian: "Mara",
+          custodianKey: "hero:mara",
+          visibility: "gm-only",
+          updatedOnTurnId: "turn-2",
+        },
+      ],
+    };
+    const view = deriveSoloPlayerView({ session: withStructured });
+    const journal = deriveSoloPlayerJournal({
+      session: withStructured,
+      view,
+    });
+
+    expect(journal.character.inventory).toEqual([
+      {
+        id: "play-item:silver compass",
+        name: "silver compass",
+        source: "play",
+      },
+    ]);
+    expect(JSON.stringify(journal)).not.toContain("poisoned signet");
+  });
 });

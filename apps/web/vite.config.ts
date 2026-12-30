@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import { execSync } from "node:child_process";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import { PRERENDER_ENTRIES } from "./src/lib/config/prerender-entries";
+import { createIconSplitPlugin } from "./scripts/vite-plugin-icon-split.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(
@@ -104,6 +105,10 @@ const NODE_TEST_GLOBS = NODE_TEST_PREFIXES.map((pattern) =>
 export default defineConfig({
   plugins: [
     ...(process.env.VITEST ? [] : [tailwindcss()]),
+    createIconSplitPlugin({
+      appDir: __dirname,
+      enabled: !process.env.VITEST,
+    }),
     sveltekit({
       // The app checks for service-worker updates on launch and tab return.
       version: { pollInterval: 0 },
@@ -272,6 +277,15 @@ export default defineConfig({
         __dirname,
         "../../packages/random-source-engine/src",
       ),
+      "schema/theme": resolve(__dirname, "../../packages/schema/src/theme.ts"),
+      "schema/theme-templates": resolve(
+        __dirname,
+        "../../packages/schema/src/theme-templates.ts",
+      ),
+      "schema/jargon": resolve(
+        __dirname,
+        "../../packages/schema/src/jargon.ts",
+      ),
       schema: resolve(__dirname, "../../packages/schema/src/index.ts"),
       "#answers-pages": resolve(
         __dirname,
@@ -304,10 +318,10 @@ export default defineConfig({
     format: "es",
   },
   build: {
-    sourcemap: true,
+    sourcemap: "hidden",
     chunkSizeWarningLimit: 900,
     minify: "esbuild",
-    target: "es2020",
+    target: ["es2022", "safari15"],
     rollupOptions: {},
   },
   test: {

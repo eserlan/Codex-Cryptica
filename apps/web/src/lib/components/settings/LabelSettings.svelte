@@ -98,7 +98,9 @@
 </script>
 
 <div class="space-y-6">
-  <div class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg">
+  <div
+    class="p-4 bg-theme-primary/5 border border-theme-primary/20 rounded-lg max-md:panel-flat"
+  >
     <h4
       class="text-xs font-bold text-theme-text uppercase font-header tracking-[0.2em] mb-4"
     >
@@ -151,7 +153,7 @@
 
           {#if editingLabel !== label}
             <div
-              class="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+              class="flex items-center gap-1 md:opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
             >
               <button
                 type="button"
