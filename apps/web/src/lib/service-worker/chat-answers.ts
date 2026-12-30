@@ -147,6 +147,29 @@ async function forgetShare(key: string): Promise<void> {
   });
 }
 
+function computeRenewedRegistry(
+  grantsRow: { value: unknown } | undefined,
+  key: string,
+  expiresAt: number,
+  now: number,
+): ReturnType<typeof renewConnectionExpiry> | null {
+  if (grantsRow === undefined) return null;
+  const registry = parseGrantRegistryState(grantsRow.value);
+  if (!registry) return null;
+  const connId = key.split(".")[0];
+  const connection = Object.values(registry.connections).find(
+    (c) => c.sessionKey === key || c.connectionId === connId,
+  );
+  if (!connection) return null;
+  const renewed = renewConnectionExpiry(
+    registry,
+    connection.connectionId,
+    expiresAt,
+    now,
+  );
+  return renewed !== registry ? renewed : null;
+}
+
 async function renewShare(key: string, expiresAt: number): Promise<void> {
   let registryUpdated = false;
   await withEntryDb(async (db) => {
@@ -164,30 +187,14 @@ async function renewShare(key: string, expiresAt: number): Promise<void> {
     ) {
       const grant = { ...saved.value.grant, expiresAt };
       await store.put({ ...saved, value: { ...saved.value, grant } });
-      if (grantsRow !== undefined) {
-        const registry = parseGrantRegistryState(grantsRow.value);
-        if (registry) {
-          const connId = key.split(".")[0];
-          const connection = Object.values(registry.connections).find(
-            (c) => c.sessionKey === key || c.connectionId === connId,
-          );
-          if (connection) {
-            const renewed = renewConnectionExpiry(
-              registry,
-              connection.connectionId,
-              expiresAt,
-              now,
-            );
-            if (renewed !== registry) {
-              await store.put({
-                key: CHAT_BRIDGE_GRANTS_KEY,
-                value: renewed,
-                updatedAt: now,
-              });
-              registryUpdated = true;
-            }
-          }
-        }
+      const renewed = computeRenewedRegistry(grantsRow, key, expiresAt, now);
+      if (renewed) {
+        await store.put({
+          key: CHAT_BRIDGE_GRANTS_KEY,
+          value: renewed,
+          updatedAt: now,
+        });
+        registryUpdated = true;
       }
     }
     await done;
