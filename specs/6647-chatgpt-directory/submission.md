@@ -82,17 +82,32 @@ The five positive and three negative cases are in [`plugin/plugin.json`](./plugi
 
 On 30 December 2026 the tool calls behind the positive cases gave the expected results on the sample world, against a local relay and app. That does not show which tools ChatGPT chooses, or how it words the answer.
 
-On the same day the maintainer ran all eight in ChatGPT against production, and the results were as expected. The expected texts now also cover what ChatGPT adds by itself. Later that day all eight passed again in ChatGPT for the video, each in a new chat, starting from an unchanged sample. Every change showed in the open app without a reload. **Still to do: all eight in Codex.**
+On the same day the maintainer ran all eight in ChatGPT against production, and the results were as expected. The expected texts now also cover what ChatGPT adds by itself. Later that day all eight passed again in ChatGPT for the video, each in a new chat, starting from an unchanged sample. Every change showed in the open app without a reload.
+
+After the tool change in #6740, case 5 and a move passed again in ChatGPT. The maintainer has also used the connection from a phone throughout development.
+
+In Codex CLI, cases 1 and 2 and the three negative cases passed, over the connection already made in ChatGPT. Case 5 sent the right call, but it needs approval, which the non-interactive mode cannot ask for. **Not tested in Codex: cases 3 and 4, and a change that is carried out.**
+
+**Submitted for review on 30 December 2026, as version 1.0.0.**
 
 ## Before submitting
 
 - [x] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
 - [x] `/support` and the new privacy policy and terms are on codexcryptica.com.
-- [ ] The relay accepts the callback address that the portal shows for the plugin (`LISTING_CALLBACK`), and still the one for servers added by hand. Ask OpenAI whether Codex uses another.
-- [ ] `MAX_NEW_PER_DAY` is still high enough. Production allows 2,000 new connections a day.
+- [x] The relay accepts the callback address that the portal shows for the plugin (`LISTING_CALLBACK`), and still the one for servers added by hand. Codex CLI used the connection made in ChatGPT, and asked for no other.
+- [x] `MAX_NEW_PER_DAY` is high enough. Production allows 2,000 new connections a day.
 - [x] The portal has confirmed the domain.
-- [ ] The scan of the tools has no findings. It passed once, then flagged `update_entity_labels` and `move_entity` for asking for more than they need. They no longer ask for `revision` and `requestId`; scan again once that is deployed, and repeat case 5.
-- [ ] Multi-vault access stays switched off in production until the plugin is approved: `MULTI_VAULT_ENABLED` on the relay and `chatBridgeMultiVault` in the app. The listing and the second negative case rule it out. #6706 and #6707 are in `staging`, switched off. Later parts wait until then.
-- [ ] The production relay is not deployed from `staging` during the review. #6707 changes the `cursor` field of three tools and adds `expectedVaultId` to the tools that change entries, also with the switch off, so OpenAI would have to scan them again.
-- [ ] All eight cases pass in ChatGPT and Codex.
+- [x] The scan of the tools has no findings. It flagged `update_entity_labels` and `move_entity` for asking for more than they need, until they stopped asking for `revision` and `requestId` (#6740).
+- [x] All eight cases pass in ChatGPT. Codex is tested in part, see above.
 - [x] The video shows the eight cases. OpenAI asks for the test cases and how the plugin works. We found no mention of sign-in, so the connection is explained in the reviewer instructions instead.
+
+## During the review
+
+- [ ] Multi-vault access stays switched off in production: `MULTI_VAULT_ENABLED` on the relay and `chatBridgeMultiVault` in the app. The listing and the second negative case rule it out. The code is in `staging`, switched off.
+- [ ] The production relay is not deployed from `staging`. #6707 changes the `cursor` field of three tools and adds `expectedVaultId` to the tools that change entries, also with the switch off. The relay that was scanned is on `fix/relay-simple-changes-live` (`3d7acc080`), so build urgent fixes from there.
+- [ ] Someone reads the email of the OpenAI account. A slow answer can count against the plugin.
+
+## After approval
+
+- [ ] Point **Connect ChatGPT** in CC at the listing.
+- [ ] Release multi-vault access as a new version. It needs its own scan and review, a new listing text and a new second negative case.
