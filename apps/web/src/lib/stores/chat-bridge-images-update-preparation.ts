@@ -50,6 +50,7 @@ export async function prepareUpdateCommit(
     params.editing,
     params.entityId,
     params.command,
+    params.notes.activeVaultId,
   );
   if (!found.ok) return found;
 

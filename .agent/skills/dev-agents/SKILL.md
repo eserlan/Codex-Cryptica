@@ -84,7 +84,7 @@ When working with local AI coding assistants (like Antigravity / Codex) on a PR:
 3. **Validate Gates**:
    - `bun scripts/lint-changed.mjs --base origin/staging`
    - `bun scripts/test-changed.mjs --base origin/staging`
-   - `bunx svelte-check --tsconfig ./tsconfig.json --threshold error` (in `apps/web`)
+   - `bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error` (in `apps/web`)
    - `bunx fallow audit --base origin/staging`
 4. **Push & Comment**:
    - Commit with gitmoji (`git commit -am "🐛 fix(...): ..."`) and push.

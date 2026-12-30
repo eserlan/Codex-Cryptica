@@ -296,14 +296,23 @@ export function createVaultOutboundImageReader(
     entityId: string,
     imageId: string,
     signal?: AbortSignal,
+    expectedVaultId?: string,
   ): Promise<OutboundImageReaderResult> => {
     const startingVaultId = deps.vault.activeVaultId;
+    if (expectedVaultId !== undefined && startingVaultId !== expectedVaultId) {
+      return failRead(
+        "unavailable",
+        "The active vault does not match the authorised vault scope.",
+      );
+    }
     const isStillCurrent = (): boolean =>
       !signal?.aborted &&
       deps.vault.isInitialized &&
       !deps.vault.isGuest &&
       Boolean(startingVaultId) &&
       deps.vault.activeVaultId === startingVaultId &&
+      (expectedVaultId === undefined ||
+        deps.vault.activeVaultId === expectedVaultId) &&
       !deps.isAiDisabled();
 
     if (!isStillCurrent()) {

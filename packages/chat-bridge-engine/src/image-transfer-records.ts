@@ -20,11 +20,12 @@ export const isActiveState = (state: ImageTransferState): boolean =>
   state === "awaiting_upload" || state === "validating" || state === "ready";
 
 export function matchesScope(
-  entry: Pick<InternalEntry, "sessionKey" | "vaultId">,
-  scope?: { sessionKey?: string; vaultId?: string },
+  entry: Pick<InternalEntry, "sessionKey" | "vaultId" | "grantId">,
+  scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
 ): boolean {
   if (scope?.sessionKey && entry.sessionKey !== scope.sessionKey) return false;
   if (scope?.vaultId && entry.vaultId !== scope.vaultId) return false;
+  if (scope?.grantId && entry.grantId !== scope.grantId) return false;
   return true;
 }
 
@@ -51,6 +52,8 @@ export function pickBinding(
   return {
     sessionKey: binding.sessionKey,
     vaultId: binding.vaultId,
+    ...(binding.grantId !== undefined ? { grantId: binding.grantId } : {}),
+    ...(binding.clientId !== undefined ? { clientId: binding.clientId } : {}),
     entityId: binding.entityId,
     ...(binding.entityTitle !== undefined
       ? { entityTitle: binding.entityTitle }

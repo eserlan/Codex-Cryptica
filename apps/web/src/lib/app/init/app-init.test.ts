@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { CHAT_BRIDGE_ACCEPTED_KEY } from "#lib/config/chat-bridge.js";
 
 vi.mock("$app/environment", () => ({
   browser: true,
@@ -209,6 +210,14 @@ describe("app-init", () => {
 
       // Left on by a page that was closed since.
       localStorage.setItem("codex-chat-bridge-background", "on");
+      listenersCleanup.push(() => localStorage.clear());
+      listenersCleanup.push(initializeGlobalListeners());
+      await vi.waitFor(() => expect(resumeChatBridge).toHaveBeenCalledOnce());
+    });
+
+    it("takes over in a new tab after the one where Allow was clicked closed", async () => {
+      // Allow leaves only this behind. The tab's own copy went with the tab.
+      localStorage.setItem(CHAT_BRIDGE_ACCEPTED_KEY, "browser-key");
       listenersCleanup.push(() => localStorage.clear());
       listenersCleanup.push(initializeGlobalListeners());
       await vi.waitFor(() => expect(resumeChatBridge).toHaveBeenCalledOnce());

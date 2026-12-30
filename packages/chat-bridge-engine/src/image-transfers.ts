@@ -1,36 +1,40 @@
-import { pickTransferHints } from "./image-transfer-records";
-import { TransferReceipts } from "./image-transfer-receipts";
-import { RelayTransferIngest } from "./image-transfer-relay-ingest";
 import {
   IMAGE_TRANSFER_TTL_MS,
   parseImageTransferRequest,
   parseImageTransferStatusQuery,
   parseRelayImageTransferPayload,
   type RelayImageTransferPayload,
+  type RequestEnvelope,
 } from "schema";
 import { isGrantCurrent } from "./answer";
-import type { ShareGrant } from "./types";
-import type {
-  TransferSessionBinding,
-  ImageTransfersDependencies,
-  RelayIngestDependencies,
-} from "./image-transfer-types";
+import { attachVaultIdToReply, type ReceiptScope } from "./edits";
+import { TransferReceipts } from "./image-transfer-receipts";
+import { pickTransferHints } from "./image-transfer-records";
+import { RelayTransferIngest } from "./image-transfer-relay-ingest";
 import {
-  formatTransferStatusReply,
-  formatOpenedTransferReply,
-  failedIngestReply,
   CONSENT_REQUIRED_MESSAGE,
+  failedIngestReply,
+  formatOpenedTransferReply,
+  formatTransferStatusReply,
   statusReply,
 } from "./image-transfer-replies";
+import type {
+  ImageTransfersDependencies,
+  RelayIngestDependencies,
+  TransferSessionBinding,
+} from "./image-transfer-types";
+import { resolveRequestScope } from "./scope";
+import type { ShareGrant } from "./types";
+
 export { createTransferId } from "./image-transfer-records";
-export { InMemoryTransferSessionStore } from "./image-transfer-store";
-export type * from "./image-transfer-types";
-export { submitTransferBytes } from "./image-transfer-submission";
 export {
   buildImageTransferHandoffUrl,
   formatStoredTransferRequestReply,
   formatTransferStatusReply,
 } from "./image-transfer-replies";
+export { InMemoryTransferSessionStore } from "./image-transfer-store";
+export { submitTransferBytes } from "./image-transfer-submission";
+export type * from "./image-transfer-types";
 
 const parseJson = (raw: string): unknown => {
   try {
@@ -42,6 +46,87 @@ const parseJson = (raw: string): unknown => {
 
 const sortedJson = (value: object) =>
   JSON.stringify(value, Object.keys(value).sort());
+
+function resolveReceiptScope(
+  isScoped: boolean,
+  vaultId: string,
+  grantId: string | undefined,
+): ReceiptScope | undefined {
+  return isScoped ? { vaultId, grantId, scoped: true } : undefined;
+}
+
+function resolveTransferScopeError(
+  envelope: RequestEnvelope | undefined,
+  grant: ShareGrant,
+  expectedVaultId: string | undefined,
+  isScoped: boolean,
+  now: number,
+  responseVaultId: string | undefined,
+  includeFailedState: boolean,
+): string | null {
+  if (!envelope && expectedVaultId === undefined) return null;
+  const resolved = resolveRequestScope({
+    envelope,
+    grant,
+    expectedVaultId,
+    requireWrite: true,
+    requireExpectedVaultId: isScoped,
+    now,
+  });
+  if (resolved.ok) return null;
+  const isInvalid =
+    resolved.errorCode === "expected_vault_required" ||
+    resolved.errorCode === "vault_mismatch";
+  return JSON.stringify({
+    status: isInvalid ? "invalid" : "unavailable",
+    ...(includeFailedState ? { transferState: "failed" } : {}),
+    errorCode: resolved.errorCode,
+    ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+    message: resolved.message,
+  });
+}
+
+function formatScopedUnavailable(
+  isScoped: boolean,
+  errorCode: string,
+  vaultId: string,
+  message: string,
+): string | null {
+  if (!isScoped) return null;
+  return JSON.stringify({
+    status: "unavailable",
+    errorCode,
+    vaultId,
+    message,
+  });
+}
+
+function matchesTransferScope(
+  record: { sessionKey: string; vaultId: string; grantId?: string },
+  sessionKey: string,
+  targetVaultId: string,
+  targetGrantId: string | undefined,
+): boolean {
+  if (record.sessionKey !== sessionKey || record.vaultId !== targetVaultId) {
+    return false;
+  }
+  return record.grantId === targetGrantId;
+}
+
+function hasRelayScopeMismatch(
+  parsed: RelayImageTransferPayload,
+  targetVaultId: string,
+  grantId: string | undefined,
+): boolean {
+  if (parsed.vaultId !== undefined && parsed.vaultId !== targetVaultId) {
+    return true;
+  }
+  return (
+    parsed.grantId !== undefined &&
+    grantId !== undefined &&
+    parsed.grantId !== grantId
+  );
+}
 
 /** Coordinates `request_image_transfer`, `ingest_image_transfer`, and `get_image_transfer_status` for one paired share. */
 export class ImageTransfers {
@@ -58,7 +143,8 @@ export class ImageTransfers {
       deps,
       this.now,
       () => this.currentGrant(),
-      (parsed, title) => this.toSessionBinding(parsed, title),
+      (parsed, title, envelope) =>
+        this.toSessionBinding(parsed, title, envelope),
     );
   }
 
@@ -66,112 +152,194 @@ export class ImageTransfers {
     return this.deps.getGrant ? this.deps.getGrant() : this.deps.grant;
   }
 
-  async request(rawPayload: string, current: () => boolean): Promise<string> {
-    if (
-      !current() ||
-      !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
-    ) {
-      return statusReply(
-        "unavailable",
-        "Nothing was changed. The vault share is not active.",
+  private resolveTransferContext(envelope?: RequestEnvelope) {
+    const now = this.now();
+    const grant = this.currentGrant();
+    const isScoped = envelope?.contractVersion === 2;
+    const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const responseVaultId = isScoped ? targetVaultId : undefined;
+    const wrap = (raw: string) => attachVaultIdToReply(raw, responseVaultId);
+    return {
+      now,
+      grant,
+      isScoped,
+      targetVaultId,
+      grantId,
+      responseVaultId,
+      wrap,
+    };
+  }
+
+  async request(
+    rawPayload: string,
+    current: () => boolean,
+    envelope?: RequestEnvelope,
+  ): Promise<string> {
+    const {
+      now,
+      grant,
+      isScoped,
+      targetVaultId,
+      grantId,
+      responseVaultId,
+      wrap,
+    } = this.resolveTransferContext(envelope);
+    if (!current() || !isGrantCurrent(grant, this.deps.source, now, envelope)) {
+      return wrap(
+        statusReply(
+          "unavailable",
+          "Nothing was changed. The vault share is not active.",
+        ),
       );
     }
     const parsed = parseImageTransferRequest(parseJson(rawPayload));
     if (!parsed) {
-      return statusReply(
-        "invalid",
-        "Nothing was changed. The image transfer request is not valid.",
+      return wrap(
+        statusReply(
+          "invalid",
+          "Nothing was changed. The image transfer request is not valid.",
+        ),
       );
     }
+    const scopeError = resolveTransferScopeError(
+      envelope,
+      grant,
+      parsed.expectedVaultId,
+      isScoped,
+      now,
+      responseVaultId,
+      false,
+    );
+    if (scopeError) return scopeError;
+
+    const receiptScope = resolveReceiptScope(isScoped, targetVaultId, grantId);
     const canonical = sortedJson(parsed);
-    const now = this.now();
     const known = this.receipts.lookupSharedReceipt(
       parsed.requestId,
       canonical,
       "handoff",
       now,
+      receiptScope,
+      targetVaultId,
+      grantId,
     );
-    if (known) return known;
+    if (known) return known.then(wrap);
 
     return this.receipts.recordTransferReceipt(
       parsed.requestId,
       canonical,
       now + IMAGE_TRANSFER_TTL_MS,
-      this.openSession(parsed, canonical, current).catch(() =>
-        statusReply(
-          "unavailable",
-          "Nothing was changed. Could not open image transfer.",
+      this.openSession(parsed, canonical, current, envelope).then(wrap, () =>
+        wrap(
+          statusReply(
+            "unavailable",
+            "Nothing was changed. Could not open image transfer.",
+          ),
         ),
       ),
+      receiptScope,
     );
   }
 
-  status(rawPayload: string): string | null {
+  status(rawPayload: string, envelope?: RequestEnvelope): string | null {
     const query = parseImageTransferStatusQuery(parseJson(rawPayload));
     if (!query) return null;
-    const now = this.now();
-    const grant = this.currentGrant();
-    if (!isGrantCurrent(grant, this.deps.source, now)) return null;
-    const record = this.deps.store.get(query.transferId, now);
-    if (
-      !record ||
-      record.sessionKey !== this.deps.sessionKey ||
-      record.vaultId !== grant.vaultId
-    ) {
-      return null;
+    const { now, grant, isScoped, targetVaultId, grantId, responseVaultId } =
+      this.resolveTransferContext(envelope);
+    if (!isGrantCurrent(grant, this.deps.source, now, envelope)) {
+      const errorCode =
+        now >= grant.expiresAt ? "grant_expired" : "vault_unavailable";
+      return formatScopedUnavailable(
+        isScoped,
+        errorCode,
+        targetVaultId,
+        "The vault share is not active.",
+      );
     }
-    return formatTransferStatusReply(record);
+    const record = this.deps.store.get(query.transferId, now);
+    if (!record) return null;
+    if (
+      !matchesTransferScope(
+        record,
+        this.deps.sessionKey,
+        targetVaultId,
+        grantId,
+      )
+    ) {
+      return formatScopedUnavailable(
+        isScoped,
+        "scope_mismatch",
+        targetVaultId,
+        "This image transfer belongs to a different vault or grant.",
+      );
+    }
+    return attachVaultIdToReply(
+      formatTransferStatusReply(record),
+      responseVaultId,
+    );
   }
 
   async ingestFromRelay(
     rawPayload: string,
     current: () => boolean,
     deps: RelayIngestDependencies,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
-    if (deps.isConsentAllowed && !deps.isConsentAllowed()) {
-      return failedIngestReply(
-        "unavailable",
-        "consent_required",
-        CONSENT_REQUIRED_MESSAGE,
-      );
-    }
-    if (
-      !current() ||
-      !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
-    ) {
-      return failedIngestReply(
-        "unavailable",
-        "unavailable",
-        "Nothing was changed. The vault share is not active.",
-      );
-    }
-    const parsed = parseRelayImageTransferPayload(parseJson(rawPayload));
-    if (!parsed) {
-      return failedIngestReply(
-        "invalid",
-        "invalid",
-        "Nothing was changed. The direct image transfer payload is not valid.",
-      );
-    }
+    const now = this.now();
+    const grant = this.currentGrant();
+    const isScoped = envelope?.contractVersion === 2;
+    const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const responseVaultId = isScoped ? targetVaultId : undefined;
+    const wrap = (raw: string) => attachVaultIdToReply(raw, responseVaultId);
+
+    const validated = this.validateRelayIngest(
+      rawPayload,
+      current,
+      deps,
+      grant,
+      now,
+      targetVaultId,
+      grantId,
+      isScoped,
+      responseVaultId,
+      envelope,
+    );
+    if (!validated.ok) return validated.reply;
+
+    const { parsed } = validated;
     const baseRequest = toBaseRequest(parsed);
     const canonical = sortedJson(baseRequest);
-    const now = this.now();
+    const receiptScope = resolveReceiptScope(isScoped, targetVaultId, grantId);
 
     const replay = this.receipts.lookupSharedReceipt(
       parsed.requestId,
       canonical,
       "direct",
       now,
+      receiptScope,
+      targetVaultId,
+      grantId,
     );
-    if (replay) return replay;
+    if (replay) return replay.then(wrap);
 
     const result = this.relayIngest
-      .performRelayIngest(parsed, baseRequest, canonical, current, deps)
-      .catch(() =>
-        failedIngestReply(
-          "unavailable",
-          "unavailable",
-          "Nothing was changed. Could not ingest image from relay.",
+      .performRelayIngest(
+        parsed,
+        baseRequest,
+        canonical,
+        current,
+        deps,
+        envelope,
+      )
+      .then(wrap, () =>
+        wrap(
+          failedIngestReply(
+            "unavailable",
+            "unavailable",
+            "Nothing was changed. Could not ingest image from relay.",
+          ),
         ),
       );
     return this.receipts.recordTransferReceipt(
@@ -179,19 +347,98 @@ export class ImageTransfers {
       canonical,
       now + IMAGE_TRANSFER_TTL_MS,
       result,
+      receiptScope,
     );
+  }
+
+  private validateRelayIngest(
+    rawPayload: string,
+    current: () => boolean,
+    deps: RelayIngestDependencies,
+    grant: ShareGrant,
+    now: number,
+    targetVaultId: string,
+    grantId: string | undefined,
+    isScoped: boolean,
+    responseVaultId: string | undefined,
+    envelope?: RequestEnvelope,
+  ):
+    | { ok: true; parsed: RelayImageTransferPayload }
+    | { ok: false; reply: string } {
+    const wrap = (raw: string) => attachVaultIdToReply(raw, responseVaultId);
+    if (deps.isConsentAllowed && !deps.isConsentAllowed()) {
+      return {
+        ok: false,
+        reply: wrap(
+          failedIngestReply(
+            "unavailable",
+            "consent_required",
+            CONSENT_REQUIRED_MESSAGE,
+          ),
+        ),
+      };
+    }
+    if (!current() || !isGrantCurrent(grant, this.deps.source, now, envelope)) {
+      return {
+        ok: false,
+        reply: wrap(
+          failedIngestReply(
+            "unavailable",
+            "unavailable",
+            "Nothing was changed. The vault share is not active.",
+          ),
+        ),
+      };
+    }
+    const parsed = parseRelayImageTransferPayload(parseJson(rawPayload));
+    if (!parsed) {
+      return {
+        ok: false,
+        reply: wrap(
+          failedIngestReply(
+            "invalid",
+            "invalid",
+            "Nothing was changed. The direct image transfer payload is not valid.",
+          ),
+        ),
+      };
+    }
+    if (hasRelayScopeMismatch(parsed, targetVaultId, grantId)) {
+      return {
+        ok: false,
+        reply: wrap(
+          failedIngestReply(
+            "unavailable",
+            "scope_mismatch",
+            "Nothing was changed. The direct image transfer scope did not match the authorised vault.",
+          ),
+        ),
+      };
+    }
+    const scopeError = resolveTransferScopeError(
+      envelope,
+      grant,
+      parsed.expectedVaultId,
+      isScoped,
+      now,
+      responseVaultId,
+      true,
+    );
+    if (scopeError) return { ok: false, reply: scopeError };
+    return { ok: true, parsed };
   }
 
   private async openSession(
     parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
     canonical: string,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
     const note = await this.deps.source.readNote(parsed.entityId);
     const now = this.now();
     if (
       !current() ||
-      !isGrantCurrent(this.currentGrant(), this.deps.source, now)
+      !isGrantCurrent(this.currentGrant(), this.deps.source, now, envelope)
     ) {
       return statusReply(
         "unavailable",
@@ -207,7 +454,7 @@ export class ImageTransfers {
 
     const record = this.deps.store.create(
       {
-        ...this.toSessionBinding(parsed, note.title),
+        ...this.toSessionBinding(parsed, note.title, envelope),
         requestId: parsed.requestId,
         requestPayload: canonical,
       },
@@ -227,10 +474,16 @@ export class ImageTransfers {
   private toSessionBinding(
     parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
     entityTitle: string,
+    envelope?: RequestEnvelope,
   ): TransferSessionBinding {
+    const grant = this.currentGrant();
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const clientId = envelope?.clientId ?? grant.clientId;
     return {
       sessionKey: this.deps.sessionKey,
-      vaultId: this.currentGrant().vaultId,
+      vaultId: envelope?.vaultId ?? grant.vaultId,
+      ...(grantId !== undefined ? { grantId } : {}),
+      ...(clientId !== undefined ? { clientId } : {}),
       entityId: parsed.entityId,
       entityTitle,
       intent: parsed.intent,
@@ -247,5 +500,8 @@ function toBaseRequest(
     entityId: parsed.entityId,
     intent: parsed.intent,
     ...pickTransferHints(parsed),
+    ...(parsed.expectedVaultId !== undefined
+      ? { expectedVaultId: parsed.expectedVaultId }
+      : {}),
   };
 }

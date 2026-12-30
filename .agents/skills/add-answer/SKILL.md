@@ -302,7 +302,7 @@ Run all targeted tests and static analyses before committing:
    bun run lint:changed
    bun run test:changed
    # Type-check only the affected web workspace:
-   (cd apps/web && bunx svelte-check --tsconfig ./tsconfig.json --threshold error)
+   (cd apps/web && bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error)
    ```
 6. **Rendered Deployment Smoke Check (#4013)**:
    Once a Cloudflare Pages preview or staging build is available, verify the exact rendered artifact:

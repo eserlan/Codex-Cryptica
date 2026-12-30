@@ -23,6 +23,8 @@ import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
+import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
+import { isMultiVaultEnabled } from "./grants.js";
 import { overToolLimit } from "./limits.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import {
@@ -38,6 +40,7 @@ import {
   outboundExportThrough,
   outboundPreviewThrough,
   readThrough,
+  resolveScopeThrough,
 } from "./relay.js";
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
@@ -93,8 +96,8 @@ const searchEntitiesTool = {
       cursor: {
         type: "string",
         minLength: 1,
-        maxLength: 6,
-        pattern: "^(0|[1-9]\\d{0,5})$",
+        maxLength: 512,
+        pattern: "^(?:0|[1-9]\\d{0,5}|v2:[A-Za-z0-9_-]+)$",
         description:
           "Pagination cursor from a previous search_entities response.",
       },
@@ -145,8 +148,8 @@ const listLabelsTool = {
       cursor: {
         type: "string",
         minLength: 1,
-        maxLength: 6,
-        pattern: "^(0|[1-9]\\d{0,5})$",
+        maxLength: 512,
+        pattern: "^(?:0|[1-9]\\d{0,5}|v2:[A-Za-z0-9_-]+)$",
         description: "Pagination cursor from a previous list_labels response.",
       },
     },
@@ -181,8 +184,8 @@ const listEntityImagesTool = {
       cursor: {
         type: "string",
         minLength: 1,
-        maxLength: 6,
-        pattern: "^(0|[1-9]\\d{0,5})$",
+        maxLength: 512,
+        pattern: "^(?:0|[1-9]\\d{0,5}|v2:[A-Za-z0-9_-]+)$",
         description:
           "Pagination cursor from a previous list_entity_images response.",
       },
@@ -206,18 +209,36 @@ const TOO_MANY =
   "Too many requests are waiting. Codex Cryptica is connected, so send this again once the others are done.";
 const TOO_FAST =
   "Too many requests in a short time, so this one was not carried out. Wait a minute, then send it again.";
-const unavailable = (status) => ({
-  isError: true,
-  ...text(
+const unavailable = (status, envelope = null) => {
+  const message =
     status === 404
       ? "No entry with that ID, or it could not be read."
       : status === 429
         ? TOO_MANY
         : status === PAUSED
           ? PAUSED_MESSAGE
-          : NOT_ANSWERING,
-  ),
-});
+          : NOT_ANSWERING;
+  if (envelope?.contractVersion === 2) {
+    const errorCode =
+      status === PAUSED
+        ? "vault_paused"
+        : status === 403
+          ? "grant_revoked"
+          : "vault_unavailable";
+    return {
+      isError: true,
+      ...text(
+        JSON.stringify({
+          status: "unavailable",
+          errorCode,
+          vaultId: envelope.vaultId,
+          message,
+        }),
+      ),
+    };
+  }
+  return { isError: true, ...text(message) };
+};
 
 function initialize(params) {
   const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
@@ -365,9 +386,18 @@ function readArgument(tool, args) {
     : objectArgument(tool.inputSchema, args);
 }
 
-const ended = () => ({
+const ended = (envelope = null) => ({
   isError: true,
-  ...text("This connection has ended. Pair again from Codex Cryptica."),
+  ...text(
+    envelope?.contractVersion === 2
+      ? JSON.stringify({
+          status: "unavailable",
+          errorCode: "grant_revoked",
+          vaultId: envelope.vaultId,
+          message: "This connection has ended. Pair again from Codex Cryptica.",
+        })
+      : "This connection has ended. Pair again from Codex Cryptica.",
+  ),
 });
 
 const WHY = {
@@ -381,62 +411,120 @@ const FOREGROUND_ONLY_WRITES = new Set([
   ...imageManageWriteTools.map((t) => t.name),
 ]);
 
-/** What to say when the tab did not report on a write. */
-function unconfirmed(status, name) {
-  if (status === 410) return ended();
-  if (FOREGROUND_ONLY_WRITES.has(name)) {
-    const answer =
-      status === 504
-        ? {
-            outcome: "unknown",
-            message:
-              "The image change may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
-          }
-        : status === 503
-          ? {
-              outcome: "unavailable",
-              code: "tab_offline",
-              message:
-                "Open Codex Cryptica in the foreground to finish this image change. Any staged transfer stays ready until it expires.",
-            }
-          : {
-              outcome: "unavailable",
-              message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
-            };
-    return { isError: true, ...text(JSON.stringify(answer)) };
+function foregroundUnconfirmedAnswer(status, vaultField) {
+  if (status === 504) {
+    return {
+      outcome: "unknown",
+      ...vaultField,
+      message:
+        "The image change may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
+    };
   }
+  if (status === 503) {
+    return {
+      outcome: "unavailable",
+      code: "tab_offline",
+      ...vaultField,
+      message:
+        "Open Codex Cryptica in the foreground to finish this image change. Any staged transfer stays ready until it expires.",
+    };
+  }
+  return {
+    outcome: "unavailable",
+    ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
+    ...vaultField,
+    message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+  };
+}
+
+function standardUnconfirmedAnswer(status, vaultField) {
   // Only 504 means the write may have run.
-  const answer =
-    status === 504
-      ? {
-          status: "unknown",
-          message:
-            "The change may have been saved. Ask the user to open the Codex Cryptica tab, then read or search again before retrying.",
-        }
-      : {
-          status: "unavailable",
-          message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
-        };
+  if (status === 504) {
+    return {
+      status: "unknown",
+      ...vaultField,
+      message:
+        "The change may have been saved. Ask the user to open the Codex Cryptica tab, then read or search again before retrying.",
+    };
+  }
+  return {
+    status: "unavailable",
+    ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
+    ...vaultField,
+    message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+  };
+}
+
+/** What to say when the tab did not report on a write. */
+function unconfirmed(status, name, envelope = null) {
+  if (status === 410) return ended(envelope);
+  const vaultField =
+    envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {};
+  const answer = FOREGROUND_ONLY_WRITES.has(name)
+    ? foregroundUnconfirmedAnswer(status, vaultField)
+    : standardUnconfirmedAnswer(status, vaultField);
   return { isError: true, ...text(JSON.stringify(answer)) };
 }
 
 // An empty answer must never look like an entry without any text.
-const unreadable = () => ({
+const unreadable = (envelope = null) => ({
   isError: true,
   ...text(
-    "Codex Cryptica sent an empty answer. Ask the user to reload its tab, then try again.",
+    envelope?.contractVersion === 2
+      ? JSON.stringify({
+          status: "unavailable",
+          errorCode: "vault_unavailable",
+          vaultId: envelope.vaultId,
+          message:
+            "Codex Cryptica sent an empty answer. Ask the user to reload its tab, then try again.",
+        })
+      : "Codex Cryptica sent an empty answer. Ask the user to reload its tab, then try again.",
   ),
 });
 
-async function read(env, props, name, value) {
-  const response = await readThrough(env, props, { name, value });
-  if (response.status === 410) return ended();
-  if (!response.ok) return unavailable(response.status);
-  const answer = (await response.text()).trim();
-  return answer && answer !== "{}" ? text(answer) : unreadable();
+function ensureVaultIdOnJson(rawText, envelope) {
+  if (envelope?.contractVersion !== 2) return rawText;
+  try {
+    const parsed = JSON.parse(rawText);
+    if (isPlainObject(parsed) && parsed.vaultId === undefined) {
+      return JSON.stringify({ ...parsed, vaultId: envelope.vaultId });
+    }
+  } catch {
+    // Preserve non-JSON text untouched.
+  }
+  return rawText;
 }
 
-const failure = (code, message) => ({ error: { code, message } });
+function isErrorJsonPayload(rawText) {
+  try {
+    const parsed = JSON.parse(rawText);
+    if (!isPlainObject(parsed)) return false;
+    return (
+      typeof parsed.errorCode === "string" ||
+      parsed.status === "invalid" ||
+      parsed.status === "unavailable"
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function read(env, props, name, value, envelope = null) {
+  const response = await readThrough(env, props, { name, value, envelope });
+  if (response.status === 410) return ended(envelope);
+  if (!response.ok) return unavailable(response.status, envelope);
+  const answer = (await response.text()).trim();
+  if (!answer || answer === "{}") return unreadable(envelope);
+  const scopedAnswer = ensureVaultIdOnJson(answer, envelope);
+  return {
+    ...text(scopedAnswer),
+    ...(isErrorJsonPayload(scopedAnswer) ? { isError: true } : {}),
+  };
+}
+
+const failure = (code, message, data) => ({
+  error: { code, message, ...(data ? { data } : {}) },
+});
 
 /** Saved in the vault, stored on the device, or staged ready for direct image transfer. */
 function accepted(result, name) {
@@ -490,16 +578,25 @@ function withFallbackReason(rawResult, fallbackReason) {
   }
   return rawResult;
 }
-async function callDirectImageTransfer(env, props, parsed) {
+async function callDirectImageTransfer(env, props, parsed, envelope = null) {
   if (parsed.kind === "handoff") {
     const response = await readThrough(env, props, {
       name: "request_image_transfer",
       value: JSON.stringify(parsed.request),
+      envelope,
     });
-    if (!response.ok) return { result: unconfirmed(response.status) };
-    const result = withFallbackReason(
-      await response.text(),
-      parsed.fallbackReason,
+    if (!response.ok) {
+      return {
+        result: unconfirmed(
+          response.status,
+          "request_image_transfer",
+          envelope,
+        ),
+      };
+    }
+    const result = ensureVaultIdOnJson(
+      withFallbackReason(await response.text(), parsed.fallbackReason),
+      envelope,
     );
     return {
       result: {
@@ -522,6 +619,9 @@ async function callDirectImageTransfer(env, props, parsed) {
             status: "unavailable",
             transferState: "failed",
             errorCode,
+            ...(envelope?.contractVersion === 2
+              ? { vaultId: envelope.vaultId }
+              : {}),
             reason,
             host,
             message,
@@ -535,56 +635,80 @@ async function callDirectImageTransfer(env, props, parsed) {
     command: parsed.request,
     downloadUrl: urlCheck.url.href,
     fileName: sanitiseFileName(parsed.file.file_name),
+    envelope,
   });
-  if (response.status === 410) return { result: ended() };
+  if (response.status === 410) return { result: ended(envelope) };
   const rawBody = await response.text();
   if (!response.ok) {
     try {
       const parsedBody = JSON.parse(rawBody);
       if (isPlainObject(parsedBody) && parsedBody.status === "unavailable") {
-        return { result: { isError: true, ...text(rawBody) } };
+        return {
+          result: {
+            isError: true,
+            ...text(ensureVaultIdOnJson(rawBody, envelope)),
+          },
+        };
       }
     } catch {
       // Fall back to standard unconfirmed error formatting below.
     }
-    return { result: unconfirmed(response.status) };
+    return {
+      result: unconfirmed(response.status, "request_image_transfer", envelope),
+    };
   }
+  const scopedBody = ensureVaultIdOnJson(rawBody, envelope);
   return {
     result: {
-      ...text(rawBody),
-      isError: !accepted(rawBody, "request_image_transfer"),
+      ...text(scopedBody),
+      isError: !accepted(scopedBody, "request_image_transfer"),
     },
   };
 }
-function parseOutboundJsonResult(response, rawBody) {
-  if (response.status === 410) return { ok: false, result: ended() };
+function parseOutboundJsonResult(response, rawBody, envelope = null) {
+  if (response.status === 410) return { ok: false, result: ended(envelope) };
   let payload;
   try {
     payload = JSON.parse(rawBody);
   } catch {
     return {
       ok: false,
-      result: response.ok ? unreadable() : unavailable(response.status),
+      result: response.ok
+        ? unreadable(envelope)
+        : unavailable(response.status, envelope),
     };
   }
   if (!response.ok || !isPlainObject(payload) || payload.status !== "ok") {
     if (isPlainObject(payload) && payload.status === "unavailable") {
-      return { ok: false, result: { isError: true, ...text(rawBody) } };
+      return {
+        ok: false,
+        result: {
+          isError: true,
+          ...text(ensureVaultIdOnJson(rawBody, envelope)),
+        },
+      };
     }
     return {
       ok: false,
-      result: response.ok ? unreadable() : unavailable(response.status),
+      result: response.ok
+        ? unreadable(envelope)
+        : unavailable(response.status, envelope),
     };
   }
   return { ok: true, payload };
 }
 
-async function callOutboundImagePreview(env, props, value) {
+async function callOutboundImagePreview(env, props, value, envelope = null) {
   const response = await outboundPreviewThrough(env, props, {
     name: "get_entity_image_preview",
     value,
+    envelope,
   });
-  const parsed = parseOutboundJsonResult(response, await response.text());
+  const parsed = parseOutboundJsonResult(
+    response,
+    await response.text(),
+    envelope,
+  );
   if (!parsed.ok) return { result: parsed.result };
   const { payload } = parsed;
   if (
@@ -596,9 +720,10 @@ async function callOutboundImagePreview(env, props, value) {
     payload.byteLength <= 0 ||
     payload.byteLength > MAX_IMAGE_PREVIEW_RAW_BYTES
   ) {
-    return { result: unreadable() };
+    return { result: unreadable(envelope) };
   }
   const metadata = {
+    ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
     entityId: payload.entityId,
     imageId: payload.imageId,
     role: payload.role,
@@ -626,12 +751,17 @@ async function callOutboundImagePreview(env, props, value) {
   };
 }
 
-async function callOutboundImageExport(env, props, value) {
+async function callOutboundImageExport(env, props, value, envelope = null) {
   const response = await outboundExportThrough(env, props, {
     name: "export_entity_image",
     value,
+    envelope,
   });
-  const parsed = parseOutboundJsonResult(response, await response.text());
+  const parsed = parseOutboundJsonResult(
+    response,
+    await response.text(),
+    envelope,
+  );
   if (!parsed.ok) return { result: parsed.result };
   const { payload } = parsed;
   if (payload.mode === "resource") {
@@ -641,9 +771,10 @@ async function callOutboundImageExport(env, props, value) {
       typeof payload.byteLength !== "number" ||
       payload.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
     ) {
-      return { result: unreadable() };
+      return { result: unreadable(envelope) };
     }
     const metadata = {
+      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
       exportId: payload.exportId,
       entityId: payload.entityId,
       imageId: payload.imageId,
@@ -675,6 +806,7 @@ async function callOutboundImageExport(env, props, value) {
   }
 
   const metadata = {
+    ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
     exportId: payload.exportId,
     entityId: payload.entityId,
     imageId: payload.imageId,
@@ -705,37 +837,115 @@ async function callOutboundImageExport(env, props, value) {
   };
 }
 
-async function callTool(env, props, params) {
-  const name = params?.name;
-  if (props.canWrite && WRITE_TOOLS.has(name)) {
-    if (name === "request_image_transfer") {
-      const parsed = parseImageTransferRequestWithFile(params.arguments);
-      if (!parsed) return failure(-32602, "Invalid edit");
-      return callDirectImageTransfer(env, props, parsed);
-    }
-    const value = encodeWrite(name, params.arguments);
-    if (!value) return failure(-32602, "Invalid edit");
-    const response = await readThrough(env, props, {
-      name,
-      value,
+function scopeRejectionOutcome(name, resolved) {
+  if (resolved.errorCode === "expected_vault_required") {
+    return failure(-32602, `${resolved.errorCode}: ${resolved.message}`, {
+      errorCode: resolved.errorCode,
+      ...(resolved.vaultId ? { vaultId: resolved.vaultId } : {}),
     });
-    if (!response.ok) return { result: unconfirmed(response.status, name) };
-    const result = await response.text();
+  }
+  const statusField = FOREGROUND_ONLY_WRITES.has(name)
+    ? {
+        outcome:
+          resolved.errorCode === "vault_mismatch" ? "invalid" : "unavailable",
+      }
+    : {
+        status:
+          resolved.errorCode === "vault_mismatch" ? "invalid" : "unavailable",
+      };
+  return {
+    result: {
+      isError: true,
+      ...text(
+        JSON.stringify({
+          ...statusField,
+          errorCode: resolved.errorCode,
+          ...(resolved.vaultId ? { vaultId: resolved.vaultId } : {}),
+          message: resolved.message,
+        }),
+      ),
+    },
+  };
+}
+
+async function resolveCallEnvelope(env, props, name, params) {
+  if (!isMultiVaultEnabled(env)) return { ok: true, envelope: null };
+  const rawArgs = params?.arguments;
+  let expectedVaultId;
+  if (isPlainObject(rawArgs) && Object.hasOwn(rawArgs, "expectedVaultId")) {
+    expectedVaultId = parseExpectedVaultId(rawArgs.expectedVaultId);
+    if (expectedVaultId === null) {
+      return {
+        ok: false,
+        response: failure(-32602, "Invalid expectedVaultId"),
+      };
+    }
+  }
+  const resolved = await resolveScopeThrough(env, props, {
+    toolName: name,
+    expectedVaultId,
+    protocolContractVersion: params?._meta?.protocolContractVersion,
+  });
+  if (!resolved?.ok) {
     return {
-      result: { ...text(result), isError: !accepted(result, name) },
+      ok: false,
+      response: scopeRejectionOutcome(
+        name,
+        resolved ?? {
+          errorCode: "grant_revoked",
+          message: "Connection scope rejected.",
+        },
+      ),
     };
   }
-  const tool = tools.find((t) => t.name === params?.name);
-  if (!tool) return failure(-32602, "Unknown tool");
-  const value = readArgument(tool, params.arguments);
+  return { ok: true, envelope: resolved.envelope ?? null };
+}
+
+async function executeWriteTool(env, props, name, args, envelope) {
+  if (name === "request_image_transfer") {
+    const parsed = parseImageTransferRequestWithFile(args);
+    if (!parsed) return failure(-32602, "Invalid edit");
+    return callDirectImageTransfer(env, props, parsed, envelope);
+  }
+  const value = encodeWrite(name, args);
+  if (!value) return failure(-32602, "Invalid edit");
+  const response = await readThrough(env, props, { name, value, envelope });
+  if (!response.ok) {
+    return { result: unconfirmed(response.status, name, envelope) };
+  }
+  const result = ensureVaultIdOnJson(await response.text(), envelope);
+  return {
+    result: { ...text(result), isError: !accepted(result, name) },
+  };
+}
+
+async function executeReadTool(env, props, readTool, args, envelope) {
+  const value = readArgument(readTool, args);
   if (value === null) return failure(-32602, "Invalid arguments");
-  if (tool.name === "get_entity_image_preview") {
-    return callOutboundImagePreview(env, props, value);
+  if (readTool.name === "get_entity_image_preview") {
+    return callOutboundImagePreview(env, props, value, envelope);
   }
-  if (tool.name === "export_entity_image") {
-    return callOutboundImageExport(env, props, value);
+  if (readTool.name === "export_entity_image") {
+    return callOutboundImageExport(env, props, value, envelope);
   }
-  return { result: await read(env, props, tool.name, value) };
+  return { result: await read(env, props, readTool.name, value, envelope) };
+}
+
+async function callTool(env, props, params) {
+  const name = params?.name;
+  const isWrite = WRITE_TOOLS.has(name);
+  if (isWrite && !props.canWrite) {
+    return failure(-32602, "Unknown tool");
+  }
+  const readTool = isWrite ? null : tools.find((t) => t.name === name);
+  if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
+
+  const scoped = await resolveCallEnvelope(env, props, name, params);
+  if (!scoped.ok) return scoped.response;
+
+  return isWrite
+    ? executeWriteTool(env, props, name, params.arguments, scoped.envelope)
+    : executeReadTool(env, props, readTool, params.arguments, scoped.envelope);
 }
 
 function dispatch(env, props, method, params) {

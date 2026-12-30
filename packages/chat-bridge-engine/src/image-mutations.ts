@@ -1,11 +1,13 @@
 import {
   computeImageRevision,
+  computeScopedImageRevision,
   MAX_ENTITY_IMAGES,
   normalizeEntityImagesForWrite,
   parseAddEntityImage,
   parseDetachEntityImage,
   parseUpdateEntityImage,
   resolveEntityImages,
+  SCOPED_REVISION_PREFIX,
   type AddEntityImageErrorCode,
   type AddEntityImageInput,
   type AddEntityImageOutput,
@@ -13,14 +15,17 @@ import {
   type DetachEntityImageOutput,
   type EntityImageMutationErrorCode,
   type EntityImageSource,
+  type RequestEnvelope,
   type UpdateEntityImageInput,
   type UpdateEntityImageOutput,
 } from "schema";
 import { isGrantCurrent } from "./answer";
+import { attachVaultIdToReply, type ReceiptScope } from "./edits";
 import type {
   StagedTransferPayload,
   TransferSessionStore,
 } from "./image-transfers";
+import { makeScopedReceiptKey, resolveRequestScope } from "./scope";
 import type { NoteSource, ShareGrant } from "./types";
 
 export interface EntityImageSnapshot extends EntityImageSource {
@@ -80,6 +85,7 @@ export interface ImageMutationsDependencies {
   sessionKey: string;
   commitEntityImage: CommitEntityImage;
   now?: () => number;
+  isMultiVault?: boolean;
 }
 
 const MAX_OUTCOME_RECEIPTS = 32;
@@ -219,18 +225,26 @@ class OutcomeReceipts {
     { payload: string; result: Promise<string> }
   >();
 
-  find(requestId: string, canonicalPayload: string): Promise<string> | null {
-    const known = this.byId.get(requestId);
+  find(
+    requestId: string,
+    canonicalPayload: string,
+    scope?: ReceiptScope,
+  ): Promise<string> | null {
+    const key = makeScopedReceiptKey(requestId, scope);
+    const known = this.byId.get(key);
     if (!known) return null;
     return known.payload === canonicalPayload
       ? known.result
       : Promise.resolve(
-          JSON.stringify(
-            failReply(
+          JSON.stringify({
+            ...failReply(
               "conflict",
               "That requestId was used before with different arguments.",
             ),
-          ),
+            ...(scope?.scoped && scope.vaultId
+              ? { vaultId: scope.vaultId }
+              : {}),
+          }),
         );
   }
 
@@ -238,12 +252,14 @@ class OutcomeReceipts {
     requestId: string,
     canonicalPayload: string,
     result: Promise<string>,
+    scope?: ReceiptScope,
   ): Promise<string> {
+    const key = makeScopedReceiptKey(requestId, scope);
     if (this.byId.size >= MAX_OUTCOME_RECEIPTS) {
       const oldest = this.byId.keys().next().value;
       if (oldest !== undefined) this.byId.delete(oldest);
     }
-    this.byId.set(requestId, { payload: canonicalPayload, result });
+    this.byId.set(key, { payload: canonicalPayload, result });
     void result.then((answer) => {
       let outcome: string | undefined;
       try {
@@ -253,9 +269,9 @@ class OutcomeReceipts {
       }
       if (
         (!outcome || !RETAINED_OUTCOMES.has(outcome)) &&
-        this.byId.get(requestId)?.result === result
+        this.byId.get(key)?.result === result
       ) {
-        this.byId.delete(requestId);
+        this.byId.delete(key);
       }
     });
     return result;
@@ -291,10 +307,66 @@ export class ImageMutations {
     return this.deps.getGrant ? this.deps.getGrant() : this.deps.grant;
   }
 
-  private hasActiveShare(current: () => boolean, at = this.now()): boolean {
+  private hasActiveShare(
+    current: () => boolean,
+    at = this.now(),
+    envelope?: RequestEnvelope,
+  ): boolean {
     return (
-      current() && isGrantCurrent(this.currentGrant(), this.deps.source, at)
+      current() &&
+      isGrantCurrent(this.currentGrant(), this.deps.source, at, envelope)
     );
+  }
+
+  private scopeFor(envelope?: RequestEnvelope): {
+    isScoped: boolean;
+    vaultId: string;
+    grantId?: string;
+    clientId?: string;
+    receiptScope?: ReceiptScope;
+  } {
+    const grant = this.currentGrant();
+    const isScoped = Boolean(
+      this.deps.isMultiVault || envelope?.contractVersion === 2,
+    );
+    const vaultId = envelope?.vaultId ?? grant.vaultId;
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const clientId = envelope?.clientId ?? grant.clientId;
+    return {
+      isScoped,
+      vaultId,
+      grantId,
+      clientId,
+      receiptScope: isScoped ? { vaultId, grantId, scoped: true } : undefined,
+    };
+  }
+
+  private validateEnvelopeOrExpected(
+    expectedVaultId: string | undefined,
+    envelope?: RequestEnvelope,
+  ): string | null {
+    const { isScoped, vaultId } = this.scopeFor(envelope);
+    if (!envelope && !isScoped && expectedVaultId === undefined) return null;
+    const resolved = resolveRequestScope({
+      envelope,
+      grant: this.currentGrant(),
+      expectedVaultId,
+      requireWrite: true,
+      requireExpectedVaultId: isScoped,
+      now: this.now(),
+    });
+    if (resolved.ok) return null;
+    const outcome =
+      resolved.errorCode === "expected_vault_required" ||
+      resolved.errorCode === "vault_mismatch"
+        ? "invalid"
+        : "unavailable";
+    return JSON.stringify({
+      outcome,
+      errorCode: resolved.errorCode,
+      ...(isScoped ? { vaultId } : {}),
+      message: resolved.message,
+    });
   }
 
   private runQueued<T>(
@@ -302,124 +374,197 @@ export class ImageMutations {
     canonical: string,
     execute: () => Promise<T>,
     project: (result: T) => unknown,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
-    const known = this.receipts.find(requestId, canonical);
+    const { isScoped, vaultId, receiptScope } = this.scopeFor(envelope);
+    const responseVaultId = isScoped ? vaultId : undefined;
+    const known = this.receipts.find(requestId, canonical, receiptScope);
     if (known) return known;
 
     const queued = this.tail.then(execute, execute).then(
-      (result) => JSON.stringify(project(result)),
+      (result) =>
+        attachVaultIdToReply(JSON.stringify(project(result)), responseVaultId),
       () =>
-        JSON.stringify(
-          failReply(
-            "unknown",
-            "The image change may have been saved. Read list_entity_images before retrying.",
+        attachVaultIdToReply(
+          JSON.stringify(
+            failReply(
+              "unknown",
+              "The image change may have been saved. Read list_entity_images before retrying.",
+            ),
           ),
+          responseVaultId,
         ),
     );
     this.tail = queued;
-    return this.receipts.add(requestId, canonical, queued);
+    return this.receipts.add(requestId, canonical, queued, receiptScope);
   }
 
   dispatch(
     name: string,
     rawPayload: string,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<string> | undefined {
-    if (name === "add_entity_image") return this.apply(rawPayload, current);
-    if (name === "update_entity_image") return this.update(rawPayload, current);
-    if (name === "detach_entity_image") return this.detach(rawPayload, current);
+    if (name === "add_entity_image")
+      return this.apply(rawPayload, current, envelope);
+    if (name === "update_entity_image")
+      return this.update(rawPayload, current, envelope);
+    if (name === "detach_entity_image")
+      return this.detach(rawPayload, current, envelope);
     return undefined;
   }
 
-  async apply(rawPayload: string, current: () => boolean): Promise<string> {
-    if (!this.hasActiveShare(current)) {
-      return JSON.stringify(
-        failReply(
-          "unavailable",
-          "Nothing was changed. The vault share is not active.",
+  async apply(
+    rawPayload: string,
+    current: () => boolean,
+    envelope?: RequestEnvelope,
+  ): Promise<string> {
+    const { isScoped, vaultId } = this.scopeFor(envelope);
+    const wrap = (raw: string) =>
+      attachVaultIdToReply(raw, isScoped ? vaultId : undefined);
+    if (!this.hasActiveShare(current, this.now(), envelope)) {
+      return wrap(
+        JSON.stringify(
+          failReply(
+            "unavailable",
+            "Nothing was changed. The vault share is not active.",
+          ),
         ),
       );
     }
     const parsed = parseAddEntityImage(parseJson(rawPayload));
     if (!parsed) {
-      return JSON.stringify(
-        failReply(
-          "invalid",
-          "Nothing was changed. The image attachment request is not valid.",
+      return wrap(
+        JSON.stringify(
+          failReply(
+            "invalid",
+            "Nothing was changed. The image attachment request is not valid.",
+          ),
         ),
       );
     }
+    const scopeError = this.validateEnvelopeOrExpected(
+      parsed.expectedVaultId,
+      envelope,
+    );
+    if (scopeError) return scopeError;
     return this.runQueued(
       parsed.requestId,
       canonicalOperationPayload("add_entity_image", parsed),
-      () => this.executeAdd(parsed, current),
+      () => this.executeAdd(parsed, current, envelope),
       projectSafeAddImageResult,
+      envelope,
     );
   }
 
-  async update(rawPayload: string, current: () => boolean): Promise<string> {
-    if (!this.hasActiveShare(current)) {
-      return JSON.stringify(
-        failReply(
-          "unavailable",
-          "Nothing was changed. The vault share is not active.",
+  async update(
+    rawPayload: string,
+    current: () => boolean,
+    envelope?: RequestEnvelope,
+  ): Promise<string> {
+    const { isScoped, vaultId } = this.scopeFor(envelope);
+    const wrap = (raw: string) =>
+      attachVaultIdToReply(raw, isScoped ? vaultId : undefined);
+    if (!this.hasActiveShare(current, this.now(), envelope)) {
+      return wrap(
+        JSON.stringify(
+          failReply(
+            "unavailable",
+            "Nothing was changed. The vault share is not active.",
+          ),
         ),
       );
     }
     const parsed = parseUpdateEntityImage(parseJson(rawPayload));
     if (!parsed) {
-      return JSON.stringify(
-        failReply(
-          "invalid",
-          "Nothing was changed. The image update request is not valid.",
+      return wrap(
+        JSON.stringify(
+          failReply(
+            "invalid",
+            "Nothing was changed. The image update request is not valid.",
+          ),
         ),
       );
     }
+    const scopeError = this.validateEnvelopeOrExpected(
+      parsed.expectedVaultId,
+      envelope,
+    );
+    if (scopeError) return scopeError;
     return this.runQueued(
       parsed.requestId,
       canonicalOperationPayload("update_entity_image", parsed),
-      () => this.executeUpdate(parsed, current),
+      () => this.executeUpdate(parsed, current, envelope),
       projectSafeUpdateImageResult,
+      envelope,
     );
   }
 
-  async detach(rawPayload: string, current: () => boolean): Promise<string> {
-    if (!this.hasActiveShare(current)) {
-      return JSON.stringify(
-        failReply(
-          "unavailable",
-          "Nothing was changed. The vault share is not active.",
+  async detach(
+    rawPayload: string,
+    current: () => boolean,
+    envelope?: RequestEnvelope,
+  ): Promise<string> {
+    const { isScoped, vaultId } = this.scopeFor(envelope);
+    const wrap = (raw: string) =>
+      attachVaultIdToReply(raw, isScoped ? vaultId : undefined);
+    if (!this.hasActiveShare(current, this.now(), envelope)) {
+      return wrap(
+        JSON.stringify(
+          failReply(
+            "unavailable",
+            "Nothing was changed. The vault share is not active.",
+          ),
         ),
       );
     }
     const parsed = parseDetachEntityImage(parseJson(rawPayload));
     if (!parsed) {
-      return JSON.stringify(
-        failReply(
-          "invalid",
-          "Nothing was changed. The image detach request is not valid.",
+      return wrap(
+        JSON.stringify(
+          failReply(
+            "invalid",
+            "Nothing was changed. The image detach request is not valid.",
+          ),
         ),
       );
     }
+    const scopeError = this.validateEnvelopeOrExpected(
+      parsed.expectedVaultId,
+      envelope,
+    );
+    if (scopeError) return scopeError;
     return this.runQueued(
       parsed.requestId,
       canonicalOperationPayload("detach_entity_image", parsed),
-      () => this.executeDetach(parsed, current),
+      () => this.executeDetach(parsed, current, envelope),
       projectSafeDetachImageResult,
+      envelope,
     );
   }
 
   private checkTransferScope(
     record: NonNullable<ReturnType<TransferSessionStore["get"]>>,
     expected: ExpectedTransferTarget,
+    envelope?: RequestEnvelope,
   ): Extract<UpdateEntityImageOutput, { message: string }> | null {
+    const { vaultId, grantId, clientId } = this.scopeFor(envelope);
+    const grantMismatch =
+      (record.grantId !== undefined || grantId !== undefined) &&
+      record.grantId !== grantId;
+    const clientMismatch =
+      record.clientId !== undefined &&
+      clientId !== undefined &&
+      record.clientId !== clientId;
     if (
       record.sessionKey !== this.deps.sessionKey ||
-      record.vaultId !== this.currentGrant().vaultId
+      record.vaultId !== vaultId ||
+      grantMismatch ||
+      clientMismatch
     ) {
       return failReply(
         "unavailable",
-        "Nothing was changed. This transfer belongs to a different session or vault.",
+        "Nothing was changed. This transfer belongs to a different session, grant, or vault.",
         "scope_mismatch",
       );
     }
@@ -455,6 +600,7 @@ export class ImageMutations {
   private checkTransferPeek(
     expected: ExpectedTransferTarget,
     now: number,
+    envelope?: RequestEnvelope,
   ): Extract<UpdateEntityImageOutput, { message: string }> | null {
     const record = this.deps.store.get(expected.transferId, now);
     if (!record) {
@@ -471,7 +617,7 @@ export class ImageMutations {
         "transfer_expired",
       );
     }
-    const scopeError = this.checkTransferScope(record, expected);
+    const scopeError = this.checkTransferScope(record, expected, envelope);
     if (scopeError) return scopeError;
     if (record.state !== "ready" || !record.hasStagedBytes || !record.asset) {
       return failReply(
@@ -486,8 +632,14 @@ export class ImageMutations {
   private async checkRevisionMatches(
     snapshot: EntityImageSnapshot,
     expectedImageRevision: string,
+    envelope?: RequestEnvelope,
   ): Promise<Extract<UpdateEntityImageOutput, { message: string }> | null> {
-    const currentRevision = await computeImageRevision(snapshot);
+    const { isScoped, vaultId } = this.scopeFor(envelope);
+    const useScoped =
+      isScoped || expectedImageRevision.startsWith(SCOPED_REVISION_PREFIX);
+    const currentRevision = useScoped
+      ? await computeScopedImageRevision(vaultId, snapshot)
+      : await computeImageRevision(snapshot);
     if (currentRevision !== expectedImageRevision.toLowerCase()) {
       return failReply(
         "conflict",
@@ -500,10 +652,12 @@ export class ImageMutations {
   private async checkRevisionAndCapacity(
     snapshot: EntityImageSnapshot,
     expectedImageRevision: string,
+    envelope?: RequestEnvelope,
   ): Promise<AddEntityImageOutput | null> {
     const revError = await this.checkRevisionMatches(
       snapshot,
       expectedImageRevision,
+      envelope,
     );
     if (revError) return revError as AddEntityImageOutput;
     try {
@@ -524,10 +678,12 @@ export class ImageMutations {
     expectedImageRevision: string,
     imageId: string,
     allowLegacyVirtualAtMax: boolean,
+    envelope?: RequestEnvelope,
   ): Promise<Extract<UpdateEntityImageOutput, { message: string }> | null> {
     const revError = await this.checkRevisionMatches(
       snapshot,
       expectedImageRevision,
+      envelope,
     );
     if (revError) return revError;
     const resolved = resolveEntityImages(snapshot);
@@ -588,6 +744,7 @@ export class ImageMutations {
   private consumeSynchronously(
     expected: ExpectedTransferTarget,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ):
     | { ok: true; payload: StagedTransferPayload }
     | {
@@ -596,7 +753,7 @@ export class ImageMutations {
       } {
     // Synchronous final re-check + single-use consume with zero awaits between them.
     const consumeNow = this.now();
-    if (!this.hasActiveShare(current, consumeNow)) {
+    if (!this.hasActiveShare(current, consumeNow, envelope)) {
       return {
         ok: false,
         reply: failReply(
@@ -605,15 +762,22 @@ export class ImageMutations {
         ),
       };
     }
-    const postPrepPeekError = this.checkTransferPeek(expected, consumeNow);
+    const postPrepPeekError = this.checkTransferPeek(
+      expected,
+      consumeNow,
+      envelope,
+    );
     if (postPrepPeekError) return { ok: false, reply: postPrepPeekError };
 
+    const { vaultId, grantId, clientId } = this.scopeFor(envelope);
     const consumed = this.deps.store.consume(
       expected.transferId,
       {
         sessionKey: this.deps.sessionKey,
-        vaultId: this.currentGrant().vaultId,
+        vaultId,
         entityId: expected.entityId,
+        ...(grantId !== undefined ? { grantId } : {}),
+        ...(clientId !== undefined ? { clientId } : {}),
       },
       consumeNow,
     );
@@ -629,8 +793,10 @@ export class ImageMutations {
   private async executeAdd(
     command: AddEntityImageInput,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<EntityImageMutationResult> {
-    const grantScopeActive = () => this.hasActiveShare(current);
+    const grantScopeActive = () =>
+      this.hasActiveShare(current, this.now(), envelope);
     if (!grantScopeActive()) {
       return failReply(
         "unavailable",
@@ -642,7 +808,7 @@ export class ImageMutations {
       entityId: command.entityId,
       intent: "add",
     };
-    const peekError = this.checkTransferPeek(expected, this.now());
+    const peekError = this.checkTransferPeek(expected, this.now(), envelope);
     if (peekError) return peekError as AddEntityImageOutput;
 
     const prepared = await this.deps.commitEntityImage.prepareEntity(
@@ -660,10 +826,11 @@ export class ImageMutations {
     const guardError = await this.checkRevisionAndCapacity(
       prepared.snapshot,
       command.expectedImageRevision,
+      envelope,
     );
     if (guardError) return guardError;
 
-    const consumed = this.consumeSynchronously(expected, current);
+    const consumed = this.consumeSynchronously(expected, current, envelope);
     if (!consumed.ok) return consumed.reply as AddEntityImageOutput;
 
     try {
@@ -690,6 +857,7 @@ export class ImageMutations {
     },
     allowLegacyVirtualAtMax: boolean,
     grantScopeActive: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<
     | { ok: true; snapshot: EntityImageSnapshot }
     | {
@@ -712,6 +880,7 @@ export class ImageMutations {
       command.expectedImageRevision,
       command.imageId,
       allowLegacyVirtualAtMax,
+      envelope,
     );
     if (guardError) return { ok: false, reply: guardError };
     return { ok: true, snapshot: prepared.snapshot };
@@ -719,6 +888,7 @@ export class ImageMutations {
 
   private resolveUpdateTransfer(
     command: UpdateEntityImageInput,
+    envelope?: RequestEnvelope,
   ):
     | { ok: true; expected: ExpectedTransferTarget | null }
     | { ok: false; reply: UpdateEntityImageOutput } {
@@ -729,15 +899,17 @@ export class ImageMutations {
       intent: "replace",
       targetImageId: command.imageId,
     };
-    const peekError = this.checkTransferPeek(expected, this.now());
+    const peekError = this.checkTransferPeek(expected, this.now(), envelope);
     return peekError ? { ok: false, reply: peekError } : { ok: true, expected };
   }
 
   private async executeUpdate(
     command: UpdateEntityImageInput,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<UpdateEntityImageOutput> {
-    const grantScopeActive = () => this.hasActiveShare(current);
+    const grantScopeActive = () =>
+      this.hasActiveShare(current, this.now(), envelope);
     if (!grantScopeActive()) {
       return failReply(
         "unavailable",
@@ -753,19 +925,24 @@ export class ImageMutations {
       );
     }
 
-    const xfer = this.resolveUpdateTransfer(command);
+    const xfer = this.resolveUpdateTransfer(command, envelope);
     if (!xfer.ok) return xfer.reply;
 
     const prepared = await this.prepareTargetForMutation(
       command,
       false,
       grantScopeActive,
+      envelope,
     );
     if (!prepared.ok) return prepared.reply;
 
     let staged: StagedTransferPayload | undefined;
     if (xfer.expected) {
-      const consumed = this.consumeSynchronously(xfer.expected, current);
+      const consumed = this.consumeSynchronously(
+        xfer.expected,
+        current,
+        envelope,
+      );
       if (!consumed.ok) return consumed.reply;
       staged = consumed.payload;
     }
@@ -791,8 +968,10 @@ export class ImageMutations {
   private async executeDetach(
     command: DetachEntityImageInput,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<DetachEntityImageOutput> {
-    const grantScopeActive = () => this.hasActiveShare(current);
+    const grantScopeActive = () =>
+      this.hasActiveShare(current, this.now(), envelope);
     if (!grantScopeActive()) {
       return failReply(
         "unavailable",
@@ -812,6 +991,7 @@ export class ImageMutations {
       command,
       true,
       grantScopeActive,
+      envelope,
     );
     if (!prepared.ok) return prepared.reply;
 

@@ -1,4 +1,11 @@
-import { normalizeEntityLabel, normalizeEntityLabels } from "schema";
+import {
+  computeCursorFingerprint,
+  decodeScopedCursor,
+  encodeScopedCursor,
+  normalizeEntityLabel,
+  normalizeEntityLabels,
+  SCOPED_CURSOR_PREFIX,
+} from "schema";
 import { MAX_REPLY_CHARS, type VaultNoteSummary } from "./types";
 
 export const DEFAULT_SEARCH_LIMIT = 10;
@@ -27,6 +34,7 @@ export interface SearchEntitiesRequest {
   type?: string;
   limit: number;
   offset: number;
+  rawCursor?: string;
   structured: boolean;
 }
 
@@ -111,10 +119,17 @@ function parseLimitField(obj: Record<string, unknown>): number | null {
     : null;
 }
 
-function parseOffsetField(obj: Record<string, unknown>): number | null {
-  if (!Object.hasOwn(obj, "cursor")) return 0;
+function parseCursorField(
+  obj: Record<string, unknown>,
+): { offset: number; rawCursor?: string } | null {
+  if (!Object.hasOwn(obj, "cursor")) return { offset: 0 };
   const raw = obj.cursor;
-  return typeof raw === "string" && CURSOR_RE.test(raw) ? Number(raw) : null;
+  if (typeof raw !== "string") return null;
+  if (CURSOR_RE.test(raw)) return { offset: Number(raw), rawCursor: raw };
+  if (raw.startsWith(SCOPED_CURSOR_PREFIX) && raw.length <= 512) {
+    return { offset: 0, rawCursor: raw };
+  }
+  return null;
 }
 
 /**
@@ -136,14 +151,14 @@ export function parseSearchEntitiesArgs(
   const labels = parseLabelsField(obj);
   const type = parseTypeField(obj);
   const limit = parseLimitField(obj);
-  const offset = parseOffsetField(obj);
+  const cursor = parseCursorField(obj);
   const labelMatch = parseLabelMatchField(obj, Array.isArray(labels));
   if (
     query === null ||
     labels === null ||
     type === null ||
     limit === null ||
-    offset === null ||
+    cursor === null ||
     labelMatch === null
   ) {
     return null;
@@ -156,7 +171,60 @@ export function parseSearchEntitiesArgs(
     Object.hasOwn(obj, "limit") ||
     Object.hasOwn(obj, "cursor"),
   );
-  return { query, labels, labelMatch, type, limit, offset, structured };
+  return {
+    query,
+    labels,
+    labelMatch,
+    type,
+    limit,
+    offset: cursor.offset,
+    ...(cursor.rawCursor !== undefined ? { rawCursor: cursor.rawCursor } : {}),
+    structured,
+  };
+}
+
+function computeSearchCursorFingerprint(
+  req: Pick<SearchEntitiesRequest, "query" | "labels" | "labelMatch" | "type">,
+): Promise<string> {
+  return computeCursorFingerprint(
+    JSON.stringify({
+      q: req.query,
+      labels: req.labels ?? null,
+      labelMatch: req.labelMatch,
+      type: req.type ?? null,
+    }),
+  );
+}
+
+export async function resolveSearchCursor(
+  req: SearchEntitiesRequest,
+  options?: { vaultId?: string; scoped?: boolean },
+): Promise<
+  | { ok: true; offset: number; fp?: string }
+  | { ok: false; errorCode: "invalid_cursor" }
+> {
+  const isScoped = Boolean(options?.scoped);
+  if (!isScoped && req.rawCursor === undefined) {
+    return { ok: true, offset: req.offset };
+  }
+  const vaultId = options?.vaultId;
+  if (
+    !isScoped &&
+    req.rawCursor !== undefined &&
+    !req.rawCursor.startsWith(SCOPED_CURSOR_PREFIX)
+  ) {
+    return { ok: true, offset: req.offset };
+  }
+  if (!vaultId) return { ok: false, errorCode: "invalid_cursor" };
+  const fp = await computeSearchCursorFingerprint(req);
+  if (req.rawCursor === undefined) return { ok: true, offset: 0, fp };
+  const decoded = decodeScopedCursor(
+    req.rawCursor,
+    vaultId,
+    "search_entities",
+    fp,
+  );
+  return decoded.ok ? { ok: true, offset: decoded.offset, fp } : decoded;
 }
 
 function compareCodeUnits(a: string, b: string): number {
@@ -194,6 +262,12 @@ export function matchesNoteFilters(
   return true;
 }
 
+export interface SearchPageScope {
+  vaultId: string;
+  fp: string;
+  includeVaultId?: boolean;
+}
+
 /**
  * Formats one bounded page of search results within `maxReplyChars - 200`
  * measured after double JSON serialisation. `null` items represent entries
@@ -204,14 +278,32 @@ export function formatSearchPage(
   offset: number,
   total: number,
   maxReplyChars = MAX_REPLY_CHARS,
+  scope?: SearchPageScope,
 ): string {
+  const vaultField =
+    scope?.includeVaultId && scope.vaultId ? { vaultId: scope.vaultId } : {};
+  const encodeCursor = (nextOffset: number) =>
+    scope
+      ? encodeScopedCursor({
+          v: 2,
+          vaultId: scope.vaultId,
+          tool: "search_entities",
+          offset: nextOffset,
+          fp: scope.fp,
+        })
+      : String(nextOffset);
   if (offset >= total || items.length === 0) {
-    return JSON.stringify({ results: [], truncated: false });
+    return JSON.stringify({ ...vaultField, results: [], truncated: false });
   }
   const budget = Math.max(0, maxReplyChars - 200);
-  const maxCursor = String(offset + items.length);
+  const maxCursor = encodeCursor(offset + items.length);
   const envelopeOverhead = JSON.stringify(
-    JSON.stringify({ results: [], truncated: true, nextCursor: maxCursor }),
+    JSON.stringify({
+      ...vaultField,
+      results: [],
+      truncated: true,
+      nextCursor: maxCursor,
+    }),
   ).length;
   let running = envelopeOverhead;
   let consumed = 0;
@@ -238,8 +330,9 @@ export function formatSearchPage(
   const truncated =
     nextOffset < total && !(brokeOnBudget && results.length === 0);
   return JSON.stringify({
+    ...vaultField,
     results,
     truncated,
-    ...(truncated ? { nextCursor: String(nextOffset) } : {}),
+    ...(truncated ? { nextCursor: encodeCursor(nextOffset) } : {}),
   });
 }

@@ -20,7 +20,7 @@ type Target = Pick<
   | "updateEntity"
   | "isGuest"
   | "isInitialized"
->;
+> & { activeVaultId?: string | null };
 
 export const sameLabels = (a?: readonly string[], b?: readonly string[]) => {
   const left = normalizeEntityLabels(a);
@@ -63,10 +63,16 @@ async function prepareWrite(
   editing: (id: string) => boolean,
   before: Parameters<CommitNote>[0],
   current: () => boolean,
+  expectedVaultId?: string,
 ): Promise<Prepared> {
   const id = before.id;
+  const vaultMatches = () =>
+    expectedVaultId === undefined ||
+    notes.activeVaultId === undefined ||
+    notes.activeVaultId === expectedVaultId;
   const available = () =>
     current() &&
+    vaultMatches() &&
     notes.isInitialized &&
     !notes.isGuest &&
     Object.hasOwn(notes.entities, id);
@@ -86,9 +92,16 @@ async function prepareWrite(
 export function vaultWriter(
   notes: Target,
   editing: (id: string) => boolean,
+  expectedVaultId?: string,
 ): CommitNote {
   return async (before, edit, current) => {
-    const prep = await prepareWrite(notes, editing, before, current);
+    const prep = await prepareWrite(
+      notes,
+      editing,
+      before,
+      current,
+      edit.expectedVaultId ?? expectedVaultId,
+    );
     if (!prep.ok) return prep.status;
     // updateEntity patches memory synchronously before awaiting the immediate save.
     return (await notes.updateEntity(before.id, patchOf(edit, prep.live)))
@@ -100,9 +113,16 @@ export function vaultWriter(
 export function vaultLabelWriter(
   notes: Target,
   editing: (id: string) => boolean,
+  expectedVaultId?: string,
 ): CommitLabels {
   return async (before, edit, current) => {
-    const prep = await prepareWrite(notes, editing, before, current);
+    const prep = await prepareWrite(
+      notes,
+      editing,
+      before,
+      current,
+      edit.expectedVaultId ?? expectedVaultId,
+    );
     if (!prep.ok) return { status: prep.status };
     const liveLabels = normalizeEntityLabels(prep.live.labels);
     const nextLabels = applyLabelMutation(liveLabels, edit);
@@ -160,10 +180,15 @@ async function prepareMove(
   before: Parameters<CommitMove>[0],
   newParentId: string | null,
   current: () => boolean,
+  expectedVaultId?: string,
 ): Promise<PreparedMove> {
   const id = before.id;
+  const vaultMatches = () =>
+    expectedVaultId === undefined ||
+    notes.activeVaultId === undefined ||
+    notes.activeVaultId === expectedVaultId;
   const vaultAvailable = () =>
-    current() && notes.isInitialized && !notes.isGuest;
+    current() && vaultMatches() && notes.isInitialized && !notes.isGuest;
   if (!vaultAvailable()) {
     return { ok: false, result: { status: "unavailable" } };
   }
@@ -212,6 +237,7 @@ async function prepareMove(
 export function vaultMover(
   notes: Target,
   editing: (id: string) => boolean,
+  expectedVaultId?: string,
 ): CommitMove {
   return async (before, edit, current) => {
     const prep = await prepareMove(
@@ -220,6 +246,7 @@ export function vaultMover(
       before,
       edit.newParentId,
       current,
+      edit.expectedVaultId ?? expectedVaultId,
     );
     if (!prep.ok) return prep.result;
 

@@ -1,10 +1,15 @@
-import { normalizeEntityLabels } from "schema";
+import { normalizeEntityLabels, type RequestEnvelope } from "schema";
 import { normalizeParentId } from "./edits";
 import {
   formatListEntityImagesPage,
   parseListEntityImagesArgs,
+  resolveEntityImagesCursor,
 } from "./image-discovery";
-import { formatListLabelsPage, parseListLabelsArgs } from "./labels";
+import {
+  formatListLabelsPage,
+  parseListLabelsArgs,
+  resolveLabelsCursor,
+} from "./labels";
 import {
   compareByTitleAndId,
   DEFAULT_SEARCH_LIMIT,
@@ -13,7 +18,10 @@ import {
   MAX_UNFILTERED_CANDIDATES,
   parseSearchEntitiesArgs,
   READ_BATCH_SIZE,
+  resolveSearchCursor,
+  type SearchPageScope,
 } from "./search";
+import { isEnvelopeCurrent } from "./scope";
 import {
   MAX_REPLY_CHARS,
   type BridgeCommand,
@@ -36,13 +44,20 @@ const MAX_LABEL_CHARS = 160;
 // Counted as sent. It leaves most of an answer for the entry's own text.
 const MAX_CONNECTIONS_CHARS = 20_000;
 
-/** Whether the grant still covers the vault that is open now. */
+/** Whether the grant (and optional immutable envelope) still covers the target vault now. */
 export function isGrantCurrent(
   grant: ShareGrant,
   source: Pick<NoteSource, "activeVaultId">,
   now: number,
+  envelope?: RequestEnvelope,
 ): boolean {
-  return now < grant.expiresAt && source.activeVaultId() === grant.vaultId;
+  if (now >= grant.expiresAt) return false;
+  if (envelope) {
+    if (!isEnvelopeCurrent(envelope, now, false)) return false;
+    if (envelope.vaultId !== grant.vaultId) return false;
+    return source.activeVaultId() === envelope.vaultId;
+  }
+  return source.activeVaultId() === grant.vaultId;
 }
 
 async function readShared(
@@ -50,12 +65,13 @@ async function readShared(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
 ): Promise<SharedNote | null> {
-  if (!isGrantCurrent(grant, source, now())) return null;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
   const note = await source.readNote(id);
   // The vault can change while a note loads, and two vaults can hold the same
   // ID, so check again before anything leaves the device.
-  if (!isGrantCurrent(grant, source, now())) return null;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
   return note?.id === id ? note : null;
 }
 
@@ -154,15 +170,16 @@ async function readAndScoreIds(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
 ): Promise<Array<{ note: SharedNote; score: number }> | null> {
   const scored: Array<{ note: SharedNote; score: number }> = [];
   for (let i = 0; i < ids.length; i += READ_BATCH_SIZE) {
-    if (!isGrantCurrent(grant, source, now())) return null;
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
     const chunk = ids.slice(i, i + READ_BATCH_SIZE);
     const notes = await Promise.all(
-      chunk.map((id) => readShared(id, grant, source, now)),
+      chunk.map((id) => readShared(id, grant, source, now, envelope)),
     );
-    if (!isGrantCurrent(grant, source, now())) return null;
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
     for (const note of notes) {
       if (!note) continue;
       const value = score(note, words, phrase);
@@ -183,14 +200,26 @@ async function scoreAndFormatPage(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
+  pageScope?: SearchPageScope,
 ): Promise<string | null> {
-  const scored = await readAndScoreIds(ids, words, phrase, grant, source, now);
+  const scored = await readAndScoreIds(
+    ids,
+    words,
+    phrase,
+    grant,
+    source,
+    now,
+    envelope,
+  );
   if (!scored) return null;
   const slice = scored.slice(req.offset, req.offset + req.limit);
   return formatSearchPage(
     slice.map(({ note }) => formatSearchResult(note, words)),
     req.offset,
     scored.length,
+    MAX_REPLY_CHARS,
+    pageScope,
   );
 }
 
@@ -201,10 +230,12 @@ async function searchFiltered(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
+  pageScope?: SearchPageScope,
 ): Promise<string | null> {
   if (!source.listNotes) return null;
   const summaries = await source.listNotes();
-  if (!isGrantCurrent(grant, source, now())) return null;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
   const matched = summaries
     .filter((entry) => matchesNoteFilters(entry, req))
     .sort(compareByTitleAndId);
@@ -217,18 +248,132 @@ async function searchFiltered(
       grant,
       source,
       now,
+      envelope,
+      pageScope,
     );
   }
   const slice = matched.slice(req.offset, req.offset + req.limit);
   const notes = await Promise.all(
-    slice.map((entry) => readShared(entry.id, grant, source, now)),
+    slice.map((entry) => readShared(entry.id, grant, source, now, envelope)),
   );
-  if (!isGrantCurrent(grant, source, now())) return null;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
   return formatSearchPage(
     notes.map((note) => (note ? formatSearchResult(note, words) : null)),
     req.offset,
     matched.length,
+    MAX_REPLY_CHARS,
+    pageScope,
   );
+}
+
+function invalidCursorReply(vaultId: string): string {
+  return JSON.stringify({
+    status: "invalid",
+    errorCode: "invalid_cursor",
+    vaultId,
+    message:
+      "The pagination cursor is invalid or does not belong to this vault or query.",
+  });
+}
+
+async function searchLegacyUnstructured(
+  query: string,
+  words: string[],
+  phrase: string,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope?: RequestEnvelope,
+): Promise<string | null> {
+  if (!phrase) return "[]";
+  const ids = await source.findNotes(query, MAX_CANDIDATES);
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  const scored = await readAndScoreIds(
+    [...new Set(ids)].slice(0, MAX_CANDIDATES),
+    words,
+    phrase,
+    grant,
+    source,
+    now,
+    envelope,
+  );
+  if (!scored) return null;
+  return JSON.stringify(
+    scored
+      .slice(0, DEFAULT_SEARCH_LIMIT)
+      .map(({ note }) => formatSearchResult(note, words)),
+  );
+}
+
+async function searchUnfiltered(
+  effectiveReq: ReturnType<typeof parseSearchEntitiesArgs> & {},
+  words: string[],
+  phrase: string,
+  isMultiVault: boolean,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope: RequestEnvelope | undefined,
+  pageScope: SearchPageScope | undefined,
+): Promise<string | null> {
+  if (!phrase && isMultiVault) {
+    return formatSearchPage([], 0, 0, MAX_REPLY_CHARS, pageScope);
+  }
+  const candidateLimit = Math.min(
+    MAX_UNFILTERED_CANDIDATES,
+    Math.max(MAX_CANDIDATES, (effectiveReq.offset + effectiveReq.limit) * 3),
+  );
+  const ids = await source.findNotes(effectiveReq.query, candidateLimit);
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  return scoreAndFormatPage(
+    [...new Set(ids)].slice(0, candidateLimit),
+    words,
+    phrase,
+    effectiveReq,
+    grant,
+    source,
+    now,
+    envelope,
+    pageScope,
+  );
+}
+
+async function prepareSearchContext(
+  rawValue: string,
+  grant: ShareGrant,
+  envelope?: RequestEnvelope,
+): Promise<
+  | {
+      ok: true;
+      effectiveReq: ReturnType<typeof parseSearchEntitiesArgs> & {};
+      isMultiVault: boolean;
+      pageScope?: SearchPageScope;
+    }
+  | { ok: false; reply: string | null }
+> {
+  const req = parseSearchEntitiesArgs(rawValue);
+  if (!req) return { ok: false, reply: null };
+  const isMultiVault = envelope?.contractVersion === 2;
+  const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+  const resolvedCursor = await resolveSearchCursor(req, {
+    vaultId: targetVaultId,
+    scoped: isMultiVault,
+  });
+  if (!resolvedCursor.ok) {
+    return {
+      ok: false,
+      reply: isMultiVault ? invalidCursorReply(targetVaultId) : null,
+    };
+  }
+  const pageScope: SearchPageScope | undefined = isMultiVault
+    ? { vaultId: targetVaultId, fp: resolvedCursor.fp!, includeVaultId: true }
+    : undefined;
+  return {
+    ok: true,
+    effectiveReq: { ...req, offset: resolvedCursor.offset },
+    isMultiVault,
+    pageScope,
+  };
 }
 
 async function search(
@@ -236,50 +381,49 @@ async function search(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
 ): Promise<string | null> {
-  const req = parseSearchEntitiesArgs(rawValue);
-  if (!req) return null;
-  const words = wordsOf(req.query);
-  const phrase = req.query.trim().toLowerCase();
+  const ctx = await prepareSearchContext(rawValue, grant, envelope);
+  if (!ctx.ok) return ctx.reply;
+  const { effectiveReq, isMultiVault, pageScope } = ctx;
+  const words = wordsOf(effectiveReq.query);
+  const phrase = effectiveReq.query.trim().toLowerCase();
 
-  if (!req.structured) {
-    if (!phrase) return "[]";
-    const ids = await source.findNotes(req.query, MAX_CANDIDATES);
-    if (!isGrantCurrent(grant, source, now())) return null;
-    const scored = await readAndScoreIds(
-      [...new Set(ids)].slice(0, MAX_CANDIDATES),
+  if (!effectiveReq.structured && !isMultiVault) {
+    return searchLegacyUnstructured(
+      effectiveReq.query,
       words,
       phrase,
       grant,
       source,
       now,
-    );
-    if (!scored) return null;
-    return JSON.stringify(
-      scored
-        .slice(0, DEFAULT_SEARCH_LIMIT)
-        .map(({ note }) => formatSearchResult(note, words)),
+      envelope,
     );
   }
 
-  if (req.labels !== undefined || req.type !== undefined) {
-    return searchFiltered(req, words, phrase, grant, source, now);
+  if (effectiveReq.labels !== undefined || effectiveReq.type !== undefined) {
+    return searchFiltered(
+      effectiveReq,
+      words,
+      phrase,
+      grant,
+      source,
+      now,
+      envelope,
+      pageScope,
+    );
   }
 
-  const candidateLimit = Math.min(
-    MAX_UNFILTERED_CANDIDATES,
-    Math.max(MAX_CANDIDATES, (req.offset + req.limit) * 3),
-  );
-  const ids = await source.findNotes(req.query, candidateLimit);
-  if (!isGrantCurrent(grant, source, now())) return null;
-  return scoreAndFormatPage(
-    [...new Set(ids)].slice(0, candidateLimit),
+  return searchUnfiltered(
+    effectiveReq,
     words,
     phrase,
-    req,
+    isMultiVault,
     grant,
     source,
     now,
+    envelope,
+    pageScope,
   );
 }
 
@@ -308,8 +452,9 @@ function describeConnections(connections: SharedConnection[]) {
   };
 }
 
-function overflowAnswer(note: SharedNote): string {
+function overflowAnswer(note: SharedNote, vaultId?: string): string {
   return JSON.stringify({
+    ...(vaultId ? { vaultId } : {}),
     id: note.id.slice(0, EXCERPT_CHARS),
     ...secrecy(note),
     error: "reply_too_large",
@@ -317,7 +462,11 @@ function overflowAnswer(note: SharedNote): string {
   });
 }
 
-function describe(note: SharedNote, connections: SharedConnection[]): string {
+function describe(
+  note: SharedNote,
+  connections: SharedConnection[],
+  vaultId?: string,
+): string {
   const { id, title, type, aliases, content, lore } = note;
   const links = describeConnections(connections);
   const labels = boundLabels(note.labels, MAX_ENTITY_LABELS);
@@ -327,6 +476,7 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
   const hiddenImageCount = note.hiddenImageCount ?? 0;
   const budget = MAX_REPLY_CHARS - 200;
   const fixed = {
+    ...(vaultId ? { vaultId } : {}),
     id,
     title: title.slice(0, EXCERPT_CHARS),
     type,
@@ -353,7 +503,7 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
     });
   // Fail fast before the loop when fixed metadata alone exceeds the reply budget.
   if (JSON.stringify(buildAnswer(0)).length > budget) {
-    return overflowAnswer(note);
+    return overflowAnswer(note, vaultId);
   }
   // Escaping can lengthen text, so shorten until the whole answer fits.
   let limit = MAX_CONTENT_CHARS;
@@ -361,7 +511,7 @@ function describe(note: SharedNote, connections: SharedConnection[]): string {
     const answer = buildAnswer(limit);
     // The answer is escaped once more inside the message that carries it.
     if (JSON.stringify(answer).length <= budget) return answer;
-    if (limit === 0) return overflowAnswer(note);
+    if (limit === 0) return overflowAnswer(note, vaultId);
     limit = Math.floor(limit / 2);
   }
 }
@@ -371,14 +521,30 @@ async function listLabelsCommand(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
 ): Promise<string | null> {
   if (!source.listLabels) return null;
   const args = parseListLabelsArgs(rawValue);
   if (!args) return null;
+  const isMultiVault = envelope?.contractVersion === 2;
+  const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+  const resolvedCursor = await resolveLabelsCursor(args, {
+    vaultId: targetVaultId,
+    scoped: isMultiVault,
+  });
+  if (!resolvedCursor.ok) {
+    return isMultiVault ? invalidCursorReply(targetVaultId) : null;
+  }
   const summaries = await source.listLabels();
-  return isGrantCurrent(grant, source, now())
-    ? formatListLabelsPage(summaries, args)
-    : null;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  return formatListLabelsPage(
+    summaries,
+    { limit: args.limit, offset: resolvedCursor.offset },
+    MAX_REPLY_CHARS,
+    isMultiVault
+      ? { vaultId: targetVaultId, fp: resolvedCursor.fp!, includeVaultId: true }
+      : undefined,
+  );
 }
 
 async function listEntityImagesCommand(
@@ -386,14 +552,36 @@ async function listEntityImagesCommand(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
 ): Promise<string | null> {
   if (!source.readEntityImages) return null;
   const args = parseListEntityImagesArgs(rawValue);
   if (!args) return null;
+  const isMultiVault = envelope?.contractVersion === 2;
+  const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+  const resolvedCursor = await resolveEntityImagesCursor(args, {
+    vaultId: targetVaultId,
+    scoped: isMultiVault,
+  });
+  if (!resolvedCursor.ok) {
+    return isMultiVault ? invalidCursorReply(targetVaultId) : null;
+  }
   const entity = await source.readEntityImages(args.id);
-  if (!isGrantCurrent(grant, source, now())) return null;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
   if (!entity || entity.id !== args.id) return null;
-  return formatListEntityImagesPage(entity, args);
+  return formatListEntityImagesPage(
+    entity,
+    { limit: args.limit, offset: resolvedCursor.offset },
+    MAX_REPLY_CHARS,
+    isMultiVault
+      ? {
+          vaultId: targetVaultId,
+          fp: resolvedCursor.fp!,
+          includeVaultId: true,
+          scopedRevision: true,
+        }
+      : undefined,
+  );
 }
 
 /** Answers one request from the shared vault, or null to refuse it. */
@@ -403,18 +591,25 @@ export async function answerCommand(
   source: NoteSource,
   now: () => number,
 ): Promise<string | null> {
-  if (!isGrantCurrent(grant, source, now())) return null;
+  const { envelope } = command;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  const isMultiVault = envelope?.contractVersion === 2;
+  const targetVaultId = isMultiVault
+    ? (envelope?.vaultId ?? grant.vaultId)
+    : undefined;
   if (command.name === "search_entities") {
-    const results = await search(command.value, grant, source, now);
-    return isGrantCurrent(grant, source, now()) ? results : null;
+    const results = await search(command.value, grant, source, now, envelope);
+    return isGrantCurrent(grant, source, now(), envelope) ? results : null;
   }
   if (command.name === "list_labels") {
-    return listLabelsCommand(command.value, grant, source, now);
+    return listLabelsCommand(command.value, grant, source, now, envelope);
   }
   if (command.name === "list_entity_images") {
-    return listEntityImagesCommand(command.value, grant, source, now);
+    return listEntityImagesCommand(command.value, grant, source, now, envelope);
   }
   if (command.name !== "get_entity") return null;
-  const note = await readShared(command.value, grant, source, now);
-  return note ? describe(note, source.connectionsOf(note.id)) : null;
+  const note = await readShared(command.value, grant, source, now, envelope);
+  return note
+    ? describe(note, source.connectionsOf(note.id), targetVaultId)
+    : null;
 }

@@ -1,7 +1,9 @@
 import {
   computeImageRevision,
+  computeScopedImageRevision,
   isPlayerSafeEntity,
   resolveEntityImages,
+  SCOPED_REVISION_PREFIX,
   type EntityImageAttachment,
   type EntityImageProvenance,
 } from "schema";
@@ -184,6 +186,7 @@ async function resolveTargetForRevision(
   live: VaultEntity,
   expectedImageRevision: string,
   imageId: string,
+  vaultId?: string | null,
 ): Promise<
   | {
       ok: true;
@@ -192,7 +195,13 @@ async function resolveTargetForRevision(
     }
   | { ok: false; reason: string }
 > {
-  const liveRevision = await computeImageRevision(live);
+  let liveRevision: string;
+  if (expectedImageRevision.startsWith(SCOPED_REVISION_PREFIX)) {
+    if (!vaultId) return { ok: false, reason: "conflict" };
+    liveRevision = await computeScopedImageRevision(vaultId, live);
+  } else {
+    liveRevision = await computeImageRevision(live);
+  }
   if (liveRevision !== expectedImageRevision.toLowerCase()) {
     return { ok: false, reason: "conflict" };
   }
@@ -207,11 +216,13 @@ export async function resolveEditableTarget(
   editing: (id: string) => boolean,
   entityId: string,
   command: { expectedImageRevision: string; imageId: string },
+  vaultId?: string | null,
 ) {
   if (editing(entityId)) return { ok: false as const, reason: "editing" };
   return resolveTargetForRevision(
     live,
     command.expectedImageRevision,
     command.imageId,
+    vaultId,
   );
 }

@@ -5,6 +5,7 @@ import { initOracleEventListeners } from "../../listeners/oracle-events";
 import { initSessionJournalCapture } from "../../listeners/session-journal-events";
 import { registerFlushSavesOnHide } from "./flush-saves-on-hide";
 import {
+  CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_SHARE_KEY,
@@ -72,10 +73,12 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       );
     });
   // Needed after a reload while sharing with ChatGPT, and when sharing may have
-  // kept running in the background after the page was closed.
+  // kept running in the background after the page was closed. Allow leaves the
+  // first device key behind. The second is from before Allow covered that.
   let cancelChatBridge: (() => void) | null = null;
   if (
     browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY) ||
+    browserStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY) ||
     browserStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY)
   )
     void import("#lib/stores/chat-bridge.svelte.js")
