@@ -106,10 +106,6 @@ export interface VaultWriter {
     connection: Connection,
     hidden: boolean,
   ): Promise<void>;
-  /** Persists staged connection changes after the import relationship pass. */
-  flushConnections?(): Promise<void>;
-  /** Drops staged connection changes when the import is aborted before flush. */
-  discardConnections?(): void;
   /** Current comparable fields for a matched entity, powering the review diff and "cif" update policy's union merges. Optional — writers that don't implement it simply get no snapshot. */
   getEntityFields?(id: string): Promise<ExistingEntityFields | null>;
   associateDrafts?(drafts: AssociatedDraft[]): void;

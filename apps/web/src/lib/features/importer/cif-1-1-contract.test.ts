@@ -45,6 +45,12 @@ class MemoryVault {
     };
     return true;
   }
+  async bulkUpdate(updates: Record<string, object>) {
+    for (const [id, update] of Object.entries(updates)) {
+      await this.updateEntity(id, update);
+    }
+    return { succeededIds: Object.keys(updates), failedIds: [] };
+  }
   async addConnection(
     ...[source, target, type, label, strength, options]: [
       string,
@@ -309,6 +315,47 @@ describe("CIF 1.1 family links stored on one side only (#6679)", () => {
     const { links, players } = await reimportVisible(phrase, true);
     expect(links).toEqual([[], [false]]);
     expect(players).toContain("Secret heir");
+  });
+});
+
+describe("CIF 1.1 family links beside other links (#6679)", () => {
+  async function withoutLinks() {
+    const vault = new MemoryVault();
+    const manifest = example();
+    manifest.relationships = [];
+    await importInto(vault, manifest);
+    const importLinks = (...links: object[]) => {
+      manifest.relationships = links.map((link) => ({
+        from: "tobin-reed",
+        to: "odile-marsh",
+        ...link,
+      }));
+      return importInto(vault, manifest, "update");
+    };
+    const tobin = vault.byTitle("Tobin").id;
+    const odile = vault.byTitle("Odile").id;
+    return { vault, importLinks, tobin, odile };
+  }
+
+  it("keeps an ordinary link and a family link on the same entry", async () => {
+    const { vault, importLinks, tobin } = await withoutLinks();
+    await importLinks(
+      { kind: "knows", visibility: "visible" },
+      { kind: "parent_of", visibility: "visible" },
+    );
+    expect(
+      vault.entities[tobin].connections.map(({ type }: any) => type),
+    ).toEqual(["knows", "parent_of"]);
+  });
+
+  it("hides the other side when it has its own label", async () => {
+    const { vault, importLinks, tobin, odile } = await withoutLinks();
+    await vault.addConnection(tobin, odile, "parent_of", "Mother");
+    await vault.addConnection(odile, tobin, "child_of", "Daughter");
+    await importLinks({ kind: "parent_of", visibility: "hidden" });
+    expect(vault.entities[tobin].connections[0].hidden).toBe(true);
+    expect(vault.entities[odile].connections[0].hidden).toBe(true);
+    expect(guestBundle(vault)).not.toContain("Daughter");
   });
 });
 
