@@ -37,7 +37,7 @@ Write mini-specs to `specs/<issue-or-feature-slug>/mini-spec.md` unless the user
 bun run test:changed
 # plus any impacted cross-workspace consumer tests listed in Section 2 (not auto-selected by test:changed)
 bun run lint:changed
-bunx svelte-check --tsconfig ./tsconfig.json --threshold error # in apps/web, or the affected workspace
+bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error # in apps/web; `bun run lint:types` inside any other affected workspace
 bun run fallow:audit
 # codex-review (Sweeps 0–8) on git diff origin/staging...HEAD, then:
 bun scripts/codex-review-stamp.mjs
