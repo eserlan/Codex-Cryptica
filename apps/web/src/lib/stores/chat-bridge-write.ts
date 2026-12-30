@@ -18,9 +18,26 @@ type Target = Pick<
   | "loadEntityContent"
   | "isContentVerified"
   | "updateEntity"
+  | "confirmSaved"
+  | "activeVaultId"
   | "isGuest"
   | "isInitialized"
-> & { activeVaultId?: string | null };
+>;
+
+/** "unknown" when the entry changed in memory but may not be on the disk. */
+export async function updateDurably(
+  notes: Pick<Target, "activeVaultId" | "updateEntity" | "confirmSaved">,
+  id: string,
+  patch: Partial<LocalEntity>,
+): Promise<"saved" | "unknown" | "unavailable"> {
+  const vaultId = notes.activeVaultId;
+  if (!vaultId || !(await notes.updateEntity(id, patch))) return "unavailable";
+  return (await notes.confirmSaved(id, vaultId)) ? "saved" : "unknown";
+}
+
+/** For a change that is there already, perhaps after a write that failed. */
+const isOnDisk = async (notes: Target, id: string): Promise<boolean> =>
+  !!notes.activeVaultId && notes.confirmSaved(id, notes.activeVaultId);
 
 export const sameLabels = (a?: readonly string[], b?: readonly string[]) => {
   const left = normalizeEntityLabels(a);
@@ -104,9 +121,7 @@ export function vaultWriter(
     );
     if (!prep.ok) return prep.status;
     // updateEntity patches memory synchronously before awaiting the immediate save.
-    return (await notes.updateEntity(before.id, patchOf(edit, prep.live)))
-      ? "saved"
-      : "unavailable";
+    return updateDurably(notes, before.id, patchOf(edit, prep.live));
   };
 }
 
@@ -127,14 +142,16 @@ export function vaultLabelWriter(
     const liveLabels = normalizeEntityLabels(prep.live.labels);
     const nextLabels = applyLabelMutation(liveLabels, edit);
     if (sameLabels(liveLabels, nextLabels)) {
-      return { status: "saved", id: before.id, labels: liveLabels };
+      return (await isOnDisk(notes, before.id))
+        ? { status: "saved", id: before.id, labels: liveLabels }
+        : { status: "unknown" };
     }
     // Include verified content so the ordinary update path saves immediately.
-    const ok = await notes.updateEntity(before.id, {
+    const status = await updateDurably(notes, before.id, {
       labels: nextLabels,
       content: prep.live.content ?? "",
     });
-    if (!ok) return { status: "unavailable" };
+    if (status !== "saved") return { status };
     const persisted = notes.entities[before.id];
     return {
       status: "saved",
@@ -252,6 +269,7 @@ export function vaultMover(
 
     const oldParentId = normalizeParentId(prep.live.parent);
     if (oldParentId === edit.newParentId) {
+      if (!(await isOnDisk(notes, before.id))) return { status: "unknown" };
       return {
         status: "saved",
         id: before.id,
@@ -261,11 +279,11 @@ export function vaultMover(
     }
 
     // Include verified content so the ordinary update path saves immediately.
-    const ok = await notes.updateEntity(before.id, {
+    const status = await updateDurably(notes, before.id, {
       parent: edit.newParentId ?? undefined,
       content: prep.live.content ?? "",
     });
-    if (!ok) return { status: "unavailable" };
+    if (status !== "saved") return { status };
     return {
       status: "saved",
       id: before.id,

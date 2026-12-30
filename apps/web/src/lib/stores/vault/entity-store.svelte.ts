@@ -294,6 +294,10 @@ export class EntityStore {
     });
   }
 
+  confirmSaved(id: string, vaultId: string): Promise<boolean> {
+    return this.persistence.confirmSaved(id, vaultId);
+  }
+
   suspendSaving() {
     this.persistence.suspendSaving();
   }

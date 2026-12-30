@@ -1,7 +1,7 @@
 # MCP: Keep Stored Writes Until They Are Saved Mini-Spec
 
 **Issue**: [#6746](https://github.com/eserlan/Codex-Cryptica/issues/6746) (related: [#6559](https://github.com/eserlan/Codex-Cryptica/issues/6559), [#6563](https://github.com/eserlan/Codex-Cryptica/issues/6563), [#6566](https://github.com/eserlan/Codex-Cryptica/issues/6566), [#6622](https://github.com/eserlan/Codex-Cryptica/issues/6622))
-**Status**: Slice 1 implemented. Decisions 1 and 2 in section 5 accepted as recommended
+**Status**: Slices 1 and 2 implemented. Decisions 1 and 2 in section 5 accepted as recommended
 **Code read at**: `6e9425ba4` (`origin/staging`, 30 December 2026)
 
 ---
@@ -124,9 +124,10 @@ Testable results:
 - **Adding a held change** (slice 1). `add(changes)` runs under the existing lock, in queue order, through the existing `saveChange`. It skips the grant check because the user has just approved the change, but keeps the check on the open vault and on revisions. It works in one go and stores no "approved" mark, so nothing can be saved later on an old approval. `useTheirs` and `tryAgain` must not delete either: they too are clicks by the user, and follow the same rule.
 - **Grant check** (slice 1). Moves from the changes store, which is over 500 lines, to `chat-bridge-change-check.ts`.
 - **Legacy migration** (slice 1). Copies `canWrite` from the stored share. A share without the field stays read-only.
-- **Honest saves** (slice 2). `scheduleSave` passes on whether the write succeeded. A new `updateEntityDurably` returns `saved`, `not-saved` or `missing`, and shares its code with `updateEntity`, whose other callers see no change. The chat writers use it.
-  - After a failed write, the new text is already in memory. The next attempt then sees the wanted result and would tick the change off. That shortcut must first save the entry durably too.
-  - For a change made live, the page answers `unknown` and asks the chat app to read the entry again.
+- **Honest saves** (slice 2). `scheduleSave` stays as it is, because the whole app uses it. A new `confirmSaved(id, vaultId)` in `entity-persistence.ts` writes the entry as it is now through the existing `persistImmediately`, and tells whether that reached the disk. The chat writers call it after `updateEntity`, at the cost of one more small write per change.
+  - It is bound to the vault that was open when the change began, and is false for a guest, without a folder, or while saving is suspended.
+  - After a failed write, the new text is already in memory. The next attempt then sees the wanted result and would tick the change off. That shortcut must confirm the entry too.
+  - For a change made live, the page answers `unknown`.
 - **Reliable saving** (slice 3). Retry when another tab has the lock. When a change has to wait, skip only later changes that touch the same entries. A pure `touchedIds(change)` in the engine lists these: the entry, both ends of a link, and old and new parents. The listener always runs on a device that has a share.
 - **Save before answering** (slice 3). If changes wait for the open vault, the page saves them before it answers a read or write, for at most 2 seconds. This gives the chat app one consistent view and the right order.
 - **Outcome records** (slice 3). See below.
@@ -183,7 +184,7 @@ Each slice is one PR against `staging`, starts with failing tests, and can be de
 ### PR 2: Say "saved" only when it is (about 11 files, 500 lines; persistence surface: entity saving)
 
 1. Tests first: a write that throws, saving suspended, and a vault change during the write. For each: not `saved`, and the change stays queued, on the second attempt too. A success test for each writer.
-2. `vault/entity-persistence.ts`, `vault/entity-write-mutations.ts`, `vault/entity-store.svelte.ts`, `vault.svelte.ts`: pass on the result; add `updateEntityDurably`. Check the callers of `scheduleSave` first. `entity-persistence.ts` is over 500 lines, so add no new responsibility to it.
+2. `vault/entity-persistence.ts`, `vault/entity-store.svelte.ts`, `vault.svelte.ts`: add `confirmSaved`. `CommitNote` in the engine may answer `unknown`.
 3. `chat-bridge-write.ts`, `chat-bridge-create.ts`, `chat-bridge-changes.svelte.ts`: use it.
 4. Extend the contract test from PR 1 with one failing write in the batch of 22: 21 saved, 1 waiting, then saved.
 

@@ -321,6 +321,26 @@ export class EntityPersistenceService {
   }
 
   /**
+   * Writes the entry as it is now, and tells whether it reached the disk of
+   * this vault. `scheduleSave` resolves whatever happens, so it cannot tell.
+   */
+  async confirmSaved(id: string, vaultId: string): Promise<boolean> {
+    const isReady = () =>
+      !this._savingSuspended &&
+      !this.deps.isGuest() &&
+      this.deps.activeVaultId() === vaultId;
+    if (!isReady()) return false;
+    // Without a folder, a write counts as done although nothing was stored.
+    const handle = await this.deps
+      .getSpecificVaultHandle(vaultId)
+      .catch(() => undefined);
+    const entity = this.entities[id];
+    if (!handle || !entity || !isReady()) return false;
+    const [result] = await this.persistImmediately([{ entity }], { vaultId });
+    return result.ok;
+  }
+
+  /**
    * Serializes a single conditional entity update against the per-entity save
    * queue using the caller's captured vault handle. Never overwrites a
    * concurrently mutated entity and reports `ambiguous` (rather than failed)

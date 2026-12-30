@@ -5,6 +5,7 @@ import {
   type BridgeDependencies,
 } from "chat-bridge-engine";
 import { sanitizeId } from "../utils/markdown";
+import { updateDurably } from "./chat-bridge-write";
 import type { vault } from "./vault.svelte";
 import { addConnection } from "./vault/entities";
 
@@ -17,6 +18,7 @@ type Target = Pick<
   | "loadEntityContent"
   | "isContentVerified"
   | "updateEntity"
+  | "confirmSaved"
 > & {
   entityStore: Pick<typeof vault.entityStore, "createEntity" | "entities">;
 };
@@ -46,15 +48,15 @@ async function createEntry(
     return { status: "conflict" };
   // Enter the store synchronously after the last grant check. The UI wrapper
   // awaits a template import which could otherwise span a vault switch.
-  if (!allowed()) return { status: "unavailable" };
+  const vaultId = notes.activeVaultId;
+  if (!vaultId || !allowed()) return { status: "unavailable" };
   const id = await notes.entityStore.createEntity(
     cmd.type ?? "note",
     cmd.title,
     { ...initialFields(cmd), ...(wantedId ? { id: wantedId } : {}) },
   );
-  return allowed() && has(notes, id)
-    ? { status: "saved", id }
-    : { status: "unknown" };
+  const isSaved = has(notes, id) && (await notes.confirmSaved(id, vaultId));
+  return isSaved && allowed() ? { status: "saved", id } : { status: "unknown" };
 }
 
 export function vaultCreator(notes: Target, editing: (id: string) => boolean) {
@@ -118,11 +120,13 @@ async function persistLink(
   );
   if (!updatedSource) return { status: "unavailable" };
   // Include verified content so the ordinary update path saves immediately.
-  const saved = await notes.updateEntity(id, {
+  const status = await updateDurably(notes, id, {
     connections: updatedSource.connections,
     content: source.content ?? "",
   });
-  return saved && allowed() ? { status: "saved", id } : { status: "unknown" };
+  return status === "saved" && allowed()
+    ? { status: "saved", id }
+    : { status: "unknown" };
 }
 
 function initialFields(

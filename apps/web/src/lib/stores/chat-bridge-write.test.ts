@@ -61,6 +61,8 @@ function setup() {
     isInitialized: true,
     loadEntityContent,
     isContentVerified: () => true,
+    activeVaultId: "a" as string | null,
+    confirmSaved: vi.fn(async (_id: string, _vaultId: string) => true),
     updateEntity,
   };
   const editing = vi.fn(() => false);
@@ -476,4 +478,51 @@ it("moves an entry cleanly, supports root moves and no-ops, and enforces guards"
     ),
   ).toEqual({ status: "unavailable" });
   expect(updateEntity).not.toHaveBeenCalled();
+});
+
+it("never says saved when the disk write failed (#6746)", async () => {
+  const { write, writeLabels, move, notes, updateEntity } = setup();
+  notes.confirmSaved.mockResolvedValue(false);
+  const { id, revision, requestId } = edit;
+  const common = { id, revision, requestId };
+  const yes = () => true;
+  expect(await write(before, edit, yes)).toBe("unknown");
+  expect(await writeLabels(before, { ...common, add: ["canon"] }, yes)).toEqual(
+    { status: "unknown" },
+  );
+  expect(
+    await move(before, { ...common, newParentId: "ashford" }, yes),
+  ).toEqual({ status: "unknown" });
+  expect(updateEntity).toHaveBeenCalledTimes(3);
+});
+it("confirms a change that is there already, as its write may have failed (#6746)", async () => {
+  const { writeLabels, move, notes, updateEntity } = setup();
+  const { id, revision, requestId } = edit;
+  const common = { id, revision, requestId };
+  const yes = () => true;
+  const again = () =>
+    Promise.all([
+      writeLabels(before, { ...common, add: ["guide"] }, yes),
+      move(before, { ...common, newParentId: null }, yes),
+    ]);
+  notes.confirmSaved.mockResolvedValue(false);
+  expect((await again()).map(({ status }) => status)).toEqual([
+    "unknown",
+    "unknown",
+  ]);
+  notes.confirmSaved.mockResolvedValue(true);
+  expect((await again()).map(({ status }) => status)).toEqual([
+    "saved",
+    "saved",
+  ]);
+  expect(updateEntity).not.toHaveBeenCalled();
+});
+it("confirms against the vault that was open when the write began (#6746)", async () => {
+  const { write, notes, updateEntity } = setup();
+  updateEntity.mockImplementationOnce(async () => {
+    notes.activeVaultId = "b";
+    return true;
+  });
+  await write(before, edit, () => true);
+  expect(notes.confirmSaved).toHaveBeenCalledWith("voice", "a");
 });
