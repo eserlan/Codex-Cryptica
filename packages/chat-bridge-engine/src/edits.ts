@@ -1,11 +1,12 @@
 import {
   isEntryTitle,
+  normalizeEntityAlias,
+  normalizeEntityAliasKey,
   normalizeEntityAliases,
   normalizeEntityLabels,
   parseExpectedVaultId,
   sanitizeId,
 } from "schema";
-import { planTitleRenameAliases } from "./alias-edits";
 import {
   makeScopedReceiptKey,
   makeScopedRevision,
@@ -14,6 +15,56 @@ import {
   type ScopeContext,
 } from "./scope";
 import type { NoteSource, SharedNote } from "./types";
+
+const MAX_ENTITY_ALIASES = 16;
+
+export type TitleRenameAliasesResult =
+  | { ok: true; aliases: string[]; changed: boolean }
+  | {
+      ok: false;
+      errorCode: "invalid_old_title" | "alias_limit_exceeded";
+      message: string;
+    };
+
+/**
+ * Computes the next alias list when renaming an entity with optional
+ * `preserveOldTitleAsAlias`. Preserves existing aliases and their display
+ * casing without duplication.
+ */
+export function planTitleRenameAliases(
+  before: { title: string; aliases?: readonly string[] },
+  newTitle: string,
+  preserveOldTitleAsAlias?: boolean,
+): TitleRenameAliasesResult {
+  const current = normalizeEntityAliases(before.aliases);
+  if (!preserveOldTitleAsAlias) {
+    return { ok: true, aliases: current, changed: false };
+  }
+  const oldAlias = normalizeEntityAlias(before.title);
+  if (oldAlias === null) {
+    return {
+      ok: false,
+      errorCode: "invalid_old_title",
+      message: "The previous title cannot be preserved as an alias.",
+    };
+  }
+  const oldKey = normalizeEntityAliasKey(oldAlias);
+  if (oldKey === normalizeEntityAliasKey(newTitle)) {
+    return { ok: true, aliases: current, changed: false };
+  }
+  const hasOld = current.some(
+    (alias) => normalizeEntityAliasKey(alias) === oldKey,
+  );
+  const next = hasOld ? current : [...current, oldAlias];
+  if (next.length > MAX_ENTITY_ALIASES) {
+    return {
+      ok: false,
+      errorCode: "alias_limit_exceeded",
+      message: `Adding the previous title would exceed the ${MAX_ENTITY_ALIASES}-alias limit.`,
+    };
+  }
+  return { ok: true, aliases: next, changed: next.length !== current.length };
+}
 
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 
