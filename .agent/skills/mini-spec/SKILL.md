@@ -29,7 +29,7 @@ Produce one consolidated **Spec + Plan + Tasks** document for focused features, 
 4. **Fill the three pillars:**
    - **Spec**: problem statement, explicit boundaries (in/out), measurable acceptance criteria.
    - **Plan & Tech**: affected files, data and state flow, UI conventions, technical decisions, and negative/cancellation paths.
-   - **Tasks**: a test-first sequence of small tasks ending in the project's verification gate. Whenever the plan crosses pure domain/engine logic + UI + multi-store persistence/export (or would exceed ~20 non-mechanical files), divide Section 3 upfront into sequential, independently mergeable **PR Slices** (`PR 1: Pure Engine / Contract` → `PR 2: Primary UI` → `PR 3: Secondary Surface / Persistence`), keeping each PR within `<= 15–20` files. Replace the template's placeholder commands with the real ones from the overlay or project instructions.
+   - **Tasks**: a test-first sequence of small tasks ending in the project's verification gate. Whenever the plan crosses architectural layers (`schema`/`engine` + `worker` + `UI`/persistence) or would exceed ~15–20 non-mechanical files or ~1,200 added lines (excluding lockfiles/fixtures), divide Section 3 upfront into sequential, independently mergeable **PR Slices** (`PR 1: Pure Engine / Contract` → `PR 2: Worker / Integration` → `PR 3: Primary UI`), keeping each slice focused. Replace the template's placeholder commands with the real ones from the overlay or project instructions.
 5. **Write the file (always).** Never leave the mini-spec only in chat. Default location: `specs/<issue-or-feature-slug>/mini-spec.md` (create the directory if needed; use the path the user gives when they name one, or the overlay's location if it sets one). Reply with a link to the file and a one-line summary. Do not paste the whole document into chat unless asked.
 
 ---
@@ -44,7 +44,7 @@ These apply unless the project overlay says otherwise.
 4. **Follow the project's architecture.** Reuse existing packages, stores and patterns; name the convention you are following in the plan.
 5. **Bounded files.** Avoid growing files past ~500 lines; plan a decomposition when a file is near that.
 6. **Plain prose.** Keep the document clear and direct, without marketing language.
-7. **PR slice budget (`<= 15–20` files).** Keep each non-mechanical PR within roughly 15–20 files and a single UI/persistence surface. Split multi-layer work into sequential PR slices at plan time rather than bundling 25+ files into one mega-PR.
+7. **PR size check & slicing guidance (`<= 15–20` files, `<= ~1,200` added lines, 1 layer).** Aim to keep each non-mechanical PR within roughly 15–20 files, ~1,200 added lines (excluding lockfiles/fixtures), and a single architectural layer. Run `git diff --shortstat <base>...HEAD` before opening a PR: this is strong guidance rather than a hard block — prefer splitting multi-layer work into sequential PR slices, or include a brief justification in the PR description when keeping it together is genuinely cleaner.
 
 ---
 
