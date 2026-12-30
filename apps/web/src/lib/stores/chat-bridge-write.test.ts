@@ -529,3 +529,46 @@ it("confirms against the vault that was open when the write began (#6746)", asyn
   await write(before, edit, () => true);
   expect(notes.confirmSaved).toHaveBeenCalledWith("voice", "a");
 });
+it("atomically preserves previous title as alias on rename and rejects cap overflow", async () => {
+  const { write, live, updateEntity } = setup();
+  live.aliases = ["Lady Edith"];
+  const snap = { ...before, aliases: ["Lady Edith"] };
+  expect(
+    await write(
+      snap,
+      {
+        id: "voice",
+        revision: "r",
+        requestId: "r-alias",
+        field: "title",
+        body: "Edith Marchbank",
+        preserveOldTitleAsAlias: true,
+      },
+      () => true,
+    ),
+  ).toBe("saved");
+  expect(updateEntity).toHaveBeenCalledWith("voice", {
+    title: "Edith Marchbank",
+    content: "Intro",
+    aliases: ["Lady Edith", "Voice"],
+  });
+
+  updateEntity.mockClear();
+  const fullAliases = Array.from({ length: 16 }, (_, i) => `Alias ${i + 1}`);
+  live.aliases = fullAliases;
+  expect(
+    await write(
+      { ...before, aliases: fullAliases },
+      {
+        id: "voice",
+        revision: "r",
+        requestId: "r-cap",
+        field: "title",
+        body: "Edith Marchbank",
+        preserveOldTitleAsAlias: true,
+      },
+      () => true,
+    ),
+  ).toBe("invalid");
+  expect(updateEntity).not.toHaveBeenCalled();
+});
