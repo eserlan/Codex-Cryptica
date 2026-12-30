@@ -71,7 +71,7 @@ export async function declineRequest(env, { request: ticket }) {
  * reaches only a page open in the browser that approved, so a link sent to
  * somebody else gives the sender nothing. Never let this page poll for it.
  */
-function handoff(env, ticket, nonce) {
+function handoff(env, ticket, callback, nonce) {
   const literal = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   return (
     '<a class="main" target="_blank" rel="opener" href="' +
@@ -87,7 +87,7 @@ function handoff(env, ticket, nonce) {
     literal(env.APP_ORIGIN) +
     ")return;const to=event.data?.codexConnect;" +
     'if(typeof to==="string"&&to.startsWith(' +
-    literal(env.CALLBACK + "?") +
+    literal(callback + "?") +
     "))location.replace(to)})</script>"
   );
 }
@@ -111,7 +111,7 @@ export async function offerApp(env, request, name, nonce) {
   if (!env.APP_ORIGIN) return null;
   try {
     const ticket = await openRequest(env, request, name);
-    return handoff(env, ticket, nonce);
+    return handoff(env, ticket, request.redirectUri, nonce);
   } catch {
     return null;
   }

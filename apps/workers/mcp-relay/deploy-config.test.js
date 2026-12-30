@@ -22,7 +22,9 @@ describe("production deploy configuration (#6646)", () => {
       APP_ORIGIN: "https://codexcryptica.com",
       CALLBACK: staging.vars.CALLBACK,
     });
-    for (const name of ["TRIAL", "PILOT_SECRET", "PUSH_KEY"])
+    // Not before it is tested with a real Claude account (#6649).
+    expect(staging.vars.ALLOW_CLAUDE).toBe("true");
+    for (const name of ["TRIAL", "PILOT_SECRET", "PUSH_KEY", "ALLOW_CLAUDE"])
       expect(production.vars).not.toHaveProperty(name);
     expect(production.vars).not.toHaveProperty("TURNSTILE_SECRET_KEY");
   });

@@ -196,7 +196,7 @@ describe("the production relay", () => {
     expect(refreshed.status).toBe(200);
   });
 
-  it("tells ChatGPT to register, and lets only ChatGPT do so", async () => {
+  it("tells ChatGPT to register, and does not let Claude in yet (#6649)", async () => {
     const metadata = await (
       await production.fetch("/.well-known/oauth-authorization-server")
     ).json();
@@ -206,8 +206,11 @@ describe("the production relay", () => {
       authorization_response_iss_parameter_supported: true,
     });
     expect(metadata.client_id_metadata_document_supported).not.toBe(true);
-    const other = await production.register("https://evil.example/callback");
-    expect(other.status).toBe(400);
+    for (const other of [
+      "https://evil.example/callback",
+      "https://claude.ai/api/mcp/auth_callback",
+    ])
+      expect((await production.register(other)).status).toBe(400);
   });
 
   it("shows OpenAI its token as it is, and nothing where none is set (#6647)", async () => {
