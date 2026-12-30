@@ -20,6 +20,7 @@ import {
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_NEW_CHANGES,
   chatClientName,
@@ -34,6 +35,7 @@ import { isVaultAppPath } from "./routing";
 /** What the page stores while it lets this worker answer for it. */
 export interface StoredBackgroundShare extends BackgroundShare {
   defaultVisibility: "visible" | "hidden";
+  canWrite?: boolean;
 }
 
 export interface ChatAnswerDependencies {
@@ -83,7 +85,10 @@ function hasValidActiveGrant(
   requireWrite = false,
 ): boolean {
   if (!share) return false;
-  if (grantsRow === undefined) return true;
+  if (grantsRow === undefined) {
+    if (!(share.grant?.expiresAt > now)) return false;
+    return requireWrite ? share.canWrite === true : true;
+  }
   const registry = parseGrantRegistryState(grantsRow.value);
   if (!registry) return false;
   const connId = share.key.split(".")[0];
@@ -143,6 +148,7 @@ async function forgetShare(key: string): Promise<void> {
 }
 
 async function renewShare(key: string, expiresAt: number): Promise<void> {
+  let registryUpdated = false;
   await withEntryDb(async (db) => {
     const { store, done } = db.transaction("appSettings", "readwrite");
     const [saved, disabled, grantsRow] = await Promise.all([
@@ -172,17 +178,29 @@ async function renewShare(key: string, expiresAt: number): Promise<void> {
               expiresAt,
               now,
             );
-            await store.put({
-              key: CHAT_BRIDGE_GRANTS_KEY,
-              value: renewed,
-              updatedAt: now,
-            });
+            if (renewed !== registry) {
+              await store.put({
+                key: CHAT_BRIDGE_GRANTS_KEY,
+                value: renewed,
+                updatedAt: now,
+              });
+              registryUpdated = true;
+            }
           }
         }
       }
     }
     await done;
   });
+  if (registryUpdated && typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL);
+      channel.postMessage(null);
+      channel.close();
+    } catch {
+      // Ignore BroadcastChannel errors in restricted contexts.
+    }
+  }
 }
 
 const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>

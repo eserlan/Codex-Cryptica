@@ -438,9 +438,13 @@ export class Relay {
 
   /** Moves the end of a session, and tells the browser. */
   async renew(session) {
-    const renewed = { ...session, until: Date.now() + IDLE_MS };
+    const now = Date.now();
+    const renewed = { ...session, until: now + IDLE_MS };
     await this.ctx.storage.put("session", renewed);
     await this.ctx.storage.setAlarm(renewed.until);
+    if (isMultiVaultEnabled(this.env)) {
+      await this.grants.renewActiveGrants(renewed.until, now);
+    }
     for (const ws of this.ctx.getWebSockets())
       if (ws.readyState === 1) this.announce(ws, renewed);
   }

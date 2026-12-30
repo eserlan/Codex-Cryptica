@@ -428,4 +428,113 @@ describe("MCP Relay /grants/sync & MULTI_VAULT_ENABLED gating", () => {
     await unanimousStore.load();
     expect(unanimousStore.allowsSync({ name: "update_entity" })).toBe(true);
   });
+
+  it("retains active grants past original expiry when Relay.renew extends the session expiry", async () => {
+    vi.useFakeTimers();
+    const t0 = 1_700_000_000_000;
+    vi.setSystemTime(t0);
+    try {
+      const stored = new Map();
+      const sockets = [];
+      const storage = {
+        get: async (key) => stored.get(key),
+        put: async (key, value) => void stored.set(key, value),
+        deleteAll: async () => stored.clear(),
+        setAlarm: vi.fn(),
+        deleteAlarm: vi.fn(),
+      };
+      const relay = new Relay(
+        {
+          storage,
+          getWebSockets: () => sockets,
+          acceptWebSocket: (ws) => sockets.push(ws),
+        },
+        { MULTI_VAULT_ENABLED: "true" },
+      );
+
+      await relay.fetch(
+        new Request("https://relay/open", {
+          method: "POST",
+          body: JSON.stringify({ browser: "b", code: "c", session: "s1" }),
+        }),
+      );
+      await relay.fetch(
+        new Request("https://relay/claim", {
+          method: "POST",
+          body: JSON.stringify({
+            secret: "c",
+            client: { id: "client-1", name: "ChatGPT", canWrite: true },
+          }),
+        }),
+      );
+
+      const originalSession = stored.get("session");
+      const originalExpiry = originalSession.until;
+      const syncRes = await relay.fetch(
+        new Request("https://relay/grants/sync", {
+          method: "POST",
+          body: JSON.stringify({
+            secret: "b",
+            payload: {
+              version: 1,
+              grants: [
+                {
+                  grantId: "g-active",
+                  vaultId: "vault-a",
+                  scope: "read_write",
+                  expiresAt: originalExpiry,
+                },
+                {
+                  grantId: "g-expired",
+                  vaultId: "vault-b",
+                  scope: "read",
+                  expiresAt: t0 + 1_000,
+                },
+              ],
+            },
+          }),
+        }),
+      );
+      expect(syncRes.status).toBe(200);
+
+      // Advance past RENEW_STEP_MS (1h) and past g-expired, but before originalExpiry (30d).
+      const renewAt = t0 + 2 * 60 * 60 * 1000;
+      vi.setSystemTime(renewAt);
+      const readRes = relay.fetch(
+        new Request("https://relay/read", {
+          method: "POST",
+          body: JSON.stringify({
+            client: "client-1",
+            command: { name: "get_entity", value: "duke" },
+          }),
+        }),
+      );
+      await vi.waitFor(() => {
+        expect(stored.get("session")?.until).toBeGreaterThan(originalExpiry);
+      });
+
+      // Advance past originalExpiry (30d) while still before renewedSession.until.
+      const pastOriginalExpiry = originalExpiry + 60_000;
+      vi.setSystemTime(pastOriginalExpiry);
+
+      const store = new GrantMetadataStore(storage);
+      await store.load();
+      expect(
+        store.allowsSync(
+          { name: "update_entity" },
+          "vault-a",
+          pastOriginalExpiry,
+        ),
+      ).toBe(true);
+      expect(
+        store.allowsSync({ name: "get_entity" }, "vault-b", pastOriginalExpiry),
+      ).toBe(false);
+
+      // Prevent dangling pending read promise after test finishes
+      await relay.end("TestDone");
+      await readRes;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

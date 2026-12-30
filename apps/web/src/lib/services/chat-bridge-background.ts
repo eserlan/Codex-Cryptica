@@ -21,7 +21,10 @@ const WORKER_MS = 5000;
 
 export type BackgroundFailure = "blocked" | "unavailable";
 type Visibility = StoredBackgroundShare["defaultVisibility"];
-type Key = Pick<SavedShare, "key" | "grant" | "client"> & { paused?: boolean };
+type Key = Pick<SavedShare, "key" | "grant" | "client"> & {
+  paused?: boolean;
+  canWrite?: boolean;
+};
 
 export interface ChatBridgeBackgroundDependencies {
   table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete"> & {
@@ -425,7 +428,7 @@ export class ChatBridgeBackground {
   }
 
   private row(
-    { key, grant, paused, client }: Key,
+    { key, grant, paused, client, canWrite }: Key,
     defaultVisibility: Visibility,
   ): AppSettingRecord {
     const value: StoredBackgroundShare = {
@@ -435,6 +438,7 @@ export class ChatBridgeBackground {
       defaultVisibility,
       ...(paused ? { paused } : {}),
       ...(client ? { client } : {}),
+      ...(typeof canWrite === "boolean" ? { canWrite } : {}),
     };
     return {
       key: CHAT_BRIDGE_BACKGROUND_KEY,

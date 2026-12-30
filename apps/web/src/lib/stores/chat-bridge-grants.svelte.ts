@@ -434,13 +434,25 @@ export class ChatBridgeGrantsStore {
     expiresAt: number,
   ): Promise<void> {
     const connectionId = sessionKey.split(".")[0];
-    await this.mutateWithCas((current, now) => {
-      if (!current.connections[connectionId]) return current;
-      if (current.connections[connectionId].revokedAt !== undefined) {
+    let renewed = false;
+    const next = await this.mutateWithCas((current, now) => {
+      const existing = current.connections[connectionId];
+      if (!existing || existing.revokedAt !== undefined) {
+        renewed = false;
         return current;
       }
-      return renewConnectionExpiry(current, connectionId, expiresAt, now);
+      const updated = renewConnectionExpiry(
+        current,
+        connectionId,
+        expiresAt,
+        now,
+      );
+      renewed = updated !== current;
+      return updated;
     });
+    if (next && renewed && this.deps.isMultiVaultEnabled()) {
+      await this.syncConnectionToRelay(connectionId);
+    }
   }
 
   async addGrant(
@@ -623,6 +635,7 @@ export class ChatBridgeGrantsStore {
     this.pendingSyncConnections.clear();
     this.syncError = null;
     this.applyLoadedState(empty, false);
+    this.deps.notifyRegistryChanged();
     if (bgShare) await this.revokeRelaySession(bgShare.key);
     if (tabShare && tabShare.key !== bgShare?.key) {
       await this.revokeRelaySession(tabShare.key);

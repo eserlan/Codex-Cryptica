@@ -202,6 +202,27 @@ export class GrantMetadataStore {
     });
   }
 
+  async renewActiveGrants(sessionUntil, now = Date.now()) {
+    const current = await this.ensureLoaded();
+    if (current.grants.length === 0) return current;
+    let changed = false;
+    const nextGrants = current.grants.map((grant) => {
+      if (grant.revokedAt !== undefined || grant.expiresAt <= now) {
+        return grant;
+      }
+      if (sessionUntil <= grant.expiresAt) {
+        return grant;
+      }
+      changed = true;
+      return { ...grant, expiresAt: sessionUntil };
+    });
+    if (!changed) return current;
+    const next = { ...current, grants: nextGrants };
+    await this.storage.put("grants", next);
+    this.cached = next;
+    return next;
+  }
+
   allowsSync(command, vaultId, now = Date.now()) {
     if (!this.cached) return true;
     const isRead = READ_COMMANDS.has(command?.name);

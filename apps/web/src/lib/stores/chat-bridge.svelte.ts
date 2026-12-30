@@ -742,6 +742,12 @@ export class ChatBridgeStore {
     return this.state.status !== "off" && this.state.status !== "ended";
   }
 
+  get activeConnectionId(): string | null {
+    return this.isActive && this.share
+      ? this.share.key.split(".")[0] || null
+      : null;
+  }
+
   /** Call straight from a click, because the browser may ask for permission. */
   async start(): Promise<void> {
     // First, while the click still counts. Refusing only costs the background.
@@ -854,8 +860,16 @@ export class ChatBridgeStore {
   }
 
   /** The share, and whether it is paused right now. */
-  private shareNow(share: SavedShare): SavedShare & { paused?: boolean } {
-    return this.state.paused ? { ...share, paused: true } : share;
+  private shareNow(
+    share: SavedShare,
+  ): SavedShare & { paused?: boolean; canWrite?: boolean } {
+    return {
+      ...share,
+      ...(this.state.paused ? { paused: true } : {}),
+      ...(typeof this.state.canWrite === "boolean"
+        ? { canWrite: this.state.canWrite }
+        : {}),
+    };
   }
 
   /** The service worker reads this copy, so keep it as the page last was. */

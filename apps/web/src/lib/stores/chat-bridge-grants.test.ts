@@ -407,4 +407,168 @@ describe("ChatBridgeGrantsStore", () => {
     expect(store.pendingSyncCount).toBe(0);
     expect(syncedVersions[2]).toBe(7);
   });
+
+  it("notifies other tabs when resetCorruptRegistry resets a corrupt registry", async () => {
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: { corrupt: true },
+      updatedAt: 1,
+    });
+    const listeners = new Set<() => void>();
+    const makeTab = () =>
+      createStore({
+        tabStorage: createMemoryStorage(),
+        deviceStorage: createMemoryStorage(),
+        subscribeToRegistryChanges: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        notifyRegistryChanged: () => {
+          for (const listener of listeners) listener();
+        },
+      });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const tabA = makeTab();
+      const tabB = makeTab();
+      expect(await tabA.ensureInitialized()).toBeNull();
+      expect(await tabB.ensureInitialized()).toBeNull();
+      expect(tabA.corrupt).toBe(true);
+      expect(tabB.corrupt).toBe(true);
+
+      await tabA.resetCorruptRegistry();
+      expect(tabA.corrupt).toBe(false);
+      await vi.waitFor(() => {
+        expect(tabB.corrupt).toBe(false);
+        expect(tabB.registry?.connections).toEqual({});
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("persists empty migrated registry on corrupt CHAT_BRIDGE_GRANTS_KEY during AI Disabled and prevents tabStorage re-migration", async () => {
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: { corrupt: true },
+      updatedAt: 1,
+    });
+
+    const channels = new Set<FakeBroadcastChannel>();
+    class FakeBroadcastChannel {
+      name: string;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor(name: string) {
+        this.name = name;
+        channels.add(this);
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent);
+          }
+        }
+      }
+      close() {
+        channels.delete(this);
+      }
+    }
+
+    const originalBC = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel =
+      FakeBroadcastChannel as unknown as typeof BroadcastChannel;
+    try {
+      const otherTab = new ChatBridgeGrantsStore({
+        tabStorage: createMemoryStorage({
+          [CHAT_BRIDGE_SHARE_KEY]: JSON.stringify({
+            key: SESSION_KEY,
+            grant: { vaultId: "vault-tab", expiresAt: Date.now() + 60_000 },
+            canWrite: true,
+          }),
+        }),
+        deviceStorage: createMemoryStorage(),
+        isMultiVaultEnabled: () => true,
+      });
+      stores.push(otherTab);
+
+      const synced = await syncAiDisabledToIndexedDb(true);
+      expect(synced).toBe(true);
+
+      const row = await entityDb.appSettings.get(CHAT_BRIDGE_GRANTS_KEY);
+      expect(row?.value).toMatchObject({
+        schemaVersion: 1,
+        migratedFromLegacy: true,
+        connections: {},
+        grants: {},
+      });
+
+      await vi.waitFor(() => {
+        expect(otherTab.corrupt).toBe(false);
+        expect(otherTab.registry?.connections).toEqual({});
+      });
+      expect(otherTab.allowsSessionVault(SESSION_KEY, "vault-tab", false)).toBe(
+        false,
+      );
+    } finally {
+      globalThis.BroadcastChannel = originalBC;
+    }
+  });
+
+  it("triggers /grants/sync when renewConnectionExpiry updates expiry (and queues if offline)", async () => {
+    let online = true;
+    const syncedPayloads: Array<{
+      version: number;
+      grants: Array<{ expiresAt: number }>;
+    }> = [];
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/grants/sync")) {
+        const body = init?.body as URLSearchParams | undefined;
+        const payload = JSON.parse(body?.get("payload") ?? "{}");
+        syncedPayloads.push(payload);
+        return Response.json(payload, { status: 200 });
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const store = createStore({
+      relayUrl: "https://relay.test",
+      tabStorage: createMemoryStorage(),
+      deviceStorage: createMemoryStorage(),
+      isMultiVaultEnabled: () => true,
+      isOnline: () => online,
+      fetch: fetchFn,
+    });
+
+    const initialExpiry = Date.now() + 60_000;
+    await store.recordPairedConnection({
+      sessionKey: SESSION_KEY,
+      clientId: "client-1",
+      clientName: "ChatGPT",
+      oauthScopeCeiling: "read_write",
+      expiresAt: initialExpiry,
+      vaultId: "vault-a",
+      scope: "read_write",
+      consentVersion: 1,
+      imagesConsented: true,
+      grantId: "grant-a",
+    });
+    expect(syncedPayloads).toHaveLength(1);
+
+    const extendedExpiry = initialExpiry + 120_000;
+    await store.renewConnectionExpiry(SESSION_KEY, extendedExpiry);
+    expect(syncedPayloads).toHaveLength(2);
+    expect(syncedPayloads[1].grants[0].expiresAt).toBe(extendedExpiry);
+
+    online = false;
+    const offlineExpiry = extendedExpiry + 120_000;
+    await store.renewConnectionExpiry(SESSION_KEY, offlineExpiry);
+    expect(syncedPayloads).toHaveLength(2);
+    expect(store.pendingSyncCount).toBe(1);
+
+    online = true;
+    await store.flushPendingSyncs();
+    expect(store.pendingSyncCount).toBe(0);
+    expect(syncedPayloads).toHaveLength(3);
+    expect(syncedPayloads[2].grants[0].expiresAt).toBe(offlineExpiry);
+  });
 });

@@ -3,7 +3,7 @@ import type {
   EntityDiscoveryMode,
   OracleAutomationPolicy,
 } from "@codex/oracle-engine";
-import { revokeAllGrants } from "chat-bridge-engine";
+import { createEmptyGrantRegistry, revokeAllGrants } from "chat-bridge-engine";
 import { parseGrantRegistryState } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
@@ -53,7 +53,11 @@ function writeAiDisabledSetting(
         if (raw === undefined) return;
         const parsed = parseGrantRegistryState(raw);
         if (!parsed) {
-          store.delete(CHAT_BRIDGE_GRANTS_KEY);
+          store.put({
+            key: CHAT_BRIDGE_GRANTS_KEY,
+            value: createEmptyGrantRegistry(true),
+            updatedAt: now,
+          });
           return;
         }
         store.put({
