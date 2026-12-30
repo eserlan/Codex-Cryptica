@@ -258,7 +258,7 @@ describe("Relay", () => {
     expect(names(tab)).toEqual(["awake"]);
   });
 
-  it.each(["update_entity_labels", "move_entity"])(
+  it.each(["update_entity_labels", "update_entity_aliases", "move_entity"])(
     "probes before sending %s and never re-sends after send",
     async (toolName) => {
       const { relay, pair, addTab, makeTab, adopt, hold, names } = setup();
@@ -433,6 +433,7 @@ describe("a write the tab did not report on", () => {
     for (const write of [
       { name: "update_entity", value: "x" },
       { name: "update_entity_labels", value: "x" },
+      { name: "update_entity_aliases", value: "x" },
       { name: "move_entity", value: "x" },
     ]) {
       fetch.mockClear();
@@ -476,6 +477,7 @@ describe("a write the tab did not report on", () => {
     for (const name of [
       "update_entity",
       "update_entity_labels",
+      "update_entity_aliases",
       "move_entity",
     ]) {
       const denied = await send("/read", {
@@ -583,6 +585,15 @@ describe("a write the tab did not report on", () => {
         revision: "rev-1",
         requestId: "req-1",
         add: ["publishing"],
+      },
+    ],
+    [
+      "update_entity_aliases",
+      {
+        id: "voice",
+        revision: "rev-1",
+        requestId: "req-alias-1",
+        add: ["Lord Vane"],
       },
     ],
     [

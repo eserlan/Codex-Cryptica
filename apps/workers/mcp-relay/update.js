@@ -1,3 +1,9 @@
+import {
+  MAX_ENTITY_ALIAS_CHARS,
+  normalizeEntityAlias,
+  normalizeEntityAliasKey,
+  normalizeEntityAliases,
+} from "schema/src/aliases";
 import { isEntryTitle } from "schema/src/chat-bridge-creation";
 import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
 import {
@@ -29,6 +35,7 @@ const changeInputs = {
   },
 };
 const MAX_LABEL_MUTATION_ITEMS = 64;
+const MAX_ALIAS_MUTATION_ITEMS = 16;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 const ALLOWED_EDIT_KEYS = new Set([
   "id",
@@ -103,6 +110,39 @@ export const updateLabelsTool = {
         ...labelListSchema,
         description:
           "Optional labels to remove (up to 64, normalised to lowercase).",
+      },
+    },
+    required: ["id"],
+    additionalProperties: false,
+  },
+};
+const aliasListSchema = {
+  type: "array",
+  maxItems: MAX_ALIAS_MUTATION_ITEMS,
+  items: { type: "string", minLength: 1, maxLength: MAX_ENTITY_ALIAS_CHARS },
+};
+export const updateAliasesTool = {
+  name: "update_entity_aliases",
+  description:
+    "Add and/or remove aliases on an existing note without replacing unrelated aliases. Supply add and/or remove arrays (up to 16 aliases each, and at most 16 total after the change). Aliases preserve display casing and are matched case/whitespace/NFC-insensitively: adding an alias that already exists in different casing keeps the existing casing, and add/remove may not overlap on the same normalised key. Two entities may share the same alias without overwriting either entity. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: entryId,
+      add: {
+        ...aliasListSchema,
+        description:
+          "Optional aliases to add (up to 16; preserves display casing).",
+      },
+      remove: {
+        ...aliasListSchema,
+        description:
+          "Optional aliases to remove (up to 16; matched case/whitespace/NFC-insensitively).",
       },
     },
     required: ["id"],
@@ -192,6 +232,47 @@ export function encodeLabelEdit(args) {
   const vault = parseOptionalExpectedVaultId(args);
   if (!vault.ok) return null;
   const lists = parseLabelMutationLists(args);
+  if (!lists) return null;
+  return JSON.stringify({
+    id,
+    revision,
+    requestId,
+    ...(typeof vault.value === "string"
+      ? { expectedVaultId: vault.value }
+      : {}),
+    ...(lists.add.length > 0 ? { add: lists.add } : {}),
+    ...(lists.remove.length > 0 ? { remove: lists.remove } : {}),
+  });
+}
+function parseAliasList(raw) {
+  if (!Array.isArray(raw) || raw.length > MAX_ALIAS_MUTATION_ITEMS) return null;
+  for (let i = 0; i < raw.length; i++) {
+    if (normalizeEntityAlias(raw[i]) === null) return null;
+  }
+  return normalizeEntityAliases(raw);
+}
+function parseAliasMutationLists(args) {
+  const add = Object.hasOwn(args, "add") ? parseAliasList(args.add) : [];
+  const remove = Object.hasOwn(args, "remove")
+    ? parseAliasList(args.remove)
+    : [];
+  if (add === null || remove === null) return null;
+  if (add.length === 0 && remove.length === 0) return null;
+  const removeKeys = new Set(remove.map(normalizeEntityAliasKey));
+  if (add.some((alias) => removeKeys.has(normalizeEntityAliasKey(alias)))) {
+    return null;
+  }
+  return { add, remove };
+}
+export function encodeAliasEdit(args) {
+  if (!isPlainObjectWithAllowedKeys(args, ALLOWED_LABEL_EDIT_KEYS)) return null;
+  const { id, revision, requestId } = args;
+  if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId)) {
+    return null;
+  }
+  const vault = parseOptionalExpectedVaultId(args);
+  if (!vault.ok) return null;
+  const lists = parseAliasMutationLists(args);
   if (!lists) return null;
   return JSON.stringify({
     id,
