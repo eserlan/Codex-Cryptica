@@ -37,8 +37,7 @@
       | "turnOnBackground"
       | "includesImages"
       | "clientName"
-    > &
-      Partial<Pick<ChatBridgeStore, "activeConnectionId">>;
+    >;
     grantsStore?: Pick<
       ChatBridgeGrantsStore,
       | "activeConnections"
@@ -136,8 +135,8 @@
         {vaults}
         {multiVaultEnabled}
         onDisconnectConnection={(connectionId) => {
-          if (bridge.isActive && bridge.activeConnectionId === connectionId) {
-            bridge.disconnect();
+          if (bridge.isActive) {
+            bridge.disconnect(connectionId);
           }
         }}
       />

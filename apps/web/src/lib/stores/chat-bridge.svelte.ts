@@ -742,12 +742,6 @@ export class ChatBridgeStore {
     return this.state.status !== "off" && this.state.status !== "ended";
   }
 
-  get activeConnectionId(): string | null {
-    return this.isActive && this.share
-      ? this.share.key.split(".")[0] || null
-      : null;
-  }
-
   /** Call straight from a click, because the browser may ask for permission. */
   async start(): Promise<void> {
     // First, while the click still counts. Refusing only costs the background.
@@ -891,7 +885,13 @@ export class ChatBridgeStore {
     );
   }
 
-  disconnect(): void {
+  disconnect(connectionId?: string): void {
+    if (
+      connectionId !== undefined &&
+      (!this.isActive || this.share?.key.split(".")[0] !== connectionId)
+    ) {
+      return;
+    }
     this.purgeActiveTransfers("cancelled");
     this.bridge.revokeOutboundImageExport();
     this.bridge.disconnect();

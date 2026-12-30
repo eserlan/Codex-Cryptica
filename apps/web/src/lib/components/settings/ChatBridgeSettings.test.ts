@@ -341,7 +341,7 @@ describe("ChatBridgeSettings", () => {
     };
     const { bridge } = setup(
       { status: "paired", grant, client: "ChatGPT" },
-      { activeConnectionId: "conn-active", grantsStore },
+      { grantsStore },
     );
 
     const disconnectButtons = screen.getAllByRole("button", {
@@ -353,13 +353,13 @@ describe("ChatBridgeSettings", () => {
       "conn-other",
       "connection_disconnected",
     );
-    expect(bridge.disconnect).not.toHaveBeenCalled();
+    expect(bridge.disconnect).toHaveBeenCalledWith("conn-other");
 
     await fireEvent.click(disconnectButtons[1]);
     expect(grantsStore.disconnectConnection).toHaveBeenCalledWith(
       "conn-active",
       "connection_disconnected",
     );
-    expect(bridge.disconnect).toHaveBeenCalledOnce();
+    expect(bridge.disconnect).toHaveBeenCalledWith("conn-active");
   });
 });
