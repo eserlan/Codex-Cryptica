@@ -22,7 +22,7 @@ export const OUTBOUND_TAB_OFFLINE_MESSAGE =
   "Codex Cryptica was not open in front, so the vault image could not be read or exported. No bytes were stored. The request waits up to 25 seconds for it. If the user is on a phone, tell them to switch to Codex Cryptica as soon as you retry and to stay there for a few seconds, then call this tool again.";
 
 export const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
-  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again.";
 
 const MIME_TO_EXT = {
   "image/png": "png",
