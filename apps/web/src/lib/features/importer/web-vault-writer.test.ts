@@ -83,8 +83,12 @@ describe("WebVaultWriter", () => {
 
   it("changes only the unlabelled link when the link has no label", async () => {
     const setConnectionHidden = vi.fn().mockResolvedValue(true);
+    const stored = [
+      { target: "b", type: "knows", strength: 1 },
+      { target: "b", type: "knows", label: "Old debt", strength: 1 },
+    ];
     const store = {
-      entities: {},
+      entities: { a: { connections: stored } },
       createEntity: vi.fn(),
       updateEntity: vi.fn(),
       addConnection: vi.fn(),
@@ -92,7 +96,7 @@ describe("WebVaultWriter", () => {
     };
     const link = { target: "b", type: "knows" };
     await new WebVaultWriter(store).setConnectionHidden("a", link, true);
-    expect(setConnectionHidden).toHaveBeenCalledWith(
+    expect(setConnectionHidden).toHaveBeenCalledExactlyOnceWith(
       "a",
       "b",
       "knows",

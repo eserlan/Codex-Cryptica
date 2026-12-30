@@ -411,6 +411,101 @@ describe("CIF 1.1 family links beside other links (#6679)", () => {
   });
 });
 
+describe("CIF 1.1 family links saved in more than one way (#6679)", () => {
+  const PHRASE = { type: "related_to", label: "Mother of" };
+  const TYPE = { type: "parent_of", label: "Mother" };
+  const DAUGHTER = { type: "child_of", label: "Daughter" };
+
+  /** Tobin's entry holds `own` and Odile's holds `other`; then a file is imported. */
+  async function importOver(
+    [own, ownHidden]: [typeof TYPE, boolean],
+    [other, otherHidden]: [typeof TYPE, boolean] | [null, false],
+    link: object,
+    confirmReveals = false,
+    type = "character",
+  ) {
+    const vault = new MemoryVault();
+    const manifest = example();
+    manifest.relationships = [];
+    await importInto(vault, manifest);
+    const tobin = vault.byTitle("Tobin").id;
+    const odile = vault.byTitle("Odile").id;
+    for (const id of [tobin, odile]) {
+      await vault.updateEntity(id, { type, visibility: "visible" });
+    }
+    const add = (from: string, to: string, l: typeof TYPE, hidden: boolean) =>
+      vault.addConnection(from, to, l.type, l.label, 1, { hidden });
+    await add(tobin, odile, own, ownHidden);
+    if (other) await add(odile, tobin, other, otherHidden);
+    manifest.relationships = [
+      { from: "tobin-reed", to: "odile-marsh", ...link },
+    ];
+    const report = await importInto(vault, manifest, "update", confirmReveals);
+    const hidden = [tobin, odile].flatMap((id) =>
+      (vault.entities[id].connections ?? []).map((c: any) => Boolean(c.hidden)),
+    );
+    return { report, hidden, players: guestBundle(vault) };
+  }
+
+  const file = {
+    phrase: { kind: "related_to", label: "Mother of" },
+    type: { kind: "parent_of" },
+  };
+
+  it.each([
+    ["a phrase, over a visible one", file.phrase, PHRASE, false],
+    ["a phrase, over a hidden one", file.phrase, PHRASE, true],
+    ["a type, over a phrase", file.type, PHRASE, false],
+    ["a phrase, over a type", file.phrase, TYPE, false],
+  ])("hides both sides when named by %s", async (_what, link, own, was) => {
+    const { hidden, players } = await importOver(
+      [own, was],
+      [DAUGHTER, false],
+      { ...link, visibility: "hidden" },
+    );
+    expect(hidden).toEqual([true, true]);
+    expect(players).not.toMatch(/Mother|Daughter/);
+  });
+
+  it.each([
+    [false, [true]],
+    [true, [false]],
+  ])(
+    "asks before a type shows a hidden phrase (confirmed: %s)",
+    async (confirmed, expected) => {
+      const { hidden, report } = await importOver(
+        [PHRASE, true],
+        [null, false],
+        { ...file.type, visibility: "visible" },
+        confirmed,
+      );
+      expect(hidden).toEqual(expected);
+      expect(
+        report.warnings.some(({ code }) => code === "privacy-change-withheld"),
+      ).toBe(!confirmed);
+    },
+  );
+
+  it("asks when only one of the two sides is hidden", async () => {
+    const { hidden } = await importOver([TYPE, false], [DAUGHTER, true], {
+      ...file.type,
+      visibility: "visible",
+    });
+    expect(hidden).toEqual([false, true]);
+  });
+
+  it("keeps such phrases apart between entries that aren't characters", async () => {
+    const { hidden } = await importOver(
+      [{ type: "related_to", label: "Child of" }, false],
+      [null, false],
+      { ...file.phrase, visibility: "hidden" },
+      false,
+      "faction",
+    );
+    expect(hidden).toEqual([false, true]);
+  });
+});
+
 describe("CIF 1.1 published schema", () => {
   const validate = new Ajv2020({
     strict: false,

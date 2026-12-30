@@ -316,28 +316,65 @@ export class WebVaultWriter implements VaultWriter {
   }
 
   /**
-   * The vault saves a visible link labelled "Mother of" as a family link, with
-   * its inverse on the other character. Either side says the same thing to
-   * players, so both are looked for.
+   * The stored link that stands for `connection`. When several do, one whose
+   * visibility differs from the wanted one comes first, so that a hidden or
+   * visible copy isn't overlooked.
    */
   async findConnection(
     id: string,
-    { target, type, label }: Connection,
+    connection: Connection,
   ): Promise<Connection | null> {
-    const toTarget = this.linksBetween(id, target);
-    const exact = toTarget.find((c) => c.type === type && c.label === label);
-    if (exact) return exact;
+    const same = this.sameLinks(id, connection);
+    const found =
+      same.find(
+        ({ link }) => Boolean(link.hidden) !== Boolean(connection.hidden),
+      ) ?? same[0];
+    if (!found) return null;
+    if (found.owner === id) return found.link;
+    // Stored on the other character, so told from this one's side.
+    const { type, label } = connection;
+    return {
+      target: connection.target,
+      type,
+      label,
+      hidden: found.link.hidden,
+    };
+  }
 
-    const family = isFamilyType(type)
-      ? type
-      : label && resolveFamilyAlias(label)?.type;
-    if (!family) return null;
-    const direct = toTarget.find((c) => c.type === family);
-    if (direct) return direct;
-    const inverse = this.linksBetween(target, id).find(
-      (c) => c.type === inverseFamilyType(family),
+  /**
+   * Every stored link that says the same as `connection`. A family link can be
+   * saved on either character or both, and as a family type or, when hidden,
+   * as an ordinary link labelled "Mother of". Players could read any of them.
+   */
+  private sameLinks(
+    id: string,
+    { target, type, label }: Connection,
+  ): Array<{ owner: string; link: Links[number] }> {
+    const family = this.familyTypeOf(id, { target, type, label });
+    const inverse = family && inverseFamilyType(family);
+    const own = this.linksBetween(id, target).filter(
+      (link) =>
+        (link.type === type && link.label === label) ||
+        (family && this.familyTypeOf(id, link) === family),
     );
-    return inverse ? { target, type: family, hidden: inverse.hidden } : null;
+    const others = inverse
+      ? this.linksBetween(target, id).filter(
+          (link) => this.familyTypeOf(target, link) === inverse,
+        )
+      : [];
+    return [
+      ...own.map((link) => ({ owner: id, link })),
+      ...others.map((link) => ({ owner: target, link })),
+    ];
+  }
+
+  /** Like the vault, reads a phrase as a family link only between characters. */
+  private familyTypeOf(id: string, { target, type, label }: Connection) {
+    if (isFamilyType(type)) return type;
+    const areCharacters = [id, target].every(
+      (each) => this.store.entities[each]?.type === "character",
+    );
+    return label && areCharacters ? resolveFamilyAlias(label)?.type : undefined;
   }
 
   private linksBetween(id: string, target: string): Links {
@@ -345,33 +382,27 @@ export class WebVaultWriter implements VaultWriter {
     return links ? this.linkIndex.find(links, target) : [];
   }
 
+  /** Changes every stored link that says the same, or fails. */
   async setConnectionHidden(
     id: string,
-    { target, type, label }: Connection,
+    connection: Connection,
     hidden: boolean,
   ): Promise<void> {
-    // An empty label matches only the unlabelled link; leaving it out would
-    // change every link of this type to the same target.
-    let changed = await this.store.setConnectionHidden?.(
-      id,
-      target,
-      type,
-      hidden,
-      label ?? "",
-    );
-    // The other side of a family link says the same thing, and may be the only
-    // one stored. There is one per pair, whatever its label.
-    if (isFamilyType(type)) {
-      const inverse = inverseFamilyType(type);
-      const changedInverse = await this.store.setConnectionHidden?.(
-        target,
-        id,
-        inverse,
+    const same = this.sameLinks(id, connection);
+    let allChanged = same.length > 0;
+    for (const { owner, link } of same) {
+      // An empty label matches only the unlabelled link; leaving it out would
+      // change every link of this type to the same target.
+      const changed = await this.store.setConnectionHidden?.(
+        owner,
+        link.target,
+        link.type,
         hidden,
+        link.label ?? "",
       );
-      changed ||= changedInverse;
+      allChanged &&= Boolean(changed);
     }
-    if (!changed) {
+    if (!allChanged) {
       throw new Error(`Failed to change link visibility for entity ${id}`);
     }
   }

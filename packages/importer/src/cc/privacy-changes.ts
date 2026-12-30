@@ -74,7 +74,12 @@ async function compareWithStored(
   target: string | undefined,
 ): Promise<Pick<PreviewRelationship, "stored" | "reveals">> {
   if (!sourceId || !target) return {};
-  const link = { target, type: draft.type, label: draft.label };
+  const link = {
+    target,
+    type: draft.type,
+    label: draft.label,
+    hidden: draft.visibility === "hidden",
+  };
   const existing = await writer.findConnection?.(sourceId, link);
   if (!existing) return {};
   const current = existing.hidden ? "hidden" : "visible";
