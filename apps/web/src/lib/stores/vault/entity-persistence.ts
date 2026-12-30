@@ -592,6 +592,10 @@ export class EntityPersistenceService {
     }
 
     const vaultHandle = await this.deps.getSpecificVaultHandle(vaultIdAtStart);
+    if (this.deps.activeVaultId() !== vaultIdAtStart) {
+      this._setSettledStatus();
+      return false;
+    }
     if (!vaultHandle) {
       this._setSettledStatus();
       // Preserve the historical no-handle behavior used by guest/test
