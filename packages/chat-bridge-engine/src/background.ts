@@ -1,4 +1,5 @@
 import {
+  normalizeEntityAliases,
   normalizeEntityLabels,
   parseImageTransferStatusQuery,
   type RequestEnvelope,
@@ -140,6 +141,7 @@ export function storedVault<Entry extends VaultEntry>(
               title: entry.title,
               type: entry.type,
               labels: normalizeEntityLabels(entry.labels),
+              aliases: normalizeEntityAliases(entry.aliases),
               hidden: isSecret(entry),
             })),
     readEntityImages: async (id) => {

@@ -268,6 +268,11 @@ export interface SearchPageScope {
   includeVaultId?: boolean;
 }
 
+export interface SearchPageMeta {
+  ambiguousMatch?: true;
+  ambiguousCount?: number;
+}
+
 /**
  * Formats one bounded page of search results within `maxReplyChars - 200`
  * measured after double JSON serialisation. `null` items represent entries
@@ -279,9 +284,11 @@ export function formatSearchPage(
   total: number,
   maxReplyChars = MAX_REPLY_CHARS,
   scope?: SearchPageScope,
+  meta?: SearchPageMeta,
 ): string {
   const vaultField =
     scope?.includeVaultId && scope.vaultId ? { vaultId: scope.vaultId } : {};
+  const metaField = meta ? { ...meta } : {};
   const encodeCursor = (nextOffset: number) =>
     scope
       ? encodeScopedCursor({
@@ -293,7 +300,12 @@ export function formatSearchPage(
         })
       : String(nextOffset);
   if (offset >= total || items.length === 0) {
-    return JSON.stringify({ ...vaultField, results: [], truncated: false });
+    return JSON.stringify({
+      ...vaultField,
+      results: [],
+      truncated: false,
+      ...metaField,
+    });
   }
   const budget = Math.max(0, maxReplyChars - 200);
   const maxCursor = encodeCursor(offset + items.length);
@@ -303,6 +315,7 @@ export function formatSearchPage(
       results: [],
       truncated: true,
       nextCursor: maxCursor,
+      ...metaField,
     }),
   ).length;
   let running = envelopeOverhead;
@@ -334,5 +347,6 @@ export function formatSearchPage(
     results,
     truncated,
     ...(truncated ? { nextCursor: encodeCursor(nextOffset) } : {}),
+    ...metaField,
   });
 }

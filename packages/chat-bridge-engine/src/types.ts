@@ -53,6 +53,7 @@ export interface VaultNoteSummary {
   title: string;
   type: string;
   labels: string[];
+  aliases?: string[];
   hidden: boolean;
 }
 

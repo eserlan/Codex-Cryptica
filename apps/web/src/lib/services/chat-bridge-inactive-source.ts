@@ -1,6 +1,7 @@
 import type { IDBPDatabase } from "idb";
 import {
   isPlayerSafeEntity,
+  normalizeEntityAliases,
   normalizeEntityLabels,
   parseGrantRegistryState,
   type Entity,
@@ -664,6 +665,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           title: entry.title,
           type: entry.type,
           labels: normalizeEntityLabels(entry.labels),
+          aliases: normalizeEntityAliases(entry.aliases),
           hidden: isSecret(entry),
         }));
       },

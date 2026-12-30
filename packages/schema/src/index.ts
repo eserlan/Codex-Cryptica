@@ -130,6 +130,7 @@ export {
   type PreviewImageMimeType,
   type StageEntityImageExportInput,
 } from "./chat-bridge-outbound-images";
+export * from "./aliases";
 export * from "./labels";
 
 export { readBoundedImageBytes } from "./image-transfer-bytes";

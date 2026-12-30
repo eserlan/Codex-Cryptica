@@ -264,6 +264,7 @@ describe("answerCommand", () => {
       id: "king",
       title: "The King",
       type: "character",
+      aliases: [],
       labels: ["royalty"],
       hiddenFromPlayers: true,
     };
@@ -641,6 +642,7 @@ describe("answerCommand", () => {
             id: "voice",
             title: "Writing Voice",
             type: "note",
+            aliases: ["House style"],
             labels: ["publishing", "worldbuilding"],
             excerpt: voice.content,
           },
@@ -687,6 +689,7 @@ describe("answerCommand", () => {
             title: "The King",
             type: "character",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["royalty"],
             excerpt: king.content,
           },
@@ -773,6 +776,7 @@ describe("answerCommand", () => {
             title: "The King",
             type: "character",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["royalty"],
             gmOnlyExcerpt: king.lore,
           },
@@ -781,6 +785,7 @@ describe("answerCommand", () => {
             title: "The Queen",
             type: "Character",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["royalty"],
             gmOnlyExcerpt: "Secretly poisoned the wine.",
           },
@@ -835,6 +840,7 @@ describe("answerCommand", () => {
             id: "rare-hit",
             title: "Obscure Scroll",
             type: "note",
+            aliases: [],
             labels: ["rare"],
             excerpt: rare.content,
           },
@@ -963,6 +969,7 @@ describe("answerCommand", () => {
             title: "Secret Only",
             type: "note",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["cult"],
             gmOnlyExcerpt: "Hidden ritual under the keep.",
           },
@@ -1056,7 +1063,9 @@ describe("answerCommand", () => {
           id: "brace",
           title: "{draft",
           type: "note",
+          aliases: ["House style"],
           labels: ["publishing", "worldbuilding"],
+          matchedBy: "title",
           excerpt: "{draft note",
         },
       ]);
@@ -1635,6 +1644,240 @@ describe("answerCommand", () => {
         sourceUrl: "https://watabou.itch.io/one-page-dungeon",
         sourceLabel: "Watabou",
       });
+    });
+  });
+
+  describe("alias reads, matching, and ambiguity (#6748)", () => {
+    it("normalises, deduplicates, and bounds aliases with aliasesOmitted on get_entity and search_entities", async () => {
+      const manyAliases = [
+        "  Edith  Marchbank ",
+        "edith marchbank",
+        "E\u0301dith",
+        "\u00c9dith",
+        "Bad\nAlias",
+        "",
+        "a".repeat(241),
+        ...Array.from({ length: 16 }, (_, i) => `Alias ${i + 1}`),
+      ];
+      const edith: SharedNote = {
+        id: "edith",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: manyAliases,
+        labels: ["npc"],
+        content: "Archivist of the north.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([edith]);
+
+      const got = JSON.parse((await ask("get_entity", "edith"))!);
+      expect(got.aliases).toHaveLength(16);
+      expect(got.aliases[0]).toBe("Edith Marchbank");
+      expect(got.aliases[1]).toBe("\u00c9dith");
+      expect(got.aliasesOmitted).toBe(2);
+      expect(got).not.toHaveProperty("content");
+
+      // Alias #18 ("Alias 16") is omitted from display output but still matches
+      const found = JSON.parse(
+        (await ask("search_entities", "  alias   16  "))!,
+      );
+      expect(found).toHaveLength(1);
+      expect(found[0].id).toBe("edith");
+      expect(found[0].matchedBy).toBe("alias");
+      expect(found[0].matchedAlias).toBe("Alias 16");
+      expect(found[0].aliasesOmitted).toBe(2);
+      expect(found[0]).not.toHaveProperty("ambiguousMatch");
+    });
+
+    it("matches short 1-2 character exact aliases and avoids cross-boundary matches", async () => {
+      const bo: SharedNote = {
+        id: "bo",
+        title: "Robert",
+        type: "character",
+        aliases: ["Bo", "A", "B"],
+        labels: [],
+        content: "Short alias bearer.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([bo]);
+
+      const hit = JSON.parse((await ask("search_entities", "bo"))!);
+      expect(hit).toHaveLength(1);
+      expect(hit[0]).toMatchObject({
+        id: "bo",
+        matchedBy: "alias",
+        matchedAlias: "Bo",
+      });
+
+      const crossBoundary = JSON.parse((await ask("search_entities", "a b"))!);
+      expect(crossBoundary).toEqual([]);
+    });
+
+    it("finds exact alias hits ranked past FlexSearch top 30 and deduplicates IDs", async () => {
+      const decoys: SharedNote[] = Array.from({ length: 35 }, (_, i) => ({
+        id: `d-${i}`,
+        title: `Decoy ${i}`,
+        type: "note",
+        aliases: [],
+        labels: [],
+        content: "Marchbank appears in passing.",
+        lore: "",
+        hidden: false,
+      }));
+      const target: SharedNote = {
+        id: "hester",
+        title: "Hester Deepwell",
+        type: "character",
+        aliases: ["Hester Malkin"],
+        labels: [],
+        content: "Quiet villager.",
+        lore: "",
+        hidden: true,
+      };
+      const { ask, source } = setup([...decoys, target]);
+      source.findNotes = async (_q, limit) =>
+        decoys.slice(0, limit).map((n) => n.id);
+      source.listNotes = async () =>
+        [...decoys, target].map((n) => ({
+          id: n.id,
+          title: n.title,
+          type: n.type,
+          labels: n.labels,
+          aliases: n.aliases,
+          hidden: n.hidden,
+        }));
+
+      const res = JSON.parse(
+        (await ask("search_entities", "  hester   malkin "))!,
+      );
+      expect(res).toHaveLength(1);
+      expect(res[0]).toMatchObject({
+        id: "hester",
+        hiddenFromPlayers: true,
+        matchedBy: "alias",
+        matchedAlias: "Hester Malkin",
+      });
+    });
+
+    it("flags ambiguous exact matches across pages and clears ambiguity when filtered to one", async () => {
+      const fellward: SharedNote = {
+        id: "fellward",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: ["Edith Marchbank"],
+        labels: ["ancestral"],
+        content: "True name hidden in the archive.",
+        lore: "",
+        hidden: true,
+      };
+      const marchbank: SharedNote = {
+        id: "marchbank",
+        title: "Edith Marchbank",
+        type: "character",
+        aliases: [],
+        labels: ["published"],
+        content: "Published name in the town ledger.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([fellward, marchbank]);
+
+      const page1 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ query: "Edith Marchbank", limit: 1 }),
+        ))!,
+      );
+      expect(page1.ambiguousMatch).toBe(true);
+      expect(page1.ambiguousCount).toBe(2);
+      expect(page1.truncated).toBe(true);
+      expect(page1.results[0]).toMatchObject({
+        id: "marchbank",
+        matchedBy: "title",
+        ambiguousMatch: true,
+      });
+
+      const page2 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            query: "Edith Marchbank",
+            limit: 1,
+            cursor: page1.nextCursor,
+          }),
+        ))!,
+      );
+      expect(page2.ambiguousMatch).toBe(true);
+      expect(page2.ambiguousCount).toBe(2);
+      expect(page2.truncated).toBe(false);
+      expect(page2.results[0]).toMatchObject({
+        id: "fellward",
+        hiddenFromPlayers: true,
+        matchedBy: "alias",
+        matchedAlias: "Edith Marchbank",
+        ambiguousMatch: true,
+      });
+
+      const narrowed = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            query: "Edith Marchbank",
+            labels: ["ancestral"],
+          }),
+        ))!,
+      );
+      expect(narrowed.results).toHaveLength(1);
+      expect(narrowed.results[0].id).toBe("fellward");
+      expect(narrowed).not.toHaveProperty("ambiguousMatch");
+      expect(narrowed).not.toHaveProperty("ambiguousCount");
+      expect(narrowed.results[0]).not.toHaveProperty("ambiguousMatch");
+    });
+
+    it("falls back when listNotes is absent and drops reply on mid-flight vault switch", async () => {
+      const edith: SharedNote = {
+        id: "edith",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: ["Edith Marchbank"],
+        labels: [],
+        content: "Archive keeper.",
+        lore: "",
+        hidden: false,
+      };
+      const noList = setup([edith]);
+      noList.source.listNotes = undefined;
+      const legacy = JSON.parse(
+        (await noList.ask("search_entities", "Edith Marchbank"))!,
+      );
+      expect(legacy).toHaveLength(1);
+      expect(legacy[0]).toMatchObject({
+        id: "edith",
+        matchedBy: "alias",
+        matchedAlias: "Edith Marchbank",
+      });
+
+      // Vault switch during listNotes drops the reply
+      let currentVault: string | null = "vault-a";
+      const switched: NoteSource = {
+        activeVaultId: () => currentVault,
+        findNotes: async () => ["edith"],
+        readNote: async () => edith,
+        connectionsOf: () => [],
+        listNotes: async () => {
+          currentVault = "vault-b";
+          return [];
+        },
+      };
+      const res = await answerCommand(
+        { name: "search_entities", value: "Edith Marchbank" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        switched,
+        () => 1_000,
+      );
+      expect(res).toBeNull();
     });
   });
 });

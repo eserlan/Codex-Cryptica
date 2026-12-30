@@ -921,6 +921,7 @@ describe("createVaultNoteSource", () => {
         title: "Voice",
         type: "note",
         labels: ["publishing", "world-building"],
+        aliases: [],
         hidden: false,
       },
       {
@@ -928,6 +929,7 @@ describe("createVaultNoteSource", () => {
         title: "Spy",
         type: "character",
         labels: ["hidden", "royalty"],
+        aliases: [],
         hidden: true,
       },
       {
@@ -935,6 +937,7 @@ describe("createVaultNoteSource", () => {
         title: "Secret Draft",
         type: "location",
         labels: ["draft-only"],
+        aliases: [],
         hidden: true,
       },
     ]);
