@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { unstable_readConfig } from "wrangler";
+import { clientFor, hasValidCallback } from "./clients.js";
 import { validateFileDownloadUrl } from "./image-fetch.js";
 
 const read = (env) =>
@@ -27,6 +28,37 @@ describe("production deploy configuration (#6646)", () => {
     for (const name of ["TRIAL", "PILOT_SECRET", "PUSH_KEY", "ALLOW_CLAUDE"])
       expect(production.vars).not.toHaveProperty(name);
     expect(production.vars).not.toHaveProperty("TURNSTILE_SECRET_KEY");
+  });
+
+  // Without it, the next deploy breaks the proof OpenAI's listing relies on.
+  it("keeps the proof to OpenAI that we own the address (#6647)", () => {
+    expect(production.vars.OPENAI_CHALLENGE).toMatch(/^[\w-]{43}$/);
+    expect(staging.vars).not.toHaveProperty("OPENAI_CHALLENGE");
+  });
+
+  it("accepts our listing in ChatGPT, next to servers added by hand (#6647)", () => {
+    const { CALLBACK, LISTING_CALLBACK } = production.vars;
+    expect(LISTING_CALLBACK).toBe(
+      "https://chatgpt.com/connector/oauth/vZENUeCpJATq",
+    );
+    expect(hasValidCallback(production.vars)).toBe(true);
+    for (const callback of [CALLBACK, LISTING_CALLBACK])
+      expect(clientFor(production.vars, callback)?.name).toBe("ChatGPT");
+    for (const callback of [
+      "https://chatgpt.com/connector/oauth/another",
+      LISTING_CALLBACK + "/",
+      undefined,
+    ])
+      expect(clientFor(production.vars, callback)).toBeNull();
+    expect(clientFor(staging.vars, LISTING_CALLBACK)).toBeNull();
+  });
+
+  it("refuses to run with a listing address that is not ChatGPT's", () => {
+    const vars = {
+      ...production.vars,
+      LISTING_CALLBACK: "https://evil.example/",
+    };
+    expect(hasValidCallback(vars)).toBe(false);
   });
 
   it("shares no name or counter with staging, but the same limits", () => {
