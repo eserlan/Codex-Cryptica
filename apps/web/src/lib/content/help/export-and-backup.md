@@ -35,7 +35,7 @@ Restoring always creates a **new vault** with the name stored in the archive and
 | Keep your vault mirrored in a folder on your computer | **Save to Folder**, see Offline Support & Local Folders                       |
 | Keep an automatic off-device copy                     | **Cloud copy**, see Codex Cryptica Cloud Backup or Google Drive sync          |
 | Show your world to other people                       | **Publishing**. This is not a backup, it makes a public copy of what you pick |
-| Bring a few files from another vault or a folder in   | **Import Files**, see Importing Notes                                         |
+| Bring a few files from another vault or a folder in   | **Codex and CIF files** on the Import page, see Importing Notes               |
 | Reuse one entity in another vault                     | **The Shelf**                                                                 |
 
 ## Good habits

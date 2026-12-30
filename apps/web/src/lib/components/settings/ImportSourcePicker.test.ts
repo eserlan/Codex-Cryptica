@@ -39,4 +39,16 @@ describe("ImportSourcePicker", () => {
     expect(screen.getByTestId("vault-files-dropzone")).toBeTruthy();
     expect(screen.getByText(/nothing already in this vault is/i)).toBeTruthy();
   });
+
+  it("names both drop areas and links to the CIF guide", () => {
+    render(ImportSourcePicker, baseProps);
+
+    expect(screen.getByText("Codex and CIF files")).toBeTruthy();
+    expect(screen.getByText("Notes, documents and other exports")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "How to make a CIF file" })
+        .getAttribute("href"),
+    ).toMatch(/\/cif-import$/);
+  });
 });

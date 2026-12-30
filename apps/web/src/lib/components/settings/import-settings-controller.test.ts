@@ -702,7 +702,7 @@ describe("import-settings-controller — other imports dropped on Import Files",
     expect(controller.rejectedFiles).toEqual([
       {
         name: "notes.json",
-        reason: expect.stringContaining("Drag files here or paste content"),
+        reason: expect.stringContaining("Notes, documents and other exports"),
       },
     ]);
   });

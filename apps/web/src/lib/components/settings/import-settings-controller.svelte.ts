@@ -585,13 +585,18 @@ export class ImportSettingsController {
   handleVaultFiles = async (items: DroppedItem[]) => {
     // People drop these here too. Only formats that never need AI are passed
     // on: `handleFiles` would send any other JSON to the Oracle.
-    const [only] = items;
-    if (
-      items.length === 1 &&
-      ((await this.looksLikeCifFile(only.file)) ||
-        (await this.looksLikeThreadWeaverFile(only.file)))
-    ) {
-      return this.handleFiles([only.file]);
+    if (items.length === 1) {
+      const [{ file: blob, relativePath }] = items;
+      const file =
+        blob instanceof File
+          ? blob
+          : new File([blob], relativePath.split("/").pop()!);
+      if (
+        (await this.looksLikeCifFile(file)) ||
+        (await this.looksLikeThreadWeaverFile(file))
+      ) {
+        return this.handleFiles([file]);
+      }
     }
     return this.vaultFilesProcessor.handleVaultFiles(items);
   };

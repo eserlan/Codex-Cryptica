@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { basePath } from "#lib/utils/base-path.js";
   import InlineKeySetup from "../oracle/InlineKeySetup.svelte";
   import ImportDropzone from "#lib/features/importer/ImportDropzone.svelte";
   import VaultFilesDropzone from "#lib/features/importer/VaultFilesDropzone.svelte";
@@ -64,8 +65,8 @@
         >
 
         <p class="text-xs text-theme-text/70 leading-tight">
-          Kanka ZIP and Scabard JSON imports work without AI. Text, PDF, DOCX,
-          and generic JSON analysis still need an API key in the
+          CIF, Kanka ZIP and Scabard JSON imports work without AI. Text, PDF,
+          DOCX, and generic JSON analysis still need an API key in the
           <button
             class="underline hover:text-theme-text"
             onclick={() => (modalUIStore.activeSettingsTab = "intelligence")}
@@ -166,19 +167,33 @@
 
   <div class="px-1" data-testid="vault-files-section">
     <p
-      class="text-micro font-bold uppercase tracking-widest text-theme-muted font-header mb-2"
+      class="text-micro font-bold uppercase tracking-widest text-theme-text font-header mb-2"
     >
-      Import Files
+      Codex and CIF files
     </p>
     <p class="text-xs text-theme-text/70 leading-tight mb-2">
-      Drag files (or a whole folder) from your computer, or choose them
-      directly. Only new files are added — nothing already in this vault is ever
-      overwritten. You can also drop a CIF file here, on its own.
+      Drop Markdown files or a whole folder from another vault. They only add
+      entries: nothing already in this vault is overwritten. For a world file
+      written by an AI assistant (CIF), drop that one file on its own and review
+      it first. No AI key is needed.
+      <a
+        href="{basePath()}/cif-import"
+        target="_blank"
+        rel="noopener"
+        class="underline hover:text-theme-text">How to make a CIF file</a
+      >
     </p>
     <VaultFilesDropzone onSelect={onVaultFilesSelect} {isStandalone} />
   </div>
 
-  <ImportDropzone {onFileSelect} {isStandalone} />
+  <div class="flex flex-1 flex-col px-1" data-testid="notes-section">
+    <p
+      class="text-micro font-bold uppercase tracking-widest text-theme-text font-header mb-2"
+    >
+      Notes, documents and other exports
+    </p>
+    <ImportDropzone {onFileSelect} {isStandalone} />
+  </div>
 
   {#if masterPacks.length > 0}
     <div class="px-1" data-testid="creature-packs-section">

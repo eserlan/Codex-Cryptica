@@ -36,9 +36,10 @@
     <p
       class="text-sm md:text-base text-theme-text/70 leading-relaxed max-w-4xl"
     >
-      Bring your existing campaign notes, lore bibles, or JSON exports into the
-      Codex. The Oracle will automatically analyze and break down large
-      documents into distinct entities while extracting embedded imagery.
+      Bring your campaign notes, lore bibles, or exports from other tools into
+      the Codex. The Oracle breaks notes and documents into entities and
+      extracts embedded images. CIF files and exports from other tools don't
+      need AI.
     </p>
   </div>
 

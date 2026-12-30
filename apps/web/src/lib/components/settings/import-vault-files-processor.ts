@@ -66,7 +66,7 @@ export class VaultFilesProcessor {
       let rejected = pkg.warnings.map((w) => ({
         name: w.ref ?? "Import Files",
         reason: /\.(json|zip)$/i.test(w.ref ?? "")
-          ? "This isn't a vault file. Drop a CIF file on its own, or use “Drag files here or paste content” below for other exports."
+          ? "This isn't a vault file. Drop a CIF file on its own, or use “Notes, documents and other exports” below for anything else."
           : w.message,
       }));
       if (rejected.length === 0) {
