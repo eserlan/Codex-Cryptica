@@ -1,15 +1,15 @@
 {
-  "updated_at": 1798597388,
+  "updated_at": 1798599194,
   "candidates": [
     {
-      "id": "reddit-52650527782-start-playing-from-a-shared-adventure-pa",
-      "title": "Start playing from a shared adventure page",
-      "body": "A shared adventure can be ready to read, but getting from that page to a session can take extra setup. I added a way to start playing directly from the shared adventure page while keeping the game master\u2019s secrets hidden.\n\n- Launch play from the adventure page\n- Keep secret material out of the players\u2019 view\n- Start from the adventure your group already opened\n\nWhen you share an adventure with your group, where do you want the first playable moment to happen?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-52650527782-7.png)",
+      "id": "reddit-52650527782-a-trial-connection-between-chatgpt-and-a",
+      "title": "A trial connection between ChatGPT and a vault",
+      "body": "When I ask for help with a campaign entry, I don\u2019t want to retype all the details I already have in my vault. Eligible users can try connecting ChatGPT to a chosen vault; after an Allow step, they can ask it to find and edit entries and work with their images.\n\n- Choose which vault to connect\n- Allow access before ChatGPT works with it\n- Find campaign entries from ChatGPT\n- Edit entries and work with their images\n\nWhat campaign task would you try first with a vault you selected?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-52650527782-8.png)",
       "url": "",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-52650527782-7.png",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-52650527782-8.png",
       "source_id": "52650527782",
       "status": "approved",
-      "created_at": 1798597388
+      "created_at": 1798599193
     }
   ]
 }
