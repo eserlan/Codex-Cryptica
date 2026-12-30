@@ -81,7 +81,8 @@ routes = [{ pattern = "mcp.codexcryptica.com", custom_domain = true }]
 ORIGIN = "https://mcp.codexcryptica.com"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 APP_ORIGIN = "https://codexcryptica.com"
-MAX_NEW_PER_DAY = "200"
+# Room for a public listing (#6647), and still a stop for abuse.
+MAX_NEW_PER_DAY = "2000"
 ACCEPT_NEW = "true"
 OPENAI_EXTRA_FILE_HOSTS = "oaisdmntprdenmarkeast.blob.core.windows.net"
 
