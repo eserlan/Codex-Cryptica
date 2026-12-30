@@ -23,6 +23,7 @@ import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
+import { fillIn } from "./fill-in.js";
 import { overToolLimit } from "./limits.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import {
@@ -478,6 +479,38 @@ function encodeWrite(name, args) {
   if (encode) return encode(args);
   return parseCreation(name, args) && JSON.stringify(args);
 }
+/** Changes that are complete without the `revision` and `requestId` they use. */
+const FILLED_IN = new Set([updateLabelsTool.name, moveEntityTool.name]);
+const NOT_CHANGEABLE = JSON.stringify({
+  status: "unavailable",
+  message:
+    "Nothing was changed. This entry does not exist, or it is too long to change from chat.",
+});
+/** The change to send, or the answer to give when there is nothing to send. */
+async function prepareWrite(env, props, name, args) {
+  const invalid = { reply: failure(-32602, "Invalid edit") };
+  if (!FILLED_IN.has(name)) {
+    const value = encodeWrite(name, args);
+    return value ? { value } : invalid;
+  }
+  // Checked with stand-ins first, so that a wrong call never reaches the app.
+  const isValid =
+    isPlainObject(args) &&
+    encodeWrite(name, { revision: "-", requestId: "-", ...args });
+  if (!isValid) return invalid;
+  const filled = await fillIn(env, props, args);
+  if (filled.args) return { value: encodeWrite(name, filled.args) };
+  const { failed } = filled;
+  if (failed === 410) return { reply: { result: ended() } };
+  return {
+    reply: {
+      result:
+        failed === "entry"
+          ? { isError: true, ...text(NOT_CHANGEABLE) }
+          : unavailable(failed),
+    },
+  };
+}
 function withFallbackReason(rawResult, fallbackReason) {
   if (!fallbackReason) return rawResult;
   try {
@@ -713,8 +746,13 @@ async function callTool(env, props, params) {
       if (!parsed) return failure(-32602, "Invalid edit");
       return callDirectImageTransfer(env, props, parsed);
     }
-    const value = encodeWrite(name, params.arguments);
-    if (!value) return failure(-32602, "Invalid edit");
+    const { value, reply } = await prepareWrite(
+      env,
+      props,
+      name,
+      params.arguments,
+    );
+    if (reply) return reply;
     const response = await readThrough(env, props, {
       name,
       value,

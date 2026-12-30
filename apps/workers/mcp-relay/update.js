@@ -5,16 +5,17 @@ import {
   normalizeEntityLabels,
 } from "schema/src/labels";
 const identifier = { type: "string", minLength: 1, maxLength: 300 };
+export const entryId = {
+  ...identifier,
+  description: "ID of the entry to change, from search_entities or get_entity.",
+};
 /**
- * What every change to an entry asks for. OpenAI's review reads these texts, so
- * each says what the value is for (#6647).
+ * What replacing text asks for. OpenAI's review reads these texts, so each says
+ * what the value is for (#6647). Labels and moves do not ask for `revision` and
+ * `requestId`: `fill-in.js` adds them.
  */
-export const changeInputs = {
-  id: {
-    ...identifier,
-    description:
-      "ID of the entry to change, from search_entities or get_entity.",
-  },
+const changeInputs = {
+  id: entryId,
   revision: {
     ...identifier,
     description:
@@ -72,7 +73,7 @@ const labelListSchema = {
 export const updateLabelsTool = {
   name: "update_entity_labels",
   description:
-    "Add and/or remove labels on an existing note without replacing unrelated labels. Call get_entity first for the entry's current revision. Nothing else about the entry is needed. Supply add and/or remove arrays (up to 64 labels each, normalised to lowercase, deduplicated, and non-overlapping). Adding an already-present label or removing an absent label is idempotent. Adding or removing 'hidden' or 'revealed' labels updates labels without mutating entity visibility or status: draft status, report kind, and hidden: true or visibility: 'hidden' always keep an entry hidden from players, and the 'hidden' label overrides 'revealed'. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
+    "Add and/or remove labels on an existing note without replacing unrelated labels. Supply add and/or remove arrays (up to 64 labels each, normalised to lowercase, deduplicated, and non-overlapping). Adding an already-present label or removing an absent label is idempotent. Adding or removing 'hidden' or 'revealed' labels updates labels without mutating entity visibility or status: draft status, report kind, and hidden: true or visibility: 'hidden' always keep an entry hidden from players, and the 'hidden' label overrides 'revealed'. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
     readOnlyHint: false,
     // It can remove labels.
@@ -82,7 +83,7 @@ export const updateLabelsTool = {
   inputSchema: {
     type: "object",
     properties: {
-      ...changeInputs,
+      id: entryId,
       add: {
         ...labelListSchema,
         description:
@@ -94,7 +95,7 @@ export const updateLabelsTool = {
           "Optional labels to remove (up to 64, normalised to lowercase).",
       },
     },
-    required: ["id", "revision", "requestId"],
+    required: ["id"],
     additionalProperties: false,
   },
 };
