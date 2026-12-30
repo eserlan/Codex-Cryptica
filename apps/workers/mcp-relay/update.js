@@ -5,6 +5,27 @@ import {
   normalizeEntityLabels,
 } from "schema/src/labels";
 const identifier = { type: "string", minLength: 1, maxLength: 300 };
+/**
+ * What every change to an entry asks for. OpenAI's review reads these texts, so
+ * each says what the value is for (#6647).
+ */
+export const changeInputs = {
+  id: {
+    ...identifier,
+    description:
+      "ID of the entry to change, from search_entities or get_entity.",
+  },
+  revision: {
+    ...identifier,
+    description:
+      "The entry's current revision, as get_entity returned it. Only used to refuse the change if the entry was edited since, so that newer work is not overwritten. Works once.",
+  },
+  requestId: {
+    ...identifier,
+    description:
+      "A new random value that you make up for this change, such as a UUID. Only used so that a repeated call does not make the change twice. Never ask the user for it, and put no personal information in it.",
+  },
+};
 const MAX_LABEL_MUTATION_ITEMS = 64;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 const ALLOWED_LABEL_EDIT_KEYS = new Set([
@@ -26,11 +47,18 @@ export const updateTool = {
   inputSchema: {
     type: "object",
     properties: {
-      id: identifier,
-      revision: identifier,
-      requestId: identifier,
-      field: { type: "string", enum: ["content", "gmOnlyLore", "title"] },
-      body: { type: "string", minLength: 1, maxLength: 32000 },
+      ...changeInputs,
+      field: {
+        type: "string",
+        enum: ["content", "gmOnlyLore", "title"],
+        description: "The one field to replace.",
+      },
+      body: {
+        type: "string",
+        minLength: 1,
+        maxLength: 32000,
+        description: "The complete new text of that field.",
+      },
     },
     required: ["id", "revision", "requestId", "field", "body"],
     additionalProperties: false,
@@ -44,7 +72,7 @@ const labelListSchema = {
 export const updateLabelsTool = {
   name: "update_entity_labels",
   description:
-    "Add and/or remove labels on an existing note without replacing unrelated labels. Get the full note with get_entity first, then pass its single-use revision and a unique requestId. Supply add and/or remove arrays (up to 64 labels each, normalised to lowercase, deduplicated, and non-overlapping). Adding an already-present label or removing an absent label is idempotent. Adding or removing 'hidden' or 'revealed' labels updates labels without mutating entity visibility or status: draft status, report kind, and hidden: true or visibility: 'hidden' always keep an entry hidden from players, and the 'hidden' label overrides 'revealed'. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
+    "Add and/or remove labels on an existing note without replacing unrelated labels. Call get_entity first for the entry's current revision. Nothing else about the entry is needed. Supply add and/or remove arrays (up to 64 labels each, normalised to lowercase, deduplicated, and non-overlapping). Adding an already-present label or removing an absent label is idempotent. Adding or removing 'hidden' or 'revealed' labels updates labels without mutating entity visibility or status: draft status, report kind, and hidden: true or visibility: 'hidden' always keep an entry hidden from players, and the 'hidden' label overrides 'revealed'. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
     readOnlyHint: false,
     // It can remove labels.
@@ -54,9 +82,7 @@ export const updateLabelsTool = {
   inputSchema: {
     type: "object",
     properties: {
-      id: identifier,
-      revision: identifier,
-      requestId: identifier,
+      ...changeInputs,
       add: {
         ...labelListSchema,
         description:
