@@ -328,20 +328,20 @@ async function readJournalEntriesSafely(
 async function persistRecoveredSources(
   sources: LocalEntity[],
   persistEntity: (entity: LocalEntity) => Promise<void>,
-): Promise<boolean> {
-  let allSaved = true;
+): Promise<Set<string>> {
+  const failedIds = new Set<string>();
   for (const source of sources) {
     try {
       await persistEntity(source);
     } catch (error) {
-      allSaved = false;
+      failedIds.add(source.id);
       debugStore.warn(
         `[VisibilityJournal] Failed to recover ${source.id}.`,
         error,
       );
     }
   }
-  return allSaved;
+  return failedIds;
 }
 
 async function writeJournalRemainingSafely(
@@ -398,35 +398,36 @@ export function recoverVisibilityJournal(params: {
       return { recoveredCount: 0, remainingCount: 0, updatedEntities: {} };
     }
 
+    const allTargets = entries.flatMap((entry) => entry.failClosedTargets);
+    const applied = applyFailClosedTargetsToSources(entities, allTargets);
     const updatedEntities: Record<string, LocalEntity> = {};
-    const remaining: VisibilityJournalEntry[] = [];
-    let recoveredCount = 0;
-
-    for (const entry of entries) {
-      const applied = applyFailClosedTargetsToSources(
-        entities,
-        entry.failClosedTargets,
-      );
-      for (const source of applied.updatedSources) {
-        entities[source.id] = source;
-        updatedEntities[source.id] = source;
-      }
-
-      if (readOnly) {
-        remaining.push(entry);
-        continue;
-      }
-      if (
-        await persistRecoveredSources(applied.updatedSources, persistEntity)
-      ) {
-        recoveredCount++;
-      } else {
-        remaining.push(entry);
-      }
+    for (const source of applied.updatedSources) {
+      entities[source.id] = source;
+      updatedEntities[source.id] = source;
     }
 
+    if (readOnly) {
+      return {
+        recoveredCount: 0,
+        remainingCount: entries.length,
+        updatedEntities,
+      };
+    }
+
+    const failedIds = await persistRecoveredSources(
+      applied.updatedSources,
+      persistEntity,
+    );
+    const remaining =
+      failedIds.size === 0
+        ? []
+        : entries.filter((entry) =>
+            entry.failClosedTargets.some((t) => failedIds.has(t.sourceId)),
+          );
+    let recoveredCount = entries.length - remaining.length;
     let remainingCount = remaining.length;
-    if (!readOnly && remaining.length !== entries.length) {
+
+    if (remaining.length !== entries.length) {
       const wrote = await writeJournalRemainingSafely(
         adapter,
         vaultId,

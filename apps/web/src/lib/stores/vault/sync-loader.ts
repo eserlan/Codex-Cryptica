@@ -63,7 +63,7 @@ function applyUpdatedEntitiesToWarmState(
 export class VaultFileLoader {
   private abortController: AbortController | null = null;
   private inFlightLoad: Promise<void> | null = null;
-  private reconcilePromise: Promise<void> | null = null;
+  private reconcilePromises = new Map<string, Promise<void>>();
 
   constructor(
     private context: VaultSyncContext,
@@ -112,15 +112,25 @@ export class VaultFileLoader {
   }
 
   ensureDiskReconciled(): Promise<void> {
-    if (this.reconcilePromise) {
-      return this.reconcilePromise;
+    const vaultId = this.deps.activeVaultId();
+    if (
+      !vaultId ||
+      sessionModeStore.isDemoMode ||
+      vaultId.startsWith("demo-") ||
+      this.state.diskReconciledVaultId === vaultId
+    ) {
+      return Promise.resolve();
     }
-    const promise = this.runEnsureDiskReconciled().finally(() => {
-      if (this.reconcilePromise === promise) {
-        this.reconcilePromise = null;
+    const existing = this.reconcilePromises.get(vaultId);
+    if (existing) {
+      return existing;
+    }
+    const promise = this.runEnsureDiskReconciled(vaultId).finally(() => {
+      if (this.reconcilePromises.get(vaultId) === promise) {
+        this.reconcilePromises.delete(vaultId);
       }
     });
-    this.reconcilePromise = promise;
+    this.reconcilePromises.set(vaultId, promise);
     return promise;
   }
 
@@ -130,19 +140,7 @@ export class VaultFileLoader {
     }
   }
 
-  private async runEnsureDiskReconciled(): Promise<void> {
-    const vaultId = this.deps.activeVaultId();
-    if (
-      !vaultId ||
-      sessionModeStore.isDemoMode ||
-      vaultId.startsWith("demo-")
-    ) {
-      return;
-    }
-    if (this.state.diskReconciledVaultId === vaultId) {
-      return;
-    }
-
+  private async runEnsureDiskReconciled(vaultId: string): Promise<void> {
     this.cache.cancelReconcile();
     while (this.inFlightLoad && this.state.diskReconciledVaultId !== vaultId) {
       await this.inFlightLoad;

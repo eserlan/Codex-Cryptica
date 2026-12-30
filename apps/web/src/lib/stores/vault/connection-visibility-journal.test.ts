@@ -439,4 +439,82 @@ describe("connection-visibility-journal", () => {
     expect(applied.entities.untouched).toBe(entities.untouched);
     expect(Object.keys(applied.patches).sort()).toEqual(["odile", "tobin"]);
   });
+
+  it("coalesces targets across multiple journal entries so each owner is persisted once and partial failures retain only affected entries", async () => {
+    const adapter = makeMemoryJournalAdapter();
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "entry-1",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          label: "Mother",
+          hidden: true,
+        },
+      ],
+    });
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "entry-2",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "mira",
+          type: "parent_of",
+          label: "Mother",
+          hidden: true,
+        },
+      ],
+    });
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "entry-3",
+      failClosedTargets: [
+        {
+          sourceId: "odile",
+          targetId: "tobin",
+          type: "child_of",
+          label: "Daughter",
+          hidden: true,
+        },
+      ],
+    });
+
+    const entities: Record<string, LocalEntity> = {
+      tobin: makeEntity("tobin", [
+        { target: "odile", type: "parent_of", label: "Mother", strength: 1 },
+        { target: "mira", type: "parent_of", label: "Mother", strength: 1 },
+      ]),
+      odile: makeEntity("odile", [
+        { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
+      ]),
+    };
+
+    const persistEntity = vi.fn(async (entity: LocalEntity) => {
+      if (entity.id === "tobin") throw new Error("disk full");
+    });
+
+    const result = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities,
+      persistEntity,
+    });
+
+    // Tobin appeared in two entries but must be persisted only once per recovery pass.
+    expect(
+      persistEntity.mock.calls.filter(([e]) => e.id === "tobin"),
+    ).toHaveLength(1);
+    expect(
+      persistEntity.mock.calls.filter(([e]) => e.id === "odile"),
+    ).toHaveLength(1);
+    expect(entities.tobin.connections[0].hidden).toBe(true);
+    expect(entities.tobin.connections[1].hidden).toBe(true);
+    expect(entities.odile.connections[0].hidden).toBe(true);
+    expect(result.recoveredCount).toBe(1);
+    expect(result.remainingCount).toBe(2);
+    expect(adapter.getEntries().map((e) => e.id)).toEqual([
+      "entry-1",
+      "entry-2",
+    ]);
+  });
 });

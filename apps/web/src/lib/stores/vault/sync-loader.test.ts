@@ -286,4 +286,37 @@ describe("VaultFileLoader", () => {
       /could not be verified/i,
     );
   });
+
+  it("isolates in-flight ensureDiskReconciled promises per vault across a vault switch", async () => {
+    const { loader, repository, deps } = fixture();
+    let activeVault = "vault-1";
+    deps.activeVaultId = vi.fn(() => activeVault);
+
+    let releaseVault1Load!: () => void;
+    const vault1LoadStarted = new Promise<void>((resolve) => {
+      repository.loadFiles.mockImplementationOnce(async () => {
+        resolve();
+        await new Promise<void>((done) => {
+          releaseVault1Load = done;
+        });
+        return {};
+      });
+    });
+
+    const reconcileVault1 = loader.ensureDiskReconciled();
+    await vault1LoadStarted;
+
+    // Switch to vault-2 while vault-1's reconciliation is still in flight.
+    activeVault = "vault-2";
+    repository.loadFiles.mockImplementationOnce(async () => ({}));
+    const reconcileVault2 = loader.ensureDiskReconciled();
+
+    releaseVault1Load();
+
+    await expect(reconcileVault1).rejects.toThrow(
+      /changed|could not be verified/i,
+    );
+    await expect(reconcileVault2).resolves.toBeUndefined();
+    expect(repository.loadFiles).toHaveBeenCalledTimes(2);
+  });
 });
