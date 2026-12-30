@@ -12,6 +12,7 @@ import {
 } from "schema";
 import {
   attachVaultIdToReply,
+  canonicalEditPayload,
   normalizeParentId,
   parseEdit,
   revisionOf,
@@ -28,6 +29,7 @@ import {
   canonicalAliasEditPayload,
   hasAliasBoundOverflow,
   parseAliasEdit,
+  planTitleRenameAliases,
   type AliasEdit,
 } from "./alias-edits";
 import { MAX_ENTITY_ALIASES } from "./aliases";
@@ -156,7 +158,17 @@ function applyEdit(
 ) {
   if (edit.field === "title") {
     const entry = byId.get(edit.id);
-    if (entry) byId.set(edit.id, { ...entry, title: edit.body });
+    if (entry) {
+      const planned = edit.preserveOldTitleAsAlias
+        ? planTitleRenameAliases(entry, edit.body, true)
+        : null;
+      if (planned && !planned.ok) return;
+      byId.set(edit.id, {
+        ...entry,
+        title: edit.body,
+        ...(planned ? { aliases: planned.aliases } : {}),
+      });
+    }
     return;
   }
   const text = texts.get(edit.id);
@@ -312,7 +324,18 @@ async function planEdit(
     revisionOptions,
   );
   if ("status" in before) return before;
-  return { kind: "edit", ...common(edit), title: before.title, before, edit };
+  if (edit.field === "title" && edit.preserveOldTitleAsAlias) {
+    const planned = planTitleRenameAliases(before, edit.body, true);
+    if (!planned.ok) return invalid(planned.message);
+  }
+  return {
+    kind: "edit",
+    requestId: edit.requestId,
+    payload: canonicalEditPayload(edit),
+    title: before.title,
+    before,
+    edit,
+  };
 }
 
 async function planLabels(
@@ -869,8 +892,8 @@ const CANONICAL_PAYLOADS: Record<string, (value: string) => string | null> = {
     return edit ? canonicalMoveEditPayload(edit) : null;
   },
   update_entity: (value) => {
-    const sent = parseJson(value) as object | null;
-    return sent ? sortedJson(sent) : null;
+    const edit = parseEdit(value);
+    return edit ? canonicalEditPayload(edit) : null;
   },
   request_image_transfer: (value) => {
     const parsed = parseImageTransferRequest(parseJson(value));

@@ -68,6 +68,8 @@
   function explain(change: StoredChange): string {
     const held = HELD_EXPLAIN[change.problem ?? ""];
     if (held) return held;
+    if (change.kind === "edit" && change.problem === "invalid")
+      return "This rename could not keep the previous name as an alias (for example, the 16-alias limit was reached or the old name is invalid).";
     if (change.kind === "move")
       return (
         MOVE_EXPLAIN[change.problem ?? ""] ??
@@ -92,7 +94,15 @@
   }
 
   function textOf(change: StoredChange): string {
-    if (change.kind === "edit") return change.edit.body;
+    if (change.kind === "edit") {
+      if (
+        change.edit.field === "title" &&
+        change.edit.preserveOldTitleAsAlias
+      ) {
+        return `${change.edit.body}\n\nAlso keep the current name as an alias.`;
+      }
+      return change.edit.body;
+    }
     if (change.kind === "labels") {
       const added = (change.edit.add ?? []).map((label) => `+${label}`);
       const removed = (change.edit.remove ?? []).map((label) => `-${label}`);
@@ -130,7 +140,8 @@
     if (change.kind === "move") {
       return change.problem === "conflict" ? "Apply move" : null;
     }
-    if (change.problem === "missing") return null;
+    if (change.problem === "missing" || change.problem === "invalid")
+      return null;
     if (change.kind === "labels") return "Apply label change";
     if (change.kind === "aliases") return "Apply alias change";
     if (change.kind === "edit") return "Replace mine with this";

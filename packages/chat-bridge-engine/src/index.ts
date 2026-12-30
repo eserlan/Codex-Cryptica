@@ -108,6 +108,7 @@ export type {
   VaultScopedNoteSource,
 } from "./types";
 export {
+  canonicalEditPayload,
   normalizeParentId,
   revisionOf,
   revisionOfScoped,
@@ -115,9 +116,11 @@ export {
 } from "./edits";
 export {
   applyAliasMutation,
+  planTitleRenameAliases,
   type AliasEdit,
   type AliasEditResult,
   type CommitAliases,
+  type TitleRenameAliasesResult,
 } from "./alias-edits";
 export {
   applyLabelMutation,

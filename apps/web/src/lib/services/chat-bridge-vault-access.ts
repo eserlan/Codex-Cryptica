@@ -14,6 +14,7 @@ import {
   isSubdirectoryBacked,
   normalTitle,
   normalizeParentId,
+  planTitleRenameAliases,
   revisionOfScoped,
   toSharedNote,
   wouldCreateCycle,
@@ -935,14 +936,21 @@ export function createInactiveVaultCommitNote(
           return "conflict";
         }
 
-        const next: LocalEntity = {
-          ...live,
-          ...(edit.field === "content"
-            ? { content: edit.body }
-            : edit.field === "gmOnlyLore"
-              ? { lore: edit.body }
-              : { title: edit.body }),
-        };
+        let next: LocalEntity;
+        if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
+          const planned = planTitleRenameAliases(live, edit.body, true);
+          if (!planned.ok) return "invalid";
+          next = { ...live, title: edit.body, aliases: planned.aliases };
+        } else {
+          next = {
+            ...live,
+            ...(edit.field === "content"
+              ? { content: edit.body }
+              : edit.field === "gmOnlyLore"
+                ? { lore: edit.body }
+                : { title: edit.body }),
+          };
+        }
         await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
         return "saved";
       },
