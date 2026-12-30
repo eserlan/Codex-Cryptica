@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 
-**Version:** 1.0
+**Versions:** 1.1 (current) and 1.0
 
 **Audience:** tool authors, migration-script authors, and people preparing a world for Codex Cryptica
 
@@ -48,7 +48,7 @@ Every manifest has this shape:
 ```json
 {
   "format": "codex-world-interchange",
-  "version": "1.0",
+  "version": "1.1",
   "source": {},
   "world": {},
   "entities": [],
@@ -60,11 +60,30 @@ Every manifest has this shape:
 `format` must be exactly `codex-world-interchange`. `version` identifies the
 format version, not the version of the program that generated the file.
 
+### Versions
+
+| Version | Use when                                                                    |
+| ------- | --------------------------------------------------------------------------- |
+| 1.1     | Always, for new packages. It can carry GM-only text and hidden records.     |
+| 1.0     | You already produce it. It still imports, but it has no place for a secret. |
+
+The two versions treat `content.body` differently. In 1.0 it goes to the
+entry's GM Notes and only `summary` is public. In 1.1 both are public, and only
+`gmOnlyLore` goes to the GM Notes. Move secrets out of `content` before you
+change a package from 1.0 to 1.1.
+
+A published version doesn't change. New fields, such as richer artwork, need a
+new version number, because an importer refuses a 1.1 package with fields it
+doesn't know.
+
 ## Machine-readable schema
 
-The structural contract for CIF 1.0 is published as a JSON Schema 2020-12
-document:
+The structural contracts are published as JSON Schema 2020-12 documents:
 
+- [CIF 1.1 manifest schema](../schemas/cif/1.1/manifest.schema.json), also at
+  <https://codexcryptica.com/schemas/cif/1.1/manifest.schema.json>
+- [Example companion with GM-only text and hidden records](../schemas/cif/1.1/examples/companion.cif.json)
+- [Invalid example: unknown visibility](../schemas/cif/1.1/examples/invalid-unknown-visibility.cif.json)
 - [CIF 1.0 manifest schema](../schemas/cif/1.0/manifest.schema.json)
 - [Valid text-only example](../schemas/cif/1.0/examples/valid-text-only.cif.json)
 - [Invalid example: missing an entity title](../schemas/cif/1.0/examples/invalid-missing-entity-title.cif.json)
@@ -151,9 +170,11 @@ other piece of world knowledge. Every entity needs a package-local `key`.
   another meaningful value; an importer can map unknown kinds to a configured
   Codex Cryptica category and report that decision.
 - `title` is required and should be a human-readable name.
-- `summary` is optional, plain-text short description.
-- `content.format` must be `markdown` in CIF 1.0. Put the full long-form text
-  in `content.body`.
+- `summary` is an optional short plain-text description. It is public.
+- `content.format` must be `markdown`. Put the full long-form text in
+  `content.body`. It is public in CIF 1.1 (see [Versions](#versions) for 1.0).
+- `gmOnlyLore` and `visibility` are optional and need CIF 1.1. See
+  [Private content](#private-content).
 - `labels` and `aliases` are optional arrays of non-empty strings.
 - `source.id` is the entity's stable ID in the producing system, if available.
   It is not a Codex Cryptica ID.
@@ -181,7 +202,7 @@ Dates are optional and intentionally allow incomplete fictional dates:
 }
 ```
 
-Valid precisions in CIF 1.0 are `year`, `month`, and `day`. A custom calendar
+Valid precisions are `year`, `month`, and `day`. A custom calendar
 can be represented in an extension until a dedicated calendar module exists.
 
 ## Relationships
@@ -209,6 +230,46 @@ keys, never by titles.
   in `kind`; do not encode it only in `label`.
 - Relationship `key`s are optional but strongly recommended for repeatable
   updates and useful error reports.
+
+## Private content
+
+CIF 1.1 can hold what the GM knows and the players don't:
+
+```json
+{
+  "key": "people/hesper-vane",
+  "kind": "character",
+  "title": "Hesper Vane",
+  "content": { "format": "markdown", "body": "Hesper keeps the inn." },
+  "gmOnlyLore": { "format": "markdown", "body": "Hesper stole the bell." },
+  "visibility": "visible"
+}
+```
+
+| Field                     | Values                         | When it is left out                                        |
+| ------------------------- | ------------------------------ | ---------------------------------------------------------- |
+| `entity.gmOnlyLore`       | `{ format: "markdown", body }` | New entry: no GM Notes. Existing entry: notes are kept.    |
+| `entity.visibility`       | `visible` or `hidden`          | New entry: the vault's default. Existing entry: unchanged. |
+| `relationship.visibility` | `visible` or `hidden`          | New link: shown. Existing link: unchanged.                 |
+
+- An empty `gmOnlyLore.body` asks to clear the GM Notes.
+- Visibility is not inherited. Mark each child of a hidden parent.
+- A `hidden` label still hides an entry marked `visible`. An entry marked
+  `visible` also stays hidden in a vault that hides entries by default.
+- Titles, summaries, aliases, labels and `content` of a visible entry are
+  public. Don't mention a secret there.
+- When an update would reveal an entry or link, or replace or clear GM Notes,
+  the importer asks the GM to confirm each change. Unconfirmed changes are left
+  out and listed in the report.
+- CIF 1.0 has no private fields. A 1.0 package that uses `gmOnlyLore`,
+  `visibility` or `hidden` on an entity or relationship is refused, because
+  importing it would show the secret.
+- An unknown field or value in a 1.1 package is refused. Producer data belongs
+  under `extensions`. Don't put secrets there.
+
+**A CIF package is not encrypted.** Visibility controls what players see in
+Codex Cryptica. Anyone who has the file can read all of it, so send it to GMs
+only.
 
 ## Assets and media
 
@@ -263,7 +324,7 @@ unsupported; they must not reject an otherwise valid core package.
 ```json
 {
   "format": "codex-world-interchange",
-  "version": "1.0",
+  "version": "1.1",
   "source": {
     "system": "example-export-script",
     "worldKey": "shattered-coast",
@@ -319,16 +380,18 @@ unsupported; they must not reject an otherwise valid core package.
 
 Before distributing a package, validate that:
 
-- The manifest is valid UTF-8 JSON, identifies CIF 1.0, and passes the
-  published JSON Schema.
+- The manifest is valid UTF-8 JSON, names its CIF version, and passes that
+  version's published JSON Schema.
 - Every entity key and asset key is unique.
 - Every relationship endpoint and parent reference resolves to an entity.
 - Every entity media reference resolves to an asset.
 - Every ZIP asset path is relative, stays under `assets/`, and matches its
   declared SHA-256 digest.
 - Required titles, keys, kinds, and Markdown content are present.
-- No secrets or user-specific private paths are included in provenance or
+- No credentials or user-specific private paths are included in provenance or
   extensions.
+- GM secrets appear only in `gmOnlyLore` or on hidden entities and
+  relationships.
 
 ## Import behavior in Codex Cryptica
 

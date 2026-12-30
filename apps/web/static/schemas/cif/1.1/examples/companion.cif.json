@@ -1,0 +1,103 @@
+{
+  "format": "codex-world-interchange",
+  "version": "1.1",
+  "source": {
+    "system": "example-publisher",
+    "worldKey": "the-drowned-bell",
+    "name": "Example companion"
+  },
+  "world": {
+    "title": "The Drowned Bell",
+    "description": "A small original example: an inn, its keeper and a secret under the pier."
+  },
+  "entities": [
+    {
+      "key": "places/drowned-bell",
+      "kind": "location",
+      "title": "The Drowned Bell",
+      "summary": "A harbour inn named after the bell in its rafters.",
+      "content": {
+        "format": "markdown",
+        "body": "Sailors touch the bell for luck before a voyage. The fish stew is good and the beds are dry."
+      },
+      "gmOnlyLore": {
+        "format": "markdown",
+        "body": "The bell rings by itself when the tide uncovers the old chapel under the pier."
+      },
+      "visibility": "visible",
+      "labels": ["inn"]
+    },
+    {
+      "key": "people/hesper-vane",
+      "kind": "character",
+      "title": "Hesper Vane",
+      "content": {
+        "format": "markdown",
+        "body": "Hesper keeps the inn, remembers every guest and never goes near the water."
+      },
+      "gmOnlyLore": {
+        "format": "markdown",
+        "body": "Hesper took the bell from the chapel ten years ago. Returning it ends the haunting."
+      },
+      "visibility": "visible",
+      "aliases": ["The Bellkeeper"]
+    },
+    {
+      "key": "people/corin-ash",
+      "kind": "character",
+      "title": "Corin Ash",
+      "content": {
+        "format": "markdown",
+        "body": "Corin repairs boats on the pier and drinks alone at the inn."
+      },
+      "visibility": "visible"
+    },
+    {
+      "key": "places/tide-chapel",
+      "kind": "location",
+      "title": "The Tide Chapel",
+      "content": {
+        "format": "markdown",
+        "body": "A flooded chapel under the pier. Its floor is dry for one hour at the lowest tide."
+      },
+      "visibility": "hidden",
+      "parent": "places/drowned-bell"
+    },
+    {
+      "key": "events/lowest-tide",
+      "kind": "event",
+      "title": "The Lowest Tide",
+      "content": {
+        "format": "markdown",
+        "body": "Three drowned singers rise and ask for their bell. They fight only if it is refused."
+      },
+      "visibility": "hidden",
+      "parent": "places/tide-chapel"
+    }
+  ],
+  "relationships": [
+    {
+      "key": "hesper-keeps-inn",
+      "from": "people/hesper-vane",
+      "to": "places/drowned-bell",
+      "kind": "runs",
+      "label": "Innkeeper"
+    },
+    {
+      "key": "corin-visits-inn",
+      "from": "people/corin-ash",
+      "to": "places/drowned-bell",
+      "kind": "visits",
+      "label": "Regular guest"
+    },
+    {
+      "key": "corin-watches-hesper",
+      "from": "people/corin-ash",
+      "to": "people/hesper-vane",
+      "kind": "suspects",
+      "label": "Knows who took the bell",
+      "visibility": "hidden"
+    }
+  ],
+  "assets": []
+}

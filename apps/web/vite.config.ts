@@ -286,6 +286,7 @@ export default defineConfig({
         __dirname,
         "../../packages/schema/src/jargon.ts",
       ),
+      "schema/src": resolve(__dirname, "../../packages/schema/src"),
       schema: resolve(__dirname, "../../packages/schema/src/index.ts"),
       "#answers-pages": resolve(
         __dirname,

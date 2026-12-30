@@ -3,6 +3,9 @@ import { render, screen, fireEvent } from "@testing-library/svelte";
 import { test, expect, vi } from "vitest";
 import Page from "./+page.svelte";
 import { GET } from "./prompt.txt/+server";
+import importPage from "#lib/components/settings/ImportSourcePicker.svelte?raw";
+
+const dropAreaTitle = "Codex and CIF files";
 
 test("the visible and copied instructions match the agent endpoint", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -17,6 +20,12 @@ test("the visible and copied instructions match the agent endpoint", async () =>
     screen.getByRole("button", { name: "Copy full prompt" }),
   );
   expect(writeText).toHaveBeenCalledWith(text);
+});
+
+test("names the drop area the Import page shows", () => {
+  const { container } = render(Page);
+  expect(container.querySelector("ol")?.textContent).toContain(dropAreaTitle);
+  expect(importPage).toContain(dropAreaTitle);
 });
 
 test("uses the marketing surface and responsive title scale", () => {
@@ -45,6 +54,8 @@ test.each(["", "/codex"])("local links respect base %s", (base) => {
     base + "/migrations",
     base + "/adventure-import",
     base + "/cif-import/prompt.txt",
+    base + "/schemas/cif/1.1/manifest.schema.json",
+    base + "/schemas/cif/1.1/examples/companion.cif.json",
     base + "/schemas/cif/1.0/manifest.schema.json",
   ]);
 });
