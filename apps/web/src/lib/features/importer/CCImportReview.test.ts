@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { CCImportSession } from "@codex/importer";
 import CCImportReview from "./CCImportReview.svelte";
+import ImportLinkPrivacy from "./ImportLinkPrivacy.svelte";
 
 const baseSession: CCImportSession = {
   id: "session-1",
@@ -421,6 +422,45 @@ describe("CCImportReview privacy (#6679)", () => {
     const link = "Valeria → Moon Harbor (Old debt)";
     await fireEvent.click(screen.getByLabelText(link));
     expect(handlers.onLinkRevealConfirm).toHaveBeenCalledWith(0, true);
+  });
+
+  it("lists many hidden links in steps and keeps every one reachable", async () => {
+    const total = 5000;
+    const relationships = Array.from({ length: total }, (_, i) => ({
+      draft: { fromRef: ref, toRef: `t:${i}`, type: `link ${i}` },
+      status: "unresolved" as const,
+      reveals: true,
+    }));
+    const onConfirm = vi.fn();
+    const session = {
+      ...baseSession,
+      items: [{ ...hero, matchDecision: "update" as const }],
+      relationships,
+    };
+    render(ImportLinkPrivacy, { session, onConfirm });
+    const boxes = () => screen.getAllByRole("checkbox");
+    expect(boxes()).toHaveLength(100);
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show 100 more of 4900" }),
+    );
+    expect(boxes()).toHaveLength(200);
+    await fireEvent.click(boxes()[199]);
+    expect(onConfirm).toHaveBeenCalledWith(199, true);
+  });
+
+  it("offers a link that starts from an entry outside the file", () => {
+    const relationships = [
+      {
+        draft: { fromRef: "t:old", toRef: ref, type: "knows" },
+        status: "unresolved" as const,
+        reveals: true,
+      },
+    ];
+    render(ImportLinkPrivacy, {
+      session: { ...baseSession, items: [hero], relationships },
+    });
+    expect(screen.getByLabelText("t:old → Valeria (knows)")).toBeTruthy();
   });
 
   it("asks nothing for an entry that is skipped", () => {

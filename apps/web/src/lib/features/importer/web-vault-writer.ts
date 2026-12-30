@@ -268,7 +268,8 @@ export class WebVaultWriter implements VaultWriter {
     const existing = await this.findConnection(id, connection);
     // A visible family phrase still goes to the vault when only the stored
     // family link matches it: the vault keeps one link and sets its label.
-    const isFamilyMatch = existing?.type !== connection.type;
+    const isFamilyMatch =
+      existing?.type !== connection.type || existing.label !== connection.label;
     if (existing && !(isFamilyMatch && !connection.hidden && !existing.hidden))
       return { created: false };
 
@@ -289,7 +290,8 @@ export class WebVaultWriter implements VaultWriter {
 
   /**
    * The vault saves a visible link labelled "Mother of" as a family link, with
-   * its inverse on the other character, so that link is looked for too.
+   * its inverse on the other character. Either side says the same thing to
+   * players, so both are looked for.
    */
   async findConnection(
     id: string,
@@ -298,12 +300,19 @@ export class WebVaultWriter implements VaultWriter {
     const toTarget = (this.store.entities[id]?.connections ?? []).filter(
       (connection) => connection.target === target,
     );
-    const alias = label ? resolveFamilyAlias(label) : null;
-    return (
-      toTarget.find((c) => c.type === type && c.label === label) ??
-      (alias && toTarget.find((c) => c.type === alias.type)) ??
-      null
+    const exact = toTarget.find((c) => c.type === type && c.label === label);
+    if (exact) return exact;
+
+    const family = isFamilyType(type)
+      ? type
+      : label && resolveFamilyAlias(label)?.type;
+    if (!family) return null;
+    const direct = toTarget.find((c) => c.type === family);
+    if (direct) return direct;
+    const inverse = (this.store.entities[target]?.connections ?? []).find(
+      (c) => c.target === id && c.type === inverseFamilyType(family),
     );
+    return inverse ? { target, type: family, hidden: inverse.hidden } : null;
   }
 
   async setConnectionHidden(
@@ -313,21 +322,27 @@ export class WebVaultWriter implements VaultWriter {
   ): Promise<void> {
     // An empty label matches only the unlabelled link; leaving it out would
     // change every link of this type to the same target.
-    const changed = await this.store.setConnectionHidden?.(
+    let changed = await this.store.setConnectionHidden?.(
       id,
       target,
       type,
       hidden,
       label ?? "",
     );
-    if (!changed) {
-      throw new Error(`Failed to change link visibility for entity ${id}`);
-    }
-    // The other side of a family link says the same thing. There is one per
-    // pair, whatever its label.
+    // The other side of a family link says the same thing, and may be the only
+    // one stored. There is one per pair, whatever its label.
     if (isFamilyType(type)) {
       const inverse = inverseFamilyType(type);
-      await this.store.setConnectionHidden?.(target, id, inverse, hidden);
+      const changedInverse = await this.store.setConnectionHidden?.(
+        target,
+        id,
+        inverse,
+        hidden,
+      );
+      changed ||= changedInverse;
+    }
+    if (!changed) {
+      throw new Error(`Failed to change link visibility for entity ${id}`);
     }
   }
 

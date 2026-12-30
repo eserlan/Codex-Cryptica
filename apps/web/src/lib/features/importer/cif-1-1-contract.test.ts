@@ -11,6 +11,7 @@ import {
   normalizeCifPackage,
   parseCifFile,
   setMatchDecision,
+  setRelationshipRevealConfirmed,
 } from "@codex/importer";
 import { isEntityVisible, type Entity } from "schema";
 import { describe, expect, it } from "vitest";
@@ -96,6 +97,7 @@ async function importInto(
   vault: MemoryVault,
   manifest: unknown,
   decision: "skip" | "update" = "skip",
+  confirmReveals = false,
 ) {
   const text = JSON.stringify(manifest);
   const result = await parseCifFile({
@@ -117,6 +119,10 @@ async function importInto(
   for (const { draft } of session.items) {
     session = setMatchDecision(session, draft.sourceId!, decision);
   }
+  session.relationships.forEach(({ reveals }, index) => {
+    if (reveals && confirmReveals)
+      session = setRelationshipRevealConfirmed(session, index, true);
+  });
   const report = await engine.commit(session);
   expect(report.failures).toEqual([]);
   return report;
@@ -258,6 +264,51 @@ describe("CIF 1.1 family links (#6679)", () => {
     expect(report.warnings.map(({ code }) => code)).toContain(
       "privacy-change-withheld",
     );
+  });
+});
+
+describe("CIF 1.1 family links stored on one side only (#6679)", () => {
+  /** Only Odile's entry holds the link, hidden. The file names it from Tobin's. */
+  async function reimportVisible(rel: object, confirmReveals: boolean) {
+    const vault = new MemoryVault();
+    const manifest = example();
+    manifest.relationships = [];
+    await importInto(vault, manifest);
+    for (const { id } of vault.list) {
+      await vault.updateEntity(id, { visibility: "visible" });
+    }
+    const odile = vault.byTitle("Odile").id;
+    const tobin = vault.byTitle("Tobin").id;
+    await vault.addConnection(odile, tobin, "child_of", "Secret heir", 1, {
+      hidden: true,
+    });
+    manifest.relationships = [
+      { from: "tobin-reed", to: "odile-marsh", visibility: "visible", ...rel },
+    ];
+    const report = await importInto(vault, manifest, "update", confirmReveals);
+    const links = [tobin, odile].map((id) =>
+      (vault.entities[id].connections ?? []).map((c: any) => Boolean(c.hidden)),
+    );
+    return { report, links, players: guestBundle(vault) };
+  }
+  const phrase = { kind: "related_to", label: "Mother of" };
+
+  it.each([
+    ["a family phrase", phrase],
+    ["a family type", { kind: "parent_of" }],
+  ])("keeps %s from players until confirmed", async (_what, rel) => {
+    const { report, links, players } = await reimportVisible(rel, false);
+    expect(links).toEqual([[], [true]]);
+    expect(players).not.toMatch(/Secret heir|Mother of|parent_of|child_of/);
+    expect(report.warnings.map(({ code }) => code)).toContain(
+      "privacy-change-withheld",
+    );
+  });
+
+  it("shows it once confirmed", async () => {
+    const { links, players } = await reimportVisible(phrase, true);
+    expect(links).toEqual([[], [false]]);
+    expect(players).toContain("Secret heir");
   });
 });
 

@@ -14,6 +14,7 @@ import type {
 import { findPrivacyChanges } from "./privacy-changes";
 import {
   hasLinksToImport,
+  setItemDecision,
   setMatchDecision,
   setPrivacyChangeConfirmed,
   setRelationshipRevealConfirmed,
@@ -363,6 +364,47 @@ describe("link visibility on import", () => {
       });
     },
   );
+
+  it("reports the links of an unticked entry as skipped, not unresolved", async () => {
+    const vault = new FakeVault();
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({}, [{}]));
+    const progress: number[] = [];
+    const report = await engine.commit(
+      setItemDecision(session, "a", "ignore"),
+      (stage, current) => {
+        if (stage === "connection") progress.push(current);
+      },
+    );
+    expect(report).toMatchObject({
+      relationshipsSkipped: 1,
+      unresolvedReferences: [],
+    });
+    expect(progress).toEqual([1]);
+  });
+
+  it("asks before revealing a link named by raw ids", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const { session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ fromRef: "a", toRef: "b", visibility: "visible" }]),
+    );
+    expect(session.relationships[0].reveals).toBe(true);
+  });
+
+  it("asks before revealing a link to an entry that isn't in the package", async () => {
+    const vault = new FakeVault({
+      connections: [{ ...link(true), target: "c" }],
+    });
+    vault.entities.c = entry({ title: "Crypt" });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ toRef: "t:c", visibility: "visible" }]),
+    );
+    expect(session.relationships[0].reveals).toBe(true);
+    await engine.commit(setRelationshipRevealConfirmed(session, 0, true));
+    expect(vault.entities.a.connections![0].hidden).toBe(false);
+  });
 
   it.each([
     ["skip", "my-own-place"],

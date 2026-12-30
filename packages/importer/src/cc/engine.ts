@@ -164,16 +164,24 @@ export class ImportEngine {
     }
 
     // Build PreviewRelationships (pre-resolution pass; full resolution at commit)
-    const itemsByRef = new Map(items.map((item) => [item.sourceRef, item]));
+    const itemsByRef = new Map(
+      items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
+    );
+    // A link may also name an entry that is only in the vault.
+    const storedId = async (ref: string) =>
+      itemsByRef.has(ref)
+        ? itemsByRef.get(ref)?.match?.entityId
+        : (await this.writer.findBySourceRef(ref))?.id;
     const relationships: PreviewRelationship[] = await Promise.all(
       pkg.relationshipDrafts.map(async (rd) => ({
         draft: rd,
         status: "unresolved" as const,
-        ...((await revealsLink(
+        ...(rd.visibility === "visible" &&
+        (await revealsLink(
           this.writer,
           rd,
-          itemsByRef.get(rd.fromRef)?.match?.entityId,
-          itemsByRef.get(rd.toRef)?.match?.entityId,
+          await storedId(rd.fromRef),
+          await storedId(rd.toRef),
         ))
           ? { reveals: true }
           : {}),
@@ -264,6 +272,7 @@ export class ImportEngine {
 
       if (item.decision === "ignore") {
         report.itemsSkipped++;
+        for (const ref of refsOf(item)) skippedRefs.add(ref);
         continue;
       }
 
@@ -443,6 +452,15 @@ export class ImportEngine {
         session,
       );
 
+      // "Skip" means "don't modify", which covers the entry's own links.
+      const isSkipped = skippedRefs.has(rel.draft.fromRef);
+      if (isSkipped && !(fromRef && toRef)) {
+        report.relationshipsSkipped++;
+        connectionProgress++;
+        onProgress?.("connection", connectionProgress, totalConnections);
+        continue;
+      }
+
       if (!fromRef || !toRef) {
         const reason = !fromRef
           ? `fromRef "${rel.draft.fromRef}" could not be resolved`
@@ -478,8 +496,6 @@ export class ImportEngine {
           label: rel.draft.label,
           ...(rel.draft.visibility === "hidden" ? { hidden: true } : {}),
         };
-        // "Skip" means "don't modify", which covers the entry's own links.
-        const isSkipped = skippedRefs.has(rel.draft.fromRef);
         if (isSkipped && !(await this.writer.findConnection?.(fromRef, link))) {
           report.relationshipsSkipped++;
           continue;
