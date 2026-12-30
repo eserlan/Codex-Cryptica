@@ -33,11 +33,13 @@ export {
   type ConnectRequest,
   type ConnectRequestFailure,
 } from "./connect-request";
+export { type CreateRecord } from "./creations";
 export { ChatBridgeConnection } from "./connection";
 export {
   connectionsOf,
   toEntityImageDiscoverySource,
   toSharedNote,
+  type VaultEntry,
 } from "./entries";
 export {
   DEFAULT_LIST_IMAGES_LIMIT,

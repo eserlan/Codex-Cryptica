@@ -1,0 +1,832 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => {
+  (globalThis as any).$state = (v: unknown) => v;
+  (globalThis as any).$state.raw = (v: unknown) => v;
+  (globalThis as any).$state.snapshot = (v: unknown) => v;
+});
+
+import type { RequestEnvelope } from "schema";
+import { revisionOfScoped, toSharedNote } from "chat-bridge-engine";
+import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
+import { EntityPersistenceService } from "#lib/stores/vault/entity-persistence.js";
+import { entityDb } from "#lib/utils/entity-db.js";
+import { getDB, type VaultRecord } from "#lib/utils/idb.js";
+import { stringifyEntity } from "#lib/utils/markdown.js";
+import { cacheService } from "./cache.svelte";
+import {
+  createInactiveVaultCommitLabels,
+  createInactiveVaultCommitMove,
+  createInactiveVaultCommitNote,
+  createInactiveVaultCreateRecord,
+  listInactiveVaultEntities,
+  readInactiveVaultEntity,
+  resolveInactiveVaultHandle,
+  resolveInactiveVaultVisibility,
+  resolveVaultLocalImageSegments,
+  type InactiveVaultAccessDeps,
+} from "./chat-bridge-vault-access";
+import { withVaultWriteLock } from "./chat-bridge-vault-lock";
+
+interface MockNode {
+  kind: "directory" | "file";
+  content: string;
+  lastModified: number;
+  children: Map<string, MockNode>;
+}
+
+function makeNotFoundError(message: string): Error {
+  const err = new Error(message);
+  err.name = "NotFoundError";
+  return err;
+}
+
+function createMockOpfs() {
+  let tick = 10_000;
+  const rootNode: MockNode = {
+    kind: "directory",
+    content: "",
+    lastModified: tick,
+    children: new Map(),
+  };
+  const createCalls: Array<{ name: string; create: boolean }> = [];
+
+  const wrapFile = (name: string, node: MockNode): FileSystemFileHandle =>
+    ({
+      kind: "file",
+      name,
+      getFile: async () =>
+        ({
+          name,
+          size: node.content.length,
+          lastModified: node.lastModified,
+          text: async () => node.content,
+          arrayBuffer: async () =>
+            new TextEncoder().encode(node.content).buffer,
+        }) as unknown as File,
+      createWritable: async () => {
+        let buffer = "";
+        return {
+          write: async (data: string | Blob) => {
+            buffer = typeof data === "string" ? data : await data.text();
+          },
+          close: async () => {
+            node.content = buffer;
+            node.lastModified = ++tick;
+          },
+        } as unknown as FileSystemWritableFileStream;
+      },
+    }) as unknown as FileSystemFileHandle;
+
+  const wrapDir = (name: string, node: MockNode): FileSystemDirectoryHandle =>
+    ({
+      kind: "directory",
+      name,
+      getDirectoryHandle: async (
+        childName: string,
+        opts?: FileSystemGetDirectoryOptions,
+      ) => {
+        const create = Boolean(opts?.create);
+        createCalls.push({ name: childName, create });
+        let child = node.children.get(childName);
+        if (!child) {
+          if (!create) {
+            throw makeNotFoundError(`Directory not found: ${childName}`);
+          }
+          child = {
+            kind: "directory",
+            content: "",
+            lastModified: ++tick,
+            children: new Map(),
+          };
+          node.children.set(childName, child);
+        }
+        return wrapDir(childName, child);
+      },
+      getFileHandle: async (
+        childName: string,
+        opts?: FileSystemGetFileOptions,
+      ) => {
+        const create = Boolean(opts?.create);
+        let child = node.children.get(childName);
+        if (!child) {
+          if (!create) {
+            throw makeNotFoundError(`File not found: ${childName}`);
+          }
+          child = {
+            kind: "file",
+            content: "",
+            lastModified: ++tick,
+            children: new Map(),
+          };
+          node.children.set(childName, child);
+        }
+        return wrapFile(childName, child);
+      },
+      removeEntry: async (entryName: string) => {
+        if (!node.children.has(entryName)) {
+          throw makeNotFoundError(`Missing entry: ${entryName}`);
+        }
+        node.children.delete(entryName);
+      },
+      entries: async function* () {
+        for (const [k, v] of node.children.entries()) {
+          yield [
+            k,
+            v.kind === "directory" ? wrapDir(k, v) : wrapFile(k, v),
+          ] as [string, FileSystemHandle];
+        }
+      },
+    }) as unknown as FileSystemDirectoryHandle;
+
+  const rootHandle = wrapDir("", rootNode);
+
+  const seedFile = (path: string[], content: string, lastModified?: number) => {
+    let cur = rootNode;
+    for (let i = 0; i < path.length - 1; i++) {
+      const seg = path[i];
+      let next = cur.children.get(seg);
+      if (!next) {
+        next = {
+          kind: "directory",
+          content: "",
+          lastModified: ++tick,
+          children: new Map(),
+        };
+        cur.children.set(seg, next);
+      }
+      cur = next;
+    }
+    cur.children.set(path[path.length - 1], {
+      kind: "file",
+      content,
+      lastModified: lastModified ?? ++tick,
+      children: new Map(),
+    });
+  };
+
+  const readRaw = (path: string[]): MockNode | undefined => {
+    let cur: MockNode | undefined = rootNode;
+    for (const seg of path) {
+      cur = cur?.children.get(seg);
+      if (!cur) return undefined;
+    }
+    return cur;
+  };
+
+  return { rootHandle, rootNode, createCalls, seedFile, readRaw };
+}
+
+function makeEnvelope(vaultId: string): RequestEnvelope {
+  const now = Date.now();
+  return {
+    contractVersion: 2,
+    requestId: `req-${vaultId}`,
+    connectionId: "conn-1",
+    clientId: "client-1",
+    grantId: `grant-${vaultId}`,
+    vaultId,
+    scope: "read_write",
+    expectedVaultId: vaultId,
+    grantVersion: 1,
+    admittedAt: now - 1000,
+    expiresAt: now + 60_000,
+  };
+}
+
+describe("chat-bridge-vault-access", () => {
+  let opfs: ReturnType<typeof createMockOpfs>;
+  let vaultsMap: Map<string, VaultRecord>;
+  let aiDisabled: boolean;
+  let grantValid: boolean;
+  let editingPairs: Set<string>;
+  let updatedNotifications: Array<{ vaultId: string; entityIds: string[] }>;
+  let deps: InactiveVaultAccessDeps;
+
+  beforeEach(async () => {
+    opfs = createMockOpfs();
+    vaultsMap = new Map([
+      [
+        "vault-a",
+        {
+          id: "vault-a",
+          name: "Campaign A",
+          createdAt: 1,
+          lastOpenedAt: 1,
+          entityCount: 1,
+          lastInternalChange: 1,
+        },
+      ],
+      [
+        "vault-b",
+        {
+          id: "vault-b",
+          name: "Campaign B",
+          createdAt: 1,
+          lastOpenedAt: 1,
+          entityCount: 2,
+          lastInternalChange: 1,
+        },
+      ],
+    ]);
+    aiDisabled = false;
+    grantValid = true;
+    editingPairs = new Set();
+    updatedNotifications = [];
+
+    const heroA = stringifyEntity({
+      id: "hero",
+      title: "Hero of A",
+      type: "character",
+      labels: ["alpha"],
+      aliases: [],
+      connections: [],
+      content: "Belongs strictly to A.",
+      lore: "A secret lore.",
+      updatedAt: 100,
+    } as any);
+    const heroB = stringifyEntity({
+      id: "hero",
+      title: "Hero of B",
+      type: "character",
+      labels: ["beta"],
+      aliases: [],
+      connections: [],
+      content: "Belongs strictly to B.",
+      lore: "B secret lore.",
+      visibility: "visible",
+      updatedAt: 100,
+    } as any);
+    const castleB = stringifyEntity({
+      id: "castle",
+      title: "Blackspire Keep",
+      type: "location",
+      labels: ["fortress"],
+      aliases: [],
+      connections: [],
+      content: "Guards the pass.",
+      lore: "Secret tunnel below.",
+      updatedAt: 100,
+    } as any);
+
+    opfs.seedFile(["vaults", "vault-a", "hero.md"], heroA, 1000);
+    opfs.seedFile(["vaults", "vault-b", "hero.md"], heroB, 1000);
+    opfs.seedFile(["vaults", "vault-b", "castle.md"], castleB, 1000);
+
+    const db = await getDB();
+    await db.put("vaults", vaultsMap.get("vault-a")!);
+    await db.put("vaults", vaultsMap.get("vault-b")!);
+
+    deps = {
+      getOpfsRoot: async () => opfs.rootHandle,
+      getVaultRecord: async (id) => vaultsMap.get(id),
+      isAiDisabled: async () => aiDisabled,
+      isGrantValid: async () => grantValid,
+      isEntityEditing: (vId, eId) => editingPairs.has(`${vId}:${eId}`),
+      notifyVaultUpdated: (vaultId, entityIds) =>
+        updatedNotifications.push({ vaultId, entityIds }),
+      locks: null,
+    };
+  });
+
+  afterEach(async () => {
+    cacheService.invalidatePreload();
+    await Promise.all(entityDb.tables.map((t) => t.clear()));
+    const db = await getDB();
+    await db.clear("vaults");
+    await db.clear("settings");
+    await db.clear("opfs_file_state");
+    await db.clear("mirror_pending");
+  });
+
+  it("never passes { create: true } when resolving inactive vault OPFS handles", async () => {
+    const missing = await resolveInactiveVaultHandle(
+      deps.getOpfsRoot,
+      "vault-missing",
+    );
+    expect(missing).toMatchObject({
+      ok: false,
+      errorCode: "vault_handle_unavailable",
+    });
+    expect(opfs.readRaw(["vaults", "vault-missing"])).toBeUndefined();
+    expect(opfs.createCalls.every((c) => c.create === false)).toBe(true);
+  });
+
+  it("reads, edits, labels, moves, and creates in vault B without polluting vault A preload or state", async () => {
+    // Seed active preload snapshot for vault A.
+    await cacheService.set("vault-a:hero.md", 1000, {
+      id: "hero",
+      title: "Hero of A",
+      type: "character",
+      labels: ["alpha"],
+      aliases: [],
+      connections: [],
+      content: "Belongs strictly to A.",
+      lore: "A secret lore.",
+      _path: ["hero.md"],
+    } as any);
+    const preloadA = await cacheService.preloadVault("vault-a");
+    expect(preloadA.get("vault-a:hero.md")?.entity.title).toBe("Hero of A");
+
+    const envB = makeEnvelope("vault-b");
+
+    // 1. Read hero in B (distinct from A's identical id "hero")
+    const readRes = await readInactiveVaultEntity(
+      "vault-b",
+      "hero",
+      deps,
+      envB,
+    );
+    expect(readRes.ok).toBe(true);
+    if (!readRes.ok || !readRes.value) throw new Error("expected hero in B");
+    expect(readRes.value.title).toBe("Hero of B");
+    expect(readRes.value.content).toBe("Belongs strictly to B.");
+
+    const noteB = toSharedNote(
+      { ...readRes.value, _path: readRes.value._path },
+      { content: readRes.value.content ?? "", lore: readRes.value.lore ?? "" },
+      false,
+    );
+    const rev1 = await revisionOfScoped("vault-b", noteB);
+
+    // 2. Edit content on B
+    const commitNote = createInactiveVaultCommitNote(envB, deps);
+    const editOutcome = await commitNote(
+      {
+        id: "hero",
+        title: "Hero of B",
+        content: "Belongs strictly to B.",
+        gmOnlyLore: "B secret lore.",
+        labels: ["beta"],
+        parentId: null,
+      },
+      {
+        id: "hero",
+        revision: rev1,
+        requestId: "edit-b-1",
+        field: "content",
+        body: "Updated content in B.",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(editOutcome).toBe("saved");
+
+    // Vault A preload snapshot & OPFS file remain completely untouched!
+    expect(preloadA.get("vault-a:hero.md")?.entity.content).toBe(
+      "Belongs strictly to A.",
+    );
+    expect(preloadA.has("vault-b:hero.md")).toBe(false);
+    expect(opfs.readRaw(["vaults", "vault-a", "hero.md"])?.content).toContain(
+      "Belongs strictly to A.",
+    );
+
+    // Direct reopen freshness: B's OPFS file, graphEntities, entityContent, and lastInternalChange are all updated!
+    const rawOpfsB = opfs.readRaw(["vaults", "vault-b", "hero.md"])!;
+    const cachedEntriesB = await cacheService.getVaultEntries("vault-b");
+    const cachedHeroB = cachedEntriesB.get("hero.md")!;
+    expect(cachedHeroB.lastModified).toBe(Math.floor(rawOpfsB.lastModified));
+    const cachedContentB = await cacheService.getEntityContent(
+      "vault-b",
+      "hero",
+    );
+    expect(cachedContentB?.content).toBe("Updated content in B.");
+    const db = await getDB();
+    const vaultBRecord = await db.get("vaults", "vault-b");
+    expect(vaultBRecord?.lastInternalChange).toBeGreaterThan(1);
+    expect(updatedNotifications).toContainEqual({
+      vaultId: "vault-b",
+      entityIds: ["hero"],
+    });
+
+    // 3. Label edit on B with fresh revision
+    const afterEdit = await readInactiveVaultEntity(
+      "vault-b",
+      "hero",
+      deps,
+      envB,
+    );
+    if (!afterEdit.ok || !afterEdit.value) throw new Error("expected hero");
+    const rev2 = await revisionOfScoped(
+      "vault-b",
+      toSharedNote(
+        afterEdit.value,
+        {
+          content: afterEdit.value.content ?? "",
+          lore: afterEdit.value.lore ?? "",
+        },
+        false,
+      ),
+    );
+    const commitLabels = createInactiveVaultCommitLabels(envB, deps);
+    const labelOutcome = await commitLabels(
+      {
+        id: "hero",
+        title: "Hero of B",
+        content: "Updated content in B.",
+        gmOnlyLore: "B secret lore.",
+        labels: ["beta"],
+        parentId: null,
+      },
+      {
+        id: "hero",
+        revision: rev2,
+        requestId: "label-b-1",
+        expectedVaultId: "vault-b",
+        add: ["champion"],
+      },
+      () => true,
+    );
+    expect(labelOutcome).toEqual({
+      status: "saved",
+      id: "hero",
+      labels: ["beta", "champion"],
+    });
+
+    // 4. Move hero inside castle in B
+    const afterLabels = await readInactiveVaultEntity(
+      "vault-b",
+      "hero",
+      deps,
+      envB,
+    );
+    if (!afterLabels.ok || !afterLabels.value) throw new Error("expected hero");
+    const rev3 = await revisionOfScoped(
+      "vault-b",
+      toSharedNote(
+        afterLabels.value,
+        {
+          content: afterLabels.value.content ?? "",
+          lore: afterLabels.value.lore ?? "",
+        },
+        false,
+      ),
+    );
+    const commitMove = createInactiveVaultCommitMove(envB, deps);
+    const moveOutcome = await commitMove(
+      {
+        id: "hero",
+        title: "Hero of B",
+        content: "Updated content in B.",
+        gmOnlyLore: "B secret lore.",
+        labels: ["beta", "champion"],
+        parentId: null,
+      },
+      {
+        id: "hero",
+        newParentId: "castle",
+        revision: rev3,
+        requestId: "move-b-1",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(moveOutcome).toEqual({
+      status: "saved",
+      id: "hero",
+      oldParentId: null,
+      newParentId: "castle",
+    });
+
+    // 5. Create entity + relationship in B
+    const createRecord = createInactiveVaultCreateRecord(envB, deps);
+    const createEntRes = await createRecord(
+      {
+        name: "create_entity",
+        requestId: "create-b-1",
+        title: "Silver Lantern",
+        type: "item",
+        content: "Glows blue.",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(createEntRes).toEqual({ status: "saved", id: "silver-lantern" });
+
+    const createLinkRes = await createRecord(
+      {
+        name: "create_relationship",
+        requestId: "link-b-1",
+        sourceId: "hero",
+        targetId: "silver-lantern",
+        relation: "carries",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(createLinkRes).toEqual({ status: "saved", id: "hero" });
+    expect(
+      opfs.readRaw(["vaults", "vault-a", "silver-lantern.md"]),
+    ).toBeUndefined();
+  });
+
+  it("overlays pending StoredChange rows on inactive reads", async () => {
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "pending-1",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "pending-1",
+            field: "content",
+            body: "Queued pending content.",
+          },
+        },
+      ],
+      updatedAt: 1,
+    });
+
+    const readRes = await readInactiveVaultEntity("vault-b", "hero", deps);
+    expect(readRes.ok).toBe(true);
+    if (!readRes.ok || !readRes.value) throw new Error("expected hero");
+    expect(readRes.value.content).toBe("Queued pending content.");
+
+    const listed = await listInactiveVaultEntities("vault-b", deps);
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) throw new Error("expected list");
+    expect(listed.value.get("hero")?.content).toBe("Queued pending content.");
+  });
+
+  it("defaults visibility to hidden when metadata is missing and reads .codex/config.json when present", async () => {
+    const vaultBDir = await (
+      await opfs.rootHandle.getDirectoryHandle("vaults", { create: false })
+    ).getDirectoryHandle("vault-b", { create: false });
+    expect(
+      await resolveInactiveVaultVisibility("vault-b", vaultBDir, deps),
+    ).toBe("hidden");
+
+    opfs.seedFile(
+      ["vaults", "vault-b", ".codex", "config.json"],
+      JSON.stringify({ defaultVisibility: "visible" }),
+    );
+    expect(
+      await resolveInactiveVaultVisibility("vault-b", vaultBDir, deps),
+    ).toBe("visible");
+  });
+
+  it("aborts with vault_deleted if vault is deleted while awaiting lock", async () => {
+    let releaseHolder!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseHolder = resolve;
+    });
+    const envB = makeEnvelope("vault-b");
+    const heroB = await readInactiveVaultEntity("vault-b", "hero", deps, envB);
+    if (!heroB.ok || !heroB.value) throw new Error("expected hero");
+    const rev = await revisionOfScoped(
+      "vault-b",
+      toSharedNote(
+        heroB.value,
+        { content: heroB.value.content ?? "", lore: heroB.value.lore ?? "" },
+        false,
+      ),
+    );
+
+    const holder = withVaultWriteLock(
+      "vault-b",
+      async () => {
+        await gate;
+        vaultsMap.delete("vault-b");
+      },
+      { locks: null },
+    );
+
+    const commitNote = createInactiveVaultCommitNote(envB, deps);
+    const writePromise = commitNote(
+      {
+        id: "hero",
+        title: "Hero of B",
+        content: "Belongs strictly to B.",
+        gmOnlyLore: "B secret lore.",
+        labels: ["beta"],
+        parentId: null,
+      },
+      {
+        id: "hero",
+        revision: rev,
+        requestId: "del-race",
+        field: "content",
+        body: "Should abort",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+
+    releaseHolder();
+    await holder;
+    expect(await writePromise).toBe("unavailable");
+  });
+
+  it("serializes concurrent EntityPersistenceService UI write and MCP inactive write on the same vault", async () => {
+    const envB = makeEnvelope("vault-b");
+    const heroB = await readInactiveVaultEntity("vault-b", "hero", deps, envB);
+    if (!heroB.ok || !heroB.value) throw new Error("expected hero");
+    const rev = await revisionOfScoped(
+      "vault-b",
+      toSharedNote(
+        heroB.value,
+        { content: heroB.value.content ?? "", lore: heroB.value.lore ?? "" },
+        false,
+      ),
+    );
+
+    const order: string[] = [];
+    let releaseUiSave!: () => void;
+    const uiGate = new Promise<void>((r) => {
+      releaseUiSave = r;
+    });
+    const persistence = new EntityPersistenceService({
+      repository: {
+        entities: {
+          hero: {
+            ...heroB.value,
+            content: "UI edited content.",
+          },
+        },
+        enqueueSave: (_id: string, task: () => Promise<any>) => task(),
+        waitForAllSaves: async () => {},
+        saveToDisk: async () => {
+          order.push("ui:start");
+          await uiGate;
+          const vaultDir = await (
+            await opfs.rootHandle.getDirectoryHandle("vaults", {
+              create: false,
+            })
+          ).getDirectoryHandle("vault-b", { create: false });
+          const handle = await vaultDir.getFileHandle("hero.md", {
+            create: false,
+          });
+          const w = await handle.createWritable();
+          await w.write(
+            stringifyEntity({
+              ...heroB.value!,
+              content: "UI edited content.",
+              updatedAt: 200,
+            } as any),
+          );
+          await w.close();
+          order.push("ui:end");
+        },
+      } as any,
+      activeVaultId: () => "vault-b",
+      isGuest: () => false,
+      getSpecificVaultHandle: async () => opfs.rootHandle,
+      setStatus: () => {},
+      status: () => "idle",
+      setErrorMessage: () => {},
+      isContentLoaded: () => true,
+      loadContent: async () => {},
+      markContentLoaded: () => {},
+      withWriteLock: (vId, op) => withVaultWriteLock(vId, op, { locks: null }),
+    });
+
+    const uiWrite = persistence.scheduleSave(
+      { id: "hero", title: "Hero of B" } as any,
+      { immediate: true },
+    );
+    await new Promise((r) => setTimeout(r, 10));
+
+    const commitNote = createInactiveVaultCommitNote(envB, deps);
+    const mcpWrite = commitNote(
+      {
+        id: "hero",
+        title: "Hero of B",
+        content: "Belongs strictly to B.",
+        gmOnlyLore: "B secret lore.",
+        labels: ["beta"],
+        parentId: null,
+      },
+      {
+        id: "hero",
+        revision: rev,
+        requestId: "race-1",
+        field: "content",
+        body: "MCP edit",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    ).then((res) => {
+      order.push(`mcp:${res}`);
+      return res;
+    });
+
+    releaseUiSave();
+    await uiWrite;
+    const mcpOutcome = await mcpWrite;
+
+    // UI held the per-vault write lock, wrote to OPFS, then MCP re-read OPFS and cleanly rejected stale revision!
+    expect(mcpOutcome).toBe("conflict");
+    expect(order).toEqual(["ui:start", "ui:end", "mcp:conflict"]);
+    expect(opfs.readRaw(["vaults", "vault-b", "hero.md"])?.content).toContain(
+      "UI edited content.",
+    );
+  });
+
+  it("returns bounded actionable errors for storage_suspended and permission_required", async () => {
+    const suspended = await resolveInactiveVaultHandle(async () => {
+      throw new Error("Storage suspended");
+    }, "vault-b");
+    expect(suspended).toMatchObject({
+      ok: false,
+      errorCode: "storage_suspended",
+    });
+
+    const denied = await resolveInactiveVaultHandle(async () => {
+      const err = new Error("Permission denied");
+      err.name = "NotAllowedError";
+      throw err;
+    }, "vault-b");
+    expect(denied).toMatchObject({
+      ok: false,
+      errorCode: "permission_required",
+    });
+  });
+
+  it("records mirror_pending when autoMirrorToFolder is enabled and linked folder handle is locked", async () => {
+    const envB = makeEnvelope("vault-b");
+    const db = await getDB();
+    await db.put("settings", true, "autoMirrorToFolder_vault-b");
+    const readRes = await readInactiveVaultEntity(
+      "vault-b",
+      "hero",
+      deps,
+      envB,
+    );
+    if (!readRes.ok || !readRes.value) throw new Error("expected hero");
+    const rev = await revisionOfScoped(
+      "vault-b",
+      toSharedNote(
+        readRes.value,
+        {
+          content: readRes.value.content ?? "",
+          lore: readRes.value.lore ?? "",
+        },
+        false,
+      ),
+    );
+
+    const commitNote = createInactiveVaultCommitNote(envB, {
+      ...deps,
+      getFolderHandle: async () =>
+        ({
+          queryPermission: async () => "prompt",
+        }) as unknown as FileSystemDirectoryHandle,
+    });
+    const outcome = await commitNote(
+      {
+        id: "hero",
+        title: "Hero of B",
+        content: "Belongs strictly to B.",
+        gmOnlyLore: "B secret lore.",
+        labels: ["beta"],
+        parentId: null,
+      },
+      {
+        id: "hero",
+        revision: rev,
+        requestId: "mirror-1",
+        field: "content",
+        body: "Mirrored later.",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(outcome).toBe("saved");
+
+    const pendingRow = await db.get("mirror_pending", ["vault-b", "hero.md"]);
+    expect(pendingRow).toMatchObject({
+      vaultId: "vault-b",
+      filePath: "hero.md",
+      op: "put",
+      status: "pending",
+    });
+  });
+
+  it("rejects cross-vault and reserved image paths via resolveVaultLocalImageSegments", () => {
+    expect(resolveVaultLocalImageSegments("../vault-a/pic.webp")).toBeNull();
+    expect(
+      resolveVaultLocalImageSegments("/vaults/vault-a/pic.webp"),
+    ).toBeNull();
+    expect(resolveVaultLocalImageSegments(".codex/config.json")).toBeNull();
+    expect(
+      resolveVaultLocalImageSegments("https://example.com/a.png"),
+    ).toBeNull();
+    expect(resolveVaultLocalImageSegments("images/hero.webp")).toEqual([
+      "images",
+      "hero.webp",
+    ]);
+  });
+});

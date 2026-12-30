@@ -22,10 +22,12 @@ import { UIPersistence } from "../stores/ui/persistence";
 import type { LocalEntity } from "../stores/vault/types";
 import { entityDb } from "../utils/entity-db";
 import {
+  createChatAnswerVaultHandlers,
   handleChatNotificationClick,
   handleChatPush,
   type StoredBackgroundShare,
 } from "./chat-answers";
+import { getDB } from "../utils/idb";
 
 // The app's own cache writes the entries here, and the worker reads them back.
 const share: StoredBackgroundShare = {
@@ -1895,6 +1897,212 @@ describe("ChatGPT answers from the service worker", () => {
       connectionId: "k1",
       clientId: "client-1",
       scope: "read_write",
+    });
+  });
+
+  describe("Multi-vault inactive vault access (#6703)", () => {
+    afterEach(async () => {
+      const db = await getDB();
+      await db.clear("vaults");
+      await db.clear("settings");
+    });
+
+    it("opens and stores changes for authorised inactive vault B while vault A is active, and fails closed on revocation/expiry/aiDisabled/deleted vault", async () => {
+      const now = Date.now();
+      const codexDb = await getDB();
+      await codexDb.put("vaults", {
+        id: "vault-a",
+        name: "Vault A",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 2,
+      });
+      await codexDb.put("vaults", {
+        id: "vault-b",
+        name: "Vault B",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 1,
+      });
+
+      await allow({ ...share, defaultVisibility: "visible", paused: true });
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_GRANTS_KEY,
+        value: {
+          schemaVersion: 1,
+          migratedFromLegacy: false,
+          syncVersion: 1,
+          connections: {
+            k1: {
+              connectionId: "k1",
+              sessionKey: "k1",
+              clientId: "client-1",
+              clientName: "ChatGPT",
+              oauthScopeCeiling: "read_write",
+              createdAt: now - 1000,
+              expiresAt: now + 60_000,
+              version: 1,
+            },
+          },
+          grants: {
+            "g-a": {
+              grantId: "g-a",
+              connectionId: "k1",
+              vaultId: "vault-a",
+              scope: "read_write",
+              createdAt: now - 1000,
+              updatedAt: now - 1000,
+              expiresAt: now + 60_000,
+              consentVersion: 1,
+              imagesConsented: true,
+              version: 1,
+            },
+            "g-b": {
+              grantId: "g-b",
+              connectionId: "k1",
+              vaultId: "vault-b",
+              scope: "read_write",
+              createdAt: now - 1000,
+              updatedAt: now - 1000,
+              expiresAt: now + 60_000,
+              consentVersion: 1,
+              imagesConsented: true,
+              version: 1,
+            },
+          },
+        },
+        updatedAt: now,
+      });
+
+      const envB = {
+        contractVersion: 2 as const,
+        requestId: "req-b-1",
+        connectionId: "k1",
+        clientId: "client-1",
+        grantId: "g-b",
+        vaultId: "vault-b",
+        scope: "read_write" as const,
+        expectedVaultId: "vault-b",
+        grantVersion: 1,
+        admittedAt: now - 500,
+        expiresAt: now + 60_000,
+      };
+
+      const handlers = createChatAnswerVaultHandlers({
+        multiVaultEnabled: true,
+      });
+
+      // 1. Reads vault B only, and fails closed to hidden visibility even though vault A's share is visible
+      const openedB = await handlers.openVault(share, envB);
+      expect(openedB.aiDisabled).toBe(false);
+      expect(openedB.entries.map((e) => e.id)).toEqual(["other"]);
+      expect(openedB.texts.get("other")?.content).toBe(
+        "A king of another vault.",
+      );
+      expect(openedB.isSecret(openedB.entries[0])).toBe(true);
+
+      // 2. Stores change into vault B queue without touching vault A queue
+      const addRes = await handlers.addChange(
+        share,
+        {
+          kind: "entry",
+          requestId: "req-b-create",
+          payload: "{}",
+          title: "Vault B Note",
+          id: "vault-b-note",
+          vaultId: "vault-b",
+          grantId: "g-b",
+          connectionId: "k1",
+          clientId: "client-1",
+          scope: "read_write",
+          command: {
+            name: "create_entity",
+            requestId: "req-b-create",
+            title: "Vault B Note",
+            expectedVaultId: "vault-b",
+          },
+        },
+        [],
+        envB,
+      );
+      expect(addRes).toBe("added");
+      expect(await waiting("vault-b")).toHaveLength(1);
+      expect(await waiting("vault-a")).toBeUndefined();
+
+      // 3. Deleted vault B is rejected cleanly
+      await codexDb.delete("vaults", "vault-b");
+      const deletedOpen = await handlers.openVault(share, envB);
+      expect(deletedOpen.aiDisabled).toBe(true);
+      expect(deletedOpen.entries).toEqual([]);
+      const deletedAdd = await handlers.addChange(
+        share,
+        {
+          kind: "entry",
+          requestId: "req-b-del",
+          payload: "{}",
+          title: "Blocked",
+          id: "blocked",
+          vaultId: "vault-b",
+          command: {
+            name: "create_entity",
+            requestId: "req-b-del",
+            title: "Blocked",
+            expectedVaultId: "vault-b",
+          },
+        },
+        (await waiting("vault-b")) ?? [],
+        envB,
+      );
+      expect(deletedAdd).toBe("ended");
+
+      // Restore vault-b record, then verify AI disabled, revoked, and expired grants fail closed
+      await codexDb.put("vaults", {
+        id: "vault-b",
+        name: "Vault B",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 1,
+      });
+
+      await allowAi(true);
+      expect((await handlers.openVault(share, envB)).aiDisabled).toBe(true);
+      await allowAi(false);
+
+      const currentGrants = (await entityDb.appSettings.get(
+        CHAT_BRIDGE_GRANTS_KEY,
+      ))!.value;
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_GRANTS_KEY,
+        value: {
+          ...currentGrants,
+          grants: {
+            ...currentGrants.grants,
+            "g-b": {
+              ...currentGrants.grants["g-b"],
+              revokedAt: now,
+              revokedReason: "user_revoked",
+            },
+          },
+        },
+        updatedAt: now,
+      });
+      expect((await handlers.openVault(share, envB)).aiDisabled).toBe(true);
+
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_GRANTS_KEY,
+        value: {
+          ...currentGrants,
+          grants: {
+            ...currentGrants.grants,
+            "g-b": {
+              ...currentGrants.grants["g-b"],
+              expiresAt: now - 1,
+            },
+          },
+        },
+        updatedAt: now,
+      });
+      expect((await handlers.openVault(share, envB)).aiDisabled).toBe(true);
     });
   });
 });

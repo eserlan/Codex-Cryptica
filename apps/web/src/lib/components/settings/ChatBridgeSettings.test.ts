@@ -362,4 +362,102 @@ describe("ChatBridgeSettings", () => {
     );
     expect(bridge.disconnect).toHaveBeenCalledWith("conn-active");
   });
+
+  it("wires multi-vault selection and availability into ChatBridgeLive and ChatBridgeConnections", async () => {
+    const now = Date.now();
+    const bridge = {
+      state: {
+        status: "paired" as const,
+        grant: { vaultId: "a", expiresAt: now + 86_400_000 },
+        pairingCode: null,
+        codeExpiresAt: null,
+        client: "ChatGPT",
+        canWrite: true,
+        paused: true,
+        selectedVaultId: "b",
+        endReason: null,
+      },
+      selectedVaultId: "b",
+      getVaultAvailability: vi.fn(async (vaultId: string) => ({
+        vaultId,
+        displayName: vaultId === "b" ? "Irondeep" : "Saltmarsh",
+        availability: "ready" as const,
+      })),
+      isActive: true,
+      disconnect: vi.fn(),
+      background: {
+        isSupported: true,
+        isOn: false,
+        isBusy: false,
+        failure: null,
+      },
+      turnOnBackground: vi.fn(async () => {}),
+      includesImages: true,
+    };
+    const grantsStore = {
+      activeConnections: [
+        {
+          connectionId: "conn-1",
+          sessionKey: "conn-1.secret",
+          clientId: "client-1",
+          clientName: "ChatGPT",
+          oauthScopeCeiling: "read_write" as const,
+          createdAt: now - 1000,
+          expiresAt: now + 86_400_000,
+          version: 1,
+        },
+      ],
+      corrupt: false,
+      syncError: null,
+      grantsForConnection: () => [
+        {
+          grantId: "g-b",
+          connectionId: "conn-1",
+          vaultId: "b",
+          scope: "read" as const,
+          createdAt: now - 1000,
+          updatedAt: now - 1000,
+          expiresAt: now + 86_400_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+        },
+      ],
+      addGrant: vi.fn(),
+      updateGrantScope: vi.fn(),
+      revokeGrant: vi.fn(),
+      disconnectConnection: vi.fn(),
+      resetCorruptRegistry: vi.fn(),
+    };
+
+    render(ChatBridgeSettings, {
+      props: {
+        bridge,
+        grantsStore,
+        vault: { vaultName: "Dalespire", isGuest: false },
+        policy: { aiDisabled: false, aiDisabledSyncError: null },
+        clipboard: { writeText: vi.fn(async () => {}) },
+        flags: { isEnabled: () => true },
+        vaults: {
+          availableVaults: [
+            { id: "a", name: "Saltmarsh" },
+            { id: "b", name: "Irondeep" },
+          ] as never,
+        },
+        whenConnectedElsewhere: () => () => {},
+      },
+    });
+
+    await vi.waitFor(() => {
+      const status = screen.getAllByRole("status")[0].textContent ?? "";
+      expect(status).toContain("Selected: Irondeep — ready");
+      expect(status).not.toContain("Paused.");
+    });
+    expect(
+      screen.getByTestId("chat-bridge-selected-badge-b").textContent,
+    ).toContain("Selected");
+    expect(
+      screen.getByTestId("chat-bridge-selected-vault-conn-1").textContent,
+    ).toContain("Irondeep");
+  });
 });

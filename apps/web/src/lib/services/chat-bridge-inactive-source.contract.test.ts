@@ -1,0 +1,601 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => {
+  (globalThis as any).$state = (v: unknown) => v;
+  (globalThis as any).$state.raw = (v: unknown) => v;
+  (globalThis as any).$state.snapshot = (v: unknown) => v;
+});
+
+import type { GrantRegistryState, RequestEnvelope } from "schema";
+import { revisionOfScoped } from "chat-bridge-engine";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_GRANTS_KEY,
+} from "#lib/config/chat-bridge.js";
+import { entityEditingRegistry } from "#lib/stores/entity-editing-registry.js";
+import { entityDb } from "#lib/utils/entity-db.js";
+import { getDB, type VaultRecord } from "#lib/utils/idb.js";
+import { stringifyEntity } from "#lib/utils/markdown.js";
+import { cacheService } from "./cache.svelte";
+import {
+  InactiveVaultAccessProvider,
+  refuseForegroundOnlyImageOperation,
+} from "./chat-bridge-inactive-source";
+
+interface MockNode {
+  kind: "directory" | "file";
+  content: string;
+  lastModified: number;
+  children: Map<string, MockNode>;
+}
+
+function makeNotFoundError(message: string): Error {
+  const err = new Error(message);
+  err.name = "NotFoundError";
+  return err;
+}
+
+function createMockOpfs() {
+  let tick = 20_000;
+  const rootNode: MockNode = {
+    kind: "directory",
+    content: "",
+    lastModified: tick,
+    children: new Map(),
+  };
+
+  const wrapFile = (name: string, node: MockNode): FileSystemFileHandle =>
+    ({
+      kind: "file",
+      name,
+      getFile: async () =>
+        ({
+          name,
+          size: node.content.length,
+          lastModified: node.lastModified,
+          text: async () => node.content,
+          arrayBuffer: async () =>
+            new TextEncoder().encode(node.content).buffer,
+        }) as unknown as File,
+      createWritable: async () => {
+        let buffer = "";
+        return {
+          write: async (data: string | Blob) => {
+            buffer = typeof data === "string" ? data : await data.text();
+          },
+          close: async () => {
+            node.content = buffer;
+            node.lastModified = ++tick;
+          },
+        } as unknown as FileSystemWritableFileStream;
+      },
+    }) as unknown as FileSystemFileHandle;
+
+  const wrapDir = (name: string, node: MockNode): FileSystemDirectoryHandle =>
+    ({
+      kind: "directory",
+      name,
+      getDirectoryHandle: async (
+        childName: string,
+        opts?: FileSystemGetDirectoryOptions,
+      ) => {
+        const create = Boolean(opts?.create);
+        let child = node.children.get(childName);
+        if (!child) {
+          if (!create) throw makeNotFoundError(`Missing dir ${childName}`);
+          child = {
+            kind: "directory",
+            content: "",
+            lastModified: ++tick,
+            children: new Map(),
+          };
+          node.children.set(childName, child);
+        }
+        return wrapDir(childName, child);
+      },
+      getFileHandle: async (
+        childName: string,
+        opts?: FileSystemGetFileOptions,
+      ) => {
+        const create = Boolean(opts?.create);
+        let child = node.children.get(childName);
+        if (!child) {
+          if (!create) throw makeNotFoundError(`Missing file ${childName}`);
+          child = {
+            kind: "file",
+            content: "",
+            lastModified: ++tick,
+            children: new Map(),
+          };
+          node.children.set(childName, child);
+        }
+        return wrapFile(childName, child);
+      },
+      entries: async function* () {
+        for (const [k, v] of node.children.entries()) {
+          yield [
+            k,
+            v.kind === "directory" ? wrapDir(k, v) : wrapFile(k, v),
+          ] as [string, FileSystemHandle];
+        }
+      },
+    }) as unknown as FileSystemDirectoryHandle;
+
+  const seedFile = (path: string[], content: string, lastModified?: number) => {
+    let cur = rootNode;
+    for (let i = 0; i < path.length - 1; i++) {
+      const seg = path[i];
+      let next = cur.children.get(seg);
+      if (!next) {
+        next = {
+          kind: "directory",
+          content: "",
+          lastModified: ++tick,
+          children: new Map(),
+        };
+        cur.children.set(seg, next);
+      }
+      cur = next;
+    }
+    cur.children.set(path[path.length - 1], {
+      kind: "file",
+      content,
+      lastModified: lastModified ?? ++tick,
+      children: new Map(),
+    });
+  };
+
+  return { rootHandle: wrapDir("", rootNode), rootNode, seedFile };
+}
+
+function makeRegistry(
+  now: number,
+  overrides?: Partial<GrantRegistryState["grants"]["g-b"]>,
+): GrantRegistryState {
+  return {
+    schemaVersion: 1,
+    migratedFromLegacy: false,
+    syncVersion: 1,
+    connections: {
+      c1: {
+        connectionId: "c1",
+        sessionKey: "c1.secret",
+        clientId: "client-1",
+        clientName: "ChatGPT",
+        oauthScopeCeiling: "read_write",
+        createdAt: now - 10_000,
+        expiresAt: now + 60_000,
+        version: 1,
+      },
+    },
+    grants: {
+      "g-b": {
+        grantId: "g-b",
+        connectionId: "c1",
+        vaultId: "vault-b",
+        scope: "read_write",
+        createdAt: now - 10_000,
+        updatedAt: now - 10_000,
+        expiresAt: now + 60_000,
+        consentVersion: 1,
+        imagesConsented: true,
+        version: 1,
+        ...overrides,
+      },
+    },
+  };
+}
+
+function makeEnvelope(
+  now: number,
+  vaultId = "vault-b",
+  scope: "read" | "read_write" = "read_write",
+): RequestEnvelope {
+  return {
+    contractVersion: 2,
+    requestId: "req-1",
+    connectionId: "c1",
+    clientId: "client-1",
+    grantId: "g-b",
+    vaultId,
+    scope,
+    expectedVaultId: vaultId,
+    grantVersion: 1,
+    admittedAt: now - 500,
+    expiresAt: now + 60_000,
+  };
+}
+
+describe("InactiveVaultAccessProvider contract", () => {
+  let opfs: ReturnType<typeof createMockOpfs>;
+  let now: number;
+  let multiVaultEnabled: boolean;
+  let activeVaultId: string | null;
+  let folderHandles: Map<string, FileSystemDirectoryHandle>;
+  let provider: InactiveVaultAccessProvider;
+
+  beforeEach(async () => {
+    now = Date.now();
+    multiVaultEnabled = true;
+    activeVaultId = "vault-a";
+    folderHandles = new Map();
+    opfs = createMockOpfs();
+
+    const db = await getDB();
+    const recordA: VaultRecord = {
+      id: "vault-a",
+      name: "Active Vault A",
+      createdAt: 1,
+      lastOpenedAt: 1,
+      entityCount: 1,
+    };
+    const recordB: VaultRecord = {
+      id: "vault-b",
+      name: "Inactive Vault B",
+      createdAt: 1,
+      lastOpenedAt: 1,
+      entityCount: 2,
+    };
+    const recordSecret: VaultRecord = {
+      id: "vault-ungranted",
+      name: "Secret Ungranted Vault",
+      createdAt: 1,
+      lastOpenedAt: 1,
+      entityCount: 0,
+    };
+    await db.put("vaults", recordA);
+    await db.put("vaults", recordB);
+    await db.put("vaults", recordSecret);
+
+    const heroA = {
+      id: "hero",
+      title: "Hero A",
+      type: "character",
+      labels: ["a-only"],
+      aliases: [],
+      connections: [],
+      content: "Silvermoon A hero",
+      lore: "Vault A secret",
+      visibility: "visible" as const,
+      _path: ["hero.md"],
+      updatedAt: 100,
+    };
+    const heroB = {
+      id: "hero",
+      title: "Hero B",
+      type: "character",
+      labels: ["b-only"],
+      aliases: ["Wanderer"],
+      connections: [{ target: "keep", type: "guards" }],
+      content: "Vault B hero chronicle",
+      lore: "Vault B hero lore",
+      visibility: "visible" as const,
+      image: "images/hero-b.webp",
+      _path: ["hero.md"],
+      updatedAt: 100,
+    };
+    const keepB = {
+      id: "keep",
+      title: "Iron Keep",
+      type: "location",
+      labels: ["hidden"],
+      aliases: [],
+      connections: [],
+      content: "Hidden keep",
+      lore: "Keep secret",
+      visibility: "hidden" as const,
+      _path: ["keep.md"],
+      updatedAt: 100,
+    };
+
+    opfs.seedFile(
+      ["vaults", "vault-a", "hero.md"],
+      stringifyEntity(heroA as any),
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "hero.md"],
+      stringifyEntity(heroB as any),
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "keep.md"],
+      stringifyEntity(keepB as any),
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", ".codex", "config.json"],
+      JSON.stringify({ defaultVisibility: "visible" }),
+    );
+    opfs.seedFile(
+      ["vaults", "vault-ungranted", "secret.md"],
+      stringifyEntity({ ...heroA, id: "secret", title: "Secret" } as any),
+    );
+
+    await cacheService.set("vault-a:hero.md", 100, heroA as any);
+    await cacheService.set("vault-b:hero.md", 100, heroB as any);
+    await cacheService.set("vault-b:keep.md", 100, keepB as any);
+
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: now,
+    });
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(now),
+      updatedAt: now,
+    });
+
+    provider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => opfs.rootHandle,
+      getFolderHandle: async (id) => folderHandles.get(id),
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+  });
+
+  afterEach(async () => {
+    cacheService.invalidatePreload();
+    await Promise.all(entityDb.tables.map((t) => t.clear()));
+    const db = await getDB();
+    await db.clear("vaults");
+    await db.clear("settings");
+  });
+
+  it("reports availability across ready, ungranted, ai_disabled, deleted, and permission_required states", async () => {
+    expect(await provider.getAvailability("vault-b")).toEqual({
+      vaultId: "vault-b",
+      displayName: "Inactive Vault B",
+      availability: "ready",
+    });
+
+    // Ungranted vault never leaks displayName
+    expect(await provider.getAvailability("vault-ungranted")).toMatchObject({
+      vaultId: "vault-ungranted",
+      displayName: null,
+      availability: "unavailable",
+    });
+
+    // AI disabled pauses access
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: true,
+      updatedAt: now,
+    });
+    expect(await provider.getAvailability("vault-b")).toMatchObject({
+      vaultId: "vault-b",
+      displayName: null,
+      availability: "paused",
+    });
+
+    // Restore AI enabled, then delete vault-b record
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_AI_DISABLED_KEY,
+      value: false,
+      updatedAt: now,
+    });
+    const db = await getDB();
+    await db.delete("vaults", "vault-b");
+    expect(await provider.getAvailability("vault-b")).toMatchObject({
+      vaultId: "vault-b",
+      displayName: null,
+      availability: "deleted",
+    });
+
+    // Restore vault record, remove OPFS dir, add locked folderHandle -> permission_required
+    await db.put("vaults", {
+      id: "vault-b",
+      name: "Inactive Vault B",
+      createdAt: 1,
+      lastOpenedAt: 1,
+      entityCount: 2,
+    });
+    const vaultsNode = opfs.rootNode.children.get("vaults")!;
+    vaultsNode.children.delete("vault-b");
+    folderHandles.set("vault-b", {
+      queryPermission: async () => "prompt",
+    } as unknown as FileSystemDirectoryHandle);
+
+    expect(await provider.getAvailability("vault-b")).toMatchObject({
+      vaultId: "vault-b",
+      displayName: "Inactive Vault B",
+      availability: "permission_required",
+    });
+  });
+
+  it("rejects disabled multi-vault flag, ungranted, revoked, and expired envelopes", async () => {
+    const env = makeEnvelope(now);
+
+    multiVaultEnabled = false;
+    expect(await provider.openScopedSource(env)).toBeNull();
+    multiVaultEnabled = true;
+
+    expect(
+      await provider.openScopedSource(makeEnvelope(now, "vault-ungranted")),
+    ).toBeNull();
+
+    // Expired envelope
+    expect(
+      await provider.openScopedSource({ ...env, expiresAt: now - 1 }),
+    ).toBeNull();
+
+    // Revoked grant in registry
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(now, {
+        revokedAt: now - 5,
+        revokedReason: "user_revoked",
+      }),
+      updatedAt: now,
+    });
+    expect(await provider.openScopedSource(env)).toBeNull();
+  });
+
+  it("serves vault-scoped reads, search, connections, labels, and image metadata while omitting write handlers on read grants", async () => {
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(now, { scope: "read" }),
+      updatedAt: now,
+    });
+
+    const opened = await provider.openScopedSource(
+      makeEnvelope(now, "vault-b", "read"),
+    );
+    expect(opened).not.toBeNull();
+    if (!opened) throw new Error("expected opened source");
+
+    expect(opened.commitNote).toBeUndefined();
+    expect(opened.commitLabels).toBeUndefined();
+    expect(opened.commitMove).toBeUndefined();
+    expect(opened.createRecord).toBeUndefined();
+
+    expect(opened.source.activeVaultId()).toBe("vault-b");
+    const hero = await opened.source.readNote("hero");
+    expect(hero).toMatchObject({
+      id: "hero",
+      title: "Hero B",
+      content: "Vault B hero chronicle",
+      lore: "Vault B hero lore",
+      hidden: false,
+      hasImage: true,
+      imageCount: 1,
+    });
+    expect(opened.source.connectionsOf("hero")).toEqual([
+      expect.objectContaining({
+        id: "keep",
+        title: "Iron Keep",
+        direction: "to",
+        relation: "guards",
+        hidden: true,
+      }),
+    ]);
+
+    const found = await opened.source.findNotes("chronicle", 10);
+    expect(found).toEqual(["hero"]);
+    expect(await opened.source.findNotes("Silvermoon", 10)).toEqual([]);
+
+    const labels = await opened.source.listLabels?.();
+    expect(labels).toEqual([
+      { label: "b-only", count: 1, hiddenCount: 0 },
+      { label: "hidden", count: 1, hiddenCount: 1 },
+    ]);
+
+    const images = await opened.source.readEntityImages?.("hero");
+    expect(images).toMatchObject({
+      id: "hero",
+      image: "images/hero-b.webp",
+      hidden: false,
+    });
+
+    opened.release();
+    expect(opened.source.activeVaultId()).toBeNull();
+    expect(await opened.source.readNote("hero")).toBeNull();
+  });
+
+  it("aborts mid-flight writes on revocation and respects entityEditingRegistry only for activeVaultId", async () => {
+    const env = makeEnvelope(now, "vault-b", "read_write");
+    const opened = await provider.openScopedSource(env);
+    if (!opened || !opened.commitNote) throw new Error("expected writable");
+
+    const hero = await opened.source.readNote("hero");
+    if (!hero) throw new Error("expected hero");
+    const rev = await revisionOfScoped("vault-b", hero);
+    const snapshot = {
+      id: hero.id,
+      title: hero.title,
+      content: hero.content,
+      gmOnlyLore: hero.lore,
+      labels: hero.labels,
+      parentId: hero.parentId ?? null,
+    };
+
+    // Editing "hero" in vault-a does NOT block writing "hero" in inactive vault-b
+    const releaseAEdit = entityEditingRegistry.begin("hero");
+    const savedWhileAEditing = await opened.commitNote(
+      snapshot,
+      {
+        id: "hero",
+        revision: rev,
+        requestId: "edit-1",
+        field: "content",
+        body: "Saved while vault A edits hero.",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(savedWhileAEditing).toBe("saved");
+
+    // When activeVaultId matches envelope.vaultId ("vault-b"), editing blocks the write
+    activeVaultId = "vault-b";
+    const heroAfter = await opened.source.readNote("hero");
+    const rev2 = await revisionOfScoped("vault-b", heroAfter!);
+    const blockedByEdit = await opened.commitNote(
+      { ...snapshot, content: "Saved while vault A edits hero." },
+      {
+        id: "hero",
+        revision: rev2,
+        requestId: "edit-2",
+        field: "content",
+        body: "Blocked by active edit.",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(blockedByEdit).toBe("editing");
+    releaseAEdit();
+    activeVaultId = "vault-a";
+
+    // Revoke grant mid-flight -> commitNote aborts before writing
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(now, {
+        revokedAt: now,
+        revokedReason: "user_revoked",
+      }),
+      updatedAt: now,
+    });
+    const abortedAfterRevoke = await opened.commitNote(
+      { ...snapshot, content: "Saved while vault A edits hero." },
+      {
+        id: "hero",
+        revision: rev2,
+        requestId: "edit-3",
+        field: "content",
+        body: "Should never land",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(abortedAfterRevoke).toBe("unavailable");
+    expect(await opened.source.readNote("hero")).toBeNull();
+  });
+
+  it("retains foreground-required refusal for image mutations and exports when inactive", async () => {
+    const opened = await provider.openScopedSource(
+      makeEnvelope(now, "vault-b", "read_write"),
+    );
+    expect(opened).not.toBeNull();
+    // VaultAccessProvider intentionally omits foreground-only image handlers on inactive sources.
+    expect("commitEntityImage" in opened!).toBe(false);
+    expect("readEntityImageForExport" in opened!).toBe(false);
+
+    for (const op of [
+      "request_image_transfer_direct",
+      "add_entity_image",
+      "update_entity_image",
+      "detach_entity_image",
+      "get_entity_image_preview",
+      "export_entity_image",
+    ] as const) {
+      expect(refuseForegroundOnlyImageOperation("vault-b", op)).toMatchObject({
+        status: "unavailable",
+        errorCode: "tab_offline",
+        reason: "foreground_required",
+        vaultId: "vault-b",
+        operation: op,
+      });
+    }
+    opened?.release();
+  });
+});

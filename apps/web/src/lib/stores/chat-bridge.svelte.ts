@@ -36,6 +36,7 @@ import {
   aggregateLabels,
   ChatBridgeConnection,
   connectionsOf,
+  createActiveOnlyVaultAccessProvider,
   InMemoryTransferSessionStore,
   submitTransferBytes,
   toEntityImageDiscoverySource,
@@ -51,6 +52,8 @@ import {
   type TransferSessionRecord,
   type TransferSessionStore,
   type ValidatedImageMeta,
+  type VaultAccessProvider,
+  type VaultAccessStatus,
   type VerifyPreparedImageResult,
 } from "chat-bridge-engine";
 import {
@@ -78,6 +81,7 @@ import {
   ChatBridgeBackground,
   type BackgroundFailure,
 } from "#lib/services/chat-bridge-background.js";
+import { InactiveVaultAccessProvider } from "#lib/services/chat-bridge-inactive-source.js";
 import { onConnectedElsewhere } from "#lib/services/chat-bridge-tabs.js";
 import { getConnectTurnstileToken } from "#lib/services/publishing/turnstile.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
@@ -200,7 +204,17 @@ export interface ChatBridgeStoreDependencies {
     | "disconnectConnection"
     | "flushPendingSyncs"
     | "allowsSessionVault"
-  >;
+  > &
+    Partial<
+      Pick<
+        ChatBridgeGrantsStore,
+        "registry" | "corrupt" | "grantsForConnection" | "isGrantActive"
+      >
+    >;
+  /** Optional vault-access provider override (defaults to InactiveVaultAccessProvider when multi-vault is enabled). */
+  vaultAccess?: VaultAccessProvider;
+  /** Whether multi-vault MCP mode is enabled. */
+  isMultiVaultEnabled?: () => boolean;
   /** Shows the relay that this is a real browser on our site. */
   prove: () => Promise<RelayProof>;
 }
@@ -508,6 +522,7 @@ export class ChatBridgeStore {
   pendingImageTransfers = $state.raw<TransferSessionRecord[]>([]);
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
+  private readonly vaultAccessProvider: VaultAccessProvider;
   /** Switched on in Settings, back when images had switches of their own. */
   private directImageTransfer = $state(false);
   private outboundImageExport = $state(false);
@@ -568,9 +583,56 @@ export class ChatBridgeStore {
         },
       });
     const baseImageWriter = imageWriter();
+    const isMultiVault =
+      this.deps.isMultiVaultEnabled ??
+      (() => featureFlags.isEnabled("chatBridgeMultiVault"));
+    let inactiveProvider: InactiveVaultAccessProvider | null = null;
+    const activeOnlyProvider = createActiveOnlyVaultAccessProvider(
+      this.deps.source,
+    );
+    const resolveProvider = (): VaultAccessProvider => {
+      if (isMultiVault()) {
+        inactiveProvider ??= new InactiveVaultAccessProvider({
+          isMultiVaultEnabled: isMultiVault,
+          isAiDisabled: async () => !this.deps.isAllowed(),
+          getActiveVaultId: () => this.deps.source.activeVaultId(),
+        });
+        return inactiveProvider;
+      }
+      return activeOnlyProvider;
+    };
+    this.vaultAccessProvider = this.deps.vaultAccess ?? {
+      getAvailability: (vaultId) => resolveProvider().getAvailability(vaultId),
+      openScopedSource: (envelope) =>
+        resolveProvider().openScopedSource(envelope),
+    };
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
+      vaultAccess: this.vaultAccessProvider,
+      getAuthorisedVaultIds: () => {
+        if (!isMultiVault() || !this.share) {
+          return this.share ? [this.share.grant.vaultId] : [];
+        }
+        const grantsStore = this.deps.grantsStore;
+        if (
+          !grantsStore ||
+          !grantsStore.registry ||
+          !grantsStore.grantsForConnection ||
+          !grantsStore.isGrantActive
+        ) {
+          return [this.share.grant.vaultId];
+        }
+        if (grantsStore.corrupt) return [];
+        const connectionId = this.share.key.split(".")[0];
+        if (!grantsStore.registry.connections[connectionId]) {
+          return [this.share.grant.vaultId];
+        }
+        return grantsStore
+          .grantsForConnection(connectionId)
+          .filter((grant) => grantsStore.isGrantActive!(grant))
+          .map((grant) => grant.vaultId);
+      },
       transfers: this.transfers,
       appOrigin: this.deps.appOrigin,
       isGrantAllowed: (share, write) =>
@@ -740,6 +802,14 @@ export class ChatBridgeStore {
 
   get isActive(): boolean {
     return this.state.status !== "off" && this.state.status !== "ended";
+  }
+
+  get selectedVaultId(): string | null | undefined {
+    return this.state.selectedVaultId;
+  }
+
+  async getVaultAvailability(vaultId: string): Promise<VaultAccessStatus> {
+    return this.vaultAccessProvider.getAvailability(vaultId);
   }
 
   /** Call straight from a click, because the browser may ask for permission. */

@@ -28,6 +28,7 @@ import type {
   BridgeState,
   RelayProof,
   SavedShare,
+  ShareGrant,
 } from "./types";
 
 const OFF: BridgeState = {
@@ -51,6 +52,16 @@ const READS = new Set([
 
 /** What the relay is told while another vault is open. */
 const PAUSED = { refused: true, paused: true };
+
+const FOREGROUND_ONLY_IMAGE_OPS: Record<string, string> = {
+  request_image_transfer: "request_image_transfer_direct",
+  ingest_image_transfer: "ingest_image_transfer",
+  add_entity_image: "add_entity_image",
+  update_entity_image: "update_entity_image",
+  detach_entity_image: "detach_entity_image",
+  get_entity_image_preview: "get_entity_image_preview",
+  stage_entity_image_export: "stage_entity_image_export",
+};
 
 // The last delay repeats until the share expires.
 const RETRY_MS = [500, 2000, 5000, 10_000, 20_000];
@@ -81,6 +92,7 @@ interface RelayMessage {
   expiresAt?: number;
   canWrite?: boolean;
   grantVersion?: number;
+  selectedVaultId?: string | null;
   envelope?: RequestEnvelope;
   /** The relay answers pings, so silence means that the line is dead. */
   pings?: boolean;
@@ -546,12 +558,18 @@ export class ChatBridgeConnection {
         }),
     );
     this.keepClient(attempt, message.client);
-    this.showClient(message.client ?? null, canWrite);
+    const selectedVaultId =
+      message.selectedVaultId === null ||
+      typeof message.selectedVaultId === "string"
+        ? message.selectedVaultId
+        : undefined;
+    this.showClient(message.client ?? null, canWrite, selectedVaultId);
   }
   private dispatch(
     attempt: Attempt,
     command: BridgeCommand,
     current: () => boolean,
+    grant: ShareGrant = attempt.share.grant,
   ) {
     if (command.name === "vault_availability") {
       return this.dispatchVaultAvailability(attempt, command.value);
@@ -566,7 +584,7 @@ export class ChatBridgeConnection {
     const { name, value, envelope } = command;
     const scope: ScopeContext = {
       envelope,
-      grant: attempt.share.grant,
+      grant,
       now: this.now,
     };
     if (
@@ -580,12 +598,9 @@ export class ChatBridgeConnection {
       return attempt.labelEdits.apply(value, current, scope);
     if (name === "move_entity" && attempt.moves)
       return attempt.moves.apply(value, current, scope);
-    return answerCommand(
-      command,
-      attempt.share.grant,
-      this.deps.source,
-      this.now,
-    ).catch(() => null);
+    return answerCommand(command, grant, this.deps.source, this.now).catch(
+      () => null,
+    );
   }
 
   private dispatchVaultAvailability(
@@ -672,7 +687,6 @@ export class ChatBridgeConnection {
     }
     return attempt.imageMutations?.dispatch(name, value, current, envelope);
   }
-
   private parseTransferId(raw: string): string | null {
     try {
       const parsed = JSON.parse(raw) as { transferId?: unknown };
@@ -733,13 +747,18 @@ export class ChatBridgeConnection {
     this.deps.remember?.(attempt.share);
   }
 
-  private showClient(client: string | null, canWrite: boolean): void {
+  private showClient(
+    client: string | null,
+    canWrite: boolean,
+    selectedVaultId?: string | null,
+  ): void {
     this.update({
       ...this.current,
       status: client ? "paired" : "waiting-for-client",
       client,
       canWrite,
       ...(client ? { pairingCode: null, codeExpiresAt: null } : {}),
+      ...(selectedVaultId !== undefined ? { selectedVaultId } : {}),
     });
   }
 
@@ -762,12 +781,35 @@ export class ChatBridgeConnection {
     return this.attempt === attempt && attempt.socket === socket;
   }
 
+  private authorisedVaultIdsFor(attempt: Attempt): ReadonlySet<string> {
+    const ids = this.deps.getAuthorisedVaultIds?.();
+    if (ids !== undefined) return ids instanceof Set ? ids : new Set(ids);
+    return new Set([attempt.share.grant.vaultId]);
+  }
+
   private async answer(
     attempt: Attempt,
     socket: BridgeSocket,
     { id, name = "", value = "", envelope: rawEnvelope }: RelayMessage,
   ): Promise<void> {
     if (!this.isLive(attempt, socket)) return;
+    if (name === "vault_availability") {
+      if (this.hasExpired(attempt)) return;
+      const provider =
+        this.deps.vaultAccess ??
+        createActiveOnlyVaultAccessProvider(this.deps.source);
+      const text = await answerVaultAvailabilityProbe(
+        value,
+        this.authorisedVaultIdsFor(attempt),
+        provider,
+      ).catch(() => null);
+      if (this.isLive(attempt, socket)) {
+        socket.send(
+          JSON.stringify(text === null ? { id, refused: true } : { id, text }),
+        );
+      }
+      return;
+    }
     const envelope =
       rawEnvelope !== undefined
         ? (parseRequestEnvelope(rawEnvelope) ?? undefined)
@@ -780,7 +822,7 @@ export class ChatBridgeConnection {
     }
     // What is known at once goes out at once, as a probe does not wait long.
     const reply =
-      this.replyAtOnce(attempt, name, value) ??
+      this.replyAtOnce(attempt, name, value, envelope) ??
       (await this.replyTo(attempt, socket, { name, value, envelope }));
     // The share may have ended, or the socket changed, while the note loaded.
     if (reply && this.isLive(attempt, socket))
@@ -791,7 +833,12 @@ export class ChatBridgeConnection {
     attempt: Attempt,
     name: string,
     value: string,
+    envelope?: RequestEnvelope,
   ): object | null {
+    if (envelope?.contractVersion === 2 && this.deps.vaultAccess) {
+      this.hasExpired(attempt);
+      return null;
+    }
     if (!this.canUseVault(attempt)) return PAUSED;
     const ack = name === "awake" ? this.imageReadiness(value) : null;
     return ack && { text: JSON.stringify(ack) };
@@ -907,6 +954,13 @@ export class ChatBridgeConnection {
     command: BridgeCommand,
   ): Promise<object | null> {
     const { name, envelope } = command;
+    if (
+      envelope?.contractVersion === 2 &&
+      this.deps.vaultAccess &&
+      envelope.vaultId !== attempt.share.grant.vaultId
+    ) {
+      return this.replyToScopedVault(attempt, socket, command, envelope);
+    }
     const { pauses } = attempt;
     const capturedVaultId = envelope?.vaultId ?? attempt.share.grant.vaultId;
     const capturedGrantId = envelope?.grantId ?? attempt.share.grant.grantId;
@@ -939,6 +993,161 @@ export class ChatBridgeConnection {
       return READS.has(name) ? PAUSED : null;
     }
     return text === null ? { refused: true } : { text };
+  }
+
+  private async replyToScopedVault(
+    attempt: Attempt,
+    socket: BridgeSocket,
+    command: BridgeCommand,
+    envelope: RequestEnvelope,
+  ): Promise<object | null> {
+    if (!isEnvelopeCurrent(envelope, this.now(), false)) {
+      return { refused: true };
+    }
+    if (
+      this.deps.getAuthorisedVaultIds &&
+      !this.authorisedVaultIdsFor(attempt).has(envelope.vaultId)
+    ) {
+      return { refused: true };
+    }
+    const effectiveGrant: ShareGrant = {
+      ...attempt.share.grant,
+      vaultId: envelope.vaultId,
+      expiresAt: envelope.expiresAt,
+      grantId: envelope.grantId,
+      connectionId: envelope.connectionId,
+      clientId: envelope.clientId,
+      scope: envelope.scope,
+    };
+
+    if (this.deps.source.activeVaultId() === envelope.vaultId) {
+      const { edits, labelEdits, moves, imageMutations } = attempt;
+      const activeCurrent = () =>
+        this.isLive(attempt, socket) &&
+        attempt.edits === edits &&
+        attempt.labelEdits === labelEdits &&
+        attempt.moves === moves &&
+        attempt.imageMutations === imageMutations &&
+        this.current.status === "paired" &&
+        !this.hasExpired(attempt) &&
+        this.deps.source.activeVaultId() === envelope.vaultId &&
+        isEnvelopeCurrent(envelope, this.now(), false);
+      let text = await this.dispatch(
+        attempt,
+        command,
+        activeCurrent,
+        effectiveGrant,
+      );
+      if (
+        command.name === "get_entity" &&
+        text &&
+        (edits || labelEdits || moves)
+      ) {
+        text = await addRevision(text, envelope.vaultId);
+      }
+      if (!this.isLive(attempt, socket)) return null;
+      return text === null ? { refused: true } : { text };
+    }
+
+    const foregroundOp = FOREGROUND_ONLY_IMAGE_OPS[command.name];
+    if (foregroundOp) {
+      return {
+        text: JSON.stringify({
+          status: "unavailable",
+          errorCode: "tab_offline",
+          reason: "foreground_required",
+          vaultId: envelope.vaultId,
+          operation: foregroundOp,
+          message:
+            "Image transfer, preview, export, and image mutation operations require Codex Cryptica to be open in the foreground with that vault active.",
+        }),
+      };
+    }
+
+    const scoped = await this.deps.vaultAccess!.openScopedSource(envelope);
+    if (!scoped) {
+      return this.isLive(attempt, socket) ? { refused: true } : null;
+    }
+
+    try {
+      const scopedCurrent = () =>
+        this.isLive(attempt, socket) &&
+        this.current.status === "paired" &&
+        !this.hasExpired(attempt) &&
+        isEnvelopeCurrent(envelope, this.now(), false);
+      const scope: ScopeContext = {
+        envelope,
+        grant: effectiveGrant,
+        now: this.now,
+      };
+      const { name, value } = command;
+      let text: string | null = null;
+      if (
+        (name === "create_entity" || name === "create_relationship") &&
+        attempt.canWrite &&
+        scoped.createRecord
+      ) {
+        text = await new Creations(scoped.createRecord).apply(
+          name,
+          value,
+          scopedCurrent,
+          scope,
+        );
+      } else if (
+        name === "update_entity" &&
+        attempt.canWrite &&
+        scoped.commitNote
+      ) {
+        text = await new NoteEdits(scoped.commitNote, scoped.source).apply(
+          value,
+          scopedCurrent,
+          scope,
+        );
+      } else if (
+        name === "update_entity_labels" &&
+        attempt.canWrite &&
+        scoped.commitLabels
+      ) {
+        text = await new NoteLabelEdits(
+          scoped.commitLabels,
+          scoped.source,
+        ).apply(value, scopedCurrent, scope);
+      } else if (
+        name === "move_entity" &&
+        attempt.canWrite &&
+        scoped.commitMove
+      ) {
+        text = await new NoteMoves(scoped.commitMove, scoped.source).apply(
+          value,
+          scopedCurrent,
+          scope,
+        );
+      } else if (
+        name === "get_image_transfer_status" &&
+        attempt.imageTransfers
+      ) {
+        text = attempt.imageTransfers.status(value, envelope);
+      } else {
+        text = await answerCommand(
+          command,
+          effectiveGrant,
+          scoped.source,
+          this.now,
+        ).catch(() => null);
+      }
+      if (
+        name === "get_entity" &&
+        text &&
+        attempt.canWrite &&
+        (scoped.commitNote || scoped.commitLabels || scoped.commitMove)
+      ) {
+        text = await addRevision(text, envelope.vaultId);
+      }
+      if (!this.isLive(attempt, socket)) return null;
+      return text === null ? { refused: true } : { text };
+    } finally {
+      scoped.release();
+    }
   }
 
   private stop(reason: BridgeEndReason): void {
