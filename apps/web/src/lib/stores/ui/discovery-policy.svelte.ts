@@ -8,6 +8,7 @@ import { parseGrantRegistryState } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
@@ -62,7 +63,20 @@ function writeAiDisabledSetting(
         });
       };
     }
-    tx.oncomplete = () => finish(true);
+    tx.oncomplete = () => {
+      if (enabled && typeof BroadcastChannel !== "undefined") {
+        try {
+          const channel = new BroadcastChannel(
+            CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
+          );
+          channel.postMessage(null);
+          channel.close();
+        } catch {
+          // Ignore BroadcastChannel errors in restricted contexts.
+        }
+      }
+      finish(true);
+    };
     tx.onerror = () => finish(false);
     tx.onabort = () => finish(false);
   } catch {

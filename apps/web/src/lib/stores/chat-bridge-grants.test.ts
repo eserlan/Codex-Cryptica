@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
+import { syncAiDisabledToIndexedDb } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { ChatBridgeGrantsStore } from "./chat-bridge-grants.svelte";
 
@@ -178,10 +180,81 @@ describe("ChatBridgeGrantsStore", () => {
       false,
     );
     await vi.waitFor(() => {
+      expect(bridgeTab.registry?.grants["grant-cross-tab"]?.scope).toBe("read");
       expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(
         false,
       );
     });
+  });
+
+  it("invalidates cached grants in another tab immediately when AI Disabled revokes them in IDB", async () => {
+    const channels = new Set<FakeBroadcastChannel>();
+    class FakeBroadcastChannel {
+      name: string;
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor(name: string) {
+        this.name = name;
+        channels.add(this);
+      }
+      postMessage(data: unknown) {
+        for (const ch of channels) {
+          if (ch !== this && ch.name === this.name) {
+            ch.onmessage?.({ data } as MessageEvent);
+          }
+        }
+      }
+      close() {
+        channels.delete(this);
+      }
+    }
+
+    const originalBC = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel =
+      FakeBroadcastChannel as unknown as typeof BroadcastChannel;
+    try {
+      const bridgeTab = new ChatBridgeGrantsStore({
+        tabStorage: createMemoryStorage(),
+        deviceStorage: createMemoryStorage(),
+        isMultiVaultEnabled: () => true,
+      });
+      stores.push(bridgeTab);
+      await bridgeTab.recordPairedConnection({
+        sessionKey: SESSION_KEY,
+        clientId: "client-1",
+        clientName: "ChatGPT",
+        oauthScopeCeiling: "read_write",
+        expiresAt: Date.now() + 120_000,
+        vaultId: "vault-a",
+        scope: "read_write",
+        consentVersion: 1,
+        imagesConsented: true,
+        grantId: "grant-ai-disabled",
+      });
+      expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(
+        true,
+      );
+
+      const synced = await syncAiDisabledToIndexedDb(true);
+      expect(synced).toBe(true);
+      expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(
+        false,
+      );
+      await vi.waitFor(() => {
+        expect(
+          bridgeTab.registry?.grants["grant-ai-disabled"]?.revokedReason,
+        ).toBe("ai_disabled");
+      });
+      expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", false)).toBe(
+        false,
+      );
+      expect(
+        [...channels].filter(
+          (ch) => ch.name === CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
+        ),
+      ).toHaveLength(1);
+    } finally {
+      globalThis.BroadcastChannel = originalBC;
+    }
   });
 
   it("fails closed when CHAT_BRIDGE_GRANTS_KEY is corrupt and recovers only via explicit reset", async () => {

@@ -26,6 +26,7 @@ import {
 import {
   CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
@@ -62,14 +63,14 @@ export interface ChatBridgeGrantsDependencies {
 
 const subscribeToRegistryChanges = (listener: () => void) => {
   if (typeof BroadcastChannel === "undefined") return () => undefined;
-  const channel = new BroadcastChannel("codex-chat-bridge-grants-changed");
+  const channel = new BroadcastChannel(CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL);
   channel.onmessage = listener;
   return () => channel.close();
 };
 
 const notifyRegistryChanged = () => {
   if (typeof BroadcastChannel === "undefined") return;
-  const channel = new BroadcastChannel("codex-chat-bridge-grants-changed");
+  const channel = new BroadcastChannel(CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL);
   channel.postMessage(null);
   channel.close();
 };

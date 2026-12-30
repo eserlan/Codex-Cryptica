@@ -60,6 +60,9 @@ export const CHAT_BRIDGE_AI_DISABLED_KEY = "chat-bridge-ai-disabled";
 export const CHAT_BRIDGE_CHANGES_PREFIX = "chat-bridge-changes:";
 /** Between tabs and the service worker. */
 export const CHAT_BRIDGE_CHANNEL = "codex-chat-bridge";
+/** Between tabs when the local per-vault grant registry changes. */
+export const CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL =
+  "codex-chat-bridge-grants-changed";
 /** Sent on that channel once a client is connected in this tab. */
 export const CHAT_BRIDGE_CONNECTED = "connected";
 /** Sent on that channel once the service worker has stored a change. */
