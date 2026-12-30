@@ -1,4 +1,15 @@
 {
-  "updated_at": 1798412819,
-  "candidates": []
+  "updated_at": 1798594160,
+  "candidates": [
+    {
+      "id": "reddit-52650527782-keep-a-character-s-pictures-with-their-e",
+      "title": "Keep a character\u2019s pictures with their entry",
+      "body": "I often need a portrait and a map for the same entry, but one image slot makes me choose. I added image galleries to vault entries, with a main image you choose and pictures you can hide from players.\n\n- Keep portraits, maps and handouts with a character, place or item\n- Choose which picture represents the entry\n- Hide selected pictures from players\n\nWhen you open an entry during a session, which picture do you want to see first?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-52650527782-5.png)",
+      "url": "",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-52650527782-5.png",
+      "source_id": "52650527782",
+      "status": "approved",
+      "created_at": 1798594160
+    }
+  ]
 }
