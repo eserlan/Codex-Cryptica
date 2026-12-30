@@ -19,11 +19,11 @@ Before inspecting or fixing, check if `dev-agents` has an active or open review 
 gh pr comment <number> --body "/dev-agents claim pr-review-<number>-<commit-sha>"
 ```
 
-Claims pause fixing for up to 30 minutes. If local work may take longer, add the `pause:fix` label before the claim expires and keep it until the fixes are pushed. Then remove `pause:fix` so the new PR head can be reviewed:
+Claims pause fixing for up to 30 minutes. Add the `pause:fix` label together with the claim (or before it expires) — `pause:fix` puts dev-agents in review-only mode, so it still audits new commits without racing to push automated fixes. Keep `pause:fix` applied across push rounds and remove it only once the review is clean or the PR is handed back:
 
 ```bash
 gh pr edit <number> --add-label "pause:fix"
-# After pushing the fixes:
+# Only once the review is clean or you hand the PR back:
 gh pr edit <number> --remove-label "pause:fix"
 ```
 
