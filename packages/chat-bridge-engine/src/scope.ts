@@ -11,6 +11,7 @@ import {
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
 import { effectiveGrantScope } from "./grants";
+import type { CommitAliases } from "./alias-edits";
 import type { CommitLabels } from "./label-edits";
 import type { CommitMove } from "./move-edits";
 import type { NoteSource, ShareGrant } from "./types";
@@ -42,6 +43,7 @@ export interface VaultAccessProvider {
     source: NoteSource;
     commitNote?: CommitNote;
     commitLabels?: CommitLabels;
+    commitAliases?: CommitAliases;
     commitMove?: CommitMove;
     createRecord?: CreateRecord;
     release(): void;

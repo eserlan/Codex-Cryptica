@@ -18,13 +18,19 @@ import {
   type DetachedEntityImageUndoInfo,
   type UpdatedEntityImageUndoInfo,
 } from "./chat-bridge-images";
-import { vaultLabelWriter, vaultMover, vaultWriter } from "./chat-bridge-write";
+import {
+  vaultAliasWriter,
+  vaultLabelWriter,
+  vaultMover,
+  vaultWriter,
+} from "./chat-bridge-write";
 import {
   createVaultOutboundImageReader,
   encodeOutboundPreviewImage,
 } from "./chat-bridge-outbound-images";
 import { entityEditingRegistry } from "./entity-editing-registry";
 import type {
+  CommitAliases,
   CommitEntityImage,
   CommitLabels,
   CommitMove,
@@ -120,6 +126,7 @@ export interface ChatBridgeStoreDependencies {
   source: NoteSource;
   write: CommitNote;
   writeLabels: CommitLabels;
+  writeAliases: CommitAliases;
   writeMove: CommitMove;
   create: NonNullable<BridgeDependencies["createRecord"]>;
   writeEntityImage: (callbacks?: {
@@ -322,6 +329,9 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   create: vaultCreator(vault, (id) => entityEditingRegistry.isEditing(id)),
   write: vaultWriter(vault, (id) => entityEditingRegistry.isEditing(id)),
   writeLabels: vaultLabelWriter(vault, (id) =>
+    entityEditingRegistry.isEditing(id),
+  ),
+  writeAliases: vaultAliasWriter(vault, (id) =>
     entityEditingRegistry.isEditing(id),
   ),
   writeMove: vaultMover(vault, (id) => entityEditingRegistry.isEditing(id)),
@@ -723,6 +733,14 @@ export class ChatBridgeStore {
         const result = await this.deps.writeLabels(before, edit, allowed);
         if (result.status === "saved")
           this.deps.notifyEdit(`${client} updated labels on ${before.title}.`);
+        return result;
+      },
+      commitAliases: async (before, edit, current) => {
+        const allowed = () => this.deps.isAllowed() && current();
+        const client = this.clientName;
+        const result = await this.deps.writeAliases(before, edit, allowed);
+        if (result.status === "saved")
+          this.deps.notifyEdit(`${client} updated aliases on ${before.title}.`);
         return result;
       },
       commitMove: async (before, edit, current) => {

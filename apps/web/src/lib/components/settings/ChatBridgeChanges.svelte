@@ -50,6 +50,10 @@
       return isMissing
         ? "This entry no longer exists."
         : "You changed this entry too, so your labels were kept.";
+    if (change.kind === "aliases")
+      return isMissing
+        ? "This entry no longer exists."
+        : "You changed this entry too, so your aliases were kept.";
     if (change.kind === "move")
       return (
         MOVE_EXPLAIN[change.problem ?? ""] ??
@@ -66,7 +70,11 @@
 
   function canRetry(change: StoredChange): boolean {
     if (change.kind === "move") return change.problem === "cycle";
-    return change.kind !== "edit" && change.kind !== "labels";
+    return (
+      change.kind !== "edit" &&
+      change.kind !== "labels" &&
+      change.kind !== "aliases"
+    );
   }
 
   function textOf(change: StoredChange): string {
@@ -74,6 +82,11 @@
     if (change.kind === "labels") {
       const added = (change.edit.add ?? []).map((label) => `+${label}`);
       const removed = (change.edit.remove ?? []).map((label) => `-${label}`);
+      return [...added, ...removed].join("\n");
+    }
+    if (change.kind === "aliases") {
+      const added = (change.edit.add ?? []).map((alias) => `+${alias}`);
+      const removed = (change.edit.remove ?? []).map((alias) => `-${alias}`);
       return [...added, ...removed].join("\n");
     }
     if (change.kind === "move") {
@@ -94,6 +107,7 @@
     if (change.kind === "image-transfer")
       return "Image request: " + change.title;
     if (change.kind === "labels") return `${change.title} (labels)`;
+    if (change.kind === "aliases") return `${change.title} (aliases)`;
     if (change.kind === "move") return `${change.title} (move)`;
     return `${change.title} (${FIELDS[change.edit.field]})`;
   }
@@ -104,6 +118,7 @@
     }
     if (change.problem === "missing") return null;
     if (change.kind === "labels") return "Apply label change";
+    if (change.kind === "aliases") return "Apply alias change";
     if (change.kind === "edit") return "Replace mine with this";
     return null;
   }

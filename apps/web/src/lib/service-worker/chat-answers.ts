@@ -495,6 +495,7 @@ const DONE = {
   entry: "created",
   link: "linked",
   labels: "updated labels on",
+  aliases: "updated aliases on",
   move: "moved",
   "image-transfer": "requested an image for",
 };

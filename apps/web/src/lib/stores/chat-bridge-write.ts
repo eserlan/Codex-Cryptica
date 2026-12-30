@@ -4,10 +4,12 @@ import {
   sanitizeId,
 } from "schema";
 import {
+  applyAliasMutation,
   applyLabelMutation,
   isSubdirectoryBacked,
   normalizeParentId,
   wouldCreateCycle,
+  type CommitAliases,
   type CommitLabels,
   type CommitMove,
   type CommitNote,
@@ -171,6 +173,45 @@ export function vaultLabelWriter(
       status: "saved",
       id: before.id,
       labels: normalizeEntityLabels(persisted?.labels ?? nextLabels),
+    };
+  };
+}
+
+const MAX_ENTITY_ALIASES = 16;
+
+export function vaultAliasWriter(
+  notes: Target,
+  editing: (id: string) => boolean,
+  expectedVaultId?: string,
+): CommitAliases {
+  return async (before, edit, current) => {
+    const prep = await prepareWrite(
+      notes,
+      editing,
+      before,
+      current,
+      edit.expectedVaultId ?? expectedVaultId,
+    );
+    if (!prep.ok) return { status: prep.status };
+    const liveAliases = normalizeEntityAliases(prep.live.aliases);
+    const nextAliases = applyAliasMutation(liveAliases, edit);
+    if (nextAliases.length > MAX_ENTITY_ALIASES) {
+      return { status: "invalid" };
+    }
+    if (sameAliases(liveAliases, nextAliases)) {
+      return { status: "saved", id: before.id, aliases: liveAliases };
+    }
+    // Include verified content so the ordinary update path saves immediately.
+    const ok = await notes.updateEntity(before.id, {
+      aliases: nextAliases,
+      content: prep.live.content ?? "",
+    });
+    if (!ok) return { status: "unavailable" };
+    const persisted = notes.entities[before.id];
+    return {
+      status: "saved",
+      id: before.id,
+      aliases: normalizeEntityAliases(persisted?.aliases ?? nextAliases),
     };
   };
 }
