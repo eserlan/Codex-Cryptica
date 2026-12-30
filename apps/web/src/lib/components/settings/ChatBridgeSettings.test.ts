@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import type { BridgeState } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import ChatBridgeSettings from "./ChatBridgeSettings.svelte";
+import ChatBridgeStart from "./ChatBridgeStart.svelte";
 
 const OFF: BridgeState = {
   status: "off",
@@ -93,6 +94,50 @@ describe("ChatBridgeSettings", () => {
       expect(writeText).toHaveBeenLastCalledWith(value);
     }
     expect(await screen.findByText("Server URL copied.")).toBeTruthy();
+  });
+
+  it("shows Claude's own steps, where the relay accepts it", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    const { container } = render(ChatBridgeStart, {
+      props: {
+        vaultName: "Dalespire",
+        clipboard: { writeText },
+        offersClaude: true,
+      },
+    });
+    expect(
+      screen.getByRole<HTMLInputElement>("radio", { name: "ChatGPT" }).checked,
+    ).toBe(true);
+    await fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    expect(
+      screen
+        .getByRole("link", { name: "Open Claude connectors" })
+        .getAttribute("href"),
+    ).toBe("https://claude.ai/customize/connectors");
+    const text = container.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain("relay to Anthropic");
+    expect(text).toContain("Connect again from Claude");
+    expect(text?.match(/ChatGPT|OpenAI/g)).toEqual(["ChatGPT"]);
+    expect(
+      screen.queryByRole("button", { name: "Copy Description" }),
+    ).toBeNull();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Copy Server URL" }),
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:.*\/mcp$/),
+    );
+  });
+
+  it("offers no choice where the relay only accepts ChatGPT", () => {
+    const clipboard = { writeText: vi.fn(async (_: string) => {}) };
+    render(ChatBridgeStart, {
+      props: { vaultName: "Dalespire", clipboard, offersClaude: false },
+    });
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open ChatGPT plugins" }),
+    ).toBeTruthy();
   });
 
   it("says so when the address cannot be copied", async () => {

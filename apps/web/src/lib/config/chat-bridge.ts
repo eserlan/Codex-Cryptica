@@ -26,6 +26,16 @@ export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
 export const CHATGPT_PLUGINS_HELP_URL =
   "https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt";
 
+/**
+ * Whether this site's relay accepts Claude. Keep it in step with `ALLOW_CLAUDE`
+ * in `apps/workers/mcp-relay/wrangler.toml`: not in production yet (#6649).
+ */
+export const CLAUDE_CAN_CONNECT: boolean =
+  IS_STAGING || Boolean(import.meta.env?.DEV);
+export const CLAUDE_CONNECTORS_URL = "https://claude.ai/customize/connectors";
+export const CLAUDE_CONNECTORS_HELP_URL =
+  "https://claude.com/docs/connectors/custom/add-unlisted";
+
 /** This tab's running share, so that a reload can pick it up again. */
 export const CHAT_BRIDGE_SHARE_KEY = "codex-chat-bridge-share";
 /** Held the trial password. Only removed now, as nothing asks for it. */
