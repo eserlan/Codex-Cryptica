@@ -1158,4 +1158,130 @@ describe("ChatBridgeConnection", () => {
       ),
     ).toEqual({ id: "1", refused: true });
   });
+
+  it("handles vault_availability probes without pausing, surfaces selectedVaultId from state, and dispatches scoped inactive-vault reads", async () => {
+    const release = vi.fn();
+    const { bridge, openVault, receive, sockets } = setup(undefined, {
+      getAuthorisedVaultIds: () => ["vault-a", "vault-b"],
+      vaultAccess: {
+        getAvailability: async (vaultId) => ({
+          vaultId,
+          displayName: vaultId === "vault-a" ? "Alpha" : "Beta",
+          availability: "ready",
+        }),
+        openScopedSource: async (envelope) => {
+          if (envelope.vaultId !== "vault-b") return null;
+          return {
+            source: {
+              activeVaultId: () => "vault-b",
+              findNotes: async () => [],
+              connectionsOf: () => [],
+              readNote: async (id) => ({
+                id,
+                title: "Beta Note",
+                type: "note",
+                aliases: [],
+                labels: [],
+                content: "from-vault-b",
+                lore: "",
+                hidden: false,
+              }),
+            },
+            release,
+          };
+        },
+      },
+    });
+
+    await bridge.start(prove);
+    await receive({
+      type: "state",
+      client: null,
+      selectedVaultId: null,
+    });
+    expect(bridge.state.selectedVaultId).toBeNull();
+
+    await receive({
+      type: "state",
+      client: "ChatGPT",
+      canWrite: true,
+      selectedVaultId: "vault-b",
+    });
+    expect(bridge.state.selectedVaultId).toBe("vault-b");
+
+    // Switch UI to another vault so single-vault canUseVault would normally pause.
+    openVault("vault-other");
+
+    // vault_availability probe bypasses single-vault pause and filters ungranted IDs.
+    await receive({
+      type: "read",
+      id: "probe-1",
+      name: "vault_availability",
+      value: JSON.stringify({
+        vaultIds: ["vault-a", "vault-b", "vault-ungranted"],
+      }),
+    });
+    const probeReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(probeReply.id).toBe("probe-1");
+    expect(probeReply.paused).toBeUndefined();
+    expect(JSON.parse(probeReply.text)).toEqual({
+      statuses: [
+        { vaultId: "vault-a", displayName: "Alpha", availability: "ready" },
+        { vaultId: "vault-b", displayName: "Beta", availability: "ready" },
+      ],
+    });
+
+    // Scoped v2 read against inactive vault-b uses vaultAccess.openScopedSource and releases it.
+    await receive({
+      type: "read",
+      id: "read-b",
+      name: "get_entity",
+      value: "beta-1",
+      envelope: {
+        contractVersion: 2,
+        requestId: "req-b",
+        connectionId: "conn-1",
+        clientId: "client-1",
+        grantId: "g-b",
+        vaultId: "vault-b",
+        scope: "read",
+        grantVersion: 1,
+        admittedAt: 0,
+        expiresAt: 1000,
+      },
+    });
+    const readReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(readReply.id).toBe("read-b");
+    expect(JSON.parse(readReply.text)).toMatchObject({
+      text: "from-vault-b",
+    });
+    expect(release).toHaveBeenCalledOnce();
+
+    // Foreground-only image ops against inactive vault return foreground_required.
+    await receive({
+      type: "read",
+      id: "img-b",
+      name: "get_entity_image_preview",
+      value: JSON.stringify({ entityId: "beta-1", imageId: "img-1" }),
+      envelope: {
+        contractVersion: 2,
+        requestId: "req-img",
+        connectionId: "conn-1",
+        clientId: "client-1",
+        grantId: "g-b",
+        vaultId: "vault-b",
+        scope: "read",
+        grantVersion: 1,
+        admittedAt: 0,
+        expiresAt: 1000,
+      },
+    });
+    const imgReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(JSON.parse(imgReply.text)).toMatchObject({
+      status: "unavailable",
+      errorCode: "tab_offline",
+      reason: "foreground_required",
+      vaultId: "vault-b",
+    });
+  });
 });

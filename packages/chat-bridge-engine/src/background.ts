@@ -75,6 +75,7 @@ export interface BackgroundDependencies {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
   appOrigin?: string;
+  multiVaultEnabled?: boolean;
   /** A signal that aborts after this long. */
   timeLimit?: (ms: number) => AbortSignal;
 }
@@ -182,6 +183,10 @@ class BackgroundRun {
     this.timeLimit = deps.timeLimit ?? ((ms) => AbortSignal.timeout(ms));
   }
 
+  private get multiVaultEnabled(): boolean {
+    return this.deps.multiVaultEnabled === true;
+  }
+
   private isDisabled(): Promise<boolean> {
     return this.deps.isAiDisabled
       ? this.deps.isAiDisabled()
@@ -198,7 +203,7 @@ class BackgroundRun {
       if (!work) return;
       limits = work.again ? QUICK_MS : WAITING_MS;
       // Asked again, because the relay can take a while to hand over work.
-      if (await this.isPaused(share)) {
+      if (!this.multiVaultEnabled && (await this.isPaused(share))) {
         await this.refusePaused(share, work);
         continue;
       }
@@ -269,19 +274,47 @@ class BackgroundRun {
     return count > 0 || work.again ? work : null;
   }
 
-  private async handle(
+  private readAuthKey(read: Request, defaultVaultId: string): string {
+    const env = read.envelope;
+    if (!env) return defaultVaultId;
+    return JSON.stringify([
+      env.vaultId,
+      env.grantId,
+      env.connectionId,
+      env.clientId,
+      env.scope,
+      env.grantVersion,
+    ]);
+  }
+
+  private groupReadsByAuth(
+    reads: Request[],
+    defaultVaultId: string,
+  ): Map<string, { targetVaultId: string; reads: Request[] }> {
+    const groups = new Map<
+      string,
+      { targetVaultId: string; reads: Request[] }
+    >();
+    for (const read of reads) {
+      const targetVaultId = read.envelope?.vaultId ?? defaultVaultId;
+      const key = this.readAuthKey(read, defaultVaultId);
+      const group = groups.get(key);
+      if (group) group.reads.push(read);
+      else groups.set(key, { targetVaultId, reads: [read] });
+    }
+    return groups;
+  }
+
+  private async answerVaultReads(
     share: BackgroundShare,
-    { reads, writes, pictures = 0 }: Work,
-  ) {
-    if (await this.isDisabled()) return;
-    if (pictures > 0) await this.deps.onWaitingPicture?.();
-    if (writes > 0) await this.deps.onWaitingWrite();
-    if (reads.length === 0) return;
+    targetVaultId: string,
+    reads: Request[],
+  ): Promise<void> {
     const vault = await this.deps.openVault(share, reads[0]?.envelope);
     if (vault.aiDisabled || (await this.isDisabled())) return;
     const { byId, texts } = withChanges(vault);
     const source = storedVault(
-      share.grant.vaultId,
+      targetVaultId,
       [...byId.values()],
       texts,
       vault.isSecret,
@@ -292,6 +325,32 @@ class BackgroundRun {
     );
   }
 
+  private async handleMultiVaultReads(
+    share: BackgroundShare,
+    reads: Request[],
+  ): Promise<void> {
+    const groups = this.groupReadsByAuth(reads, share.grant.vaultId);
+    for (const { targetVaultId, reads: groupReads } of groups.values()) {
+      if (await this.isDisabled()) return;
+      await this.answerVaultReads(share, targetVaultId, groupReads);
+    }
+  }
+
+  private async handle(
+    share: BackgroundShare,
+    { reads, writes, pictures = 0 }: Work,
+  ) {
+    if (await this.isDisabled()) return;
+    if (pictures > 0) await this.deps.onWaitingPicture?.();
+    if (writes > 0) await this.deps.onWaitingWrite();
+    if (reads.length === 0) return;
+    if (this.multiVaultEnabled) {
+      await this.handleMultiVaultReads(share, reads);
+      return;
+    }
+    await this.answerVaultReads(share, share.grant.vaultId, reads);
+  }
+
   private async answer(
     share: BackgroundShare,
     source: NoteSource,
@@ -300,26 +359,42 @@ class BackgroundRun {
   ) {
     const envelope = command.envelope;
     const isScoped = envelope?.contractVersion === 2;
+    const targetVaultId =
+      this.multiVaultEnabled && envelope
+        ? envelope.vaultId
+        : share.grant.vaultId;
+    const effectiveGrant: ShareGrant =
+      this.multiVaultEnabled && envelope
+        ? {
+            ...share.grant,
+            vaultId: envelope.vaultId,
+            expiresAt: envelope.expiresAt,
+            grantId: envelope.grantId,
+            connectionId: envelope.connectionId,
+            clientId: envelope.clientId,
+            scope: envelope.scope,
+          }
+        : share.grant;
     let text: string | null;
     if (
       envelope &&
       (!isEnvelopeCurrent(envelope, this.now(), false) ||
-        envelope.vaultId !== share.grant.vaultId)
+        (!this.multiVaultEnabled && envelope.vaultId !== share.grant.vaultId))
     ) {
       text = null;
     } else if (command.name === "get_image_transfer_status") {
       text = this.answerTransferStatus(
-        share,
+        effectiveGrant,
         source,
         changes,
         command.value,
         envelope,
       );
     } else {
-      text = await answerCommand(command, share.grant, source, this.now)
+      text = await answerCommand(command, effectiveGrant, source, this.now)
         .then((found) =>
           found && command.name === "get_entity"
-            ? addRevision(found, isScoped ? share.grant.vaultId : undefined)
+            ? addRevision(found, isScoped ? targetVaultId : undefined)
             : found,
         )
         .catch(() => null);
@@ -328,19 +403,20 @@ class BackgroundRun {
     if (await this.isDisabled()) return;
     const latest = await this.deps.loadShare();
     if (latest?.key !== share.key) return;
-    if (latest.paused) await this.replyPaused(share, id);
+    if (!this.multiVaultEnabled && latest.paused)
+      await this.replyPaused(share, id);
     else await this.reply(share, id, text);
   }
 
   private answerTransferStatus(
-    share: BackgroundShare,
+    grant: ShareGrant,
     source: NoteSource,
     changes: StoredChange[],
     rawValue: string,
     envelope?: RequestEnvelope,
   ): string | null {
     const now = this.now();
-    if (!isGrantCurrent(share.grant, source, now, envelope)) return null;
+    if (!isGrantCurrent(grant, source, now, envelope)) return null;
     let parsedJson: unknown;
     try {
       parsedJson = JSON.parse(rawValue);
@@ -357,7 +433,7 @@ class BackgroundRun {
     if (!match) return null;
     const isScoped = envelope?.contractVersion === 2;
     if (
-      (match.vaultId !== undefined && match.vaultId !== share.grant.vaultId) ||
+      (match.vaultId !== undefined && match.vaultId !== grant.vaultId) ||
       (envelope?.grantId &&
         match.grantId !== undefined &&
         match.grantId !== envelope.grantId)
@@ -366,7 +442,7 @@ class BackgroundRun {
         ? JSON.stringify({
             status: "unavailable",
             errorCode: "scope_mismatch",
-            vaultId: share.grant.vaultId,
+            vaultId: grant.vaultId,
             message:
               "This image transfer belongs to a different vault or grant.",
           })
@@ -380,7 +456,7 @@ class BackgroundRun {
         intent: match.command.intent,
         expiresAt: match.expiresAt,
       }),
-      isScoped ? share.grant.vaultId : undefined,
+      isScoped ? grant.vaultId : undefined,
     );
   }
 
@@ -392,7 +468,7 @@ class BackgroundRun {
     const now = this.now();
     if (
       isEnvelopeCurrent(envelope, now, true) &&
-      envelope.vaultId === vaultId
+      (this.multiVaultEnabled || envelope.vaultId === vaultId)
     ) {
       return { ok: true };
     }
@@ -416,36 +492,50 @@ class BackgroundRun {
 
   private async store(share: BackgroundShare, { id, ...command }: Request) {
     const { openVault, addChange, onStored, appOrigin } = this.deps;
+    const envelope = command.envelope;
     const envelopeCheck = this.validateStoreEnvelope(
-      command.envelope,
+      envelope,
       share.grant.vaultId,
     );
     if (!envelopeCheck.ok) {
       await this.reply(share, id, envelopeCheck.text);
       return;
     }
+    const effectiveGrant: ShareGrant =
+      this.multiVaultEnabled && envelope
+        ? {
+            ...share.grant,
+            vaultId: envelope.vaultId,
+            expiresAt: envelope.expiresAt,
+            grantId: envelope.grantId,
+            connectionId: envelope.connectionId,
+            clientId: envelope.clientId,
+            scope: envelope.scope,
+          }
+        : share.grant;
     // An error means that it was not stored, which is what a refusal says.
     const answer = await storeChange(
       command,
       {
         open: async () => {
-          const vault = await openVault(share, command.envelope);
+          const vault = await openVault(share, envelope);
           if (vault.aiDisabled) throw new Error("AI disabled");
-          if (await this.isPaused(share)) throw new Error("Paused");
+          if (!this.multiVaultEnabled && (await this.isPaused(share)))
+            throw new Error("Paused");
           return vault;
         },
-        add: (change, seen) => addChange(share, change, seen, command.envelope),
+        add: (change, seen) => addChange(share, change, seen, envelope),
       },
       {
         now: this.now,
         appOrigin,
-        grant: share.grant,
-        envelope: command.envelope,
+        grant: effectiveGrant,
+        envelope,
         sessionKey: share.key,
       },
     ).catch(() => null);
     if (await this.isDisabled()) return;
-    if (!answer && (await this.isPaused(share)))
+    if (!answer && !this.multiVaultEnabled && (await this.isPaused(share)))
       return this.replyPaused(share, id);
     // One that was stored just before a pause still waits for its own vault.
     await this.reply(share, id, answer?.text ?? null);

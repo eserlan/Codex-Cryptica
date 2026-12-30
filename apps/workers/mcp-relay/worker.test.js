@@ -493,15 +493,9 @@ describe("/mcp", () => {
       openWorldHint: false,
     });
     expect(labelsTool.inputSchema.additionalProperties).toBe(false);
-    expect(labelsTool.inputSchema.required).toEqual([
-      "id",
-      "revision",
-      "requestId",
-    ]);
+    expect(labelsTool.inputSchema.required).toEqual(["id"]);
     expect(Object.keys(labelsTool.inputSchema.properties)).toEqual([
       "id",
-      "revision",
-      "requestId",
       "expectedVaultId",
       "add",
       "remove",
@@ -515,17 +509,10 @@ describe("/mcp", () => {
       openWorldHint: false,
     });
     expect(moveTool.inputSchema.additionalProperties).toBe(false);
-    expect(moveTool.inputSchema.required).toEqual([
-      "id",
-      "newParentId",
-      "revision",
-      "requestId",
-    ]);
+    expect(moveTool.inputSchema.required).toEqual(["id", "newParentId"]);
     expect(Object.keys(moveTool.inputSchema.properties)).toEqual([
       "id",
       "newParentId",
-      "revision",
-      "requestId",
       "expectedVaultId",
     ]);
     expect(moveTool.inputSchema.properties.newParentId.type).toEqual([
@@ -730,8 +717,6 @@ describe("/mcp", () => {
       {},
       { id: "voice", revision: "rev-1", requestId: "req-1" },
       { newParentId: "ashford", revision: "rev-1", requestId: "req-1" },
-      { id: "voice", newParentId: "ashford", requestId: "req-1" },
-      { id: "voice", newParentId: "ashford", revision: "rev-1" },
       {
         id: "voice",
         newParentId: "ashford",
@@ -1924,6 +1909,57 @@ describe("the browser tab", () => {
     ]);
   });
 
+  it("looks up the revision of a label change or move itself (#6647)", async () => {
+    const { browserKey: key, bearer } = sleeper;
+    const seen = [];
+    await openTab(key, ({ name, value }) => {
+      if (name === "awake") return { refused: true };
+      seen.push({ name, value });
+      if (name !== "get_entity")
+        return { text: JSON.stringify({ status: "saved" }) };
+      if (value === "missing") return { refused: true };
+      // Too long to change, so the app names no revision.
+      if (value === "long")
+        return { text: JSON.stringify({ id: value, truncated: true }) };
+      return { text: JSON.stringify({ id: value, revision: "rev-now" }) };
+    });
+    const changes = [
+      ["update_entity_labels", { add: ["publishing"] }],
+      ["move_entity", { newParentId: "ashford" }],
+    ];
+    const requestIds = new Set();
+    for (const [name, change] of changes) {
+      seen.length = 0;
+      const saved = await call(name, { id: "voice", ...change }, bearer);
+      expect(saved.result.isError).toBe(false);
+      expect(seen.map((s) => s.name)).toEqual(["get_entity", name]);
+      expect(seen[0].value).toBe("voice");
+      const sent = JSON.parse(seen[1].value);
+      expect(sent).toEqual({
+        id: "voice",
+        revision: "rev-now",
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        ...change,
+      });
+      requestIds.add(sent.requestId);
+
+      for (const id of ["missing", "long"]) {
+        seen.length = 0;
+        const refused = await call(name, { id, ...change }, bearer);
+        expect(refused.result.isError).toBe(true);
+        expect(seen.map((s) => s.name)).toEqual(["get_entity"]);
+      }
+
+      // A wrong call is refused before the app is asked for anything.
+      seen.length = 0;
+      expect((await call(name, { id: "voice" }, bearer)).error.code).toBe(
+        -32602,
+      );
+      expect(seen).toEqual([]);
+    }
+    expect(requestIds.size).toBe(2);
+  });
+
   it("runs the app's own background answers and changes end to end", async () => {
     const { browserKey: key, bearer } = sleeper;
     await openTab(key, () => null);
@@ -2231,9 +2267,6 @@ describe("the browser tab", () => {
     const copperBefore = JSON.parse(
       textOf(await call("get_entity", { id: "crooked-copper" }, bearer)),
     );
-    const stablesBefore = JSON.parse(
-      textOf(await call("get_entity", { id: "malkin-stables" }, bearer)),
-    );
     expect(copperBefore.parentId).toBe("ashford");
 
     const copperMoved = await call(
@@ -2310,8 +2343,6 @@ describe("the browser tab", () => {
       {
         id: "malkin-stables",
         newParentId: "winebridge",
-        revision: stablesBefore.revision,
-        requestId: "fg-mv-stables",
       },
       bearer,
     );
@@ -2566,6 +2597,11 @@ describe("the browser tab", () => {
       expect(result.isError).toBe(true);
       expect(textOf({ result })).toMatch(/has ended/);
     }
+    // The lookup before a label change says so too.
+    const labels = { id: "voice", add: ["publishing"] };
+    expect(textOf(await call("update_entity_labels", labels, bearer))).toMatch(
+      /has ended/,
+    );
     expect(await ended).toBe("Revoked");
     const late = await submit("/take", { key: doomed.browserKey }, app);
     expect(late.status).toBe(410);

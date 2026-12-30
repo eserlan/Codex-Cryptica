@@ -43,6 +43,11 @@ export interface StoredBackgroundShare extends BackgroundShare {
 export interface ChatAnswerDependencies {
   showNotification: ServiceWorkerRegistration["showNotification"];
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  multiVaultEnabled?: boolean;
+  vaultExists?: (vaultId: string) => Promise<boolean>;
+  getVaultVisibility?: (
+    vaultId: string,
+  ) => Promise<"visible" | "hidden" | undefined>;
 }
 
 const NOTIFICATION_TAG = "chat-bridge";
@@ -80,34 +85,140 @@ interface PersistedBackgroundState {
   aiDisabled: boolean;
 }
 
+function isBuildMultiVaultEnabled(): boolean {
+  return (
+    typeof import.meta !== "undefined" &&
+    (import.meta as { env?: Record<string, unknown> }).env
+      ?.VITE_CHAT_BRIDGE_MULTI_VAULT === "true"
+  );
+}
+
+/** Opens the CodexCryptica DB at its current version without creating or upgrading it. */
+async function withCodexDb<T>(
+  use: (db: IDBPDatabase) => Promise<T>,
+): Promise<T | null> {
+  let db: IDBPDatabase;
+  try {
+    db = await openDB("CodexCryptica", undefined, {
+      upgrade(_db, _old, _new, transaction) {
+        transaction.done.catch(() => undefined);
+        transaction.abort();
+      },
+    });
+  } catch {
+    return null;
+  }
+  db.addEventListener("versionchange", () => db.close());
+  try {
+    return await use(db);
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+async function defaultVaultExists(vaultId: string): Promise<boolean> {
+  const exists = await withCodexDb(async (db) => {
+    if (!db.objectStoreNames.contains("vaults")) return false;
+    const record = await db.get("vaults", vaultId);
+    return record !== undefined && record !== null;
+  });
+  return exists === true;
+}
+
+async function defaultGetVaultVisibility(
+  vaultId: string,
+): Promise<"visible" | "hidden" | undefined> {
+  const vis = await withCodexDb(async (db) => {
+    if (!db.objectStoreNames.contains("settings")) return undefined;
+    const val = await db.get("settings", `defaultVisibility_${vaultId}`);
+    return val === "visible" || val === "hidden" ? val : undefined;
+  });
+  return vis ?? undefined;
+}
+
+function hasValidLegacyShareGrant(
+  share: StoredBackgroundShare,
+  now: number,
+  requireWrite: boolean,
+  envelope: RequestEnvelope | undefined,
+  multiVaultEnabled: boolean,
+): boolean {
+  if (envelope?.grantId !== undefined) return false;
+  if (
+    multiVaultEnabled &&
+    envelope &&
+    envelope.vaultId !== share.grant.vaultId
+  ) {
+    return false;
+  }
+  if (!(share.grant?.expiresAt > now)) return false;
+  return requireWrite ? share.canWrite === true : true;
+}
+
+function hasValidRegistryGrant(
+  grantsRow: AppSettingRecord,
+  share: StoredBackgroundShare,
+  now: number,
+  requireWrite: boolean,
+  envelope: RequestEnvelope | undefined,
+  multiVaultEnabled: boolean,
+): boolean {
+  const registry = parseGrantRegistryState(grantsRow.value);
+  if (!registry) return false;
+  const targetVaultId =
+    multiVaultEnabled && envelope
+      ? envelope.vaultId
+      : (envelope?.vaultId ?? share.grant.vaultId);
+  const check = verifyStoredChangeGrant({
+    registry,
+    sessionKey: share.key,
+    vaultId: targetVaultId,
+    grantId: envelope?.grantId,
+    now,
+    requireWrite,
+  });
+  if (!check.ok) return false;
+  if (envelope?.connectionId && envelope.grantId) {
+    const grant = registry.grants[envelope.grantId];
+    if (grant && grant.connectionId !== envelope.connectionId) return false;
+  }
+  return true;
+}
+
 function hasValidActiveGrant(
   grantsRow: AppSettingRecord | undefined,
   share: StoredBackgroundShare | null,
   now: number,
   requireWrite = false,
   envelope?: RequestEnvelope,
+  multiVaultEnabled = false,
 ): boolean {
   if (!share) return false;
   if (envelope) {
     if (!isEnvelopeCurrent(envelope, now, requireWrite)) return false;
-    if (envelope.vaultId !== share.grant.vaultId) return false;
+    if (!multiVaultEnabled && envelope.vaultId !== share.grant.vaultId) {
+      return false;
+    }
   }
   if (grantsRow === undefined) {
-    if (envelope?.grantId !== undefined) return false;
-    if (!(share.grant?.expiresAt > now)) return false;
-    return requireWrite ? share.canWrite === true : true;
+    return hasValidLegacyShareGrant(
+      share,
+      now,
+      requireWrite,
+      envelope,
+      multiVaultEnabled,
+    );
   }
-  const registry = parseGrantRegistryState(grantsRow.value);
-  if (!registry) return false;
-  const check = verifyStoredChangeGrant({
-    registry,
-    sessionKey: share.key,
-    vaultId: envelope?.vaultId ?? share.grant.vaultId,
-    grantId: envelope?.grantId,
+  return hasValidRegistryGrant(
+    grantsRow,
+    share,
     now,
     requireWrite,
-  });
-  return check.ok;
+    envelope,
+    multiVaultEnabled,
+  );
 }
 
 const loadState = () =>
@@ -215,106 +326,168 @@ async function renewShare(key: string, expiresAt: number): Promise<void> {
 const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
   row?.value ?? [];
 
-async function openVault(
-  { grant: { vaultId } }: BackgroundShare,
-  envelope?: RequestEnvelope,
-): Promise<OpenedVault> {
-  const stored = await withEntryDb(async (db) => {
-    const transaction = db.transaction([
-      "graphEntities",
-      "entityContent",
-      "appSettings",
-    ]);
-    const rows = (table: "graphEntities" | "entityContent") =>
-      transaction.objectStore(table).index("vaultId").getAll(vaultId);
-    const settings = transaction.objectStore("appSettings");
-    // Together, so that a change the page saves meanwhile is seen once.
-    const [entries, texts, share, changes, disabled, grantsRow] =
-      await Promise.all([
-        rows("graphEntities") as Promise<GraphEntityRecord[]>,
-        rows("entityContent") as Promise<EntityContentRecord[]>,
-        settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
-        settings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
-        settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
-        settings.get(CHAT_BRIDGE_GRANTS_KEY),
-      ]);
-    const shareValue =
-      (share?.value as StoredBackgroundShare | undefined) ?? null;
-    const grantValid = hasValidActiveGrant(
-      grantsRow,
-      shareValue,
-      Date.now(),
-      false,
-      envelope,
-    );
-    const aiDisabled = disabled?.value !== false || !grantValid;
-    return {
-      entries: aiDisabled ? [] : entries,
-      texts: aiDisabled ? [] : texts,
-      share: shareValue,
-      changes: aiDisabled ? [] : changesIn(changes),
-      aiDisabled,
-    };
-  });
-  // Hiding too much is the safe mistake, so that is what a gap leads to.
-  const visibility = stored?.share?.defaultVisibility ?? "hidden";
-  const aiDisabled = stored?.aiDisabled !== false;
-  return {
-    entries: aiDisabled ? [] : (stored?.entries ?? []),
-    texts: aiDisabled
-      ? new Map()
-      : new Map(stored?.texts.map((text) => [text.entityId, text])),
-    changes: aiDisabled ? [] : (stored?.changes ?? []),
-    isSecret: (entry) => !isPlayerSafeEntity(entry as Entity, visibility),
-    aiDisabled,
-  };
-}
-
 const sameChanges = (a: StoredChange[], b: StoredChange[]) =>
   a.length === b.length && a.every((c, i) => c.requestId === b[i].requestId);
 
-/** One transaction, so that Disconnect or the page can never come between. */
-async function addChange(
-  { key, grant: { vaultId } }: BackgroundShare,
-  change: StoredChange,
-  seen: StoredChange[],
-  envelope?: RequestEnvelope,
-): Promise<AddResult> {
-  if (change.vaultId !== undefined && change.vaultId !== vaultId) {
-    return "ended";
-  }
-  const result = await withEntryDb(async (db): Promise<AddResult> => {
-    const { store, done } = db.transaction("appSettings", "readwrite");
-    const row = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
-    const [share, saved, disabled, grantsRow] = await Promise.all([
-      store.get(CHAT_BRIDGE_BACKGROUND_KEY),
-      store.get(row),
-      store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
-      store.get(CHAT_BRIDGE_GRANTS_KEY),
-    ]);
-    const waiting = changesIn(saved);
-    if (
-      disabled?.value !== false ||
-      share?.value?.key !== key ||
-      !hasValidActiveGrant(grantsRow, share.value, Date.now(), true, envelope)
-    )
-      return "ended";
-    // Another vault was opened while this change was being checked.
-    if (share.value.paused) return "ended";
-    if (!sameChanges(waiting, seen)) return "changed";
-    if (waiting.length >= MAX_STORED_CHANGES) return "full";
-    await store.put({
-      key: row,
-      value: [
-        ...waiting,
-        share.value.client ? { ...change, client: share.value.client } : change,
-      ],
-      updatedAt: Date.now(),
+export type BackgroundVaultHandlersOptions = Pick<
+  ChatAnswerDependencies,
+  "multiVaultEnabled" | "vaultExists" | "getVaultVisibility"
+>;
+
+/**
+ * Creates Service Worker vault read/store handlers. When `multiVaultEnabled` is
+ * false, preserves exact single-vault behavior; when true, opens/stores against
+ * any authorised `envelope.vaultId` while verifying `CHAT_BRIDGE_GRANTS_KEY`,
+ * `aiDisabled === false`, and vault existence in `CodexCryptica.vaults`.
+ */
+export function createChatAnswerVaultHandlers(
+  options: BackgroundVaultHandlersOptions = {},
+) {
+  const multiVaultEnabled =
+    options.multiVaultEnabled ?? isBuildMultiVaultEnabled();
+  const vaultExists = options.vaultExists ?? defaultVaultExists;
+  const getVaultVisibility =
+    options.getVaultVisibility ?? defaultGetVaultVisibility;
+
+  async function openVault(
+    { grant: { vaultId: shareVaultId } }: BackgroundShare,
+    envelope?: RequestEnvelope,
+  ): Promise<OpenedVault> {
+    const targetVaultId =
+      multiVaultEnabled && envelope?.vaultId ? envelope.vaultId : shareVaultId;
+
+    if (multiVaultEnabled && !(await vaultExists(targetVaultId))) {
+      return {
+        entries: [],
+        texts: new Map(),
+        changes: [],
+        isSecret: () => true,
+        aiDisabled: true,
+      };
+    }
+
+    const stored = await withEntryDb(async (db) => {
+      const transaction = db.transaction([
+        "graphEntities",
+        "entityContent",
+        "appSettings",
+      ]);
+      const rows = (table: "graphEntities" | "entityContent") =>
+        transaction.objectStore(table).index("vaultId").getAll(targetVaultId);
+      const settings = transaction.objectStore("appSettings");
+      // Together, so that a change the page saves meanwhile is seen once.
+      const [entries, texts, share, changes, disabled, grantsRow] =
+        await Promise.all([
+          rows("graphEntities") as Promise<GraphEntityRecord[]>,
+          rows("entityContent") as Promise<EntityContentRecord[]>,
+          settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
+          settings.get(CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId),
+          settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+          settings.get(CHAT_BRIDGE_GRANTS_KEY),
+        ]);
+      const shareValue =
+        (share?.value as StoredBackgroundShare | undefined) ?? null;
+      const grantValid = hasValidActiveGrant(
+        grantsRow,
+        shareValue,
+        Date.now(),
+        false,
+        envelope,
+        multiVaultEnabled,
+      );
+      const aiDisabled = disabled?.value !== false || !grantValid;
+      return {
+        entries: aiDisabled ? [] : entries,
+        texts: aiDisabled ? [] : texts,
+        share: shareValue,
+        changes: aiDisabled ? [] : changesIn(changes),
+        aiDisabled,
+      };
     });
-    await done;
-    return "added";
-  });
-  return result ?? "ended";
+
+    // Hiding too much is the safe mistake, so that is what a gap leads to.
+    const aiDisabled = stored?.aiDisabled !== false;
+    let visibility: "visible" | "hidden" = "hidden";
+    if (!aiDisabled) {
+      if (targetVaultId === stored?.share?.grant.vaultId) {
+        visibility = stored.share.defaultVisibility ?? "hidden";
+      } else if (multiVaultEnabled) {
+        visibility = (await getVaultVisibility(targetVaultId)) ?? "hidden";
+      }
+    }
+
+    return {
+      entries: aiDisabled ? [] : (stored?.entries ?? []),
+      texts: aiDisabled
+        ? new Map()
+        : new Map(stored?.texts.map((text) => [text.entityId, text])),
+      changes: aiDisabled ? [] : (stored?.changes ?? []),
+      isSecret: (entry) => !isPlayerSafeEntity(entry as Entity, visibility),
+      aiDisabled,
+    };
+  }
+
+  /** One transaction, so that Disconnect or the page can never come between. */
+  async function addChange(
+    { key, grant: { vaultId: shareVaultId } }: BackgroundShare,
+    change: StoredChange,
+    seen: StoredChange[],
+    envelope?: RequestEnvelope,
+  ): Promise<AddResult> {
+    const targetVaultId =
+      multiVaultEnabled && envelope?.vaultId ? envelope.vaultId : shareVaultId;
+
+    if (change.vaultId !== undefined && change.vaultId !== targetVaultId) {
+      return "ended";
+    }
+    if (multiVaultEnabled && !(await vaultExists(targetVaultId))) {
+      return "ended";
+    }
+
+    const result = await withEntryDb(async (db): Promise<AddResult> => {
+      const { store, done } = db.transaction("appSettings", "readwrite");
+      const row = CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId;
+      const [share, saved, disabled, grantsRow] = await Promise.all([
+        store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+        store.get(row),
+        store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+        store.get(CHAT_BRIDGE_GRANTS_KEY),
+      ]);
+      const waiting = changesIn(saved);
+      if (
+        disabled?.value !== false ||
+        share?.value?.key !== key ||
+        !hasValidActiveGrant(
+          grantsRow,
+          share.value,
+          Date.now(),
+          true,
+          envelope,
+          multiVaultEnabled,
+        )
+      )
+        return "ended";
+      // In single-vault mode, another vault being open pauses background writes.
+      if (!multiVaultEnabled && share.value.paused) return "ended";
+      if (!sameChanges(waiting, seen)) return "changed";
+      if (waiting.length >= MAX_STORED_CHANGES) return "full";
+      await store.put({
+        key: row,
+        value: [
+          ...waiting,
+          share.value.client
+            ? { ...change, client: share.value.client }
+            : change,
+        ],
+        updatedAt: Date.now(),
+      });
+      await done;
+      return "added";
+    });
+    return result ?? "ended";
+  }
+
+  return { openVault, addChange };
 }
 
 const DONE = {
@@ -337,6 +510,9 @@ const describe = (change: StoredChange, client: string) => {
 export async function handleChatPush({
   showNotification,
   fetch,
+  multiVaultEnabled,
+  vaultExists,
+  getVaultVisibility,
 }: ChatAnswerDependencies): Promise<void> {
   // Answering matters more, so a refused notification does not stop it.
   const notify = (
@@ -373,7 +549,8 @@ export async function handleChatPush({
       tag: NOTIFICATION_TAG,
       silent: true,
     });
-  if (state.share.paused)
+  const isMultiVault = multiVaultEnabled ?? isBuildMultiVaultEnabled();
+  if (state.share.paused && !isMultiVault)
     await notify(
       `${client} is paused`,
       "Another vault is open. Open the connected one to continue.",
@@ -389,6 +566,12 @@ export async function handleChatPush({
   };
   const appOrigin = sw.registration?.scope ?? sw.location?.origin;
 
+  const { openVault, addChange } = createChatAnswerVaultHandlers({
+    multiVaultEnabled: isMultiVault,
+    vaultExists,
+    getVaultVisibility,
+  });
+
   await answerInBackground({
     loadShare,
     isAiDisabled,
@@ -398,6 +581,7 @@ export async function handleChatPush({
     addChange,
     fetch,
     appOrigin,
+    multiVaultEnabled: isMultiVault,
     // A sound for the first one only, as a session can bring many.
     onStored: (change, waiting) => {
       // A page that was only slow to answer can save it right away.

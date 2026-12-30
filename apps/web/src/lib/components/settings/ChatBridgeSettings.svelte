@@ -1,6 +1,8 @@
 <script lang="ts">
+  import type { VaultAccessStatus } from "chat-bridge-engine";
   import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
   import ChatBridgeConnections from "./ChatBridgeConnections.svelte";
+  import type { VaultAvailability } from "./ChatBridgeGrantRow.svelte";
   import ChatBridgeLive from "./ChatBridgeLive.svelte";
   import ChatBridgeStart from "./ChatBridgeStart.svelte";
   import {
@@ -37,7 +39,10 @@
       | "turnOnBackground"
       | "includesImages"
       | "clientName"
-    >;
+    > &
+      Partial<
+        Pick<ChatBridgeStore, "selectedVaultId" | "getVaultAvailability">
+      >;
     grantsStore?: Pick<
       ChatBridgeGrantsStore,
       | "activeConnections"
@@ -69,6 +74,11 @@
       Boolean(policy.aiDisabledSyncError),
   );
   const connection = $derived(bridge.state);
+  const selectedVaultId = $derived(
+    bridge.selectedVaultId !== undefined
+      ? bridge.selectedVaultId
+      : connection.selectedVaultId,
+  );
   // While paused, the connected vault is not the one that is open.
   const sharedVaultName = $derived(
     connection.paused
@@ -77,6 +87,103 @@
         )?.name ?? "the connected vault")
       : vault.vaultName,
   );
+  const selectedVaultName = $derived(
+    multiVaultEnabled && typeof selectedVaultId === "string"
+      ? (vaults.availableVaults.find(({ id }) => id === selectedVaultId)
+          ?.name ?? null)
+      : null,
+  );
+  const selectedVaultByConnection = $derived.by(() => {
+    if (!multiVaultEnabled || selectedVaultId === undefined) return undefined;
+    const activeConnectionId = connection.grant?.connectionId;
+    if (activeConnectionId) {
+      return { [activeConnectionId]: selectedVaultId };
+    }
+    if (bridge.isActive && grantsStore.activeConnections.length === 1) {
+      return {
+        [grantsStore.activeConnections[0].connectionId]: selectedVaultId,
+      };
+    }
+    if (bridge.isActive && connection.grant?.vaultId) {
+      const matched = grantsStore.activeConnections.find((conn) =>
+        grantsStore
+          .grantsForConnection(conn.connectionId)
+          .some((g) => g.vaultId === connection.grant?.vaultId),
+      );
+      if (matched) return { [matched.connectionId]: selectedVaultId };
+    }
+    return undefined;
+  });
+
+  let availabilityByVault = $state.raw<Record<string, VaultAccessStatus>>({});
+  $effect(() => {
+    const getAvailability = bridge.getVaultAvailability;
+    if (!multiVaultEnabled || !getAvailability) {
+      availabilityByVault = {};
+      return;
+    }
+    const ids = new Set<string>();
+    if (typeof selectedVaultId === "string") ids.add(selectedVaultId);
+    for (const conn of grantsStore.activeConnections) {
+      for (const grant of grantsStore.grantsForConnection(conn.connectionId)) {
+        ids.add(grant.vaultId);
+      }
+    }
+    if (ids.size === 0) {
+      availabilityByVault = {};
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(
+      [...ids].map(async (id) => [id, await getAvailability(id)] as const),
+    ).then((entries) => {
+      if (cancelled) return;
+      availabilityByVault = Object.fromEntries(entries);
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  const connectionsVaultAvailability = $derived.by(() => {
+    if (!multiVaultEnabled) return undefined;
+    const entries = Object.entries(availabilityByVault);
+    if (entries.length === 0) return undefined;
+    const mapped: Record<
+      string,
+      { availability: VaultAvailability; reason?: string }
+    > = {};
+    for (const [vaultId, status] of entries) {
+      const availability: VaultAvailability =
+        status.availability === "ready"
+          ? "ready"
+          : status.availability === "deleted"
+            ? "deleted"
+            : "unavailable";
+      mapped[vaultId] = {
+        availability,
+        ...(status.reason ? { reason: status.reason } : {}),
+      };
+    }
+    return mapped;
+  });
+
+  const selectedVaultStatus = $derived(
+    multiVaultEnabled && typeof selectedVaultId === "string"
+      ? (availabilityByVault[selectedVaultId] ?? null)
+      : null,
+  );
+  const selectedVaultAvailability = $derived<
+    "ready" | "paused" | "unavailable" | "permission_required" | null
+  >(
+    selectedVaultStatus
+      ? selectedVaultStatus.availability === "deleted"
+        ? "unavailable"
+        : selectedVaultStatus.availability
+      : null,
+  );
+  const selectedVaultReason = $derived(selectedVaultStatus?.reason ?? null);
+
   // The sign-in opens its own tab, so this one would otherwise keep asking.
   let connectedElsewhere = $state(false);
   $effect(() =>
@@ -110,6 +217,10 @@
         vaultName={sharedVaultName}
         background={bridge.background}
         includesImages={bridge.includesImages}
+        {multiVaultEnabled}
+        {selectedVaultName}
+        {selectedVaultAvailability}
+        {selectedVaultReason}
         onTurnOnBackground={() => void bridge.turnOnBackground()}
         onDisconnect={() => bridge.disconnect()}
       />
@@ -134,6 +245,8 @@
         {grantsStore}
         {vaults}
         {multiVaultEnabled}
+        {selectedVaultByConnection}
+        vaultAvailability={connectionsVaultAvailability}
         onDisconnectConnection={(connectionId) => {
           if (bridge.isActive) {
             bridge.disconnect(connectionId);

@@ -152,6 +152,50 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
     }
   });
 
+  it("changes labels without a revision or request ID (#6647)", async () => {
+    const h = createRelayHarness();
+    activeCleanups.push(h.cleanup);
+    const vault = h.createVaultState();
+    const { bridge, pair } = h.startForegroundBridge(vault, { canWrite: true });
+    const session = await pair();
+    const ctx = {
+      auth: { scope: ["vault:read", "vault:write"] },
+      props: { session, client: "client-1", canWrite: true },
+    };
+    const id = "etsy-listing-checklist";
+    const read = async () => (await h.callTool("get_entity", { id }, ctx)).body;
+
+    try {
+      const before = await read();
+      // Back to an earlier state and on again: each change has to count.
+      for (const [args, isPresent] of [
+        [{ add: ["Publishing"] }, true],
+        [{ remove: ["publishing"] }, false],
+        [{ add: ["Publishing"] }, true],
+      ]) {
+        const saved = await h.callTool(
+          "update_entity_labels",
+          { id, ...args },
+          ctx,
+        );
+        expect(saved.body.status).toBe("saved");
+        expect(((await read()).labels ?? []).includes("publishing")).toBe(
+          isPresent,
+        );
+      }
+      expect((await read()).text).toBe(before.text);
+
+      const missing = await h.callTool(
+        "update_entity_labels",
+        { id: "private-other-entry", add: ["publishing"] },
+        ctx,
+      );
+      expect(missing.isError).toBe(true);
+    } finally {
+      bridge.disconnect();
+    }
+  });
+
   it("Scenarios 1–4: validates JSON-RPC, classifies additive labels, creates deliverable, and verifies queries", async () => {
     const h = createRelayHarness();
     activeCleanups.push(h.cleanup);

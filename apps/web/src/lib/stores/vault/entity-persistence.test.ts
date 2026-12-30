@@ -47,6 +47,10 @@ function makeService(
     setErrorMessage?: (msg: string | null) => void;
     onEntityUpdate?: (entity: any) => void;
     onPermanentFailure?: (id: string) => void;
+    withWriteLock?: <T>(
+      vaultId: string,
+      operation: () => Promise<T>,
+    ) => Promise<T>;
   } = {},
 ) {
   const repository: any = {
@@ -65,6 +69,7 @@ function makeService(
     setErrorMessage: options.setErrorMessage ?? (() => {}),
     onEntityUpdate: options.onEntityUpdate,
     onPermanentFailure: options.onPermanentFailure,
+    withWriteLock: options.withWriteLock,
     isContentLoaded: options.isContentLoaded ?? (() => true),
     loadContent: options.loadContent ?? (async () => {}),
     markContentLoaded: options.markContentLoaded ?? (() => {}),
@@ -507,5 +512,87 @@ describe("EntityPersistenceService save status and immediate mode", () => {
       "Failed to save entity to storage after multiple attempts.",
     );
     expect(onPermanentFailure).toHaveBeenCalledWith("hero");
+  });
+
+  it("wraps disk writes in optional withWriteLock hook for _persistEntity and persistEntityConditionally", async () => {
+    const saveToDisk = vi.fn(async () => {});
+    const withWriteLock = vi.fn(
+      async <T>(_vaultId: string, op: () => Promise<T>) => await op(),
+    );
+    const entities: Record<string, any> = {
+      hero: { id: "hero", title: "Hero", content: "Text", connections: [] },
+    };
+    const { svc } = makeService(saveToDisk, entities, { withWriteLock });
+
+    const pending = svc.scheduleSave(entities.hero, { immediate: true });
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(withWriteLock).toHaveBeenCalledWith("v1", expect.any(Function));
+
+    withWriteLock.mockClear();
+    const conditionalResult = await svc.persistEntityConditionally({
+      entityId: "hero",
+      vaultId: "v1",
+      vaultHandle: {} as FileSystemDirectoryHandle,
+      prepare: (live) => ({
+        ok: true,
+        next: { ...live, content: "Updated" },
+        patch: { content: "Updated" },
+      }),
+    });
+    expect(conditionalResult.status).toBe("saved");
+    expect(withWriteLock).toHaveBeenCalledWith("v1", expect.any(Function));
+  });
+
+  it("does not overwrite a newer concurrent write with a stale pre-lock UI snapshot", async () => {
+    const writtenContents: string[] = [];
+    const saveToDisk = vi.fn(
+      async (_handle: unknown, _vaultId: string, entity: any) => {
+        writtenContents.push(entity.content);
+      },
+    );
+
+    let releaseLock!: () => void;
+    const lockGate = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const withWriteLock = vi.fn(
+      async <T>(_vaultId: string, op: () => Promise<T>) => {
+        await lockGate;
+        return await op();
+      },
+    );
+
+    const staleSnapshot = {
+      id: "hero",
+      title: "Hero",
+      content: "Stale UI edit",
+      updatedAt: "2026-01-01T00:00:01.000Z",
+      connections: [],
+    };
+    const entities: Record<string, any> = {
+      hero: staleSnapshot,
+    };
+    const { svc } = makeService(saveToDisk, entities, { withWriteLock });
+
+    const pendingUiSave = svc.scheduleSave(staleSnapshot as any, {
+      immediate: true,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+
+    // While the UI save is waiting on the per-vault write lock, a newer
+    // concurrent write (e.g. MCP edit) updates the live entity.
+    entities.hero = {
+      ...staleSnapshot,
+      content: "Newer MCP edit",
+      updatedAt: "2026-01-01T00:00:05.000Z",
+    };
+
+    releaseLock();
+    await pendingUiSave;
+
+    expect(saveToDisk).not.toHaveBeenCalled();
+    expect(writtenContents).toEqual([]);
+    expect(cacheSet).not.toHaveBeenCalled();
   });
 });

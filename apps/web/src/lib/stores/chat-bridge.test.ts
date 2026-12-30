@@ -1511,4 +1511,94 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     );
     expect(allowStore.bridge.disconnect).toHaveBeenCalledTimes(1);
   });
+
+  it("exposes selectedVaultId and selects InactiveVaultAccessProvider vs active-only stub based on multi-vault flag", async () => {
+    let multiVault = false;
+    let commits!: BridgeDependencies;
+    let onChange!: (state: BridgeState) => void;
+    const store = new ChatBridgeStore({
+      source: {
+        activeVaultId: () => "vault-a",
+        findNotes: async () => [],
+        connectionsOf: () => [],
+        readNote: async () => null,
+      },
+      createBridge: (deps) => {
+        commits = deps;
+        onChange = deps.onChange!;
+        return {
+          state: OFF,
+          start: vi.fn(async () => {}),
+          disconnect: vi.fn(),
+          checkVault: vi.fn(),
+          vaultReady: vi.fn(),
+          vaultDeleted: vi.fn(),
+          resume: vi.fn(),
+          reconnect: vi.fn(),
+          revokeDirectImageTransfer: vi.fn(),
+          revokeOutboundImageExport: vi.fn(),
+        };
+      },
+      onVaultOpening: () => () => {},
+      onVaultLoaded: () => () => {},
+      onVaultDeleted: () => () => {},
+      onWake: () => () => {},
+      onHide: () => () => {},
+      whenVaultReady: () => () => {},
+      background: {
+        isSupported: true,
+        isAllowed: true,
+        turnOn: vi.fn(async () => null),
+        askPermission: vi.fn(async () => {}),
+        renew: vi.fn(async () => {}),
+        load: vi.fn(async () => null),
+        forget: vi.fn(async () => {}),
+        refreshAddress: vi.fn(async () => {}),
+        findAbandoned: vi.fn(async () => null),
+        hold: vi.fn(() => () => {}),
+        vaultDeleted: vi.fn(async () => {}),
+      },
+      changes: { start: vi.fn() },
+      defaultVisibility: () => "hidden",
+      isAllowed: () => true,
+      isMultiVaultEnabled: () => multiVault,
+      notify: vi.fn(),
+      notifyEdit: vi.fn(),
+      openTransferDialog: vi.fn(),
+      closeTransferDialog: vi.fn(),
+      write: vi.fn(),
+      writeLabels: vi.fn(),
+      writeMove: vi.fn(),
+      writeEntityImage: () => ({
+        prepareEntity: vi.fn(),
+        commitAdd: vi.fn(),
+      }),
+      undoEntityImage: vi.fn(),
+      create: vi.fn(),
+      tabStorage: memory(),
+      deviceStorage: memory(),
+      prove: async () => ({ turnstile: "token" }),
+    });
+
+    expect(store.selectedVaultId).toBeUndefined();
+    onChange({ ...OFF, status: "paired", selectedVaultId: "vault-b" });
+    expect(store.selectedVaultId).toBe("vault-b");
+
+    // When multi-vault is off, falls back to createActiveOnlyVaultAccessProvider.
+    expect(await commits.vaultAccess!.getAvailability("vault-b")).toEqual({
+      vaultId: "vault-b",
+      displayName: null,
+      availability: "unavailable",
+      reason: "inactive_vault_access_disabled",
+    });
+
+    // When multi-vault is on, delegates to InactiveVaultAccessProvider.
+    multiVault = true;
+    expect(await store.getVaultAvailability("vault-b")).toEqual({
+      vaultId: "vault-b",
+      displayName: null,
+      availability: "unavailable",
+      reason: "No active grant for this vault.",
+    });
+  });
 });
