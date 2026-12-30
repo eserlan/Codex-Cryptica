@@ -384,7 +384,7 @@ describe("changes answered with stored are never lost (#6746)", () => {
       expect(smiths(entities)).toEqual([]);
       expect(await waiting()).toMatchObject([{ problem: "ended" }]);
       expect(notify).toHaveBeenLastCalledWith(
-        expect.stringContaining("Close it if you are editing it"),
+        expect.stringContaining("if you are editing it"),
         "error",
       );
     });
@@ -418,6 +418,49 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await page.add(page.problems);
       expect(smiths(entities)).toEqual([IDS[0]]);
       expect(await waiting()).toEqual([]);
+    });
+
+    it("does not write the one that is discarded while it is being added", async () => {
+      await hold(IDS[0], IDS[1], IDS[2]);
+      const { page, notes, entities, notify } = openPage();
+      await page.save();
+      const [first] = page.problems;
+      notify.mockClear();
+      notes.loadEntityContent.mockImplementationOnce(() => page.discard(first));
+      await page.add(page.problems);
+      expect(smiths(entities)).toEqual([IDS[1], IDS[2]]);
+      expect(await waiting()).toEqual([]);
+      expect(notify.mock.calls).toEqual([
+        ["Added 2 changes from ChatGPT to your vault.", "info"],
+      ]);
+    });
+
+    it("does not write one discarded while the user's choice is applied", async () => {
+      await hold(IDS[0]);
+      const { page, notes, entities, notify } = openPage();
+      entities[IDS[0]].content = "Mine.";
+      await page.save();
+      await page.add(page.problems);
+      const [clash] = page.problems;
+      notify.mockClear();
+      notes.loadEntityContent
+        .mockImplementationOnce(async () => {})
+        .mockImplementationOnce(() => page.discard(clash));
+      await page.useTheirs(clash);
+      expect(smiths(entities)).toEqual([]);
+      expect(await waiting()).toEqual([]);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("counts what it added, and names no entry", async () => {
+      await hold(IDS[0]);
+      const { page, notify } = openPage();
+      await page.save();
+      await page.add(page.problems);
+      expect(notify).toHaveBeenLastCalledWith(
+        "Added 1 change from ChatGPT to your vault.",
+        "info",
+      );
     });
 
     it("says so when another tab is saving", async () => {

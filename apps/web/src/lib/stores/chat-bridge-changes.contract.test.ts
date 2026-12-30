@@ -264,6 +264,28 @@ describe("changes from ChatGPT that waited for the page", () => {
     expect([page.problems, await waiting()]).toEqual([[], []]);
   });
 
+  it("names no entry when the chosen version cannot be written", async () => {
+    await changeKing("Theirs.");
+    const { page, entities, notes, notify } = openPage();
+    entities.king.content = "Mine.";
+    await page.save();
+    const [change] = page.problems;
+    notify.mockClear();
+
+    notes.updateEntity.mockResolvedValueOnce(false);
+    await page.useTheirs(change);
+    Reflect.deleteProperty(entities, "king");
+    await page.useTheirs(change);
+
+    const text =
+      "Could not add a change. Close its entry if you are editing it, then try again.";
+    expect(notify.mock.calls).toEqual([
+      [text, "error"],
+      [text, "error"],
+    ]);
+    expect(await waiting()).toHaveLength(1);
+  });
+
   it("leaves everything as it is when the user discards a change", async () => {
     await changeKing("Theirs.");
     const { page, entities } = openPage();
