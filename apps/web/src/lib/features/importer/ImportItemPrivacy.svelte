@@ -46,9 +46,12 @@
         (isWithheld("reveal") ? undefined : draft.visibility) ??
         existing.visibility,
       // Showing the entry also takes away its "hidden" label.
-      labels: isRevealed
-        ? draft.labels
-        : [...draft.labels, ...(existing.labels ?? [])],
+      labels: [
+        ...(existing.labels ?? []).filter(
+          (label) => !(isRevealed && hasHiddenMarker([label])),
+        ),
+        ...draft.labels,
+      ],
       tags: [...(draft.tags ?? []), ...(existing.tags ?? [])],
       lore:
         (isWithheld("clear-gm-notes") ? undefined : draft.lore) ??

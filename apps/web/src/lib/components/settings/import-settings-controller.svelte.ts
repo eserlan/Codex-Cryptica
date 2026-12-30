@@ -10,6 +10,7 @@ import { themeStore } from "#lib/stores/theme.svelte.js";
 import { createWebVaultWriter } from "#lib/features/importer/web-vault-writer.js";
 import type { CreaturePack } from "@codex/content-packs";
 import {
+  DEFAULT_MAX_MANIFEST_BYTES,
   TextParser,
   DocxParser,
   JsonParser,
@@ -593,7 +594,8 @@ export class ImportSettingsController {
           : new File([blob], relativePath.split("/").pop()!);
       if (
         (await this.looksLikeCifFile(file)) ||
-        (await this.looksLikeThreadWeaverFile(file))
+        (file.size <= DEFAULT_MAX_MANIFEST_BYTES &&
+          (await this.looksLikeThreadWeaverFile(file)))
       ) {
         return this.handleFiles([file]);
       }
