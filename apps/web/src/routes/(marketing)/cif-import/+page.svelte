@@ -56,10 +56,28 @@
       the full prompt below. Share only material you’re comfortable sending to
       that provider.
     </p>
+    <h2 class="font-header text-2xl font-bold">Import the file</h2>
+    <ol class="list-decimal space-y-2 pl-6">
+      <li>
+        Save the assistant’s answer as a file ending in <code>.json</code>, for
+        example <code>world.cif.json</code>. Keep only the JSON, without any
+        text before or after it.
+      </li>
+      <li>
+        Open your vault in Codex Cryptica and choose <strong>Import</strong>.
+      </li>
+      <li>
+        Drop the file on <strong>Codex and CIF files</strong>, on its own. You
+        don’t need an AI key.
+      </li>
+      <li>
+        Check the entries, links and warnings, then confirm. Nothing is saved to
+        your vault before that, and the import runs on your device.
+      </li>
+    </ol>
     <p>
-      Save the result as <code>world.cif.json</code>. In Codex Cryptica, choose
-      <strong>Import</strong> and review entries, links and warnings before confirming.
-      The import runs on your device.
+      If you get an error, paste it back to the assistant and ask it to correct
+      the file.
     </p>
     <h2 class="font-header text-2xl font-bold">Keep secrets with the GM</h2>
     <p>
