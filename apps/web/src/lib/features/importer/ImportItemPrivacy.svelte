@@ -18,17 +18,41 @@
     "clear-gm-notes": "Clear your GM Notes",
   };
 
-  // An update keeps what the file doesn't mention.
+  const hasHiddenMarker = (values?: readonly string[]) =>
+    Boolean(values?.some((value) => value.trim().toLowerCase() === "hidden"));
+  const isConfirmed = (change: PrivacyChange) =>
+    item.confirmedPrivacyChanges?.includes(change) ?? false;
+
+  // An update keeps what the file doesn't mention and anything left unticked.
   let kept = $derived(
     item.matchDecision === "update" ? item.existing : undefined,
   );
-  let isHidden = $derived(
-    (item.draft.visibility ?? kept?.visibility) === "hidden" ||
-      item.draft.labels.some(
-        (label) => label.trim().toLowerCase() === "hidden",
-      ),
+  let revealWithheld = $derived(
+    item.matchDecision === "update" &&
+      (item.privacyChanges?.includes("reveal") ?? false) &&
+      !isConfirmed("reveal"),
   );
-  let hasGmNotes = $derived(Boolean((item.draft.lore ?? kept?.lore)?.trim()));
+  let effectiveVisibility = $derived(
+    revealWithheld
+      ? kept?.visibility
+      : (item.draft.visibility ?? kept?.visibility),
+  );
+  let isHidden = $derived(
+    effectiveVisibility === "hidden" ||
+      hasHiddenMarker(item.draft.labels) ||
+      hasHiddenMarker(item.draft.tags) ||
+      hasHiddenMarker(kept?.labels) ||
+      hasHiddenMarker(kept?.tags),
+  );
+  let clearNotesWithheld = $derived(
+    item.matchDecision === "update" &&
+      (item.privacyChanges?.includes("clear-gm-notes") ?? false) &&
+      !isConfirmed("clear-gm-notes"),
+  );
+  let effectiveLore = $derived(
+    clearNotesWithheld ? kept?.lore : (item.draft.lore ?? kept?.lore),
+  );
+  let hasGmNotes = $derived(Boolean(effectiveLore?.trim()));
   let changes = $derived(
     item.decision === "include" && item.matchDecision === "update"
       ? (item.privacyChanges ?? [])

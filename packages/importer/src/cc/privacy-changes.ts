@@ -66,28 +66,39 @@ export function privacyChangeWithheldWarning(
   };
 }
 
+function summarizeStoredLink(
+  storedHidden: boolean,
+  draftVisibility: RelationshipDraft["visibility"],
+): Pick<PreviewRelationship, "stored" | "reveals" | "storedHidden"> {
+  const current = storedHidden ? "hidden" : "visible";
+  const base = storedHidden ? { storedHidden: true } : {};
+  if ((draftVisibility ?? current) === current) {
+    return { stored: "same", ...base };
+  }
+  return {
+    stored: "differs",
+    ...base,
+    ...(storedHidden ? { reveals: true } : {}),
+  };
+}
+
 /** How the draft compares with the link the vault already has, if it has one. */
 async function compareWithStored(
   writer: VaultWriter,
   draft: RelationshipDraft,
   sourceId: string | undefined,
   target: string | undefined,
-): Promise<Pick<PreviewRelationship, "stored" | "reveals">> {
-  if (!sourceId || !target) return {};
-  const link = {
+): Promise<Pick<PreviewRelationship, "stored" | "reveals" | "storedHidden">> {
+  if (!sourceId || !target || !writer.findConnection) return {};
+  const existing = await writer.findConnection(sourceId, {
     target,
     type: draft.type,
     label: draft.label,
     hidden: draft.visibility === "hidden",
-  };
-  const existing = await writer.findConnection?.(sourceId, link);
-  if (!existing) return {};
-  const current = existing.hidden ? "hidden" : "visible";
-  if ((draft.visibility ?? current) === current) return { stored: "same" };
-  return {
-    stored: "differs",
-    ...(current === "hidden" ? { reveals: true } : {}),
-  };
+  });
+  return existing
+    ? summarizeStoredLink(Boolean(existing.hidden), draft.visibility)
+    : {};
 }
 
 /** Links checked before giving the page a moment to respond. */
@@ -104,13 +115,18 @@ export async function previewLinks(
   const itemsByRef = new Map(
     items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
   );
+  const vaultRefIds = new Map<string, string | undefined>();
   // A link may also name an entry that is only in the vault.
   const lookUp = async (ref: string) => {
     const item = itemsByRef.get(ref);
-    const id = item
-      ? item.match?.entityId
-      : (await writer.findBySourceRef(ref))?.id;
-    return { id, missing: !item && !id };
+    if (item) {
+      return { id: item.match?.entityId, missing: false };
+    }
+    if (!vaultRefIds.has(ref)) {
+      vaultRefIds.set(ref, (await writer.findBySourceRef(ref))?.id);
+    }
+    const id = vaultRefIds.get(ref);
+    return { id, missing: !id };
   };
 
   const links: PreviewRelationship[] = [];

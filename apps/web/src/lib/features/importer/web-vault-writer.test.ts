@@ -237,6 +237,77 @@ describe("WebVaultWriter", () => {
     expect(await find("new")).toBeNull();
   });
 
+  it("handles thousands of repeated same-target links through preview and commit in linear time", async () => {
+    const total = 2500;
+    let reads = 0;
+    const stored = Array.from({ length: total }, (_, i) => ({
+      get target() {
+        reads++;
+        return "target-1";
+      },
+      type: "knows",
+      label: `tag-${i % 50}`,
+      strength: 1,
+      hidden: true,
+    }));
+    const setConnectionsHidden = vi.fn().mockResolvedValue(true);
+    const writer = new WebVaultWriter({
+      entities: {
+        hub: {
+          id: "hub",
+          type: "character",
+          title: "Hub",
+          discoverySource: "cif:entity:tool:world:hub",
+          connections: stored as any,
+        },
+        "target-1": {
+          id: "target-1",
+          type: "character",
+          title: "Target",
+          discoverySource: "cif:entity:tool:world:target-1",
+          connections: [],
+        },
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn().mockResolvedValue(true),
+      addConnection: vi.fn().mockResolvedValue(true),
+      setConnectionsHidden,
+    });
+
+    const engine = new ImportEngine(
+      { writer },
+      {
+        updatePolicy: "cif",
+        acceptedVersions: ["1.1"],
+        sourceRefBuilder: (_s, d) => `cif:entity:tool:world:${d.sourceId}`,
+      },
+    );
+    const session = await engine.prepare({
+      version: "1.1",
+      sourceSystem: "tool",
+      sourceLabel: "Scale Test",
+      entityDrafts: [
+        { sourceId: "hub", title: "Hub", content: "", labels: [] },
+        { sourceId: "target-1", title: "Target", content: "", labels: [] },
+      ],
+      relationshipDrafts: Array.from({ length: total }, (_, i) => ({
+        fromRef: "cif:entity:tool:world:hub",
+        toRef: "cif:entity:tool:world:target-1",
+        type: "knows",
+        label: `tag-${i % 50}`,
+        visibility: "hidden" as const,
+      })),
+      assetDrafts: [],
+      warnings: [],
+    });
+
+    expect(session.relationships.every((r) => r.storedHidden)).toBe(true);
+    await engine.commit(session);
+    // Indexed once on 2nd lookup (~2 * total reads), then O(1) across preview & commit.
+    expect(reads).toBeLessThan(total * 6);
+    expect(setConnectionsHidden).not.toHaveBeenCalled();
+  });
+
   it("maps labels when creating entities", async () => {
     const createEntity = vi.fn().mockResolvedValue("hero");
     const writer = new WebVaultWriter({
@@ -928,6 +999,28 @@ describe("WebVaultWriter — getEntityFields (T018)", () => {
       parent: "parent-id",
       startDate: { year: 1142, month: 7, day: 18 },
       endDate: undefined,
+    });
+  });
+
+  it("returns legacy tags when present on stored entities", async () => {
+    const writer = new WebVaultWriter({
+      entities: {
+        hero: {
+          id: "hero",
+          title: "Hero",
+          content: "",
+          labels: [],
+          tags: ["hidden"],
+          type: "character",
+        } as any,
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+    });
+
+    await expect(writer.getEntityFields("hero")).resolves.toMatchObject({
+      tags: ["hidden"],
     });
   });
 

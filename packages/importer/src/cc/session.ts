@@ -31,6 +31,8 @@ export interface PreviewRelationship {
   reason?: string;
   /** The link is hidden in the vault and this package would show it. */
   reveals?: boolean;
+  /** The link is hidden in the vault before this import runs. */
+  storedHidden?: boolean;
   /** An end is neither in the package nor in the vault, so the link can't be added. */
   missingEntry?: boolean;
   /** The vault has this link already, with the same visibility or another one. */

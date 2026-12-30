@@ -57,6 +57,8 @@ export interface ExistingEntityFields {
   content: string;
   lore?: string;
   labels?: string[];
+  /** Legacy unmigrated tags; checked for retained hidden markers during review. */
+  tags?: string[];
   aliases?: string[];
   type: string;
   parent?: string;

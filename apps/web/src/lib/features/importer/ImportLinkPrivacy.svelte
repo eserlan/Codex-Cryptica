@@ -17,9 +17,34 @@
       items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
     ),
   );
-  let hiddenCount = $derived(
-    relationships.filter(({ draft }) => draft.visibility === "hidden").length,
-  );
+  const isStoredLinkHidden = (
+    rel: CCImportSession["relationships"][number],
+    index: number,
+  ) => {
+    if (!rel.storedHidden) return false;
+    const from = itemsByRef.get(rel.draft.fromRef);
+    const to = itemsByRef.get(rel.draft.toRef);
+    // Creating a new copy writes a fresh link rather than inheriting stored visibility.
+    if (from?.matchDecision === "create" || to?.matchDecision === "create") {
+      return false;
+    }
+    if (rel.draft.visibility !== "visible") return true;
+    return Boolean(rel.reveals && !session.confirmedReveals?.has(index));
+  };
+
+  let hiddenCount = $derived.by(() => {
+    let count = 0;
+    for (let index = 0; index < relationships.length; index++) {
+      const rel = relationships[index];
+      const from = itemsByRef.get(rel.draft.fromRef);
+      const to = itemsByRef.get(rel.draft.toRef);
+      if (from?.decision === "ignore" || to?.decision === "ignore") continue;
+      if (rel.draft.visibility === "hidden" || isStoredLinkHidden(rel, index)) {
+        count++;
+      }
+    }
+    return count;
+  });
   let reveals = $derived(
     [...relationships.keys()].filter((index) => {
       const { reveals, draft } = relationships[index];

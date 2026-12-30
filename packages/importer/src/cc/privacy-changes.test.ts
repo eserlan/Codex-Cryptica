@@ -337,6 +337,10 @@ describe("link visibility on import", () => {
   it("keeps a hidden link hidden when the package says nothing", async () => {
     const vault = new FakeVault({ connections: [link(true)] });
     const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    expect(session.relationships[0]).toMatchObject({
+      stored: "same",
+      storedHidden: true,
+    });
     const report = await engine.commit(session);
     expect(vault.entities.a.connections).toEqual([link(true)]);
     expect(report.duplicatesSkipped).toHaveLength(1);

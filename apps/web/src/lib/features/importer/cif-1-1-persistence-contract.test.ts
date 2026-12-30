@@ -343,4 +343,93 @@ describe("CIF 1.1 connection visibility persistence contract", () => {
     expect(guestAfterHide).not.toContain("Mother");
     expect(guestAfterHide).not.toContain("Daughter");
   });
+
+  it("handles thousands of repeated same-target links across both preview and commit via the real store", async () => {
+    const total = 2500;
+    let targetReads = 0;
+    const initialLinks = Array.from({ length: total }, (_, i) => ({
+      get target() {
+        targetReads++;
+        return "odile";
+      },
+      type: "knows",
+      label: i === 0 ? "Mother" : `alias-${i % 25}`,
+      strength: 1,
+      hidden: i === 0,
+    }));
+    const initial = {
+      tobin: makeCharacter(
+        "tobin",
+        "Tobin Reed",
+        "cif:entity:codex-cryptica:world:tobin-reed",
+        initialLinks as any,
+      ),
+      odile: makeCharacter(
+        "odile",
+        "Odile Marsh",
+        "cif:entity:codex-cryptica:world:odile-marsh",
+        [],
+      ),
+    };
+
+    const { store, disk } = buildPersistedVaultStore(initial, new Set());
+    const writer = createWebVaultWriter(store as never, {
+      titleFallback: false,
+    });
+    const engine = new ImportEngine(
+      { writer },
+      {
+        mappingRules: CIF_MAPPING_RULES,
+        sourceRefBuilder: cifSourceRefBuilder,
+        updatePolicy: "cif",
+        acceptedVersions: [...SUPPORTED_CIF_VERSIONS],
+      },
+    );
+
+    const relationships = Array.from({ length: total }, (_, i) => ({
+      fromRef: "cif:entity:codex-cryptica:world:tobin-reed",
+      toRef: "cif:entity:codex-cryptica:world:odile-marsh",
+      type: "knows",
+      label: i === 0 ? "Mother" : `alias-${i % 25}`,
+      visibility: i === 0 ? ("visible" as const) : undefined,
+    }));
+
+    const session = await engine.prepare({
+      version: "1.1",
+      sourceSystem: "codex-cryptica",
+      sourceLabel: "Scale Preview & Commit",
+      entityDrafts: [
+        {
+          sourceId: "tobin-reed",
+          title: "Tobin Reed",
+          content: "",
+          labels: [],
+        },
+        {
+          sourceId: "odile-marsh",
+          title: "Odile Marsh",
+          content: "",
+          labels: [],
+        },
+      ],
+      relationshipDrafts: relationships,
+      assetDrafts: [],
+      warnings: [],
+    });
+
+    expect(session.relationships[0]).toMatchObject({
+      reveals: true,
+      storedHidden: true,
+    });
+    let updatedSession = setMatchDecision(session, "tobin-reed", "update");
+    updatedSession = setRelationshipRevealConfirmed(updatedSession, 0, true);
+
+    const report = await engine.commit(updatedSession);
+
+    expect(report.failures).toEqual([]);
+    expect(report.relationshipsUpdated).toBe(1);
+    expect(targetReads).toBeLessThan(total * 10);
+    expect(disk.tobin.connections?.[0].hidden).toBeUndefined();
+    expect(exportGuestJson(Object.values(disk))).toContain("Mother");
+  });
 });

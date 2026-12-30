@@ -2,6 +2,7 @@ import {
   inverseFamilyType,
   isFamilyType,
   resolveFamilyAlias,
+  type FamilyConnectionType,
 } from "@codex/family-engine";
 import type { Entity } from "schema";
 import type { ConnectionVisibilityTarget } from "../../stores/vault/entities";
@@ -71,33 +72,290 @@ export interface WebVaultWriterOptions {
 }
 
 type Links = NonNullable<Entity["connections"]>;
+type StoredLink = Links[number];
+
+interface ExactQuery {
+  type: string;
+  label?: string;
+}
+
+interface LinkBucket {
+  links: Links;
+  visible?: StoredLink;
+  hidden?: StoredLink;
+  distinct?: Links;
+}
+
+interface TargetBucketGroup {
+  exact: Map<string, Map<string | undefined, LinkBucket>>;
+  familyType: Partial<Record<FamilyConnectionType, LinkBucket>>;
+  familyAlias: Partial<Record<FamilyConnectionType, LinkBucket>>;
+}
+
+function getOrCreateExactBucket(
+  group: TargetBucketGroup,
+  type: string,
+  label: string | undefined,
+): LinkBucket {
+  let byLabel = group.exact.get(type);
+  if (!byLabel) {
+    byLabel = new Map();
+    group.exact.set(type, byLabel);
+  }
+  let bucket = byLabel.get(label);
+  if (!bucket) {
+    bucket = { links: [] };
+    byLabel.set(label, bucket);
+  }
+  return bucket;
+}
+
+function pushToBucket(bucket: LinkBucket, link: StoredLink): void {
+  bucket.links.push(link);
+  if (link.hidden) {
+    if (!bucket.hidden) bucket.hidden = link;
+  } else if (!bucket.visible) {
+    bucket.visible = link;
+  }
+}
+
+function refreshBucketVisibility(bucket: LinkBucket): void {
+  bucket.visible = undefined;
+  bucket.hidden = undefined;
+  for (const link of bucket.links) {
+    if (link.hidden) bucket.hidden ??= link;
+    else bucket.visible ??= link;
+    if (bucket.visible && bucket.hidden) break;
+  }
+}
+
+function pickFromBucket(
+  bucket: LinkBucket,
+  currentHidden: boolean,
+): { diff?: StoredLink; any?: StoredLink } {
+  const stale =
+    (bucket.visible && Boolean(bucket.visible.hidden)) ||
+    (bucket.hidden && !bucket.hidden.hidden);
+  if (stale) refreshBucketVisibility(bucket);
+  return {
+    diff: currentHidden ? bucket.visible : bucket.hidden,
+    any: bucket.links[0],
+  };
+}
+
+function getDistinctFromBucket(bucket: LinkBucket): Links {
+  if (bucket.distinct) return bucket.distinct;
+  if (bucket.links.length <= 1) {
+    bucket.distinct = bucket.links;
+    return bucket.distinct;
+  }
+  const seenByType = new Map<string, Set<string>>();
+  const distinct: Links = [];
+  for (const link of bucket.links) {
+    const normalized = (link.label ?? "").trim().toLowerCase();
+    let labels = seenByType.get(link.type);
+    if (!labels) {
+      labels = new Set();
+      seenByType.set(link.type, labels);
+    }
+    if (labels.has(normalized)) continue;
+    labels.add(normalized);
+    distinct.push(link);
+  }
+  bucket.distinct = distinct;
+  return distinct;
+}
+
+function familyOfStored(
+  link: Pick<StoredLink, "type" | "label">,
+  includeAlias: boolean,
+): FamilyConnectionType | undefined {
+  if (isFamilyType(link.type)) return link.type;
+  return includeAlias && link.label
+    ? resolveFamilyAlias(link.label)?.type
+    : undefined;
+}
+
+function matchesStoredLink(
+  link: StoredLink,
+  exactQuery: ExactQuery | null,
+  family: FamilyConnectionType | undefined,
+  includeAlias: boolean,
+): boolean {
+  if (
+    exactQuery &&
+    link.type === exactQuery.type &&
+    link.label === exactQuery.label
+  ) {
+    return true;
+  }
+  return family !== undefined && familyOfStored(link, includeAlias) === family;
+}
+
+function buildByTargetIndex(links: Links): Map<string, TargetBucketGroup> {
+  const byTarget = new Map<string, TargetBucketGroup>();
+  for (const link of links) {
+    const target = link.target;
+    let group = byTarget.get(target);
+    if (!group) {
+      group = { exact: new Map(), familyType: {}, familyAlias: {} };
+      byTarget.set(target, group);
+    }
+    pushToBucket(getOrCreateExactBucket(group, link.type, link.label), link);
+    if (isFamilyType(link.type)) {
+      const bucket = (group.familyType[link.type] ??= { links: [] });
+      pushToBucket(bucket, link);
+    } else if (link.label) {
+      const alias = resolveFamilyAlias(link.label)?.type;
+      if (alias) {
+        const bucket = (group.familyAlias[alias] ??= { links: [] });
+        pushToBucket(bucket, link);
+      }
+    }
+  }
+  return byTarget;
+}
+
+function collectTargetBuckets(
+  group: TargetBucketGroup | undefined,
+  exactQuery: ExactQuery | null,
+  family: FamilyConnectionType | undefined,
+  includeAlias: boolean,
+): LinkBucket[] {
+  if (!group) return [];
+  const buckets: LinkBucket[] = [];
+  if (exactQuery) {
+    const exactBucket = group.exact.get(exactQuery.type)?.get(exactQuery.label);
+    if (exactBucket) buckets.push(exactBucket);
+  }
+  if (family) {
+    const typeBucket = group.familyType[family];
+    if (typeBucket) buckets.push(typeBucket);
+    if (includeAlias) {
+      const aliasBucket = group.familyAlias[family];
+      if (aliasBucket) buckets.push(aliasBucket);
+    }
+  }
+  return buckets;
+}
+
+function scanUnindexedMatch(
+  links: Links,
+  target: string,
+  exactQuery: ExactQuery | null,
+  family: FamilyConnectionType | undefined,
+  includeAlias: boolean,
+  currentHidden: boolean,
+): { diff?: StoredLink; any?: StoredLink } {
+  let any: StoredLink | undefined;
+  for (const link of links) {
+    if (
+      link.target !== target ||
+      !matchesStoredLink(link, exactQuery, family, includeAlias)
+    ) {
+      continue;
+    }
+    any ??= link;
+    if (Boolean(link.hidden) !== currentHidden) {
+      return { diff: link, any };
+    }
+  }
+  return { any };
+}
 
 /**
- * Looks links up by target. An entry can hold thousands, so a list that is
- * asked about again gets an index. The vault replaces a list when it changes;
- * the length also catches a list that was added to in place.
+ * Indexes stored links by target, `(type, label)`, and family/alias identity so
+ * repeated lookups stay O(1) while visibility updates only enumerate unique
+ * normalized matches. Rebuilds automatically if the list grows or is replaced.
  */
 class LinkIndex {
   private seen = new WeakMap<
     Links,
-    { length: number; byTarget?: Map<string, Links> }
+    { length: number; byTarget?: Map<string, TargetBucketGroup> }
   >();
 
-  find(links: Links, target: string): Links {
+  invalidate(links: Links | undefined): void {
+    if (links) this.seen.delete(links);
+  }
+
+  private getByTarget(
+    links: Links,
+  ): Map<string, TargetBucketGroup> | undefined {
     const entry = this.seen.get(links);
     if (entry?.length !== links.length) {
       this.seen.set(links, { length: links.length });
-      return links.filter((link) => link.target === target);
+      return undefined;
     }
     if (!entry.byTarget) {
-      entry.byTarget = new Map();
-      for (const link of links) {
-        const sameTarget = entry.byTarget.get(link.target);
-        if (sameTarget) sameTarget.push(link);
-        else entry.byTarget.set(link.target, [link]);
-      }
+      entry.byTarget = buildByTargetIndex(links);
     }
-    return entry.byTarget.get(target) ?? [];
+    return entry.byTarget;
+  }
+
+  findMatch(
+    links: Links | undefined,
+    target: string,
+    exactQuery: ExactQuery | null,
+    family: FamilyConnectionType | undefined,
+    includeAlias: boolean,
+    currentHidden: boolean,
+  ): { diff?: StoredLink; any?: StoredLink } {
+    if (!links || links.length === 0) return {};
+    const byTarget = this.getByTarget(links);
+    if (!byTarget) {
+      return scanUnindexedMatch(
+        links,
+        target,
+        exactQuery,
+        family,
+        includeAlias,
+        currentHidden,
+      );
+    }
+
+    let any: StoredLink | undefined;
+    for (const bucket of collectTargetBuckets(
+      byTarget.get(target),
+      exactQuery,
+      family,
+      includeAlias,
+    )) {
+      const picked = pickFromBucket(bucket, currentHidden);
+      if (picked.diff) return { diff: picked.diff, any: any ?? picked.any };
+      any ??= picked.any;
+    }
+    return { any };
+  }
+
+  listDistinctMatches(
+    links: Links | undefined,
+    target: string,
+    exactQuery: ExactQuery | null,
+    family: FamilyConnectionType | undefined,
+    includeAlias: boolean,
+  ): Links {
+    if (!links || links.length === 0) return [];
+    const byTarget = this.getByTarget(links);
+    if (!byTarget) {
+      const matches: Links = [];
+      for (const link of links) {
+        if (link.target !== target) continue;
+        if (matchesStoredLink(link, exactQuery, family, includeAlias)) {
+          matches.push(link);
+        }
+      }
+      return matches;
+    }
+    const distinct: Links = [];
+    for (const bucket of collectTargetBuckets(
+      byTarget.get(target),
+      exactQuery,
+      family,
+      includeAlias,
+    )) {
+      distinct.push(...getDistinctFromBucket(bucket));
+    }
+    return distinct;
   }
 }
 
@@ -328,62 +586,68 @@ export class WebVaultWriter implements VaultWriter {
     id: string,
     connection: Connection,
   ): Promise<Connection | null> {
-    const same = this.sameLinks(id, connection);
-    const found =
-      same.find(
-        ({ link }) => Boolean(link.hidden) !== Boolean(connection.hidden),
-      ) ?? same[0];
-    if (!found) return null;
-    if (found.owner === id) return found.link;
-    // Stored on the other character, so told from this one's side.
-    const { type, label } = connection;
-    return {
-      target: connection.target,
-      type,
-      label,
-      hidden: found.link.hidden,
-    };
+    const { target, type, label } = connection;
+    const areCharacters = this.areCharacters(id, target);
+    const family = this.resolveFamily(connection, areCharacters);
+    const currentHidden = Boolean(connection.hidden);
+
+    const own = this.linkIndex.findMatch(
+      this.store.entities[id]?.connections,
+      target,
+      { type, label },
+      family,
+      areCharacters,
+      currentHidden,
+    );
+    if (own.diff) return own.diff;
+
+    const other = this.findInverseMatch(
+      id,
+      target,
+      family,
+      areCharacters,
+      currentHidden,
+    );
+    if (other?.diff) return { target, type, label, hidden: other.diff.hidden };
+    if (own.any) return own.any;
+    return other?.any
+      ? { target, type, label, hidden: other.any.hidden }
+      : null;
   }
 
-  /**
-   * Every stored link that says the same as `connection`. A family link can be
-   * saved on either character or both, and as a family type or, when hidden,
-   * as an ordinary link labelled "Mother of". Players could read any of them.
-   */
-  private sameLinks(
+  private findInverseMatch(
     id: string,
-    { target, type, label }: Connection,
-  ): Array<{ owner: string; link: Links[number] }> {
-    const family = this.familyTypeOf(id, { target, type, label });
+    target: string,
+    family: FamilyConnectionType | undefined,
+    areCharacters: boolean,
+    currentHidden: boolean,
+  ) {
     const inverse = family && inverseFamilyType(family);
-    const own = this.linksBetween(id, target).filter(
-      (link) =>
-        (link.type === type && link.label === label) ||
-        (family && this.familyTypeOf(id, link) === family),
+    if (!inverse) return undefined;
+    return this.linkIndex.findMatch(
+      this.store.entities[target]?.connections,
+      id,
+      null,
+      inverse,
+      areCharacters,
+      currentHidden,
     );
-    const others = inverse
-      ? this.linksBetween(target, id).filter(
-          (link) => this.familyTypeOf(target, link) === inverse,
-        )
-      : [];
-    return [
-      ...own.map((link) => ({ owner: id, link })),
-      ...others.map((link) => ({ owner: target, link })),
-    ];
   }
 
   /** Like the vault, reads a phrase as a family link only between characters. */
-  private familyTypeOf(id: string, { target, type, label }: Connection) {
-    if (isFamilyType(type)) return type;
-    const areCharacters = [id, target].every(
-      (each) => this.store.entities[each]?.type === "character",
+  private areCharacters(id: string, target: string): boolean {
+    return (
+      this.store.entities[id]?.type === "character" &&
+      this.store.entities[target]?.type === "character"
     );
-    return label && areCharacters ? resolveFamilyAlias(label)?.type : undefined;
   }
 
-  private linksBetween(id: string, target: string): Links {
-    const links = this.store.entities[id]?.connections;
-    return links ? this.linkIndex.find(links, target) : [];
+  private resolveFamily(
+    { type, label }: Pick<Connection, "type" | "label">,
+    areCharacters: boolean,
+  ): FamilyConnectionType | undefined {
+    if (isFamilyType(type)) return type;
+    return label && areCharacters ? resolveFamilyAlias(label)?.type : undefined;
   }
 
   /**
@@ -401,15 +665,27 @@ export class WebVaultWriter implements VaultWriter {
       throw new Error(`Failed to change link visibility for entity ${id}`);
     }
 
+    const invalidateBoth = () => {
+      this.linkIndex.invalidate(this.store.entities[id]?.connections);
+      this.linkIndex.invalidate(
+        this.store.entities[connection.target]?.connections,
+      );
+    };
+
     if (this.store.setConnectionsHidden) {
       const changed = await this.store.setConnectionsHidden(updates);
+      invalidateBoth();
       if (!changed) {
         throw new Error(`Failed to change link visibility for entity ${id}`);
       }
       return;
     }
 
-    await this.setConnectionsHiddenFallback(id, updates);
+    try {
+      await this.setConnectionsHiddenFallback(id, updates);
+    } finally {
+      invalidateBoth();
+    }
   }
 
   private deduplicateVisibilityUpdates(
@@ -417,23 +693,54 @@ export class WebVaultWriter implements VaultWriter {
     connection: Connection,
     hidden: boolean,
   ): ConnectionVisibilityTarget[] {
+    const { target, type, label } = connection;
+    const areCharacters = this.areCharacters(id, target);
+    const family = this.resolveFamily(connection, areCharacters);
+    const inverse = family && inverseFamilyType(family);
+
+    const ownLinks = this.linkIndex.listDistinctMatches(
+      this.store.entities[id]?.connections,
+      target,
+      { type, label },
+      family,
+      areCharacters,
+    );
+    const otherLinks = inverse
+      ? this.linkIndex.listDistinctMatches(
+          this.store.entities[target]?.connections,
+          id,
+          null,
+          inverse,
+          areCharacters,
+        )
+      : [];
+
     const seen = new Set<string>();
     const updates: ConnectionVisibilityTarget[] = [];
-    for (const { owner, link } of this.sameLinks(id, connection)) {
-      // An empty label matches only the unlabelled link; leaving it out would
-      // change every link of this type to the same target.
-      const label = link.label ?? "";
-      const key = `${owner}\0${link.target}\0${link.type}\0${label.trim().toLowerCase()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      updates.push({
-        sourceId: owner,
-        targetId: link.target,
-        type: link.type,
-        hidden,
-        label,
-      });
-    }
+    const appendOwnerUpdates = (
+      owner: string,
+      targetId: string,
+      links: Links,
+    ) => {
+      for (const link of links) {
+        // An empty label matches only the unlabelled link; leaving it out
+        // would change every link of this type to the same target.
+        const linkLabel = link.label ?? "";
+        const key = `${owner}\0${targetId}\0${link.type}\0${linkLabel.trim().toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        updates.push({
+          sourceId: owner,
+          targetId,
+          type: link.type,
+          hidden,
+          label: linkLabel,
+        });
+      }
+    };
+
+    appendOwnerUpdates(id, target, ownLinks);
+    appendOwnerUpdates(target, id, otherLinks);
     return updates;
   }
 
@@ -476,19 +783,7 @@ export class WebVaultWriter implements VaultWriter {
       if (!this.store.isContentLoaded(id)) return null;
     }
     const entity = this.store.entities[id];
-    if (!entity) return null;
-    return {
-      title: entity.title ?? "",
-      content: entity.content ?? "",
-      lore: entity.lore,
-      labels: entity.labels,
-      aliases: entity.aliases,
-      type: (entity.type as string) ?? "",
-      parent: entity.parent,
-      startDate: fromTemporalMetadata(entity.start_date),
-      endDate: fromTemporalMetadata(entity.end_date),
-      visibility: toDraftVisibility(entity.visibility),
-    };
+    return entity ? toExistingEntityFields(entity) : null;
   }
 
   async saveAsset(asset: AssetInput): Promise<{ ref: string }> {
@@ -543,6 +838,23 @@ function toEntityUpdates(patch: EntityPatch): Partial<Entity> {
   if ("startDate" in patch) updates.start_date = toTemporalMetadata(startDate);
   if ("endDate" in patch) updates.end_date = toTemporalMetadata(endDate);
   return updates;
+}
+
+function toExistingEntityFields(entity: Partial<Entity>): ExistingEntityFields {
+  const legacyTags = (entity as { tags?: string[] }).tags;
+  return {
+    title: entity.title ?? "",
+    content: entity.content ?? "",
+    lore: entity.lore,
+    labels: entity.labels,
+    ...(legacyTags ? { tags: legacyTags } : {}),
+    aliases: entity.aliases,
+    type: (entity.type as string) ?? "",
+    parent: entity.parent,
+    startDate: fromTemporalMetadata(entity.start_date),
+    endDate: fromTemporalMetadata(entity.end_date),
+    visibility: toDraftVisibility(entity.visibility),
+  };
 }
 
 /** Anything stored that isn't plainly "visible" counts as hidden. */

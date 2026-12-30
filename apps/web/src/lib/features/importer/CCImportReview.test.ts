@@ -437,6 +437,117 @@ describe("CCImportReview privacy (#6679)", () => {
     },
   );
 
+  it.each([
+    ["stored hidden label", { labels: ["hidden"] }],
+    ["stored legacy hidden tag", { tags: ["hidden"] }],
+  ] as const)(
+    "marks entry as hidden when update retains %s",
+    (_what, retained) => {
+      const { visibility: _v, lore: _l, ...draft } = hero.draft;
+      const baseItem = {
+        ...hero,
+        draft: { ...draft, labels: [] },
+        match: { entityId: "existing" },
+        existing: {
+          title: "Valeria",
+          content: "",
+          type: "character",
+          ...retained,
+        },
+      };
+      const { unmount } = render(ImportItemPrivacy, {
+        item: { ...baseItem, matchDecision: "update" },
+      });
+      expect(screen.getByText("Hidden from players")).toBeTruthy();
+      unmount();
+
+      render(ImportItemPrivacy, {
+        item: { ...baseItem, matchDecision: "create" },
+      });
+      expect(screen.queryByText("Hidden from players")).toBeNull();
+    },
+  );
+
+  it("keeps retained hidden and GM Notes markers until their changes are confirmed", () => {
+    const item = {
+      ...hero,
+      draft: {
+        ...hero.draft,
+        visibility: "visible" as const,
+        lore: "",
+        labels: [],
+      },
+      match: { entityId: "existing" },
+      matchDecision: "update" as const,
+      existing: {
+        title: "Valeria",
+        content: "",
+        type: "character",
+        visibility: "hidden" as const,
+        lore: "Secret",
+      },
+      privacyChanges: ["reveal", "clear-gm-notes"] as (
+        | "reveal"
+        | "clear-gm-notes"
+      )[],
+    };
+
+    const { unmount } = render(ImportItemPrivacy, { item });
+    expect(screen.getByText("Hidden from players")).toBeTruthy();
+    expect(screen.getByText("Has GM Notes")).toBeTruthy();
+    unmount();
+
+    render(ImportItemPrivacy, {
+      item: { ...item, confirmedPrivacyChanges: ["reveal", "clear-gm-notes"] },
+    });
+    expect(screen.queryByText("Hidden from players")).toBeNull();
+    expect(screen.queryByText("Has GM Notes")).toBeNull();
+  });
+
+  it("counts stored hidden links even when the file omits link visibility or reveal is unconfirmed", async () => {
+    const relationships = [
+      {
+        draft: { fromRef: ref, toRef: town.sourceRef, type: "knows" },
+        status: "unresolved" as const,
+        stored: "same" as const,
+        storedHidden: true,
+      },
+      {
+        draft: {
+          fromRef: ref,
+          toRef: town.sourceRef,
+          type: "parent_of",
+          visibility: "visible" as const,
+        },
+        status: "unresolved" as const,
+        stored: "differs" as const,
+        reveals: true,
+        storedHidden: true,
+      },
+    ];
+    const base = {
+      ...baseSession,
+      items: [{ ...hero, matchDecision: "update" as const }, town],
+      relationships,
+    };
+
+    const { rerender } = render(ImportLinkPrivacy, { session: base });
+    expect(screen.getByText("2 hidden from players.")).toBeTruthy();
+
+    await rerender({
+      session: setRelationshipRevealConfirmed(base, 1, true),
+    });
+    expect(screen.getByText("1 hidden from players.")).toBeTruthy();
+
+    await rerender({
+      session: {
+        ...base,
+        items: [{ ...hero, matchDecision: "create" as const }, town],
+      },
+    });
+    expect(screen.queryByText(/hidden from players\./)).toBeNull();
+  });
+
   it("asks for each private change, unticked, when updating", async () => {
     const handlers = setup("update");
     const reveal = screen.getByLabelText<HTMLInputElement>(
