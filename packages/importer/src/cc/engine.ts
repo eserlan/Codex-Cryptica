@@ -416,7 +416,7 @@ export class ImportEngine {
     const totalConnections = session.relationships.length;
     let connectionProgress = 0;
 
-    for (const rel of session.relationships) {
+    for (const [index, rel] of session.relationships.entries()) {
       if (signal?.aborted) throw new Error("Import aborted");
       const fromRef = await this._resolveRef(
         rel.draft.fromRef,
@@ -488,7 +488,7 @@ export class ImportEngine {
                 fromRef,
                 link,
                 rel.draft.visibility,
-                rel.revealConfirmed === true,
+                session.confirmedReveals?.has(index) ?? false,
               );
         if (outcome === "withheld") {
           report.warnings.push({

@@ -383,6 +383,21 @@ describe("link visibility on import", () => {
     expect(progress).toEqual([1]);
   });
 
+  it("lets the page respond while it checks thousands of links", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    let responded = false;
+    setTimeout(() => (responded = true));
+    const { session } = await prepareUpdate(
+      vault,
+      pkgOf(
+        {},
+        Array.from({ length: 2001 }, () => ({ visibility: "visible" })),
+      ),
+    );
+    expect(responded).toBe(true);
+    expect(session.relationships.filter((r) => r.reveals)).toHaveLength(2001);
+  });
+
   it("asks before revealing a link named by raw ids", async () => {
     const vault = new FakeVault({ connections: [link(true)] });
     const { session } = await prepareUpdate(

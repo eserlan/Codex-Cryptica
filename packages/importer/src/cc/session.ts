@@ -31,7 +31,6 @@ export interface PreviewRelationship {
   reason?: string;
   /** The link is hidden in the vault and this package would show it. */
   reveals?: boolean;
-  revealConfirmed?: boolean;
 }
 
 export interface PreviewAsset {
@@ -46,6 +45,11 @@ export interface CCImportSession {
   sourceLabel: string;
   items: PreviewItem[];
   relationships: PreviewRelationship[];
+  /**
+   * Positions in `relationships` of the hidden links to show. Kept apart so
+   * that a tick leaves a list of thousands of links alone.
+   */
+  confirmedReveals?: ReadonlySet<number>;
   assets: PreviewAsset[];
   warnings: ImportWarning[];
 }
@@ -58,7 +62,9 @@ export function refsOf({ sourceRef, draft }: PreviewItem): string[] {
 }
 
 /** A new link is stored on the entry it starts from, so skipping that entry leaves the link out. */
-export function countLeftOutLinks(session: CCImportSession): number {
+export function countLeftOutLinks(
+  session: Pick<CCImportSession, "items" | "relationships">,
+): number {
   const leftOut = new Set(
     session.items
       .filter(
@@ -72,8 +78,9 @@ export function countLeftOutLinks(session: CCImportSession): number {
     .length;
 }
 
-export const hasLinksToImport = (session: CCImportSession): boolean =>
-  countLeftOutLinks(session) < session.relationships.length;
+export const hasLinksToImport = (
+  session: Pick<CCImportSession, "items" | "relationships">,
+): boolean => countLeftOutLinks(session) < session.relationships.length;
 
 export function setItemDecision(
   session: CCImportSession,
@@ -133,12 +140,10 @@ export function setRelationshipRevealConfirmed(
   index: number,
   confirmed: boolean,
 ): CCImportSession {
-  return {
-    ...session,
-    relationships: session.relationships.map((rel, i) =>
-      i === index ? { ...rel, revealConfirmed: confirmed } : rel,
-    ),
-  };
+  const confirmedReveals = new Set(session.confirmedReveals);
+  if (confirmed) confirmedReveals.add(index);
+  else confirmedReveals.delete(index);
+  return { ...session, confirmedReveals };
 }
 
 /**

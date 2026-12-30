@@ -73,6 +73,10 @@ async function revealsLink(
   return Boolean(existing?.hidden);
 }
 
+/** Links checked before giving the page a moment to respond. */
+const PREVIEW_BATCH = 2000;
+const pause = () => new Promise<void>((done) => setTimeout(done));
+
 /** Marks the links that would become visible to players. */
 export async function previewLinks(
   writer: VaultWriter,
@@ -89,7 +93,8 @@ export async function previewLinks(
       : (await writer.findBySourceRef(ref))?.id;
 
   const links: PreviewRelationship[] = [];
-  for (const draft of drafts) {
+  for (const [index, draft] of drafts.entries()) {
+    if (index > 0 && index % PREVIEW_BATCH === 0) await pause();
     const reveals =
       draft.visibility === "visible" &&
       (await revealsLink(

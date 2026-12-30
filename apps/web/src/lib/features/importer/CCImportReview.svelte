@@ -73,8 +73,11 @@
   // may be non-empty for entities that will themselves be skipped (FR-006,
   // US2 scenario 3) — unlike other sources, where a standalone asset/link
   // change can be a valid reason to commit on its own.
-  let leftOutLinks = $derived(countLeftOutLinks(session));
-  let hasLinks = $derived(hasLinksToImport(session));
+  // Ticking a link changes neither list, so nothing is counted again.
+  let items = $derived(session.items);
+  let relationships = $derived(session.relationships);
+  let leftOutLinks = $derived(countLeftOutLinks({ items, relationships }));
+  let hasLinks = $derived(hasLinksToImport({ items, relationships }));
   let canCommit = $derived(
     session.sourceSystem === "vault-files"
       ? actionableCount > 0

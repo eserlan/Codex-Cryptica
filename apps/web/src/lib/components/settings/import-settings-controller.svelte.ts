@@ -89,7 +89,8 @@ export class ImportSettingsController {
   importMode = $state<ImportMode>(null);
   statusMessage = $state("");
   discoveredEntities = $state<DiscoveredEntity[]>([]);
-  ccSession = $state<CCImportSession | null>(null);
+  // Always replaced, never edited in place, and it can hold thousands of links.
+  ccSession = $state.raw<CCImportSession | null>(null);
   ccReport = $state<ImportReport | null>(null);
   extractedAssets = new Map<string, any>();
   totalChunks = $state(0);

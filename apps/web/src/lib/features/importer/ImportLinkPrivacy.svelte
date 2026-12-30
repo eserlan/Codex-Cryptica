@@ -8,37 +8,33 @@
 
   let { session, onConfirm }: Props = $props();
 
+  // Ticking a link changes neither list, so neither is searched again.
+  let items = $derived(session.items);
+  let relationships = $derived(session.relationships);
+
   let itemsByRef = $derived(
     new Map(
-      session.items.flatMap((item) =>
-        refsOf(item).map((ref) => [ref, item] as const),
-      ),
+      items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
     ),
   );
   let hiddenCount = $derived(
-    session.relationships.filter(({ draft }) => draft.visibility === "hidden")
-      .length,
+    relationships.filter(({ draft }) => draft.visibility === "hidden").length,
   );
-  // Links of an entry that is skipped or left out aren't changed.
   let reveals = $derived(
-    session.relationships.flatMap((rel, index) => {
-      const from = itemsByRef.get(rel.draft.fromRef);
-      const to = itemsByRef.get(rel.draft.toRef);
-      // An entry outside the file has no decision: its links are always added.
-      const isUpdated =
+    [...relationships.keys()].filter((index) => {
+      const { reveals, draft } = relationships[index];
+      if (!reveals) return false;
+      // Links of an entry that is skipped or left out aren't changed. An entry
+      // outside the file has no decision: its links are always added.
+      const from = itemsByRef.get(draft.fromRef);
+      return (
         !from ||
-        (from.decision === "include" && from.matchDecision === "update");
-      if (!rel.reveals || !isUpdated) return [];
-      const name = rel.draft.label || rel.draft.type;
-      return [
-        {
-          index,
-          confirmed: rel.revealConfirmed ?? false,
-          text: `${from?.draft.title ?? rel.draft.fromRef} → ${to?.draft.title ?? rel.draft.toRef} (${name})`,
-        },
-      ];
+        (from.decision === "include" && from.matchDecision === "update")
+      );
     }),
   );
+
+  const titleOf = (ref: string) => itemsByRef.get(ref)?.draft.title ?? ref;
 
   // Thousands of checkboxes at once would freeze the review.
   const PAGE_SIZE = 100;
@@ -47,7 +43,16 @@
   // Skipping entries shortens the list, so the page may no longer exist.
   let page = $derived(Math.max(0, Math.min(requestedPage, pageCount - 1)));
   let start = $derived(page * PAGE_SIZE);
-  let visible = $derived(reveals.slice(start, start + PAGE_SIZE));
+  let visible = $derived(
+    reveals.slice(start, start + PAGE_SIZE).map((index) => {
+      const { fromRef, toRef, label, type } = relationships[index].draft;
+      return {
+        index,
+        confirmed: session.confirmedReveals?.has(index) ?? false,
+        text: `${titleOf(fromRef)} → ${titleOf(toRef)} (${label || type})`,
+      };
+    }),
+  );
 </script>
 
 {#if hiddenCount > 0}

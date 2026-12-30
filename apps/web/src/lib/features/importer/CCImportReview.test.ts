@@ -2,7 +2,10 @@
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
-import type { CCImportSession } from "@codex/importer";
+import {
+  setRelationshipRevealConfirmed,
+  type CCImportSession,
+} from "@codex/importer";
 import CCImportReview from "./CCImportReview.svelte";
 import ImportLinkPrivacy from "./ImportLinkPrivacy.svelte";
 
@@ -431,11 +434,15 @@ describe("CCImportReview privacy (#6679)", () => {
       status: "unresolved" as const,
       reveals: true,
     }));
-    const onConfirm = vi.fn();
-    const session = {
+    const session: CCImportSession = {
       ...baseSession,
       items: [{ ...hero, matchDecision: "update" as const }],
       relationships,
+    };
+    let current = session;
+    const onConfirm = async (index: number, confirmed: boolean) => {
+      current = setRelationshipRevealConfirmed(current, index, confirmed);
+      await rerender({ session: current });
     };
     const { rerender } = render(ImportLinkPrivacy, { session, onConfirm });
     const boxes = () => screen.queryAllByRole("checkbox");
@@ -450,7 +457,14 @@ describe("CCImportReview privacy (#6679)", () => {
     }
     expect(screen.getByText("1001–1050 of 1050")).toBeTruthy();
     await fireEvent.click(boxes().at(-1)!);
-    expect(onConfirm).toHaveBeenCalledWith(total - 1, true);
+    expect(current.confirmedReveals).toEqual(new Set([total - 1]));
+    expect(current.relationships).toBe(relationships);
+
+    await fireEvent.click(button("Previous"));
+    await fireEvent.click(button("Next"));
+    expect((boxes().at(-1) as HTMLInputElement).checked).toBe(true);
+    await fireEvent.click(boxes().at(-1)!);
+    expect(current.confirmedReveals).toEqual(new Set());
 
     await rerender({
       session: { ...session, relationships: relationships.slice(0, 150) },
