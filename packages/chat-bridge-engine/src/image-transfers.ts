@@ -1701,7 +1701,7 @@ function toBaseRequest(
 }
 
 const CONSENT_REQUIRED_MESSAGE =
-  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again, or use browser-local handoff without file.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again, or use browser-local handoff without file.";
 
 function failedIngestReply(
   status: string,
