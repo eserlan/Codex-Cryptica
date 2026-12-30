@@ -36,6 +36,8 @@ const FOG = "maps/fens_mask.png";
 
 async function setup() {
   const env = { BUCKET: new Bucket() } as any;
+  /** Set to make the backup unable to say what it holds. */
+  const offline = { bundle: false };
   const runtime = {
     baseUrl: "https://worker.test",
     storage: createMemoryStorage(),
@@ -47,6 +49,8 @@ async function setup() {
       if (id === "enable") return handleEnableCloudBackup(request, env);
       if (action === "commit") return handleCommitCloudBackup(request, env, id);
       if (action === "delta") return handleCloudBackupDelta(request, env, id);
+      if (action === "bundle" && offline.bundle)
+        return new Response("{}", { status: 503 });
       if (action === "bundle")
         return handleGetCloudBackupBundle(request, env, id);
       const name = decodeURIComponent(assetId);
@@ -164,6 +168,7 @@ async function setup() {
   return {
     files,
     broken,
+    offline,
     local,
     state,
     uploads,
@@ -246,7 +251,8 @@ describe("the fog of a map", () => {
   });
 
   it("keeps the backup's copy when it is gone from this device", async () => {
-    const { files, local, state, restored, save, autoSave } = await setup();
+    const { files, local, state, restored, save, autoSave, uploads } =
+      await setup();
     files.set(FOG, new Uint8Array([3, 3]));
     await save();
     files.delete(FOG);
@@ -256,9 +262,35 @@ describe("the fog of a map", () => {
     await autoSave();
     expect(await restored()).toEqual(everything);
 
+    // Also when this device no longer knows what the backup holds.
+    uploads.media.reset("v");
+    await autoSave();
+    expect(await restored()).toEqual(everything);
+
     await save();
     expect(state.skippedAssets).toEqual([FOG]);
     expect(state.keptAssets).toEqual([FOG]);
     expect(await restored()).toEqual(everything);
+  });
+
+  it("still sends a map with unchanged fog when the local list was lost", async () => {
+    const { local, uploads, save, autoSave, savedPins } = await setup();
+    await save();
+    uploads.media.reset("v");
+    local.maps[0].pins = ["inn"];
+    await autoSave();
+    expect(await savedPins()).toEqual(["inn"]);
+  });
+
+  it("holds the map back when the backup cannot be asked", async () => {
+    const { local, uploads, save, autoSave, savedPins, offline } =
+      await setup();
+    await save();
+    uploads.media.reset("v");
+    local.maps[0].pins = ["inn"];
+    offline.bundle = true;
+    await autoSave();
+    offline.bundle = false;
+    expect(await savedPins()).toEqual([]);
   });
 });

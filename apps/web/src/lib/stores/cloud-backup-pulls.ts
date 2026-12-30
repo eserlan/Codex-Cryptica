@@ -626,10 +626,11 @@ export class CloudBackupPulls {
     failed: readonly string[],
   ): Record<string, string> {
     const { hashes } = this.uploads.media;
+    const missing = new Set(failed);
     const ids = changes.writes
       .flatMap((write) => write.assets ?? [])
       .map((asset) => asset.assetId)
-      .filter((id) => failed.includes(id) && !hashes[id]);
+      .filter((id) => missing.has(id) && !hashes[id]);
     return Object.fromEntries(ids.map((id) => [id, ""]));
   }
 

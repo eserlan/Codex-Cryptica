@@ -126,16 +126,18 @@ describe("MapFog", () => {
   });
 
   it("writes to the map the fog belongs to after another map was opened", async () => {
-    const { fog, state, vault } = setup();
+    const { fog, state, reportChange } = setup();
     const canvas = document.createElement("canvas");
     vi.spyOn(canvas, "toBlob").mockImplementation((cb) =>
       cb(new Blob(["png"])),
     );
-    vault.saveQueue.enqueue.mockImplementation(async (_key, job) => {
-      state.activeMapId = "other";
-      await job();
+    const saving = fog.saveMask(canvas);
+    state.activeMapId = "other";
+    await saving;
+    expect(reportChange).toHaveBeenCalledWith("vault", {
+      kind: "maps",
+      ids: ["map"],
     });
-    await fog.saveMask(canvas);
     expect(vi.mocked(writeOpfsFile).mock.calls[0][0]).toEqual([
       "maps",
       "map_mask.png",

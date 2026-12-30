@@ -2,6 +2,7 @@ import {
   equalContent,
   findStoredAssets,
   getLocalCloudBackupRecord,
+  listStoredAssets,
   pushDeltaToCloudBackup,
   pushVaultToCloudBackup,
   uploadSnapshotAssets,
@@ -24,6 +25,7 @@ import {
   createMapAssetPreparer,
   isPathStored,
 } from "#lib/services/cloud-backup-map-assets.js";
+import { isMapMediaPath } from "#lib/services/map-media-path.js";
 import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
 import { runArtworkBackup } from "./cloud-backup-artwork-scope";
 import type { PullOutcome } from "./cloud-backup-pulls";
@@ -384,8 +386,9 @@ export class CloudBackupUploads {
     return createMapAssetPreparer({
       readFile: async (path) => deps.readLocalFile?.(vaultId, path) ?? null,
       isNowhere: async (path) =>
-        !isPathStored(path, Object.keys(this.media.hashes)) &&
-        ((await deps.isLocalFileMissing?.(vaultId, path)) ?? false),
+        ((await deps.isLocalFileMissing?.(vaultId, path)) ?? false) &&
+        (await this.learnMapFiles(vaultId)) &&
+        !isPathStored(path, Object.keys(this.media.hashes)),
       isStored: (assetId) => assetId in this.media.hashes,
       upload: async (files) => {
         const record = await getLocalCloudBackupRecord(deps.runtime, vaultId);
@@ -408,6 +411,26 @@ export class CloudBackupUploads {
         this.media.save(vaultId);
       },
     });
+  }
+
+  /**
+   * Asks the backup which map files it holds, once per session: a map sent
+   * without one of them deletes it. False when the backup cannot be asked.
+   */
+  private async learnMapFiles(vaultId: string): Promise<boolean> {
+    if (this.media.knowsMapFiles) return true;
+    const runtime = this.deps!.runtime;
+    const record = await getLocalCloudBackupRecord(runtime, vaultId);
+    if (!record) return false;
+    const stored = await listStoredAssets(runtime, record);
+    if (!stored.ok || this.deps!.activeVaultId() !== vaultId) return false;
+    this.media.addMapFiles(
+      vaultId,
+      stored.value
+        .filter((asset) => isMapMediaPath(asset.path))
+        .map((asset) => asset.assetId),
+    );
+    return true;
   }
 
   /** Upserts equal to their merge base are pulled changes echoing back. */
