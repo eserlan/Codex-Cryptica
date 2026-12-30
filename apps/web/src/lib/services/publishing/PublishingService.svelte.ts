@@ -173,6 +173,7 @@ export class PublishingService {
   }
 
   async getPublishPreview(_vaultId: string) {
+    await this.deps.vault.ensureDiskReconciled?.();
     const entities = this.deps.vault.allEntities || [];
     const maps = this.deps.mapRegistry.allMaps || [];
     const canvases = this.deps.canvasRegistry.allCanvases || [];
@@ -213,6 +214,7 @@ export class PublishingService {
     this.statusMessage = "Preparing campaign snapshot...";
 
     try {
+      await this.deps.vault.ensureDiskReconciled?.();
       // Identify referenced assets
       const localPaths = this.collectLocalPaths(
         this.compileGuestBundle("temp-preview-id"),

@@ -99,7 +99,10 @@ describe("EntityWriteMutations", () => {
     const onEntityUpdate = vi.fn();
     const realPersistence = new EntityPersistenceService({
       repository: {
-        ...repository,
+        enqueueSave: repository.enqueueSave,
+        get entities() {
+          return repository.entities;
+        },
         saveToDisk,
       } as any,
       activeVaultId: () => "vault",
@@ -128,6 +131,7 @@ describe("EntityWriteMutations", () => {
     expect(span.fail).toHaveBeenCalledWith("unexpected", expect.any(Function));
     expect(span.complete).not.toHaveBeenCalled();
 
+    expect(saveToDisk).toHaveBeenCalled();
     saveToDisk.mockResolvedValue(undefined);
     const retryId = await writes.createEntity("character", "Lyra");
     expect(retryId).toBe("lyra");

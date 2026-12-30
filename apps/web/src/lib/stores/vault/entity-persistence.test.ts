@@ -40,6 +40,9 @@ function makeService(
   entities: Record<string, any>,
   options: {
     activeVaultId?: () => string | null;
+    getSpecificVaultHandle?: (
+      vaultId: string,
+    ) => Promise<FileSystemDirectoryHandle | undefined>;
     isContentLoaded?: (id: string) => boolean;
     loadContent?: (id: string) => Promise<void>;
     markContentLoaded?: (id: string) => void;
@@ -63,7 +66,9 @@ function makeService(
     repository,
     activeVaultId: options.activeVaultId ?? (() => "v1"),
     isGuest: () => false,
-    getSpecificVaultHandle: async () => ({}) as any,
+    getSpecificVaultHandle:
+      options.getSpecificVaultHandle ??
+      (async () => ({}) as FileSystemDirectoryHandle),
     setStatus: options.setStatus ?? (() => {}),
     status: () => "idle",
     setErrorMessage: options.setErrorMessage ?? (() => {}),
@@ -263,6 +268,24 @@ describe("EntityPersistenceService immediate batches", () => {
 
     expect(onEntityUpdate).toHaveBeenCalledTimes(1);
     expect(onEntityUpdate).toHaveBeenCalledWith(entities.hero);
+  });
+
+  it("refuses to persist when an explicit expected vaultId no longer matches activeVaultId", async () => {
+    const saveToDisk = vi.fn(async () => {});
+    const entities = {
+      hero: { id: "hero", title: "Hero", connections: [] },
+    };
+    const { svc } = makeService(saveToDisk, entities, {
+      activeVaultId: () => "vault-b",
+    });
+
+    const results = await svc.persistImmediately(
+      [{ entity: entities.hero as any }],
+      { vaultId: "vault-a" },
+    );
+
+    expect(results).toEqual([{ id: "hero", ok: false }]);
+    expect(saveToDisk).not.toHaveBeenCalled();
   });
 });
 
@@ -575,6 +598,30 @@ describe("EntityPersistenceService save status and immediate mode", () => {
 
     expect(saveToDisk).not.toHaveBeenCalled();
     expect(writtenContents).toEqual([]);
+    expect(cacheSet).not.toHaveBeenCalled();
+  });
+
+  it("does not persist after the active vault changes while resolving its handle", async () => {
+    let activeVaultId: string | null = "v1";
+    const saveToDisk = vi.fn(async () => {});
+    const entities = {
+      hero: { id: "hero", title: "Hero", content: "Private", connections: [] },
+    };
+    const { svc } = makeService(saveToDisk, entities, {
+      activeVaultId: () => activeVaultId,
+      getSpecificVaultHandle: async () => {
+        activeVaultId = "v2";
+        return {} as FileSystemDirectoryHandle;
+      },
+    });
+
+    const pendingSave = svc.scheduleSave(entities.hero as any, {
+      immediate: true,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    await pendingSave;
+
+    expect(saveToDisk).not.toHaveBeenCalled();
     expect(cacheSet).not.toHaveBeenCalled();
   });
 });

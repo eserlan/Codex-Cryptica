@@ -1,4 +1,9 @@
 import {
+  collectHiddenInverseFamilyLinks,
+  hasHiddenInverseFamilyLink,
+  isHiddenByInverseFamilyLink,
+} from "@codex/family-engine";
+import {
   isPlayerSafeEntity,
   sanitizePlayerSafeEntity,
   type Entity,
@@ -165,6 +170,7 @@ export function projectEntityForGuest(
   allEntities: Record<string, Entity>,
   defaultVisibility: DefaultVisibility,
   options: CatalogueOptions = {},
+  hiddenInverseFamilyLinks?: ReadonlySet<string>,
 ): Entity | null {
   if (!isPlayerSafeEntity(entity, defaultVisibility)) return null;
   const playerSafe = sanitizePlayerSafeEntity(entity, NO_IDS, NO_IDS, {
@@ -173,6 +179,18 @@ export function projectEntityForGuest(
       return !!target && !isPlayerSafeEntity(target, defaultVisibility);
     },
   });
+  if (Array.isArray(playerSafe.connections)) {
+    playerSafe.connections = playerSafe.connections.filter((conn) =>
+      hiddenInverseFamilyLinks
+        ? !isHiddenByInverseFamilyLink(
+            entity,
+            conn,
+            allEntities[conn.target],
+            hiddenInverseFamilyLinks,
+          )
+        : !hasHiddenInverseFamilyLink(entity, conn, allEntities),
+    );
+  }
   return sanitizeEntityForGuestTransport(playerSafe, options);
 }
 
@@ -185,6 +203,9 @@ export function buildSharedGraphPayload(
   const assets: Record<string, string> = {};
 
   const resolveName = (entityId: string) => rawEntities[entityId]?.title;
+  const hiddenInverseFamilyLinks = collectHiddenInverseFamilyLinks(
+    Object.values(rawEntities),
+  );
 
   for (const [id, localEntity] of Object.entries(rawEntities)) {
     const safeEntity = projectEntityForGuest(
@@ -192,6 +213,7 @@ export function buildSharedGraphPayload(
       rawEntities,
       defaultVisibility,
       { resolveName },
+      hiddenInverseFamilyLinks,
     );
     if (!safeEntity) continue;
     entities[id] = safeEntity;

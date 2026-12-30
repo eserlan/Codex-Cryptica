@@ -19,6 +19,7 @@ export interface MutationDependencies {
   getServices: () => IVaultServices | null;
   onEntityDelete?: (entityId: string) => void;
   onBatchUpdate?: (updates: Record<string, Partial<LocalEntity>>) => void;
+  invalidateDiskReconciliation?: (vaultId: string) => void;
   onEntitiesUpdated?: (
     oldEntities: Record<string, LocalEntity>,
     newEntities: Record<string, LocalEntity>,

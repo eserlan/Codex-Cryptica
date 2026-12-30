@@ -25,6 +25,7 @@ export class VaultSyncState {
   failedFiles = $state<{ path: string; error: string }[]>([]);
   hasConflictFiles = $state(false);
   hasFolderHandle = $state(false);
+  diskReconciledVaultId = $state<string | null>(null);
 
   get status() {
     if (this.currentStatus === "loading") return "loading";

@@ -1,5 +1,6 @@
 import { vault as defaultVault } from "../../stores/vault.svelte";
 import { isPlayerSafeEntity } from "schema";
+import { HiddenInverseFamilyLinkIndex } from "@codex/family-engine";
 import { debugStore } from "../../stores/debug.svelte";
 import { themeStore as defaultThemeStore } from "../../stores/theme.svelte";
 import { guestStore as defaultGuestStore } from "../../stores/guest.svelte";
@@ -233,6 +234,14 @@ export class P2PHostService {
     const id = await this.transport.start(peerId);
     debugStore.log("[P2P Host] Hosting started. ID:", id);
 
+    try {
+      await this.vault.ensureDiskReconciled?.();
+    } catch (err) {
+      this.transport.stop();
+      this.state.status = "failed";
+      throw err;
+    }
+
     this._isHosting = true;
     p2pRuntimeState.isHosting = true;
     this.state.status = "connected";
@@ -351,6 +360,16 @@ export class P2PHostService {
    * re-sends the whole filtered graph instead of a single update.
    */
   private guestShare = { known: new Set<string>(), shared: new Set<string>() };
+  private hiddenInverseLinks = new HiddenInverseFamilyLinkIndex();
+  private hiddenInverseLinksReady = false;
+
+  private ensureHiddenInverseLinksIndex() {
+    if (!this.hiddenInverseLinksReady) {
+      this.hiddenInverseLinks.rebuild(Object.values(this.vault.entities ?? {}));
+      this.hiddenInverseLinksReady = true;
+    }
+    return this.hiddenInverseLinks.hiddenKeys;
+  }
 
   private snapshotGuestShare() {
     const entities = this.vault.entities ?? {};
@@ -362,6 +381,8 @@ export class P2PHostService {
       }
     }
     this.guestShare = { known, shared };
+    this.hiddenInverseLinks.rebuild(Object.values(entities));
+    this.hiddenInverseLinksReady = true;
   }
 
   /** True when a known entity has just been revealed to or hidden from guests. */
@@ -382,26 +403,74 @@ export class P2PHostService {
    * or a delete when it is hidden from them.
    */
   private async broadcastGuestEntityState(entity: any) {
+    const entitiesBefore = this.vault.entities;
+    await this.vault.ensureDiskReconciled?.();
+    const currentEntities = this.vault.entities ?? {};
+    const reloaded = currentEntities !== entitiesBefore;
+    if (reloaded) {
+      this.hiddenInverseLinksReady = false;
+    }
+    const latestEntity = reloaded
+      ? (currentEntities[entity.id] ?? entity)
+      : entity;
     const { projectEntityForGuest } = await import("./p2p-helpers");
     const projected = projectEntityForGuest(
-      entity,
-      this.vault.entities ?? {},
+      latestEntity,
+      currentEntities,
       this.vault.defaultVisibility,
       this.catalogueOptions(),
+      this.ensureHiddenInverseLinksIndex(),
     );
     if (projected) {
       this.transport.broadcast({ type: "ENTITY_UPDATE", payload: projected });
     } else {
-      this.broadcastEntityDelete(entity.id);
+      this.broadcastEntityDelete(latestEntity.id);
+    }
+  }
+
+  private async broadcastAffectedInverseOwners(
+    ownerIds: Iterable<string>,
+    alreadyBroadcastIds: ReadonlySet<string>,
+  ) {
+    const currentEntities = this.vault.entities ?? {};
+    const targets: any[] = [];
+    for (const ownerId of ownerIds) {
+      if (alreadyBroadcastIds.has(ownerId)) continue;
+      const owner = currentEntities[ownerId];
+      if (owner && isPlayerSafeEntity(owner, this.vault.defaultVisibility)) {
+        targets.push(owner);
+      }
+    }
+    if (targets.length === 0) return;
+    const { projectEntityForGuest } = await import("./p2p-helpers");
+    const hiddenKeys = this.ensureHiddenInverseLinksIndex();
+    for (const owner of targets) {
+      const projected = projectEntityForGuest(
+        owner,
+        currentEntities,
+        this.vault.defaultVisibility,
+        this.catalogueOptions(),
+        hiddenKeys,
+      );
+      if (projected) {
+        this.transport.broadcast({ type: "ENTITY_UPDATE", payload: projected });
+      }
     }
   }
 
   private async broadcastEntityUpdate(entity: any) {
+    const affectedInverseOwners = this.hiddenInverseLinksReady
+      ? this.hiddenInverseLinks.updateEntity(entity, this.vault.entities ?? {})
+      : [];
     if (this.changesGuestVisibility(entity)) {
       await this.broadcastGraphSync();
       return;
     }
     await this.broadcastGuestEntityState(entity);
+    await this.broadcastAffectedInverseOwners(
+      affectedInverseOwners,
+      new Set([entity.id]),
+    );
   }
 
   private broadcastEntityDelete(id: string) {
@@ -411,7 +480,16 @@ export class P2PHostService {
   private handleEntityDeleted(id: string) {
     this.guestShare.known.delete(id);
     this.guestShare.shared.delete(id);
+    const affectedInverseOwners = this.hiddenInverseLinksReady
+      ? this.hiddenInverseLinks.removeEntity(id)
+      : [];
     this.broadcastEntityDelete(id);
+    if (affectedInverseOwners.length > 0) {
+      void this.broadcastAffectedInverseOwners(
+        affectedInverseOwners,
+        new Set([id]),
+      );
+    }
   }
 
   /**
@@ -420,9 +498,21 @@ export class P2PHostService {
    * batch reveals or hides anything, one filtered graph replaces it all.
    */
   private async broadcastBatchUpdate(updates: Record<string, any>) {
+    const allEntities = this.vault.entities ?? {};
     const entities = Object.keys(updates)
-      .map((id) => this.vault.entities?.[id])
+      .map((id) => allEntities[id])
       .filter((entity) => !!entity);
+    const affectedInverseOwners = new Set<string>();
+    if (this.hiddenInverseLinksReady) {
+      for (const entity of entities) {
+        for (const ownerId of this.hiddenInverseLinks.updateEntity(
+          entity,
+          allEntities,
+        )) {
+          affectedInverseOwners.add(ownerId);
+        }
+      }
+    }
     // Check every entity, so new ones are recorded even when a resync follows.
     const visibilityChanged = entities
       .map((entity) => this.changesGuestVisibility(entity))
@@ -431,13 +521,17 @@ export class P2PHostService {
       await this.broadcastGraphSync();
       return;
     }
+    const sentIds = new Set<string>();
     for (const entity of entities) {
+      sentIds.add(entity.id);
       await this.broadcastGuestEntityState(entity);
     }
+    await this.broadcastAffectedInverseOwners(affectedInverseOwners, sentIds);
   }
 
   /** Re-sends the whole shared graph, e.g. after the default visibility changes. */
   private async broadcastGraphSync() {
+    await this.vault.ensureDiskReconciled?.();
     const { buildSharedGraphPayload, snapshotForTransport } =
       await import("./p2p-helpers");
     this.snapshotGuestShare();
@@ -496,6 +590,8 @@ export class P2PHostService {
     this.vault.onDefaultVisibilityChange = undefined;
     this.themeStore.onThemeUpdate = undefined;
     this.guestStore.guestRoster = {};
+    this.hiddenInverseLinks.clear();
+    this.hiddenInverseLinksReady = false;
     mapSession.setBroadcaster(null);
     mapSession.myPeerId = null;
     this.transport.stop();

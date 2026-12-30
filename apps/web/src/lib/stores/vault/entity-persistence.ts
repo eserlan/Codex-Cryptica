@@ -8,6 +8,7 @@ import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { updateLastInternalChange } from "./registry";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { runWithConcurrency } from "./bulk-results";
+import type { ConnectionVisibilityJournalAdapter } from "./connection-visibility-journal";
 
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
@@ -43,6 +44,8 @@ export interface PersistenceDependencies {
   isContentLoaded: (id: string) => boolean;
   loadContent: (id: string) => Promise<void>;
   markContentLoaded: (id: string) => void;
+  /** Optional write-ahead journal for multi-owner connection visibility batches. */
+  visibilityJournal?: ConnectionVisibilityJournalAdapter;
   /** Optional per-vault write lock hook for coordinating with background/inactive writers. */
   withWriteLock?: <T>(
     vaultId: string,
@@ -133,6 +136,10 @@ export class EntityPersistenceService {
 
   get entities() {
     return this.deps.repository.entities;
+  }
+
+  get visibilityJournal() {
+    return this.deps.visibilityJournal;
   }
 
   private _savingSuspended = false;
@@ -256,10 +263,25 @@ export class EntityPersistenceService {
    */
   async persistImmediately(
     entries: ImmediateSaveEntry[],
-    concurrency = 4,
+    concurrencyOrOptions:
+      | number
+      | { concurrency?: number; vaultId?: string } = 4,
   ): Promise<ImmediateSaveResult[]> {
+    const concurrency =
+      typeof concurrencyOrOptions === "number"
+        ? concurrencyOrOptions
+        : (concurrencyOrOptions.concurrency ?? 4);
+    const expectedVaultId =
+      typeof concurrencyOrOptions === "number"
+        ? undefined
+        : concurrencyOrOptions.vaultId;
     const vaultId = this.deps.activeVaultId();
-    if (!vaultId || sessionModeStore.isDemoMode || entries.length === 0) {
+    if (
+      !vaultId ||
+      (expectedVaultId !== undefined && vaultId !== expectedVaultId) ||
+      sessionModeStore.isDemoMode ||
+      entries.length === 0
+    ) {
       return entries.map(({ entity }) => ({ id: entity.id, ok: false }));
     }
 
@@ -570,6 +592,10 @@ export class EntityPersistenceService {
     }
 
     const vaultHandle = await this.deps.getSpecificVaultHandle(vaultIdAtStart);
+    if (this.deps.activeVaultId() !== vaultIdAtStart) {
+      this._setSettledStatus();
+      return false;
+    }
     if (!vaultHandle) {
       this._setSettledStatus();
       // Preserve the historical no-handle behavior used by guest/test

@@ -572,5 +572,66 @@ describe("PublishingService", () => {
 
       expect(registryStore["vault-1"]).toBeUndefined();
     });
+
+    it("awaits vault disk reconciliation before compiling preview or publish bundles", async () => {
+      deps.vault.allEntities = [
+        {
+          id: "tobin",
+          title: "Tobin",
+          type: "character",
+          status: "active",
+          connections: [
+            {
+              target: "odile",
+              type: "parent_of",
+              label: "Mother",
+              strength: 1,
+            },
+          ],
+        },
+        {
+          id: "odile",
+          title: "Odile",
+          type: "character",
+          status: "active",
+          connections: [
+            {
+              target: "tobin",
+              type: "child_of",
+              label: "Daughter",
+              strength: 1,
+            },
+          ],
+        },
+      ];
+      deps.vault.ensureDiskReconciled = vi.fn(async () => {
+        deps.vault.allEntities[0].connections[0].hidden = true;
+      });
+
+      const service = new PublishingService(deps);
+      const preview = await service.getPublishPreview("vault-1");
+      expect(deps.vault.ensureDiskReconciled).toHaveBeenCalledOnce();
+      expect(preview.included.relationshipCount).toBe(0);
+
+      await service.publish("vault-1");
+      expect(deps.vault.ensureDiskReconciled).toHaveBeenCalledTimes(2);
+      const publishCall = mockFetch.mock.calls.find(([url]: [string]) =>
+        url.includes("/api/publish-vault"),
+      );
+      const uploadedBundle = JSON.parse(publishCall[1].body);
+      expect(uploadedBundle.relationships).toEqual([]);
+    });
+
+    it("fails closed when disk reconciliation rejects before publish", async () => {
+      deps.vault.ensureDiskReconciled = vi
+        .fn()
+        .mockRejectedValue(new Error("unverified disk state"));
+      const service = new PublishingService(deps);
+
+      await expect(service.publish("vault-1")).rejects.toThrow(
+        "unverified disk state",
+      );
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
   });
 });
