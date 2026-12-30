@@ -162,10 +162,11 @@ function applyEdit(
       const planned = edit.preserveOldTitleAsAlias
         ? planTitleRenameAliases(entry, edit.body, true)
         : null;
+      if (planned && !planned.ok) return;
       byId.set(edit.id, {
         ...entry,
         title: edit.body,
-        ...(planned?.ok ? { aliases: planned.aliases } : {}),
+        ...(planned ? { aliases: planned.aliases } : {}),
       });
     }
     return;

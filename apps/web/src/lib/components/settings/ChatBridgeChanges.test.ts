@@ -180,7 +180,9 @@ describe("ChatBridgeChanges", () => {
       },
     };
     setup([renameEdit]);
-    expect(screen.getByText(/Also keep "Old King" as an alias\./)).toBeTruthy();
+    expect(
+      screen.getByText(/Also keep the current name as an alias\./),
+    ).toBeTruthy();
 
     cleanup();
     setup([{ ...renameEdit, problem: "invalid" }]);

@@ -86,7 +86,7 @@
         change.edit.field === "title" &&
         change.edit.preserveOldTitleAsAlias
       ) {
-        return `${change.edit.body}\n\nAlso keep "${change.before.title}" as an alias.`;
+        return `${change.edit.body}\n\nAlso keep the current name as an alias.`;
       }
       return change.edit.body;
     }
