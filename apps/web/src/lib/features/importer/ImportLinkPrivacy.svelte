@@ -17,34 +17,6 @@
       items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
     ),
   );
-  const isStoredLinkHidden = (
-    rel: CCImportSession["relationships"][number],
-    index: number,
-  ) => {
-    if (!rel.storedHidden) return false;
-    const from = itemsByRef.get(rel.draft.fromRef);
-    const to = itemsByRef.get(rel.draft.toRef);
-    // Creating a new copy writes a fresh link rather than inheriting stored visibility.
-    if (from?.matchDecision === "create" || to?.matchDecision === "create") {
-      return false;
-    }
-    if (rel.draft.visibility !== "visible") return true;
-    return Boolean(rel.reveals && !session.confirmedReveals?.has(index));
-  };
-
-  let hiddenCount = $derived.by(() => {
-    let count = 0;
-    for (let index = 0; index < relationships.length; index++) {
-      const rel = relationships[index];
-      const from = itemsByRef.get(rel.draft.fromRef);
-      const to = itemsByRef.get(rel.draft.toRef);
-      if (from?.decision === "ignore" || to?.decision === "ignore") continue;
-      if (rel.draft.visibility === "hidden" || isStoredLinkHidden(rel, index)) {
-        count++;
-      }
-    }
-    return count;
-  });
   let reveals = $derived(
     [...relationships.keys()].filter((index) => {
       const { reveals, draft } = relationships[index];
@@ -61,6 +33,39 @@
       );
     }),
   );
+
+  /** The links that are hidden after the import if no box is ticked. */
+  let hiddenIfUnticked = $derived(
+    new Set(
+      [...relationships.keys()].filter((index) => {
+        const { draft, storedHidden } = relationships[index];
+        const from = itemsByRef.get(draft.fromRef);
+        const to = itemsByRef.get(draft.toRef);
+        if (from?.decision === "ignore" || to?.decision === "ignore") {
+          return false;
+        }
+        // A skipped entry's links stay as they are.
+        if (from?.match && (from.matchDecision ?? "skip") === "skip") {
+          return storedHidden;
+        }
+        // A new copy gets a new link instead of the stored one.
+        const isNewLink =
+          from?.matchDecision === "create" || to?.matchDecision === "create";
+        return draft.visibility === "hidden" || (storedHidden && !isNewLink);
+      }),
+    ),
+  );
+  let shownIfTicked = $derived(
+    new Set(reveals.filter((index) => hiddenIfUnticked.has(index))),
+  );
+  // Ticking a box looks only at the ticked links, not at every link again.
+  let hiddenCount = $derived.by(() => {
+    let count = hiddenIfUnticked.size;
+    for (const index of session.confirmedReveals ?? []) {
+      if (shownIfTicked.has(index)) count--;
+    }
+    return count;
+  });
 
   const titleOf = (ref: string) => itemsByRef.get(ref)?.draft.title ?? ref;
 

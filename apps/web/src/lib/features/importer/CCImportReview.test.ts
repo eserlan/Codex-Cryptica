@@ -407,11 +407,13 @@ describe("CCImportReview privacy (#6679)", () => {
   it("marks hidden entries and GM Notes", () => {
     setup("skip");
     expect(screen.getByText("Hidden from players")).toBeTruthy();
-    expect(screen.getByText("Has GM Notes")).toBeTruthy();
+    // The new entry's notes, and the ones the skipped entry already has.
+    expect(screen.getAllByText("Has GM Notes")).toHaveLength(2);
   });
 
   it.each([
     ["update", 1],
+    ["skip", 1],
     ["create", 0],
   ] as const)(
     "marks private content the vault keeps on %s",
@@ -437,36 +439,33 @@ describe("CCImportReview privacy (#6679)", () => {
     },
   );
 
-  it.each([
+  it.each<[string, { labels?: string[]; tags?: string[] }]>([
     ["stored hidden label", { labels: ["hidden"] }],
     ["stored legacy hidden tag", { tags: ["hidden"] }],
-  ] as const)(
-    "marks entry as hidden when update retains %s",
-    (_what, retained) => {
-      const { visibility: _v, lore: _l, ...draft } = hero.draft;
-      const baseItem = {
-        ...hero,
-        draft: { ...draft, labels: [] },
-        match: { entityId: "existing" },
-        existing: {
-          title: "Valeria",
-          content: "",
-          type: "character",
-          ...retained,
-        },
-      };
-      const { unmount } = render(ImportItemPrivacy, {
-        item: { ...baseItem, matchDecision: "update" },
-      });
-      expect(screen.getByText("Hidden from players")).toBeTruthy();
-      unmount();
+  ])("marks entry as hidden when update retains %s", (_what, retained) => {
+    const { visibility: _v, lore: _l, ...draft } = hero.draft;
+    const baseItem = {
+      ...hero,
+      draft: { ...draft, labels: [] },
+      match: { entityId: "existing" },
+      existing: {
+        title: "Valeria",
+        content: "",
+        type: "character",
+        ...retained,
+      },
+    };
+    const { unmount } = render(ImportItemPrivacy, {
+      item: { ...baseItem, matchDecision: "update" },
+    });
+    expect(screen.getByText("Hidden from players")).toBeTruthy();
+    unmount();
 
-      render(ImportItemPrivacy, {
-        item: { ...baseItem, matchDecision: "create" },
-      });
-      expect(screen.queryByText("Hidden from players")).toBeNull();
-    },
-  );
+    render(ImportItemPrivacy, {
+      item: { ...baseItem, matchDecision: "create" },
+    });
+    expect(screen.queryByText("Hidden from players")).toBeNull();
+  });
 
   it("keeps retained hidden and GM Notes markers until their changes are confirmed", () => {
     const item = {
@@ -546,6 +545,87 @@ describe("CCImportReview privacy (#6679)", () => {
       },
     });
     expect(screen.queryByText(/hidden from players\./)).toBeNull();
+  });
+
+  it("describes a skipped entry as it is in the vault, not as in the file", () => {
+    const item = {
+      ...hero,
+      match: { entityId: "existing" },
+      matchDecision: "skip" as const,
+    };
+    const vault = { title: "Valeria", content: "", type: "character" };
+    const secret = { visibility: "hidden" as const, lore: "Secret" };
+    const open = { visibility: "visible" as const, lore: "" };
+    const { unmount } = render(ImportItemPrivacy, {
+      item: {
+        ...item,
+        draft: { ...hero.draft, labels: [], ...open },
+        existing: { ...vault, ...secret },
+      },
+    });
+    expect(screen.getByText("Hidden from players")).toBeTruthy();
+    expect(screen.getByText("Has GM Notes")).toBeTruthy();
+    unmount();
+
+    render(ImportItemPrivacy, {
+      item: {
+        ...item,
+        draft: { ...hero.draft, labels: [], ...secret },
+        existing: { ...vault, ...open },
+      },
+    });
+    expect(screen.queryByText("Hidden from players")).toBeNull();
+    expect(screen.queryByText("Has GM Notes")).toBeNull();
+  });
+
+  it("counts a skipped entry's links as they are in the vault", () => {
+    const link = (type: string, extra: object) => ({
+      draft: { fromRef: ref, toRef: "t:1", type, ...extra },
+      status: "unresolved" as const,
+    });
+    const session: CCImportSession = {
+      ...baseSession,
+      items: [{ ...hero, matchDecision: "skip" as const }],
+      relationships: [
+        link("not in the vault", { visibility: "hidden" }),
+        { ...link("shown by the file", {}), storedHidden: true, reveals: true },
+      ],
+    };
+    render(ImportLinkPrivacy, { session });
+    expect(screen.getByText("1 hidden from players.")).toBeTruthy();
+  });
+
+  it("doesn't go through every link again when one is ticked", async () => {
+    const total = 5000;
+    let reads = 0;
+    const relationships = Array.from({ length: total }, (_, i) => ({
+      get draft() {
+        reads++;
+        return {
+          fromRef: ref,
+          toRef: `t:${i}`,
+          type: "knows",
+          visibility: "visible" as const,
+        };
+      },
+      status: "unresolved" as const,
+      reveals: true,
+      storedHidden: true,
+    }));
+    const session: CCImportSession = {
+      ...baseSession,
+      items: [{ ...hero, matchDecision: "update" as const }],
+      relationships,
+    };
+    const { rerender } = render(ImportLinkPrivacy, { session });
+    expect(screen.getByText("5000 hidden from players.")).toBeTruthy();
+
+    reads = 0;
+    await rerender({
+      session: setRelationshipRevealConfirmed(session, 7, true),
+    });
+    expect(screen.getByText("4999 hidden from players.")).toBeTruthy();
+    expect(reads).toBeLessThan(500);
   });
 
   it("asks for each private change, unticked, when updating", async () => {
