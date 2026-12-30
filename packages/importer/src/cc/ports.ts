@@ -57,13 +57,14 @@ export interface ExistingEntityFields {
   content: string;
   lore?: string;
   labels?: string[];
+  /** Legacy unmigrated tags; checked for retained hidden markers during review. */
+  tags?: string[];
   aliases?: string[];
   type: string;
   parent?: string;
   startDate?: EntityDate;
   endDate?: EntityDate;
   visibility?: DraftVisibility;
-  connections?: Connection[];
 }
 
 export interface AssetInput {
@@ -96,7 +97,15 @@ export interface VaultWriter {
     id: string,
     connection: Connection,
   ): Promise<{ created: boolean }>;
-  /** Hides or reveals an existing link, matched on target, type and label. */
+  /**
+   * The stored link that `connection` stands for, however it was saved. If it
+   * was saved more than once, one whose visibility differs from `connection`'s.
+   */
+  findConnection?(
+    id: string,
+    connection: Connection,
+  ): Promise<Connection | null>;
+  /** Hides or reveals an existing link, everywhere it was saved. */
   setConnectionHidden?(
     id: string,
     connection: Connection,

@@ -10,12 +10,8 @@ import {
   type MappingRuleSet,
 } from "./mapping";
 import { buildEntitySourceRef } from "./source-ref";
-import type {
-  CCImportSession,
-  PreviewItem,
-  PreviewRelationship,
-  PreviewAsset,
-} from "./session";
+import { refsOf } from "./session";
+import type { CCImportSession, PreviewItem, PreviewAsset } from "./session";
 import {
   createEmptyReport,
   type ImportReport,
@@ -25,8 +21,10 @@ import type { VaultWriter, NewEntityInput, AssociatedDraft } from "./ports";
 import { buildCifUpdatePatch } from "./cif-update-policy";
 import {
   findPrivacyChanges,
-  revealsLink,
+  previewLinks,
+  wouldAddUnconfirmed,
   syncLinkVisibility,
+  throwIfAborted,
 } from "./privacy-changes";
 
 export type SourceRefBuilder = (system: string, draft: EntityDraft) => string;
@@ -37,11 +35,10 @@ export type SourceRefBuilder = (system: string, draft: EntityDraft) => string;
  * labels/aliases union with the existing entity, category never changes
  * (a mismatch is reported as a warning instead), and parent is left to the
  * later resolution pass exactly as it is for creates.
- * `"cif-guarded"` adds that an update never reveals an entry or replaces GM
- * Notes unless the session holds a confirmation for that change (#6679).
- * CIF 1.1 packages need it.
+ * An update never reveals an entry or replaces GM Notes unless the session
+ * holds a confirmation for that change (#6679).
  */
-export type UpdatePolicy = "replace-all" | "cif" | "cif-guarded";
+export type UpdatePolicy = "replace-all" | "cif";
 
 export interface ImportEngineOptions {
   mappingRules?: MappingRuleSet;
@@ -94,7 +91,10 @@ export class ImportEngine {
     });
   }
 
-  async prepare(pkg: CCImportPackage): Promise<CCImportSession> {
+  async prepare(
+    pkg: CCImportPackage,
+    signal?: AbortSignal,
+  ): Promise<CCImportSession> {
     // Single validation call; threads acceptedVersions so per-engine version overrides work.
     const validation = this.parsePackage(pkg);
     if (!validation.ok) {
@@ -164,19 +164,11 @@ export class ImportEngine {
     }
 
     // Build PreviewRelationships (pre-resolution pass; full resolution at commit)
-    const itemsByRef = new Map(items.map((item) => [item.sourceRef, item]));
-    const relationships: PreviewRelationship[] = pkg.relationshipDrafts.map(
-      (rd) => ({
-        draft: rd,
-        status: "unresolved" as const,
-        ...(revealsLink(
-          rd,
-          itemsByRef.get(rd.toRef)?.match?.entityId,
-          itemsByRef.get(rd.fromRef)?.existing,
-        )
-          ? { reveals: true }
-          : {}),
-      }),
+    const relationships = await previewLinks(
+      this.writer,
+      pkg.relationshipDrafts,
+      items,
+      signal,
     );
 
     // Asset eligibility pre-check
@@ -263,6 +255,7 @@ export class ImportEngine {
 
       if (item.decision === "ignore") {
         report.itemsSkipped++;
+        for (const ref of refsOf(item)) skippedRefs.add(ref);
         continue;
       }
 
@@ -274,7 +267,7 @@ export class ImportEngine {
           committedIds.set(item.sourceRef, item.match.entityId);
           // But remember the skip: "skip" means "don't modify", so assets
           // placed on this entity must not be attached either.
-          skippedRefs.add(item.sourceRef);
+          for (const ref of refsOf(item)) skippedRefs.add(ref);
           entityProgress++;
           onProgress?.("entity", entityProgress, totalEntities);
           continue;
@@ -286,35 +279,34 @@ export class ImportEngine {
               item.resolvedType,
               item.sourceRef,
             );
-            const patch =
-              this.options.updatePolicy !== "replace-all"
-                ? buildCifUpdatePatch(
-                    item,
-                    fields,
-                    await this._currentFields(item),
-                    report,
-                    this._guardsPrivacy,
-                  )
-                : {
-                    type: fields.type,
-                    title: fields.title,
-                    content: fields.content,
-                    lore: fields.lore,
-                    labels: fields.labels,
-                    aliases: fields.aliases,
-                    image: fields.image,
-                    thumbnail: fields.thumbnail,
-                    metadata: fields.metadata,
-                    // parent resolved in the later pass, same as on create (above).
-                    startDate: fields.startDate,
-                    endDate: fields.endDate,
-                  };
+            const current = this._guardsPrivacy
+              ? await this._currentFields(item)
+              : undefined;
+            // Reading the entry takes time, and Cancel may come meanwhile.
+            throwIfAborted(signal);
+            const patch = this._guardsPrivacy
+              ? buildCifUpdatePatch(item, fields, current, report)
+              : {
+                  type: fields.type,
+                  title: fields.title,
+                  content: fields.content,
+                  lore: fields.lore,
+                  labels: fields.labels,
+                  aliases: fields.aliases,
+                  image: fields.image,
+                  thumbnail: fields.thumbnail,
+                  metadata: fields.metadata,
+                  // parent resolved in the later pass, same as on create (above).
+                  startDate: fields.startDate,
+                  endDate: fields.endDate,
+                };
             await this.writer.updateEntity(item.match.entityId, patch);
             report.entitiesUpdated++;
             committedIds.set(item.sourceRef, item.match.entityId);
             entityProgress++;
             onProgress?.("entity", entityProgress, totalEntities);
           } catch (err) {
+            if (signal?.aborted) throw err;
             failures.push({ ref, stage: "entity", message: String(err) });
             entityProgress++;
             onProgress?.("entity", entityProgress, totalEntities);
@@ -387,7 +379,7 @@ export class ImportEngine {
     for (const item of session.items) {
       if (signal?.aborted) throw new Error("Import aborted");
       const parentRef = item.draft.parentRef;
-      if (!parentRef) continue;
+      if (!parentRef || skippedRefs.has(item.sourceRef)) continue;
       const committedId = committedIds.get(item.sourceRef);
       if (!committedId) continue;
 
@@ -431,7 +423,7 @@ export class ImportEngine {
     const totalConnections = session.relationships.length;
     let connectionProgress = 0;
 
-    for (const rel of session.relationships) {
+    for (const [index, rel] of session.relationships.entries()) {
       if (signal?.aborted) throw new Error("Import aborted");
       const fromRef = await this._resolveRef(
         rel.draft.fromRef,
@@ -443,6 +435,15 @@ export class ImportEngine {
         committedIds,
         session,
       );
+
+      // "Skip" means "don't modify", which covers the entry's own links.
+      const isSkipped = skippedRefs.has(rel.draft.fromRef);
+      if (isSkipped && !(fromRef && toRef)) {
+        report.relationshipsSkipped++;
+        connectionProgress++;
+        onProgress?.("connection", connectionProgress, totalConnections);
+        continue;
+      }
 
       if (!fromRef || !toRef) {
         const reason = !fromRef
@@ -479,37 +480,56 @@ export class ImportEngine {
           label: rel.draft.label,
           ...(rel.draft.visibility === "hidden" ? { hidden: true } : {}),
         };
-        const result = await this.writer.appendConnection(fromRef, link);
-        // "Skip" means "don't modify", which covers the entry's own links.
-        const outcome =
-          result.created || skippedRefs.has(rel.draft.fromRef)
+        if (isSkipped && !(await this.writer.findConnection?.(fromRef, link))) {
+          report.relationshipsSkipped++;
+          continue;
+        }
+        const isWithheld =
+          !isSkipped &&
+          (await wouldAddUnconfirmed(
+            this.writer,
+            session,
+            index,
+            fromRef,
+            link,
+          ));
+        throwIfAborted(signal);
+        const result =
+          isSkipped || isWithheld
+            ? { created: false }
+            : await this.writer.appendConnection(fromRef, link);
+        const outcome = isWithheld
+          ? "withheld"
+          : result.created || isSkipped
             ? "unchanged"
             : await syncLinkVisibility(
                 this.writer,
                 fromRef,
                 link,
                 rel.draft.visibility,
-                rel.revealConfirmed === true,
+                session.confirmedReveals?.has(index) ?? false,
+                signal,
               );
         if (outcome === "withheld") {
           report.warnings.push({
             code: "privacy-change-withheld",
-            message: `A hidden "${rel.draft.label || rel.draft.type}" link would have become visible to players, so it was left hidden. The change wasn't confirmed in the review.`,
+            message: `A hidden "${rel.draft.label || rel.draft.type}" link would have become visible to players, so it wasn't shown. The change wasn't confirmed in the review.`,
             ref: rel.draft.fromRef,
           });
         }
         if (outcome === "updated") {
           report.relationshipsUpdated++;
-        } else if (result.created === false) {
+        } else if (result.created === false && !isWithheld) {
           report.duplicatesSkipped.push({
             fromRef: rel.draft.fromRef,
             toRef: rel.draft.toRef,
             type: rel.draft.type,
           });
-        } else {
+        } else if (result.created) {
           report.relationshipsCreated++;
         }
       } catch (err) {
+        if (signal?.aborted) throw err;
         failures.push({
           ref: rel.draft.fromRef,
           stage: "connection",
@@ -585,15 +605,14 @@ export class ImportEngine {
   }
 
   private get _guardsPrivacy(): boolean {
-    return this.options.updatePolicy === "cif-guarded";
+    return this.options.updatePolicy === "cif";
   }
 
   /**
-   * The matched entity as it is now when privacy is guarded, because the GM
-   * may have hidden it or written notes while the review was open.
+   * The matched entity as it is now, because the GM may have hidden it or written notes while the review was open.
    */
   private async _currentFields(item: PreviewItem) {
-    if (!this._guardsPrivacy || !item.match) return item.existing;
+    if (!item.match) return undefined;
     return (
       (await this.writer.getEntityFields?.(item.match.entityId)) ?? undefined
     );

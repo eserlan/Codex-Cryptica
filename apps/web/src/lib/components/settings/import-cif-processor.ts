@@ -184,7 +184,7 @@ export async function processCifSource(
   let session: any = null;
   try {
     session = await wrapWithAbort(
-      callbacks.createCifEngine().prepare(pkg),
+      callbacks.createCifEngine().prepare(pkg, signal),
       signal,
     );
   } catch (error) {

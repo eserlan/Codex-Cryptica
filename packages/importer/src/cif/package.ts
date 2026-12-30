@@ -1,13 +1,7 @@
 import { z } from "zod";
 
-/** Versions the app imports by default. */
-export const SUPPORTED_CIF_VERSIONS = ["1.0"] as const;
-/**
- * Versions this package can read. 1.1 must be asked for by name until the
- * import review can confirm privacy changes (#6679).
- */
-export const CIF_VERSIONS = ["1.0", "1.1"] as const;
-export type CifVersion = (typeof CIF_VERSIONS)[number];
+export const SUPPORTED_CIF_VERSIONS = ["1.0", "1.1"] as const;
+export type CifVersion = (typeof SUPPORTED_CIF_VERSIONS)[number];
 export const CIF_FORMAT = "codex-world-interchange" as const;
 
 const nonEmptyString = z.string().min(1);

@@ -6,7 +6,11 @@ import {
   CIF_MAPPING_RULES,
 } from "./normalize";
 import { ImportEngine } from "../cc/engine";
-import { setMatchDecision, setItemDecision } from "../cc/session";
+import {
+  setMatchDecision,
+  setPrivacyChangeConfirmed,
+  setItemDecision,
+} from "../cc/session";
 import type {
   VaultWriter,
   NewEntityInput,
@@ -71,6 +75,19 @@ class ReimportFakeWriter implements VaultWriter {
     this.connections.set(id, [...existing, connection]);
     this.mutationCount++;
     return { created: true };
+  }
+
+  async findConnection(id: string, connection: Connection) {
+    return (
+      this.connections
+        .get(id)
+        ?.find(
+          (c) =>
+            c.target === connection.target &&
+            c.type === connection.type &&
+            c.label === connection.label,
+        ) ?? null
+    );
   }
 
   async getEntityFields(id: string): Promise<ExistingEntityFields | null> {
@@ -214,6 +231,12 @@ describe("CIF re-import — update/skip/create without duplicates (T022/SC-004/U
 
     session2 = setMatchDecision(session2, heroRef, "update");
     session2 = setMatchDecision(session2, sidekickRef, "skip");
+    session2 = setPrivacyChangeConfirmed(
+      session2,
+      cifSourceRefBuilder("cif", pkg2.entityDrafts[0]),
+      "replace-gm-notes",
+      true,
+    );
 
     const report2 = await engine.commit(session2);
 

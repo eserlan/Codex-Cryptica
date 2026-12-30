@@ -83,8 +83,12 @@ describe("WebVaultWriter", () => {
 
   it("changes only the unlabelled link when the link has no label", async () => {
     const setConnectionHidden = vi.fn().mockResolvedValue(true);
+    const stored = [
+      { target: "b", type: "knows", strength: 1 },
+      { target: "b", type: "knows", label: "Old debt", strength: 1 },
+    ];
     const store = {
-      entities: {},
+      entities: { a: { connections: stored } },
       createEntity: vi.fn(),
       updateEntity: vi.fn(),
       addConnection: vi.fn(),
@@ -92,7 +96,7 @@ describe("WebVaultWriter", () => {
     };
     const link = { target: "b", type: "knows" };
     await new WebVaultWriter(store).setConnectionHidden("a", link, true);
-    expect(setConnectionHidden).toHaveBeenCalledWith(
+    expect(setConnectionHidden).toHaveBeenCalledExactlyOnceWith(
       "a",
       "b",
       "knows",
@@ -104,6 +108,204 @@ describe("WebVaultWriter", () => {
     await expect(
       new WebVaultWriter(store).setConnectionHidden("a", link, true),
     ).rejects.toThrow("Failed to change link visibility");
+  });
+
+  it("still hides the other copies of a family link when one can't be saved", async () => {
+    const setConnectionHidden = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Disk full"))
+      .mockResolvedValue(true);
+    const writer = new WebVaultWriter({
+      entities: {
+        a: { connections: [{ target: "b", type: "parent_of", strength: 1 }] },
+        b: { connections: [{ target: "a", type: "child_of", strength: 1 }] },
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+      setConnectionHidden,
+    });
+    await expect(
+      writer.setConnectionHidden("a", { target: "b", type: "parent_of" }, true),
+    ).rejects.toThrow("Failed to change link visibility");
+    expect(setConnectionHidden.mock.calls).toEqual([
+      ["a", "b", "parent_of", true, ""],
+      ["b", "a", "child_of", true, ""],
+    ]);
+  });
+
+  it("deduplicates duplicate copies and sends one batch to setConnectionsHidden", async () => {
+    const setConnectionsHidden = vi.fn().mockResolvedValue(true);
+    const setConnectionHidden = vi.fn();
+    const writer = new WebVaultWriter({
+      entities: {
+        a: {
+          type: "character",
+          connections: Array.from({ length: 50 }, () => ({
+            target: "b",
+            type: "parent_of",
+            label: "Mother",
+            strength: 1,
+          })),
+        },
+        b: {
+          type: "character",
+          connections: Array.from({ length: 50 }, () => ({
+            target: "a",
+            type: "child_of",
+            label: "Daughter",
+            strength: 1,
+          })),
+        },
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+      setConnectionHidden,
+      setConnectionsHidden,
+    });
+
+    await writer.setConnectionHidden(
+      "a",
+      { target: "b", type: "parent_of", label: "Mother" },
+      true,
+    );
+
+    expect(setConnectionHidden).not.toHaveBeenCalled();
+    expect(setConnectionsHidden).toHaveBeenCalledExactlyOnceWith([
+      {
+        sourceId: "a",
+        targetId: "b",
+        type: "parent_of",
+        hidden: true,
+        label: "Mother",
+      },
+      {
+        sourceId: "b",
+        targetId: "a",
+        type: "child_of",
+        hidden: true,
+        label: "Daughter",
+      },
+    ]);
+
+    setConnectionsHidden.mockResolvedValueOnce(false);
+    await expect(
+      writer.setConnectionHidden(
+        "a",
+        { target: "b", type: "parent_of", label: "Mother" },
+        true,
+      ),
+    ).rejects.toThrow("Failed to change link visibility");
+  });
+
+  it("looks up many links without rereading them all, and notices changes", async () => {
+    const total = 2000;
+    let reads = 0;
+    const linkTo = (target: string) => ({
+      get target() {
+        reads++;
+        return target;
+      },
+      type: "knows",
+      strength: 1,
+      hidden: true,
+    });
+    const entities: Record<string, any> = {
+      hub: {
+        connections: Array.from({ length: total }, (_, i) => linkTo(`e${i}`)),
+      },
+    };
+    const writer = new WebVaultWriter({
+      entities,
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+    });
+    const find = (target: string) =>
+      writer.findConnection("hub", { target, type: "knows" });
+
+    for (let i = 0; i < total; i++) {
+      expect((await find(`e${i}`))?.hidden).toBe(true);
+    }
+    expect(reads).toBeLessThan(total * 5);
+    expect(await find("new")).toBeNull();
+
+    entities.hub.connections.push(linkTo("new"));
+    expect(await find("new")).not.toBeNull();
+    entities.hub.connections = [];
+    expect(await find("new")).toBeNull();
+  });
+
+  it("handles thousands of repeated same-target links through preview and commit in linear time", async () => {
+    const total = 2500;
+    let reads = 0;
+    const stored = Array.from({ length: total }, (_, i) => ({
+      get target() {
+        reads++;
+        return "target-1";
+      },
+      type: "knows",
+      label: `tag-${i % 50}`,
+      strength: 1,
+      hidden: true,
+    }));
+    const setConnectionsHidden = vi.fn().mockResolvedValue(true);
+    const writer = new WebVaultWriter({
+      entities: {
+        hub: {
+          id: "hub",
+          type: "character",
+          title: "Hub",
+          discoverySource: "cif:entity:tool:world:hub",
+          connections: stored as any,
+        },
+        "target-1": {
+          id: "target-1",
+          type: "character",
+          title: "Target",
+          discoverySource: "cif:entity:tool:world:target-1",
+          connections: [],
+        },
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn().mockResolvedValue(true),
+      addConnection: vi.fn().mockResolvedValue(true),
+      setConnectionsHidden,
+    });
+
+    const engine = new ImportEngine(
+      { writer },
+      {
+        updatePolicy: "cif",
+        acceptedVersions: ["1.1"],
+        sourceRefBuilder: (_s, d) => `cif:entity:tool:world:${d.sourceId}`,
+      },
+    );
+    const session = await engine.prepare({
+      version: "1.1",
+      sourceSystem: "tool",
+      sourceLabel: "Scale Test",
+      entityDrafts: [
+        { sourceId: "hub", title: "Hub", content: "", labels: [] },
+        { sourceId: "target-1", title: "Target", content: "", labels: [] },
+      ],
+      relationshipDrafts: Array.from({ length: total }, (_, i) => ({
+        fromRef: "cif:entity:tool:world:hub",
+        toRef: "cif:entity:tool:world:target-1",
+        type: "knows",
+        label: `tag-${i % 50}`,
+        visibility: "hidden" as const,
+      })),
+      assetDrafts: [],
+      warnings: [],
+    });
+
+    expect(session.relationships.every((r) => r.storedHidden)).toBe(true);
+    await engine.commit(session);
+    // Indexed once on 2nd lookup (~2 * total reads), then O(1) across preview & commit.
+    expect(reads).toBeLessThan(total * 6);
+    expect(setConnectionsHidden).not.toHaveBeenCalled();
   });
 
   it("maps labels when creating entities", async () => {
@@ -797,6 +999,28 @@ describe("WebVaultWriter — getEntityFields (T018)", () => {
       parent: "parent-id",
       startDate: { year: 1142, month: 7, day: 18 },
       endDate: undefined,
+    });
+  });
+
+  it("returns legacy tags when present on stored entities", async () => {
+    const writer = new WebVaultWriter({
+      entities: {
+        hero: {
+          id: "hero",
+          title: "Hero",
+          content: "",
+          labels: [],
+          tags: ["hidden"],
+          type: "character",
+        } as any,
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+    });
+
+    await expect(writer.getEntityFields("hero")).resolves.toMatchObject({
+      tags: ["hidden"],
     });
   });
 

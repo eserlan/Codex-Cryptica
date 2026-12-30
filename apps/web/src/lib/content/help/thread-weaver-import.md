@@ -29,4 +29,4 @@ You don't need to run any separate conversion step. If you already have a conver
 
 ## Re-importing
 
-Re-importing a later export from the same campaign matches existing entries by their stable identity, not by title — so you can update, skip, or create per entry and see exactly what changed, the same as any other CIF import.
+Re-importing a later export from the same campaign matches existing entries by their stable identity, not by title — so you can update, skip, or create per entry and see exactly what changed, the same as any other CIF import. Skip leaves an entry and its links as they are.

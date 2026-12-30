@@ -54,7 +54,11 @@ If the file can't be read, the importer tells you what is wrong. Paste that mess
 
 To bring in a newer version later, ask the assistant to keep the same `source` details and entry keys. Codex then recognises the entries it already has, and you choose **Skip**, **Update** or **Create** for each one. The prompt covers text only, so pictures are not included.
 
-CIF files can't mark entries or links as hidden, or text as GM-only, yet. A file that tries is refused, so nothing private comes in where players could see it.
+### Private content in CIF 1.1
+
+CIF 1.1 files can hold GM-only text, which goes to your GM Notes, and can hide entries and links from players. When you choose Update, tick each change that would reveal something or replace your GM Notes. Unticked changes are left out.
+
+The file isn't encrypted: anyone who has it can read the hidden parts. The guide's prompt still writes CIF 1.0, which has no private content.
 
 To convert a published adventure you own into something you can play, use the [Adventure JSON guide](/adventure-import) instead.
 

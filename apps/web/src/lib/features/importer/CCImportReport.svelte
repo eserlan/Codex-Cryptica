@@ -7,6 +7,10 @@
   }
 
   let { report, onDone }: Props = $props();
+
+  let withheld = $derived(
+    report.warnings.filter(({ code }) => code === "privacy-change-withheld"),
+  );
 </script>
 
 <div class="flex flex-col gap-4">
@@ -71,6 +75,11 @@
       <div class="mt-2 text-2xl font-bold text-theme-text">
         {report.relationshipsCreated}
       </div>
+      {#if report.relationshipsUpdated > 0}
+        <div class="mt-1 text-xs text-theme-text">
+          {report.relationshipsUpdated} hidden or shown
+        </div>
+      {/if}
     </div>
   </section>
 
@@ -125,7 +134,14 @@
   </div>
 
   <section class="border border-theme-border bg-theme-surface rounded-lg p-4">
-    <div class="flex flex-wrap gap-4 text-xs text-theme-text">
+    <div
+      class="flex flex-wrap gap-4 text-xs text-theme-text"
+      data-testid="import-report-stats"
+    >
+      <span
+        ><strong>{report.relationshipsSkipped}</strong> links of skipped entries left
+        out</span
+      >
       <span><strong>{report.assetsImported}</strong> assets imported</span>
       <span><strong>{report.assetsSkipped.length}</strong> assets skipped</span>
       <span><strong>{report.typeFallbacks.length}</strong> type fallbacks</span>
@@ -135,6 +151,24 @@
       <span><strong>{report.warnings.length}</strong> warnings</span>
     </div>
   </section>
+
+  {#if withheld.length > 0}
+    <section
+      class="border border-amber-500/50 bg-theme-surface rounded-lg p-4"
+      data-testid="import-report-withheld"
+    >
+      <h4
+        class="text-xs font-bold text-theme-text uppercase font-header tracking-widest"
+      >
+        Private content left as it was
+      </h4>
+      <ul class="mt-3 space-y-2 text-xs text-theme-text">
+        {#each withheld as warning, i (i)}
+          <li class="break-words">{warning.message}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   {#if report.duplicatesSkipped.length > 0}
     <section

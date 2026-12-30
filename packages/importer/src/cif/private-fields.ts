@@ -48,7 +48,7 @@ export function findPrivateFieldErrors(
     return [
       {
         code: "private-field-not-supported",
-        message: `CIF ${manifest.version} can't carry "${field}", but this package uses it on ${describeRecords(found.map(({ name }) => name))}. Nothing was imported, because those records would have come in without that privacy setting. Remove the field, and leave out anything players must not see.`,
+        message: `CIF ${manifest.version} can't carry "${field}", but this package uses it on ${describeRecords(found.map(({ name }) => name))}. Nothing was imported, because those records would have come in without that privacy setting. CIF 1.1 can, with "gmOnlyLore" and "visibility": change the version and those fields, or leave out anything players must not see.`,
         recordKey: found[0].key,
       },
     ];

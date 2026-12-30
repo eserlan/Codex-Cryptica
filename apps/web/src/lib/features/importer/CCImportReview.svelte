@@ -1,16 +1,28 @@
 <script lang="ts">
+  import { countLeftOutLinks, hasLinksToImport } from "@codex/importer";
   import type {
     CCImportSession,
     MatchDecision,
     ItemDecision,
+    PrivacyChange,
   } from "@codex/importer";
   import { categories } from "#lib/stores/categories.svelte.js";
+  import ImportItemPrivacy from "./ImportItemPrivacy.svelte";
+  import ImportLinkPrivacy from "./ImportLinkPrivacy.svelte";
 
   interface Props {
     session: CCImportSession;
     onItemDecisionChange: (draftRef: string, decision: ItemDecision) => void;
     onMatchDecisionChange: (draftRef: string, decision: MatchDecision) => void;
     onItemTypeChange: (draftRef: string, type: string) => void;
+    onPrivacyChangeConfirm?: (
+      sourceRef: string,
+      change: PrivacyChange,
+      confirmed: boolean,
+    ) => void;
+    onLinkRevealConfirm?: (index: number, confirmed: boolean) => void;
+    /** The vault hides entries from players unless they are revealed. */
+    hiddenByDefault?: boolean;
     onCommit: () => void;
     onCancel: () => void;
     isStandalone?: boolean;
@@ -21,6 +33,9 @@
     onItemDecisionChange,
     onMatchDecisionChange,
     onItemTypeChange,
+    onPrivacyChangeConfirm,
+    onLinkRevealConfirm,
+    hiddenByDefault = false,
     onCommit,
     onCancel,
     isStandalone = false,
@@ -58,12 +73,15 @@
   // may be non-empty for entities that will themselves be skipped (FR-006,
   // US2 scenario 3) — unlike other sources, where a standalone asset/link
   // change can be a valid reason to commit on its own.
+  // Ticking a link changes neither list, so nothing is counted again.
+  let items = $derived(session.items);
+  let relationships = $derived(session.relationships);
+  let leftOutLinks = $derived(countLeftOutLinks({ items, relationships }));
+  let hasLinks = $derived(hasLinksToImport({ items, relationships }));
   let canCommit = $derived(
     session.sourceSystem === "vault-files"
       ? actionableCount > 0
-      : actionableCount > 0 ||
-          session.relationships.length > 0 ||
-          session.assets.length > 0,
+      : actionableCount > 0 || hasLinks || session.assets.length > 0,
   );
 
   const draftRefFor = (item: CCImportSession["items"][number]) =>
@@ -119,7 +137,10 @@
 
     compareScalar("Title", existing.title, draft.title);
     compareScalar("Summary", existing.content, draft.content);
-    compareScalar("Lore", existing.lore, draft.lore);
+    // A package that says nothing about GM Notes leaves them alone.
+    if (draft.lore !== undefined || !item.privacyChanges) {
+      compareScalar("GM Notes", existing.lore, draft.lore);
+    }
     compareList("Labels", existing.labels, draft.labels);
     compareList("Aliases", existing.aliases, draft.aliases);
 
@@ -171,6 +192,12 @@
         </span>
       </div>
     </div>
+    {#if hiddenByDefault && session.items.some((item) => item.draft.visibility === "visible")}
+      <p class="mt-3 text-xs text-theme-text">
+        Your vault hides entries from players by default. Entries this file
+        marks as visible stay hidden until you reveal them.
+      </p>
+    {/if}
   </section>
 
   <section
@@ -347,6 +374,8 @@
             </div>
           </div>
 
+          <ImportItemPrivacy {item} onConfirm={onPrivacyChangeConfirm} />
+
           {#if item.match && diffs.length > 0}
             <div class="px-4 pb-3 -mt-1 space-y-1.5">
               {#each diffs as diff (diff.field)}
@@ -415,6 +444,12 @@
               ? ""
               : "s"} found.
           </p>
+          {#if leftOutLinks > 0}
+            <p class="text-xs text-theme-text">
+              {leftOutLinks} start from entries you skip, so new ones won't be added.
+            </p>
+          {/if}
+          <ImportLinkPrivacy {session} onConfirm={onLinkRevealConfirm} />
         {/if}
       </div>
     </details>
@@ -467,7 +502,7 @@
       >
         {#if actionableCount > 0}
           Import {actionableCount}
-        {:else if session.relationships.length > 0}
+        {:else if hasLinks}
           Import Links
         {:else}
           Import Assets

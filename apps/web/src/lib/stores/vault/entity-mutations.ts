@@ -141,6 +141,12 @@ export class EntityMutationService {
     );
   }
 
+  async setConnectionsHidden(
+    updates: import("./entities").ConnectionVisibilityTarget[],
+  ): Promise<boolean> {
+    return this.connections.setConnectionsHidden(updates);
+  }
+
   async removeConnection(
     sourceId: string,
     targetId: string,

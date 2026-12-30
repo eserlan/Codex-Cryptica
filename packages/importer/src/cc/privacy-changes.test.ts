@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { ImportEngine, type UpdatePolicy } from "./engine";
+import { describe, it, expect, vi } from "vitest";
+import { ImportEngine } from "./engine";
 import type {
   CCImportPackage,
   EntityDraft,
@@ -13,6 +13,9 @@ import type {
 } from "./ports";
 import { findPrivacyChanges } from "./privacy-changes";
 import {
+  countLeftOutLinks,
+  hasLinksToImport,
+  setItemDecision,
   setMatchDecision,
   setPrivacyChangeConfirmed,
   setRelationshipRevealConfirmed,
@@ -20,19 +23,19 @@ import {
 
 const SECRET = "The abbot is a doppelganger.";
 
-function entry(
-  extra: Partial<ExistingEntityFields> = {},
-): ExistingEntityFields {
+type Stored = ExistingEntityFields & { connections?: Connection[] };
+
+function entry(extra: Partial<Stored> = {}): Stored {
   return { title: "Abbot", content: "", type: "note", labels: [], ...extra };
 }
 
 /** Two entities, "a" and "b", already in the vault. */
 class FakeVault implements VaultWriter {
-  entities: Record<string, ExistingEntityFields>;
+  entities: Record<string, Stored>;
   created: unknown[] = [];
   unreadable = false;
 
-  constructor(a: Partial<ExistingEntityFields> = {}) {
+  constructor(a: Partial<Stored> = {}) {
     this.entities = { a: entry(a), b: entry({ title: "Bell" }) };
   }
   async findBySourceRef(ref: string) {
@@ -58,6 +61,9 @@ class FakeVault implements VaultWriter {
     if (this.link(id, connection)) return { created: false };
     (this.entities[id].connections ??= []).push(connection);
     return { created: true };
+  }
+  async findConnection(id: string, c: Connection) {
+    return this.link(id, c) ?? null;
   }
   async setConnectionHidden(id: string, c: Connection, hidden: boolean) {
     this.link(id, c)!.hidden = hidden;
@@ -94,14 +100,11 @@ function pkgOf(
   };
 }
 
-const engineFor = (
-  writer: VaultWriter,
-  updatePolicy: UpdatePolicy = "cif-guarded",
-) =>
+const engineFor = (writer: VaultWriter) =>
   new ImportEngine(
     { writer },
     {
-      updatePolicy,
+      updatePolicy: "cif",
       acceptedVersions: ["1.1"],
       sourceRefBuilder: (_system, draft) => `t:${draft.sourceId}`,
     },
@@ -128,6 +131,12 @@ describe("findPrivacyChanges", () => {
       { lore: "x" },
       entry({ lore: SECRET }),
       ["replace-gm-notes"],
+    ],
+    [
+      "a reveal the stored label doesn't give",
+      { labels: ["revealed"] },
+      entry({ labels: [" revealed "] }),
+      ["reveal"],
     ],
     ["empty notes", { lore: " " }, entry({ lore: SECRET }), ["clear-gm-notes"]],
     [
@@ -277,15 +286,6 @@ describe("guarded updates", () => {
       expect.objectContaining({ lore: "x", visibility: "hidden" }),
     ]);
   });
-
-  it("leaves the plain cif policy as it was", async () => {
-    const vault = new FakeVault({ lore: SECRET });
-    const engine = engineFor(vault, "cif");
-    const session = await engine.prepare(pkgOf({ lore: "x" }));
-    expect(session.items[0]).not.toHaveProperty("privacyChanges");
-    await engine.commit(setMatchDecision(session, "a", "update"));
-    expect(vault.entities.a.lore).toBe("x");
-  });
 });
 
 describe("link visibility on import", () => {
@@ -337,6 +337,10 @@ describe("link visibility on import", () => {
   it("keeps a hidden link hidden when the package says nothing", async () => {
     const vault = new FakeVault({ connections: [link(true)] });
     const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    expect(session.relationships[0]).toMatchObject({
+      stored: "same",
+      storedHidden: true,
+    });
     const report = await engine.commit(session);
     expect(vault.entities.a.connections).toEqual([link(true)]);
     expect(report.duplicatesSkipped).toHaveLength(1);
@@ -348,7 +352,240 @@ describe("link visibility on import", () => {
     const session = await engine.prepare(
       pkgOf({}, [{ visibility: "visible" }]),
     );
-    await engine.commit(setRelationshipRevealConfirmed(session, 0, true));
+    const report = await engine.commit(
+      setRelationshipRevealConfirmed(session, 0, true),
+    );
     expect(vault.entities.a.connections).toEqual([link(true)]);
+    expect(report.duplicatesSkipped).toHaveLength(1);
+    expect(report.relationshipsSkipped).toBe(0);
+  });
+
+  it.each(["t:a", "a"])(
+    "adds no new link to a skipped entry, named as %s",
+    async (fromRef) => {
+      const vault = new FakeVault();
+      const engine = engineFor(vault);
+      const session = await engine.prepare(pkgOf({}, [{ fromRef }]));
+      expect(hasLinksToImport(session)).toBe(false);
+      const report = await engine.commit(session);
+      expect(vault.entities.a.connections).toBeUndefined();
+      expect(report).toMatchObject({
+        relationshipsSkipped: 1,
+        relationshipsCreated: 0,
+        duplicatesSkipped: [],
+        failures: [],
+      });
+    },
+  );
+
+  it("reports the links of an unticked entry as skipped, not unresolved", async () => {
+    const vault = new FakeVault();
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({}, [{}]));
+    const progress: number[] = [];
+    const report = await engine.commit(
+      setItemDecision(session, "a", "ignore"),
+      (stage, current) => {
+        if (stage === "connection") progress.push(current);
+      },
+    );
+    expect(report).toMatchObject({
+      relationshipsSkipped: 1,
+      unresolvedReferences: [],
+    });
+    expect(progress).toEqual([1]);
+  });
+
+  it("lets the page respond while it checks thousands of links", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    let responded = false;
+    setTimeout(() => (responded = true));
+    const { session } = await prepareUpdate(
+      vault,
+      pkgOf(
+        {},
+        Array.from({ length: 2001 }, () => ({ visibility: "visible" })),
+      ),
+    );
+    expect(responded).toBe(true);
+    expect(session.relationships.filter((r) => r.reveals)).toHaveLength(2001);
+  });
+
+  it("stops checking links once the import is cancelled", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const looksUp = vi.spyOn(vault, "findConnection");
+    const cancel = new AbortController();
+    setTimeout(() => cancel.abort());
+    const links = Array.from({ length: 6000 }, () => ({
+      visibility: "visible" as const,
+    }));
+    await expect(
+      engineFor(vault).prepare(pkgOf({}, links), cancel.signal),
+    ).rejects.toThrow("Import aborted");
+    expect(looksUp).toHaveBeenCalledTimes(2000);
+  });
+
+  it.each(["getEntityFields", "findConnection"] as const)(
+    "changes nothing more when cancelled during %s",
+    async (lookup) => {
+      const vault = new FakeVault({ connections: [link(true)] });
+      const { engine, session } = await prepareUpdate(
+        vault,
+        pkgOf({}, [{ visibility: "visible" }]),
+      );
+      const cancel = new AbortController();
+      const original = vault[lookup].bind(vault) as (...args: any[]) => any;
+      vi.spyOn(vault, lookup).mockImplementation(async (...args: any[]) => {
+        cancel.abort();
+        return original(...args);
+      });
+      const updates = vi.spyOn(vault, "updateEntity");
+      await expect(
+        engine.commit(
+          setRelationshipRevealConfirmed(session, 0, true),
+          undefined,
+          cancel.signal,
+        ),
+      ).rejects.toThrow("Import aborted");
+      expect(updates).toHaveBeenCalledTimes(
+        lookup === "getEntityFields" ? 0 : 1,
+      );
+      expect(vault.entities.a.connections).toEqual([link(true)]);
+    },
+  );
+
+  it("asks before revealing a link named by raw ids", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const { session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ fromRef: "a", toRef: "b", visibility: "visible" }]),
+    );
+    expect(session.relationships[0].reveals).toBe(true);
+  });
+
+  it("asks before revealing a link to an entry that isn't in the package", async () => {
+    const vault = new FakeVault({
+      connections: [{ ...link(true), target: "c" }],
+    });
+    vault.entities.c = entry({ title: "Crypt" });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ toRef: "t:c", visibility: "visible" }]),
+    );
+    expect(session.relationships[0].reveals).toBe(true);
+    await engine.commit(setRelationshipRevealConfirmed(session, 0, true));
+    expect(vault.entities.a.connections![0].hidden).toBe(false);
+  });
+
+  it.each([
+    ["skip", "my-own-place"],
+    ["update", "b"],
+  ] as const)("on %s, the parent becomes %s", async (decision, parent) => {
+    const vault = new FakeVault();
+    Object.assign(vault.entities.a, { parent: "my-own-place" });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({ parentRef: "t:b" }));
+    await engine.commit(setMatchDecision(session, "a", decision));
+    expect(vault.entities.a).toMatchObject({ parent });
+  });
+
+  it("still links an updated entry to a skipped one", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    const onlyA = setMatchDecision(session, "b", "skip");
+    expect(hasLinksToImport(onlyA)).toBe(true);
+    const report = await engine.commit(onlyA);
+    expect(vault.entities.a.connections).toHaveLength(1);
+    expect(report.relationshipsSkipped).toBe(0);
+  });
+
+  it.each([
+    ["starts from an unknown entry", { fromRef: "t:gone" }],
+    ["leads to an unknown entry", { toRef: "t:gone" }],
+  ])("offers no import for a link that %s", async (_what, ends) => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [ends]));
+    expect(hasLinksToImport(session)).toBe(false);
+    const report = await engine.commit(session);
+    expect(report.relationshipsCreated).toBe(0);
+    expect(report.unresolvedReferences).toHaveLength(1);
+  });
+
+  it("counts a stored link as neither left out nor new", async () => {
+    const vault = new FakeVault({ connections: [link(false)] });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({}, [{}]));
+    expect(countLeftOutLinks(session)).toBe(0);
+    expect(hasLinksToImport(setMatchDecision(session, "a", "update"))).toBe(
+      false,
+    );
+    expect(hasLinksToImport(setMatchDecision(session, "a", "create"))).toBe(
+      true,
+    );
+    const report = await engine.commit(session);
+    expect(report.relationshipsSkipped).toBe(0);
+    expect(report.duplicatesSkipped).toHaveLength(1);
+  });
+
+  it.each([
+    ["stays away unless confirmed", "update", false, 0],
+    ["is added once confirmed", "update", true, 1],
+    ["stays off a new copy unless confirmed", "create", false, 0],
+    ["is added to a new copy once confirmed", "create", true, 1],
+  ] as const)(
+    "a hidden link removed during the review %s",
+    async (_what, decision, confirmed, added) => {
+      const vault = new FakeVault({ connections: [link(true)] });
+      const { engine, session } = await prepareUpdate(
+        vault,
+        pkgOf({}, [{ visibility: "visible" }]),
+      );
+      vault.entities.a.connections = [];
+      vault.entities["new-1"] = entry();
+      const report = await engine.commit(
+        setRelationshipRevealConfirmed(
+          setMatchDecision(session, "a", decision),
+          0,
+          confirmed,
+        ),
+      );
+      expect(report.failures).toEqual([]);
+      expect(report.relationshipsCreated).toBe(added);
+      expect(report.duplicatesSkipped).toEqual([]);
+      expect(withheld(report)).toHaveLength(1 - added);
+      expect(vault.entities.a.connections).toHaveLength(
+        decision === "update" ? added : 0,
+      );
+    },
+  );
+
+  it("offers to hide a stored link", async () => {
+    const vault = new FakeVault({ connections: [link(false)] });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ visibility: "hidden" }]),
+    );
+    expect(hasLinksToImport(session)).toBe(true);
+    const report = await engine.commit(session);
+    expect(report.relationshipsUpdated).toBe(1);
+  });
+
+  it("offers no import for a link to an unticked entry", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    const withoutB = setItemDecision(session, "b", "ignore");
+    expect(hasLinksToImport(withoutB)).toBe(false);
+    const report = await engine.commit(withoutB);
+    expect(report.relationshipsCreated).toBe(0);
+  });
+
+  it("links an entry that isn't in the package", async () => {
+    const vault = new FakeVault();
+    vault.entities.c = entry({ title: "Crypt" });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({}, [{ fromRef: "t:c" }]));
+    expect(hasLinksToImport(session)).toBe(true);
+    await engine.commit(session);
+    expect(vault.entities.c.connections).toHaveLength(1);
   });
 });

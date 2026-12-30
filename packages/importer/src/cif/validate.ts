@@ -1,4 +1,4 @@
-import type { CifManifest, CifValidationError } from "./package";
+import type { CifEntity, CifManifest, CifValidationError } from "./package";
 import type { ImportWarning } from "../cc/package";
 import { CIF_MAPPING_RULES } from "./normalize";
 import {
@@ -76,18 +76,24 @@ function findHierarchyCycle(manifest: CifManifest): string[] | null {
   return null;
 }
 
-/** Records whose players' view may not be what the author expects (CIF 1.1). */
+/** The label hides an entry on its own, as it does in the app. */
+const hasHiddenLabel = ({ labels }: CifEntity) =>
+  Boolean(labels?.some((label) => label.trim().toLowerCase() === "hidden"));
+
+/** Records whose players' view may not be what the author expects. */
 function visibilityWarnings(manifest: CifManifest): ImportWarning[] {
   const warnings: ImportWarning[] = [];
   const hiddenKeys = new Set(
     manifest.entities
-      .filter(({ visibility }) => visibility === "hidden")
+      .filter(
+        (entity) => entity.visibility === "hidden" || hasHiddenLabel(entity),
+      )
       .map(({ key }) => key),
   );
-  for (const { key, parent, visibility, labels } of manifest.entities) {
+  for (const entity of manifest.entities) {
+    const { key, parent, visibility } = entity;
     if (visibility === "hidden") continue;
-    // The label hides the entry on its own, whatever its parent is.
-    if (labels?.some((label) => label.trim().toLowerCase() === "hidden")) {
+    if (hasHiddenLabel(entity)) {
       if (visibility === "visible") warnings.push(hiddenLabelWinsWarning(key));
       continue;
     }
