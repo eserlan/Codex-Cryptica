@@ -5,6 +5,7 @@ import {
   parseNewsSheetResponse,
   newsSheetConfig,
 } from "./public-news-sheet";
+import { NEWS_SHEET_REPORTING_RULES } from "./news-sheet-reporting-rules";
 import { NAME_BAN_PROMPT } from "./public-npc";
 
 function seededRng(seed = 1): () => number {
@@ -71,7 +72,9 @@ describe("generateNewsSheetLocal", () => {
     expect(out.content).toContain(
       "a blackout that hit only the corporate towers",
     );
-    expect(out.content).toContain("Night City's combat zone");
+    // Campaign notes can hold secrets, so they stay with the GM material.
+    expect(out.lore).toContain("Night City's combat zone");
+    expect(out.content).not.toContain("Night City's combat zone");
     expect(out.lore).toContain("Underground / pirate press");
     expect(out.lore).toContain("Street screamsheet");
   });
@@ -115,7 +118,178 @@ describe("generateNewsSheetLocal", () => {
   });
 });
 
+describe("generateNewsSheetLocal reporting (#6711)", () => {
+  const [sober, sensational, , propaganda] = newsSheetConfig.tones;
+  const [uncensored, light, redacted, rewritten] = newsSheetConfig.censorLevels;
+  const section = (text: string, from: string, to?: string) => {
+    const tail = text.split(from)[1] ?? "";
+    return to ? tail.split(to)[0] : tail;
+  };
+  const leadStory = (content: string) => section(content, "\n## ", "\n### ");
+
+  it("never uses the old generic lead or leaves a gap in the text", () => {
+    for (const genre of newsSheetConfig.genres) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const out = generateNewsSheetLocal({ genre }, seededRng(seed * 7919));
+        const text = `${out.summary}\n${out.content}\n${out.lore}`;
+        expect(text).not.toContain("DIDN'T WANT");
+        expect(text).not.toMatch(/undefined|null|NaN|\[object/);
+        expect(text).not.toMatch(/\bthe the\b| {2}|\.\./i);
+      }
+    }
+  });
+
+  it("attributes the lead and names its witness when free to do so", () => {
+    const out = generateNewsSheetLocal(
+      { genre: "Fantasy", tone: sober, censorLevel: uncensored },
+      seededRng(3),
+    );
+    expect(leadStory(out.content)).toMatch(
+      /," said \p{Lu}\S+ \p{Lu}\S+, an? /u,
+    );
+    expect(out.lore).not.toContain("not named in print");
+  });
+
+  it("uses each genre's own institutions", () => {
+    const fantasy = generateNewsSheetLocal({ genre: "Fantasy" }, seededRng(3));
+    const cyberpunk = generateNewsSheetLocal(
+      { genre: "Cyberpunk" },
+      seededRng(3),
+    );
+    expect(fantasy.content).toContain("town council");
+    expect(cyberpunk.content).toContain("district administration");
+    expect(cyberpunk.content).not.toContain("town council");
+  });
+
+  it("threads the headline event through story, classified, rumour and hook", () => {
+    const out = generateNewsSheetLocal(
+      { genre: "Western", headlineEvent: "The survey crew never came back." },
+      seededRng(4),
+    );
+    expect(out.content).toContain("## SURVEY CREW NEVER CAME BACK\n");
+    expect(leadStory(out.content)).toContain(
+      "the survey crew never came back.",
+    );
+    const contact = out.content.match(/Ask for (\S+ \S+) at/)?.[1];
+    expect(contact).toBeTruthy();
+    expect(section(out.lore, "### The Truth", "### Adventure")).toContain(
+      contact,
+    );
+    expect(section(out.lore, "### Adventure Hooks", "### Entity")).toContain(
+      contact,
+    );
+  });
+
+  it("shortens a long headline event but reports it in full", () => {
+    const headlineEvent = `${"the river rose and ".repeat(8)}the mill fell`;
+    const out = generateNewsSheetLocal(
+      { headlineEvent, tone: sober },
+      seededRng(4),
+    );
+    const headline = section(out.content, "\n## ", "\n");
+    expect(headline.split(" ").length).toBeLessThanOrEqual(14);
+    expect(headline).not.toMatch(/ and$/i);
+    expect(out.content).toContain(headlineEvent);
+  });
+
+  it.each([
+    ["The murder of Dr. Moreau. Nobody saw it.", "Murder of Dr. Moreau"],
+    ["J. Marsh was elected mayor", "J. Marsh Was Elected Mayor"],
+    ["Yesterday, the mayor died.", "Yesterday, the Mayor Died"],
+    ["The dam burst; the mill is gone", "Dam Burst"],
+    ["The old dam burst, and the mill is gone", "Old Dam Burst"],
+    ["  A comet\n fell  ", "Comet Fell"],
+    ["Plague!", "Plague"],
+    ["?!", "?!"],
+  ])("sets the event %j as the headline %j", (headlineEvent, expected) => {
+    const out = generateNewsSheetLocal(
+      { headlineEvent, tone: sober },
+      seededRng(4),
+    );
+    expect(section(out.content, "\n## ", "\n")).toBe(expected);
+  });
+
+  it("does not run a stock story on the same subject as the event", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const out = generateNewsSheetLocal(
+        { headlineEvent: "a fire at the palace" },
+        seededRng(seed * 7919),
+      );
+      expect(out.content).not.toContain("carelessness was the likely cause");
+    }
+  });
+
+  it("lets ownership decide whose account comes first", () => {
+    const options = { genre: "Fantasy", tone: sober };
+    const independent = leadStory(
+      generateNewsSheetLocal(options, seededRng(3)).content,
+    );
+    const owned = leadStory(
+      generateNewsSheetLocal(
+        { ...options, bias: "State or ruler-owned mouthpiece" },
+        seededRng(3),
+      ).content,
+    );
+    const quoteFirst = (story: string) =>
+      story.indexOf(',"') < story.indexOf("The town council said");
+    expect(quoteFirst(independent)).toBe(true);
+    expect(quoteFirst(owned)).toBe(false);
+  });
+
+  it.each([
+    [light, /who asked not to be named/],
+    [redacted, /█████.*removed by order/s],
+    [rewritten, /^(?!.*," said).*$/s],
+  ])(
+    "hides the source under '%s' and tells the GM",
+    (censorLevel, expected) => {
+      const out = generateNewsSheetLocal(
+        { censorLevel, tone: sober },
+        seededRng(5),
+      );
+      expect(leadStory(out.content)).toMatch(expected);
+      const source = out.lore.match(/not named in print, is (\S+ \S+),/)?.[1];
+      expect(source).toBeTruthy();
+      expect(out.content).not.toContain(source);
+    },
+  );
+
+  it("changes the headline with the tone, not the event", () => {
+    const headline = (tone: string) =>
+      section(
+        generateNewsSheetLocal({ genre: "Fantasy", tone }, seededRng(3))
+          .content,
+        "\n## ",
+        "\n",
+      );
+    expect(headline(sober)).toContain("North Bridge");
+    expect(headline(sensational)).toContain("NORTH BRIDGE");
+    expect(headline(propaganda)).toMatch(/^Town Council .*North Bridge/);
+  });
+
+  it("keeps every GM truth and hook out of the handout", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const out = generateNewsSheetLocal(
+        { hookDensity: "Dense (4+ hooks)" },
+        seededRng(seed * 7919),
+      );
+      const secrets = section(out.lore, "### The Truth", "### Entity Seeds")
+        .split("\n")
+        .filter((line) => line.startsWith("- "))
+        .map((line) => line.replace(/^- (\*\*.*?\*\*: )?/, ""));
+      expect(secrets).toHaveLength(8);
+      for (const secret of secrets) expect(out.content).not.toContain(secret);
+    }
+  });
+});
+
 describe("buildNewsSheetPrompt", () => {
+  it("gives the model the shared reporting rules", () => {
+    const { systemInstruction } = buildNewsSheetPrompt({}, "", seededRng(4));
+    expect(systemInstruction).toContain(NEWS_SHEET_REPORTING_RULES);
+    expect(systemInstruction).not.toContain("3-5 sentences");
+  });
+
   it("includes resolved options, name ban, and session context", () => {
     const { systemInstruction, userMessage, resolved } = buildNewsSheetPrompt(
       {

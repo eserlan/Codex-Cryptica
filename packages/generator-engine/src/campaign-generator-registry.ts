@@ -25,6 +25,7 @@ import {
 } from "./public-language";
 import { renderLanguageProfilePrompt } from "./language-profile";
 import { generateNewsSheetLocal, newsSheetConfig } from "./public-news-sheet";
+import { NEWS_SHEET_REPORTING_RULES } from "./news-sheet-reporting-rules";
 import {
   buildDungeonPrompt,
   generateDungeonLocal,
@@ -826,7 +827,8 @@ Generate an in-world news sheet — a printable player handout of in-world headl
 ${OUTPUT_SCHEMA}
 ${exemplarBlock(request, "news-sheet")}${groundingNote(request)}
 The "title" is the publication name plus issue number or in-world date. Everything before the GM Notes section must be player-safe: report events the way the publication's owner and censor would allow, not the way they actually happened.
-${loreGuidance(request, "a masthead line with publication name, tagline, and issue metadata; a lead headline story (3-5 sentences); 2-4 short secondary articles; a 'Notices & Classifieds' bullet list; a 'Word on the Street' rumour list; one advert or piece of propaganda; and a final '## GM Notes' section with the truth behind the stories and 1-4 adventure hooks")}`;
+${NEWS_SHEET_REPORTING_RULES}
+${loreGuidance(request, "a masthead line with publication name, tagline, and issue metadata; a lead story under a specific headline (4-7 sentences in 2-4 short paragraphs); 2-4 short secondary articles; a 'Notices & Classifieds' bullet list; a 'Word on the Street' rumour list; one advert or piece of propaganda; and a final '## GM Notes' section with the truth behind the stories and 1-4 adventure hooks")}`;
 }
 
 function languagePrompt(request: GeneratorRunRequest): string {
