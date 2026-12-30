@@ -1,15 +1,15 @@
 {
-  "updated_at": 1798600468,
+  "updated_at": 1798601983,
   "candidates": [
     {
-      "id": "reddit-52650527782-more-room-for-adventures-on-a-phone",
-      "title": "More room for adventures on a phone",
-      "body": "On a phone, a menu can take up more of the screen than the scene I\u2019m trying to read. I made a few changes to give adventure play more room on smaller screens.\n\n- Menus move out of the way as you scroll\n- Tables are easier to browse\n- Adventure reading gets more room\n\nWhich part of running or reading an adventure on your phone gets in the way first?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-52650527782-10.png)",
+      "id": "reddit-52650527782-let-campaign-notes-guide-generated-artwo",
+      "title": "Let campaign notes guide generated artwork",
+      "body": "I have character and place details in my notes, then end up repeating them when I make artwork. I updated image generation to use what you\u2019ve written about a character or place, and encounter art can depict a full scene.\n\n- Use character details to guide character artwork\n- Bring place descriptions into location art\n- Show an encounter as a scene\n\nWhich detail from your campaign notes do you most want carried into an image?\n\n[\ud83d\uddbc\ufe0f View Illustration / Reference Guide](https://assets.codexcryptica.com/announcements/release-52650527782-9.png)",
       "url": "",
-      "image_url": "https://assets.codexcryptica.com/announcements/release-52650527782-10.png",
+      "image_url": "https://assets.codexcryptica.com/announcements/release-52650527782-9.png",
       "source_id": "52650527782",
       "status": "approved",
-      "created_at": 1798600468
+      "created_at": 1798601983
     }
   ]
 }
