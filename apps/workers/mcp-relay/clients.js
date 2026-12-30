@@ -3,16 +3,25 @@ const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
 const CHATGPT_CALLBACK_RE =
   /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[a-zA-Z0-9_-]+)$/;
 
+/** The one for servers added by hand, and the one of our listing (#6647). */
+const chatgptCallbacks = (env) =>
+  [env.CALLBACK, env.LISTING_CALLBACK].filter(Boolean);
+
 export const hasValidCallback = (env) =>
-  Boolean(env.CALLBACK) && CHATGPT_CALLBACK_RE.test(env.CALLBACK);
+  Boolean(env.CALLBACK) &&
+  chatgptCallbacks(env).every((callback) => CHATGPT_CALLBACK_RE.test(callback));
 
 /**
- * The chat apps that may connect. Each has one exact callback, never a pattern,
+ * The chat apps that may connect. Each has exact callbacks, never a pattern,
  * so a sign-in can only end at that app. That is what makes the name true: a
  * client chooses the name it registers with by itself.
  */
 const clients = (env) => [
-  { name: "ChatGPT", origin: "https://chatgpt.com", callback: env.CALLBACK },
+  ...chatgptCallbacks(env).map((callback) => ({
+    name: "ChatGPT",
+    origin: "https://chatgpt.com",
+    callback,
+  })),
   ...(env.ALLOW_CLAUDE === "true"
     ? [
         {

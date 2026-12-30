@@ -100,11 +100,11 @@ class Relay {
       }),
     });
   }
-  signInPage(clientId = this.client) {
+  signInPage(clientId = this.client, redirect = callback) {
     const verifier = randomBytes(32).toString("base64url");
     const query = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: callback,
+      redirect_uri: redirect,
       response_type: "code",
       scope: "vault:read vault:write",
       state: "s",
@@ -118,10 +118,11 @@ class Relay {
       ticket: (await page.text()).match(/#connect=([^"]+)"/)?.[1],
     }));
   }
-  async connect() {
-    this.client = (await (await this.register()).json()).client_id;
+  async connect(redirect = callback) {
+    const client = (await (await this.register(redirect)).json()).client_id;
+    this.client ??= client;
     const { browserKey, pairingCode } = await this.pair();
-    const { ticket, verifier } = await this.signInPage();
+    const { ticket, verifier } = await this.signInPage(client, redirect);
     const approved = await this.fromApp("/approve", {
       request: ticket,
       code: pairingCode,
@@ -129,10 +130,10 @@ class Relay {
     const { redirectTo } = await approved.json();
     const code = new URL(redirectTo).searchParams.get("code");
     const response = await this.post("/token", {
-      client_id: this.client,
+      client_id: client,
       grant_type: "authorization_code",
       code,
-      redirect_uri: callback,
+      redirect_uri: redirect,
       code_verifier: verifier,
       resource: this.origin + "/mcp",
     });
@@ -194,6 +195,18 @@ describe("the production relay", () => {
       refresh_token: connected.refresh_token,
     });
     expect(refreshed.status).toBe(200);
+  });
+
+  it("connects from our listing, and mixes up neither address (#6647)", async () => {
+    const listing = "https://chatgpt.com/connector/oauth/vZENUeCpJATq";
+    const listed = await production.connect(listing);
+    expect(listed.redirectTo.startsWith(listing + "?code=")).toBe(true);
+    expect((await production.mcp(listed.access_token)).status).toBe(200);
+    // A client gets answers only at the address it registered with.
+    const swapped = await production.signInPage(production.client, listing);
+    expect(swapped.status).toBe(403);
+    expect((await production.register(listing + "x")).status).toBe(400);
+    expect((await staging.register(listing)).status).toBe(400);
   });
 
   it("tells ChatGPT to register, and does not let Claude in yet (#6649)", async () => {
