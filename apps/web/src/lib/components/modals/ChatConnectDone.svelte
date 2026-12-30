@@ -28,13 +28,17 @@
 
 <p>
   <strong class="break-words">{client}</strong> can now use
-  <strong class="break-words">{vaultName}</strong>. Go back to ChatGPT to
-  continue.
+  <strong class="break-words">{vaultName}</strong>. Go back to {client} to continue.
 </p>
 <div>
   <p>
-    To try it, start a new chat, type <strong>@</strong>, pick the plugin and
-    send this:
+    {#if client === "Claude"}
+      To try it, start a new chat, turn on the connector under the plus button
+      and send this:
+    {:else}
+      To try it, start a new chat, type <strong>@</strong>, pick the plugin and
+      send this:
+    {/if}
   </p>
   <div class="mt-2 flex items-center gap-2">
     <p
@@ -54,16 +58,16 @@
   <p class="mt-1 text-xs" role="status">{copied}</p>
 </div>
 <p>
-  If you allowed notifications, ChatGPT can also use the vault while Codex
-  Cryptica is in the background or closed.
+  If you allowed notifications, {client} can also use the vault while Codex Cryptica
+  is in the background or closed.
 </p>
 <p>
-  Did ChatGPT not continue by itself?
+  Did {client} not continue by itself?
   <a
     href={address}
     target="_blank"
     rel="noopener noreferrer"
     class="font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text"
-    >Finish in ChatGPT</a
+    >Finish in {client}</a
   >
 </p>

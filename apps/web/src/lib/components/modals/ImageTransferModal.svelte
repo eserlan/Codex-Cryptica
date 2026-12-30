@@ -7,6 +7,8 @@
   const dialog = $derived(modalUIStore.imageTransferDialog);
   const transferId = $derived(dialog.transferId);
 
+  const client = $derived(chatBridgeStore.clientName);
+
   let isDragOver = $state(false);
   let activeSubmissions = $state(0);
   const isSubmitting = $derived(activeSubmissions > 0);
@@ -25,8 +27,7 @@
   });
 
   const subtitle = $derived.by(() => {
-    if (!transfer)
-      return "Upload a local image for your paired ChatGPT session.";
+    if (!transfer) return `Upload a local image for your ${client} connection.`;
     const intent =
       transfer.intent === "replace" ? "Replace image" : "Add image";
     const target = transfer.entityTitle || transfer.entityId || "this entry";
@@ -77,8 +78,7 @@
         kind: "notice",
         isError: true,
         testId: "image-transfer-missing",
-        message:
-          "This image transfer request is expired, cancelled, or belongs to another pairing session. Ask ChatGPT to start a new image transfer.",
+        message: `This image transfer request is expired, cancelled, or belongs to another pairing session. Ask ${client} to start a new image transfer.`,
       };
     }
     if (record.state === "failed" || err) {
@@ -261,8 +261,8 @@
       </div>
 
       <p class="text-xs text-theme-text">
-        Bytes stay strictly in your browser and never pass through ChatGPT or
-        the relay.
+        Bytes stay strictly in your browser and never pass through {client} or the
+        relay.
       </p>
     {:else if panel.kind === "ready"}
       <div
@@ -274,7 +274,7 @@
             aria-hidden="true"
             class="icon-[lucide--check-circle] h-5 w-5 shrink-0 text-theme-text"
           ></span>
-          <span>Image validated and ready for ChatGPT</span>
+          <span>Image validated and ready for {client}</span>
         </div>
         <dl class="grid grid-cols-2 gap-x-4 gap-y-1 pt-1 text-xs">
           <dt class="font-semibold">Dimensions</dt>

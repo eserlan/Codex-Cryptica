@@ -615,6 +615,18 @@ describe("ChatBridgeConnection", () => {
     bridge.disconnect();
   });
 
+  it("saves the client's name with the share, once", async () => {
+    const { bridge, receive, saved } = setup();
+    await bridge.start(prove);
+    await receive({ type: "state", client: null });
+    expect(saved.at(-1)).not.toHaveProperty("client");
+    await receive({ type: "state", client: "Claude" });
+    expect(saved.at(-1)).toMatchObject({ key: "key", client: "Claude" });
+    const count = saved.length;
+    await receive({ type: "state", client: "Claude" });
+    expect(saved).toHaveLength(count);
+  });
+
   it("resumes a saved share after a reload, and paused in another vault", async () => {
     const first = setup();
     await first.pair();

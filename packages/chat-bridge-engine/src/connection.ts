@@ -531,6 +531,7 @@ export class ChatBridgeConnection {
           now: this.now,
         }),
     );
+    this.keepClient(attempt, message.client);
     this.showClient(message.client ?? null, canWrite);
   }
   private dispatch(
@@ -675,6 +676,13 @@ export class ChatBridgeConnection {
     }
     return undefined;
   }
+  /** So that a reloaded page and the service worker know the name too. */
+  private keepClient(attempt: Attempt, client: string | null | undefined) {
+    if (!client || client === attempt.share.client) return;
+    attempt.share = { ...attempt.share, client };
+    this.deps.remember?.(attempt.share);
+  }
+
   private showClient(client: string | null, canWrite: boolean): void {
     this.update({
       ...this.current,

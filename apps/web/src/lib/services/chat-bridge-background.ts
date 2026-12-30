@@ -14,7 +14,7 @@ const WORKER_MS = 5000;
 
 export type BackgroundFailure = "blocked" | "unavailable";
 type Visibility = StoredBackgroundShare["defaultVisibility"];
-type Key = Pick<SavedShare, "key" | "grant"> & { paused?: boolean };
+type Key = Pick<SavedShare, "key" | "grant" | "client"> & { paused?: boolean };
 
 export interface ChatBridgeBackgroundDependencies {
   table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete"> & {
@@ -61,7 +61,7 @@ const keyOf = (row: AppSettingRecord | undefined): string | undefined =>
   (row?.value as StoredBackgroundShare | undefined)?.key;
 
 /**
- * Lets the service worker answer ChatGPT while the page sleeps or is closed.
+ * Lets the service worker answer the chat app while the page sleeps or is closed.
  * The worker acts on the stored share, so removing that is what stops it.
  */
 export class ChatBridgeBackground {
@@ -228,13 +228,19 @@ export class ChatBridgeBackground {
       return null;
     }
     // Its pairing code is long used up.
-    const { key, grant } = saved;
+    const { key, grant, client } = saved;
     if (this.deps.now() >= grant.expiresAt) {
       await this.forget(key);
       return null;
     }
     if (await this.isHeldElsewhere()) return null;
-    return { key, grant, pairingCode: "", codeExpiresAt: 0 };
+    return {
+      key,
+      grant,
+      pairingCode: "",
+      codeExpiresAt: 0,
+      ...(client ? { client } : {}),
+    };
   }
 
   /** Tells other tabs that this one holds the share. Returns a stop. */
@@ -305,7 +311,7 @@ export class ChatBridgeBackground {
   }
 
   private row(
-    { key, grant, paused }: Key,
+    { key, grant, paused, client }: Key,
     defaultVisibility: Visibility,
   ): AppSettingRecord {
     const value: StoredBackgroundShare = {
@@ -314,6 +320,7 @@ export class ChatBridgeBackground {
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       defaultVisibility,
       ...(paused ? { paused } : {}),
+      ...(client ? { client } : {}),
     };
     return {
       key: CHAT_BRIDGE_BACKGROUND_KEY,

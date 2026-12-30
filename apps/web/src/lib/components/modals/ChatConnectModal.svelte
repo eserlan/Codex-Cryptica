@@ -48,6 +48,10 @@
       ? step
       : null,
   );
+  const title = $derived.by(() => {
+    if (step.name === "done") return "Connected";
+    return "client" in step ? `Connect ${step.client}` : "Connect a chat app";
+  });
   const error = $derived(step.name === "asking" ? step.error : null);
   const replaced = $derived(
     bridge.state.status === "paired" ? bridge.state.client : null,
@@ -75,7 +79,7 @@
     tabindex="-1"
     class="text-base font-bold focus:outline-none"
   >
-    {step.name === "done" ? "Connected" : "Connect ChatGPT"}
+    {title}
   </h2>
 
   <div class="mt-3 space-y-3" aria-live="polite">
