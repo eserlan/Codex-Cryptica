@@ -30,7 +30,8 @@
   note?: string,
 )}
   <li
-    class="flex flex-col items-start rounded-xl border border-theme-border bg-theme-surface p-5 shadow-sm"
+    class="flex flex-col items-start rounded-xl border border-theme-border bg-theme-surface p-5 shadow-md"
+    style:background-image="var(--bg-texture-overlay)"
   >
     {#if item.series}
       <p class="font-mono text-xs text-theme-text">{item.series}</p>
