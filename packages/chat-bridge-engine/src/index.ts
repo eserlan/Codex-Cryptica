@@ -113,6 +113,12 @@ export {
   type CommitNote,
 } from "./edits";
 export {
+  applyAliasMutation,
+  type AliasEdit,
+  type AliasEditResult,
+  type CommitAliases,
+} from "./alias-edits";
+export {
   applyLabelMutation,
   type CommitLabels,
   type LabelEdit,

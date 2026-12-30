@@ -8,6 +8,7 @@ import {
   type RequestEnvelope,
 } from "schema";
 import {
+  applyAliasMutation,
   applyLabelMutation,
   hasLink,
   isSubdirectoryBacked,
@@ -16,6 +17,7 @@ import {
   revisionOfScoped,
   toSharedNote,
   wouldCreateCycle,
+  type CommitAliases,
   type CommitLabels,
   type CommitMove,
   type CommitNote,
@@ -1002,6 +1004,70 @@ export function createInactiveVaultCommitLabels(
         };
         await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
         return { status: "saved", id: live.id, labels: nextLabels };
+      },
+    );
+  };
+}
+
+const MAX_ENTITY_ALIASES = 16;
+
+export function createInactiveVaultCommitAliases(
+  envelope: RequestEnvelope,
+  deps: InactiveVaultAccessDeps,
+): CommitAliases {
+  const vaultId = envelope.vaultId;
+  return async (before, edit, current) => {
+    if (!current()) return { status: "unavailable" };
+    if (
+      edit.expectedVaultId !== undefined &&
+      edit.expectedVaultId !== vaultId
+    ) {
+      return { status: "unavailable" };
+    }
+    if (deps.isEntityEditing?.(vaultId, before.id))
+      return { status: "editing" };
+
+    return await runLockedVaultMutation(
+      vaultId,
+      deps,
+      envelope,
+      () => ({ status: "unavailable" as const }),
+      async (vaultDir) => {
+        if (!current()) return { status: "unavailable" };
+        if (deps.isEntityEditing?.(vaultId, before.id)) {
+          return { status: "editing" };
+        }
+
+        const db = resolveDb(deps);
+        const live = await locateAndReadOpfsEntity(
+          vaultDir,
+          vaultId,
+          before.id,
+          db,
+        );
+        if (!live) return { status: "conflict" };
+        if (!(await verifyLiveRevision(vaultId, live, edit.revision))) {
+          return { status: "conflict" };
+        }
+
+        const currentAliases = normalizeEntityAliases(live.aliases);
+        const nextAliases = applyAliasMutation(currentAliases, edit);
+        if (nextAliases.length > MAX_ENTITY_ALIASES) {
+          return { status: "invalid" };
+        }
+        if (
+          currentAliases.length === nextAliases.length &&
+          currentAliases.every((a, i) => a === nextAliases[i])
+        ) {
+          return { status: "saved", id: live.id, aliases: currentAliases };
+        }
+
+        const next: LocalEntity = {
+          ...live,
+          aliases: nextAliases,
+        };
+        await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
+        return { status: "saved", id: live.id, aliases: nextAliases };
       },
     );
   };

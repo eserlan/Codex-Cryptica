@@ -85,6 +85,7 @@ function setup({
   const notify = vi.fn();
   const notifyEdit = vi.fn();
   const writeLabels = vi.fn();
+  const writeAliases = vi.fn();
   const writeMove = vi.fn();
   const write = vi.fn();
   const create = vi.fn();
@@ -150,6 +151,7 @@ function setup({
     notify,
     notifyEdit,
     writeLabels,
+    writeAliases,
     writeMove,
     write,
     create,
@@ -164,6 +166,7 @@ function setup({
     notify,
     notifyEdit,
     writeLabels,
+    writeAliases,
     writeMove,
     write,
     create,
@@ -1105,6 +1108,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       notifyEdit: vi.fn(),
       write: vi.fn(),
       writeLabels: vi.fn(),
+      writeAliases: vi.fn(),
       create: vi.fn(),
       tabStorage: memory(),
       deviceStorage: memory(),
@@ -1203,6 +1207,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       notifyEdit: vi.fn(),
       write: vi.fn(),
       writeLabels: vi.fn(),
+      writeAliases: vi.fn(),
       create: vi.fn(),
       tabStorage: memory(),
       deviceStorage: memory(),
@@ -1292,6 +1297,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       notifyEdit: vi.fn(),
       write: vi.fn(),
       writeLabels: vi.fn(),
+      writeAliases: vi.fn(),
       create: vi.fn(),
       tabStorage: memory(),
       deviceStorage: memory(),
@@ -1471,6 +1477,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         closeTransferDialog: vi.fn(),
         write: vi.fn(),
         writeLabels: vi.fn(),
+        writeAliases: vi.fn(),
         create: vi.fn(),
         tabStorage: memory(),
         deviceStorage,
@@ -1571,6 +1578,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
       closeTransferDialog: vi.fn(),
       write: vi.fn(),
       writeLabels: vi.fn(),
+      writeAliases: vi.fn(),
       writeMove: vi.fn(),
       writeEntityImage: () => ({
         prepareEntity: vi.fn(),

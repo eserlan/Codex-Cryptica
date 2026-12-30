@@ -17,6 +17,7 @@ import {
   toEntityImageDiscoverySource,
   toSharedNote,
   verifyStoredChangeGrant,
+  type CommitAliases,
   type CommitLabels,
   type CommitMove,
   type CommitNote,
@@ -49,6 +50,7 @@ import {
   searchInactiveVaultNoteIds,
 } from "./chat-bridge-inactive-search";
 import {
+  createInactiveVaultCommitAliases,
   createInactiveVaultCommitLabels,
   createInactiveVaultCommitMove,
   createInactiveVaultCommitNote,
@@ -526,6 +528,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     source: VaultScopedNoteSource;
     commitNote?: CommitNote;
     commitLabels?: CommitLabels;
+    commitAliases?: CommitAliases;
     commitMove?: CommitMove;
     createRecord?: CreateRecord;
     release(): void;
@@ -712,6 +715,10 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       envelope,
       accessDeps,
     );
+    const baseCommitAliases = createInactiveVaultCommitAliases(
+      envelope,
+      accessDeps,
+    );
     const baseCommitMove = createInactiveVaultCommitMove(envelope, accessDeps);
     const baseCreateRecord = createInactiveVaultCreateRecord(
       envelope,
@@ -732,6 +739,17 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const commitLabels: CommitLabels = async (before, edit, current) => {
       if (released) return { status: "unavailable" };
       const outcome = await baseCommitLabels(
+        before,
+        edit,
+        () => !released && current(),
+      );
+      if (outcome.status === "saved") invalidateSnapshot();
+      return outcome;
+    };
+
+    const commitAliases: CommitAliases = async (before, edit, current) => {
+      if (released) return { status: "unavailable" };
+      const outcome = await baseCommitAliases(
         before,
         edit,
         () => !released && current(),
@@ -765,6 +783,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       source,
       commitNote,
       commitLabels,
+      commitAliases,
       commitMove,
       createRecord,
       release: () => {

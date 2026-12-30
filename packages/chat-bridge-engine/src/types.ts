@@ -15,6 +15,7 @@ import type {
   VerifyPreparedImageResult,
 } from "./image-transfers";
 import type { ValidatedImageMeta } from "./image-validation";
+import type { CommitAliases } from "./alias-edits";
 import type { CommitLabels } from "./label-edits";
 import type { CommitMove } from "./move-edits";
 import type { VaultAccessProvider } from "./scope";
@@ -239,6 +240,7 @@ export type PreviewImageEncoder = (
 export interface BridgeDependencies {
   commitNote?: CommitNote;
   commitLabels?: CommitLabels;
+  commitAliases?: CommitAliases;
   commitMove?: CommitMove;
   createRecord?: CreateRecord;
   commitEntityImage?: CommitEntityImage;
