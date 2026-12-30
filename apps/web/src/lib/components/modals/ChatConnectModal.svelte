@@ -62,9 +62,6 @@
   const replaced = $derived(
     bridge.state.status === "paired" ? bridge.state.client : null,
   );
-  const title = $derived(
-    step.name === "done" ? "Connected" : "Connect ChatGPT",
-  );
   const waitingMessage = $derived.by(() => {
     if (step.name === "loading") return "Checking the request…";
     if (isPreparing) return "Making a sample world…";
