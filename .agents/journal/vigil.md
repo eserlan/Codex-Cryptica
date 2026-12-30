@@ -52,3 +52,8 @@
 
 **Learning:** Deleting a database while the app is open can race its connection-close handler; the database may reopen at the app's current version before a legacy fixture is seeded.
 **Action:** Seed same-origin IndexedDB fixtures from a static page before navigating into the app, then verify migration through the app.
+
+## 2026-12-30 - Match stored label casing in Table E2Es
+
+**Learning:** Table label chips display their stored casing, so uppercase E2E expectations become stale when labels are preserved verbatim.
+**Action:** Assert the exact visible label values used by the imported entity.
