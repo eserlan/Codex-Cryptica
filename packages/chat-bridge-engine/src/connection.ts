@@ -16,6 +16,10 @@ import { NoteLabelEdits } from "./label-edits";
 import { NoteMoves } from "./move-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import { isEnvelopeCurrent, type ScopeContext } from "./scope";
+import {
+  answerVaultAvailabilityProbe,
+  createActiveOnlyVaultAccessProvider,
+} from "./vault-context";
 import type {
   BridgeCommand,
   BridgeDependencies,
@@ -42,6 +46,7 @@ const READS = new Set([
   "list_labels",
   "list_entity_images",
   "get_image_transfer_status",
+  "vault_availability",
 ]);
 
 /** What the relay is told while another vault is open. */
@@ -548,6 +553,10 @@ export class ChatBridgeConnection {
     command: BridgeCommand,
     current: () => boolean,
   ) {
+    if (command.name === "vault_availability") {
+      return this.dispatchVaultAvailability(attempt, command.value);
+    }
+
     const outboundReply = this.dispatchOutboundImage(attempt, command, current);
     if (outboundReply !== undefined) return outboundReply;
 
@@ -576,6 +585,23 @@ export class ChatBridgeConnection {
       attempt.share.grant,
       this.deps.source,
       this.now,
+    ).catch(() => null);
+  }
+
+  private dispatchVaultAvailability(
+    attempt: Attempt,
+    rawPayload: string,
+  ): Promise<string | null> {
+    const allowedVaultIds =
+      this.deps.getAuthorisedVaultIds?.() ??
+      new Set([attempt.share.grant.vaultId]);
+    const provider =
+      this.deps.vaultAccess ??
+      createActiveOnlyVaultAccessProvider(this.deps.source);
+    return answerVaultAvailabilityProbe(
+      rawPayload,
+      allowedVaultIds,
+      provider,
     ).catch(() => null);
   }
 

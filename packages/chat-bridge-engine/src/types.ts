@@ -244,6 +244,8 @@ export interface BridgeDependencies {
   relayUrl: string;
   source: NoteSource;
   vaultAccess?: VaultAccessProvider;
+  /** Returns the set of vault IDs currently authorised on this connection for availability probes. */
+  getAuthorisedVaultIds?: () => ReadonlySet<string>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
