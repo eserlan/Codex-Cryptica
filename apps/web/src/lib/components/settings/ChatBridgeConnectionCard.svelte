@@ -47,6 +47,17 @@
       ? grants.find((g) => g.vaultId === selectedVaultId)
       : undefined,
   );
+  const selectedDetails = $derived(
+    selectedGrant ? detailsFor(selectedGrant) : null,
+  );
+  const unavailableReasons = $derived(
+    grants
+      .map((grant) => ({ grant, details: detailsFor(grant) }))
+      .filter(
+        ({ details }) =>
+          details.availability === "unavailable" && Boolean(details.reason),
+      ),
+  );
 </script>
 
 <section
@@ -68,32 +79,29 @@
       >
         {`${grants.length} ${grants.length === 1 ? "vault" : "vaults"} shared`}
       </p>
-      {#if multiVaultEnabled && selectedVaultId !== undefined}
-        {#if selectedGrant}
-          {@const selectedDetails = detailsFor(selectedGrant)}
-          <p
-            class="flex flex-wrap items-center gap-2 text-xs text-theme-text"
-            data-testid="chat-bridge-selected-vault-{connection.connectionId}"
+      {#if multiVaultEnabled && selectedGrant && selectedDetails}
+        <p
+          class="flex flex-wrap items-center gap-2 text-xs text-theme-text"
+          data-testid="chat-bridge-selected-vault-{connection.connectionId}"
+        >
+          <span
+            data-testid="chat-bridge-selected-badge-{selectedGrant.vaultId}"
+            class="rounded border border-theme-text/75 px-2 py-0.5 font-semibold"
           >
-            <span
-              data-testid="chat-bridge-selected-badge-{selectedGrant.vaultId}"
-              class="rounded border border-theme-text/75 px-2 py-0.5 font-semibold"
-            >
-              Selected
-            </span>
-            <span>{selectedDetails.name}</span>
-            {#if selectedDetails.availability === "unavailable" && selectedDetails.reason}
-              <span>({selectedDetails.reason})</span>
-            {/if}
-          </p>
-        {:else if selectedVaultId === null}
-          <p
-            class="text-xs font-semibold text-theme-text"
-            data-testid="chat-bridge-selected-vault-{connection.connectionId}"
-          >
-            No vault selected
-          </p>
-        {/if}
+            Selected
+          </span>
+          <span>{selectedDetails.name}</span>
+          {#if selectedDetails.availability === "unavailable" && selectedDetails.reason}
+            <span>({selectedDetails.reason})</span>
+          {/if}
+        </p>
+      {:else if multiVaultEnabled && selectedVaultId === null}
+        <p
+          class="text-xs font-semibold text-theme-text"
+          data-testid="chat-bridge-selected-vault-{connection.connectionId}"
+        >
+          No vault selected
+        </p>
       {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -137,16 +145,13 @@
         />
       {/each}
     </ul>
-    {#each grants as grant (grant.grantId)}
-      {@const details = detailsFor(grant)}
-      {#if details.availability === "unavailable" && details.reason}
-        <p
-          class="text-xs text-theme-text"
-          data-testid="chat-bridge-unavailable-reason-{grant.vaultId}"
-        >
-          {details.name}: {details.reason}
-        </p>
-      {/if}
+    {#each unavailableReasons as { grant, details } (grant.grantId)}
+      <p
+        class="text-xs text-theme-text"
+        data-testid="chat-bridge-unavailable-reason-{grant.vaultId}"
+      >
+        {details.name}: {details.reason}
+      </p>
     {/each}
   {/if}
 </section>

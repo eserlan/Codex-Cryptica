@@ -537,6 +537,7 @@ export class SessionVaultContextManager {
     return this.selection;
   }
 
+  // fallow-ignore-next-line unused-class-member
   async reconcileGrants(
     grants: readonly AuthorisedVaultGrant[],
     now = Date.now(),

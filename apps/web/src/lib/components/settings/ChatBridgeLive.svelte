@@ -2,6 +2,7 @@
   import type { BridgeState } from "chat-bridge-engine";
   import type { ChatBridgeStore } from "#lib/stores/chat-bridge.svelte.js";
   import ChatBridgeBackground from "./ChatBridgeBackground.svelte";
+  import ChatBridgeMultiVaultStatus from "./ChatBridgeMultiVaultStatus.svelte";
 
   type MultiVaultLiveState = BridgeState & {
     selectedVaultId?: string | null;
@@ -56,44 +57,32 @@
 
   const dateOf = (at: number) =>
     new Date(at).toLocaleDateString([], { day: "numeric", month: "long" });
+  const showMultiVaultStatus = $derived(
+    isMultiVaultContext && connection.status === "paired",
+  );
+  const resolvedClient = $derived(connection.client ?? client);
+  const expiresAtLabel = $derived(dateOf(connection.grant?.expiresAt ?? 0));
+  const accessVerb = $derived(connection.canWrite ? "and edit " : "");
+  const footerNote = $derived(
+    isMultiVaultContext
+      ? `${client} can switch between authorised vaults from its session.`
+      : `Opening another vault pauses ${client} until you open this one again.`,
+  );
 </script>
 
 <div
   role="status"
   class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
 >
-  {#if isMultiVaultContext && connection.status === "paired"}
-    {#if effectiveMultiVaultState === "no_selection"}
-      <p class="font-semibold">Selected: no vault selected</p>
-      <span class="block text-xs text-chrome-muted">
-        Ask {connection.client ?? client} to choose an authorised vault.
-      </span>
-    {:else if effectiveMultiVaultState === "ready"}
-      <p class="font-semibold">
-        Selected: <strong>{displaySelectedName}</strong> — ready
-      </p>
-      <strong>{connection.client ?? client}</strong> can read
-      {connection.canWrite ? "and edit " : ""}<strong
-        >{displaySelectedName}</strong
-      >
-      until {dateOf(connection.grant?.expiresAt ?? 0)}. Each use moves that date
-      forward.
-      {#if connection.canWrite}
-        <span class="block">
-          New entries, relationships and edits to entries and GM-only lore are
-          saved immediately.
-        </span>
-      {/if}
-    {:else}
-      <p class="font-semibold">
-        Selected: <strong>{displaySelectedName}</strong> — unavailable
-      </p>
-      {#if selectedVaultReason}
-        <span class="block text-xs text-chrome-muted">
-          {selectedVaultReason}
-        </span>
-      {/if}
-    {/if}
+  {#if showMultiVaultStatus}
+    <ChatBridgeMultiVaultStatus
+      state={effectiveMultiVaultState}
+      client={resolvedClient}
+      {displaySelectedName}
+      canWrite={Boolean(connection.canWrite)}
+      {expiresAtLabel}
+      {selectedVaultReason}
+    />
   {:else if connection.paused}
     <strong>Paused.</strong> Another vault is open, and {client} cannot use it. Open
     <strong>{vaultName}</strong>
@@ -103,9 +92,8 @@
     </span>
   {:else if connection.status === "paired"}
     <strong>{client}</strong> can read
-    {connection.canWrite ? "and edit " : ""}<strong>{vaultName}</strong> until
-    {dateOf(connection.grant?.expiresAt ?? 0)}. Each use moves that date
-    forward.
+    {accessVerb}<strong>{vaultName}</strong> until
+    {expiresAtLabel}. Each use moves that date forward.
     {#if connection.canWrite}
       <span class="block">
         New entries, relationships and edits to entries and GM-only lore are
@@ -137,11 +125,7 @@
 {/if}
 
 <p class="text-xs text-chrome-muted">
-  {#if isMultiVaultContext}
-    {client} can switch between authorised vaults from its session.
-  {:else}
-    Opening another vault pauses {client} until you open this one again.
-  {/if}
+  {footerNote}
 </p>
 <button
   type="button"

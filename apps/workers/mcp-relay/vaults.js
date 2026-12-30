@@ -199,7 +199,7 @@ const notAuthorisedResult = () =>
     true,
   );
 
-export async function handleListVaultsTool(env, props, rawArgs) {
+async function handleListVaultsTool(env, props, rawArgs) {
   if (parseListVaultsArgs(rawArgs) === null) return rpcInvalidArgs();
 
   const ctxRes = await askSessionDo(env, props.session, "/vault-context", {
@@ -258,7 +258,47 @@ export async function handleListVaultsTool(env, props, rawArgs) {
   });
 }
 
-export async function handleGetActiveVaultTool(env, props, rawArgs) {
+function formatUnselectedVaultReply(activeGrants) {
+  return textResult({
+    selected: false,
+    vaultId: null,
+    displayName: null,
+    scope: null,
+    state: "no_selection",
+    reason:
+      activeGrants.length === 0
+        ? "No authorised vaults on this connection."
+        : "No vault selected; call list_vaults then switch_vault.",
+  });
+}
+
+async function resolveSelectedVaultReply(env, props, ctx, activeGrant) {
+  const probeResult = ctx.hasSocket
+    ? await probeAvailability(env, props, [activeGrant.vaultId])
+    : { online: false, statuses: [] };
+  const statusMap = statusMapFromProbe(
+    probeResult,
+    new Set([activeGrant.vaultId]),
+  );
+  const entry = statusMap.get(activeGrant.vaultId);
+  const fallback = fallbackAvailability(probeResult);
+  const availability = entry?.availability ?? fallback.availability;
+  const reason =
+    availability !== "ready"
+      ? (entry?.reason ?? fallback.reason)
+      : entry?.reason;
+
+  return textResult({
+    selected: true,
+    vaultId: activeGrant.vaultId,
+    displayName: entry?.displayName ?? null,
+    scope: effectiveScope(activeGrant, props.canWrite === true),
+    state: toSelectionState(availability),
+    ...(reason ? { reason } : {}),
+  });
+}
+
+async function handleGetActiveVaultTool(env, props, rawArgs) {
   if (parseGetActiveVaultArgs(rawArgs) === null) return rpcInvalidArgs();
 
   const ctxRes = await askSessionDo(env, props.session, "/vault-context", {
@@ -274,47 +314,11 @@ export async function handleGetActiveVaultTool(env, props, rawArgs) {
     ? (activeGrants.find((g) => g.vaultId === effectiveVaultId) ?? null)
     : null;
 
-  if (!activeGrant) {
-    return textResult({
-      selected: false,
-      vaultId: null,
-      displayName: null,
-      scope: null,
-      state: "no_selection",
-      reason:
-        activeGrants.length === 0
-          ? "No authorised vaults on this connection."
-          : "No vault selected; call list_vaults then switch_vault.",
-    });
-  }
-
-  const probeResult = ctx.hasSocket
-    ? await probeAvailability(env, props, [activeGrant.vaultId])
-    : { online: false, statuses: [] };
-  const statusMap = statusMapFromProbe(
-    probeResult,
-    new Set([activeGrant.vaultId]),
-  );
-  const entry = statusMap.get(activeGrant.vaultId);
-  const fallback = fallbackAvailability(probeResult);
-  const availability = entry?.availability ?? fallback.availability;
-  const state = toSelectionState(availability);
-  const reason =
-    availability !== "ready"
-      ? (entry?.reason ?? fallback.reason)
-      : entry?.reason;
-
-  return textResult({
-    selected: true,
-    vaultId: activeGrant.vaultId,
-    displayName: entry?.displayName ?? null,
-    scope: effectiveScope(activeGrant, props.canWrite === true),
-    state,
-    ...(reason ? { reason } : {}),
-  });
+  if (!activeGrant) return formatUnselectedVaultReply(activeGrants);
+  return resolveSelectedVaultReply(env, props, ctx, activeGrant);
 }
 
-export async function handleSwitchVaultTool(env, props, rawArgs) {
+async function handleSwitchVaultTool(env, props, rawArgs) {
   const parsed = parseSwitchVaultArgs(rawArgs);
   if (!parsed) return rpcInvalidArgs();
 

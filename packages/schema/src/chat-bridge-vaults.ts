@@ -226,6 +226,43 @@ function sanitizeSafeLabel(value: unknown, maxLength: number): string | null {
   return trimmed;
 }
 
+function parseVaultAvailabilityState(
+  rawAvailability: unknown,
+): VaultAvailability {
+  if (
+    typeof rawAvailability === "string" &&
+    (VAULT_AVAILABILITY_STATES as readonly string[]).includes(rawAvailability)
+  ) {
+    return rawAvailability as VaultAvailability;
+  }
+  return "unavailable";
+}
+
+function parseAvailabilityEntry(
+  entry: unknown,
+  seen: Set<string>,
+  allowedVaultIds?: ReadonlySet<string>,
+): VaultAvailabilityProbeEntry | null {
+  if (!isPlainObject(entry)) return null;
+  const vaultId = parseExpectedVaultId(entry.vaultId);
+  if (!vaultId || seen.has(vaultId)) return null;
+  if (allowedVaultIds && !allowedVaultIds.has(vaultId)) return null;
+  seen.add(vaultId);
+
+  const displayName =
+    entry.displayName === null || entry.displayName === undefined
+      ? null
+      : sanitizeSafeLabel(entry.displayName, 256);
+  const reason = sanitizeSafeLabel(entry.reason, 256) ?? undefined;
+
+  return {
+    vaultId,
+    displayName,
+    availability: parseVaultAvailabilityState(entry.availability),
+    ...(reason ? { reason } : {}),
+  };
+}
+
 export function parseVaultAvailabilityProbeResponse(
   raw: unknown,
   allowedVaultIds?: ReadonlySet<string>,
@@ -234,33 +271,8 @@ export function parseVaultAvailabilityProbeResponse(
   const statuses: VaultAvailabilityProbeEntry[] = [];
   const seen = new Set<string>();
   for (const entry of raw.statuses) {
-    if (!isPlainObject(entry)) continue;
-    const vaultId = parseExpectedVaultId(entry.vaultId);
-    if (!vaultId || seen.has(vaultId)) continue;
-    if (allowedVaultIds && !allowedVaultIds.has(vaultId)) continue;
-    seen.add(vaultId);
-
-    const rawAvailability = entry.availability;
-    let availability: VaultAvailability = "unavailable";
-    if (
-      typeof rawAvailability === "string" &&
-      (VAULT_AVAILABILITY_STATES as readonly string[]).includes(rawAvailability)
-    ) {
-      availability = rawAvailability as VaultAvailability;
-    }
-
-    const displayName =
-      entry.displayName === null || entry.displayName === undefined
-        ? null
-        : sanitizeSafeLabel(entry.displayName, 256);
-    const reason = sanitizeSafeLabel(entry.reason, 256) ?? undefined;
-
-    statuses.push({
-      vaultId,
-      displayName,
-      availability,
-      ...(reason ? { reason } : {}),
-    });
+    const parsed = parseAvailabilityEntry(entry, seen, allowedVaultIds);
+    if (parsed) statuses.push(parsed);
   }
   return { statuses };
 }
