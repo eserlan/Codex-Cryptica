@@ -285,6 +285,19 @@ export const productEntries: DiscoveryEntryInput[] = [
     status: "live",
   },
   {
+    id: "publications-index",
+    pageKind: "index",
+    canonicalPath: "/publications",
+    primaryIntent: "codex cryptica publications",
+    intentAliases: ["codex cryptica publishing", "codex cryptica itch.io"],
+    userJob: "navigate",
+    uniqueValue:
+      "The one list of supplements and guest articles published on other sites; the devlog and Answers only cover writing hosted here.",
+    relatedIntents: ["blog-index", "explore-index"],
+    indexable: true,
+    status: "live",
+  },
+  {
     id: "explore-index",
     pageKind: "index",
     canonicalPath: "/explore",

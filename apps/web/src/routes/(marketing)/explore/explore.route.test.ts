@@ -144,6 +144,7 @@ describe("/explore route", () => {
       "/shares",
       "/examples",
       "/resources/castle-floorplans",
+      "/publications",
     ]);
   });
 
