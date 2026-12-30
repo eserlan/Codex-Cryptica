@@ -56,7 +56,7 @@ To bring in a newer version later, ask the assistant to keep the same `source` d
 
 ### Private content in CIF 1.1
 
-CIF 1.1 files can hold GM-only text, which goes to your GM Notes, and can hide entries and links from players. When you choose Update, tick each change that would reveal something or replace your GM Notes. Unticked changes are left out. Skip leaves an entry and its links as they are.
+CIF 1.1 files can hold GM-only text, which goes to your GM Notes, and can hide entries and links from players. When you choose Update, tick each change that would reveal something or replace your GM Notes. Unticked changes are left out.
 
 The file isn't encrypted: anyone who has it can read the hidden parts. The guide's prompt still writes CIF 1.0, which has no private content.
 
