@@ -144,6 +144,21 @@ describe("ChatGPT answers from the service worker", () => {
     expect(s.sent).toEqual([]);
   });
 
+  it("names the connected chat app, and keeps the name with its changes", async () => {
+    await allow({ ...share, client: "Claude" });
+    const create = {
+      name: "create_entity",
+      value: JSON.stringify({ requestId: "r1", title: "Pier" }),
+    };
+    const { showNotification, push } = setup([], 200, [create]);
+    await push();
+    expect(showNotification.mock.calls.map(([title]) => title)).toEqual([
+      "Claude is reading your vault",
+      "Claude created Pier",
+    ]);
+    expect(await waiting()).toMatchObject([{ client: "Claude" }]);
+  });
+
   it("reads what the app stored, with its lore, links, labels and secrecy", async () => {
     await allow();
     const { sent, showNotification, push } = setup([

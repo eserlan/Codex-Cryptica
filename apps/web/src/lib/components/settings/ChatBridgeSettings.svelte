@@ -9,7 +9,7 @@
   } from "#lib/stores/chat-bridge-grants.svelte.js";
   import {
     chatBridgeStore,
-    END_MESSAGES,
+    endMessage,
     type ChatBridgeStore,
   } from "#lib/stores/chat-bridge.svelte.js";
   import { onConnectedElsewhere } from "#lib/services/chat-bridge-tabs.js";
@@ -36,6 +36,7 @@
       | "background"
       | "turnOnBackground"
       | "includesImages"
+      | "clientName"
     >;
     grantsStore?: Pick<
       ChatBridgeGrantsStore,
@@ -99,12 +100,13 @@
       id="chat-bridge-heading"
       class="text-sm font-bold text-chrome-accent uppercase font-header tracking-widest"
     >
-      Share this vault with ChatGPT (trial)
+      Share this vault with a chat app (trial)
     </h3>
     <ChatBridgeChanges {clipboard} />
     {#if bridge.isActive}
       <ChatBridgeLive
         {connection}
+        client={bridge.clientName}
         vaultName={sharedVaultName}
         background={bridge.background}
         includesImages={bridge.includesImages}
@@ -116,13 +118,13 @@
         role="status"
         class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
       >
-        <strong>Connected.</strong> ChatGPT was connected in another Codex Cryptica
+        <strong>Connected.</strong> A chat app was connected in another Codex Cryptica
         tab. Keep that tab open, and manage the connection there.
       </p>
     {:else}
       {#if connection.endReason}
         <p role="status" class="text-sm text-chrome-text">
-          {END_MESSAGES[connection.endReason]}
+          {endMessage(connection.endReason, bridge.clientName)}
         </p>
       {/if}
       <ChatBridgeStart vaultName={vault.vaultName} {clipboard} />

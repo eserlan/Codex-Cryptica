@@ -106,7 +106,7 @@ function isConnectionDiscoveryMode(
 }
 
 const AI_DISABLED_SYNC_FAIL_MESSAGE =
-  "Could not save AI Disabled to background storage. Background ChatGPT sharing may remain active until storage is available or disconnected.";
+  "Could not save AI Disabled to background storage. Background chat sharing may remain active until storage is available or disconnected.";
 const AI_ENABLED_SYNC_FAIL_MESSAGE =
   "Could not update background storage for AI Disabled.";
 

@@ -22,6 +22,7 @@ import {
   CHAT_BRIDGE_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_NEW_CHANGES,
+  chatClientName,
 } from "../config/chat-bridge";
 import type {
   AppSettingRecord,
@@ -266,7 +267,10 @@ async function addChange(
     if (waiting.length >= MAX_STORED_CHANGES) return "full";
     await store.put({
       key: row,
-      value: [...waiting, change],
+      value: [
+        ...waiting,
+        share.value.client ? { ...change, client: share.value.client } : change,
+      ],
       updatedAt: Date.now(),
     });
     await done;
@@ -283,15 +287,15 @@ const DONE = {
   move: "moved",
   "image-transfer": "requested an image for",
 };
-const describe = (change: StoredChange) => {
+const describe = (change: StoredChange, client: string) => {
   if (change.kind === "edit" && change.edit.field === "title")
-    return `ChatGPT renamed ${change.title} to ${change.edit.body}`;
+    return `${client} renamed ${change.title} to ${change.edit.body}`;
   if (change.kind === "image-transfer")
-    return `ChatGPT wants an image for ${change.title}`;
-  return `ChatGPT ${DONE[change.kind]} ${change.title}`;
+    return `${client} wants an image for ${change.title}`;
+  return `${client} ${DONE[change.kind]} ${change.title}`;
 };
 
-/** Answers ChatGPT after a wake-up from the relay. */
+/** Answers the chat app after a wake-up from the relay. */
 export async function handleChatPush({
   showNotification,
   fetch,
@@ -316,15 +320,16 @@ export async function handleChatPush({
 
   // Browsers demand a notification for every wake-up, whatever comes of it.
   const state = await loadState();
+  const client = chatClientName(state?.share?.client);
   if (state?.aiDisabled)
-    return showNotification("ChatGPT is paused", {
+    return showNotification(`${client} is paused`, {
       body: "AI features are disabled in Codex Cryptica.",
       icon: "/logo.png",
       tag: NOTIFICATION_TAG,
       silent: true,
     });
   if (!state?.share)
-    return showNotification("ChatGPT is not connected", {
+    return showNotification("Your chat app is not connected", {
       body: "Open Codex Cryptica to connect it again.",
       icon: "/logo.png",
       tag: NOTIFICATION_TAG,
@@ -332,12 +337,12 @@ export async function handleChatPush({
     });
   if (state.share.paused)
     await notify(
-      "ChatGPT is paused",
+      `${client} is paused`,
       "Another vault is open. Open the connected one to continue.",
     );
   else
     await notify(
-      "ChatGPT is reading your vault",
+      `${client} is reading your vault`,
       "Tap to open Codex Cryptica.",
     );
   const sw = globalThis as {
@@ -363,7 +368,7 @@ export async function handleChatPush({
       channel.close();
       if (change.kind === "image-transfer") {
         return notify(
-          describe(change),
+          describe(change, client),
           "Tap to open Codex Cryptica and choose a file.",
           true,
           {
@@ -375,7 +380,7 @@ export async function handleChatPush({
         );
       }
       return notify(
-        describe(change),
+        describe(change, client),
         waiting === 1
           ? "Open Codex Cryptica to add this to your vault."
           : `Open Codex Cryptica to add ${waiting} changes to your vault.`,
@@ -384,13 +389,13 @@ export async function handleChatPush({
     },
     onWaitingPicture: () =>
       notify(
-        "ChatGPT wants to see a picture",
+        `${client} wants to see a picture`,
         "Tap now to open Codex Cryptica, and keep it open for a few seconds.",
         true,
       ),
     onWaitingWrite: () =>
       notify(
-        "ChatGPT wants to change your vault",
+        `${client} wants to change your vault`,
         "Tap now to open Codex Cryptica and let it save.",
         true,
       ),

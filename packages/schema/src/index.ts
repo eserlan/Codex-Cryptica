@@ -129,3 +129,5 @@ export {
   type StageEntityImageExportInput,
 } from "./chat-bridge-outbound-images";
 export * from "./labels";
+
+export { readBoundedImageBytes } from "./image-transfer-bytes";

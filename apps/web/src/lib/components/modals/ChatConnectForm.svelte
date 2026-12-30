@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { VaultGrantScope } from "schema";
+  import { chatClientCompany } from "#lib/config/chat-bridge.js";
   import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
 
   let {
@@ -15,7 +16,6 @@
     onAllow,
     onDecline,
   }: {
-    /** It chose this name itself. */
     client: string;
     vaultName: string;
     /** The client that loses its connection to this vault. */
@@ -88,10 +88,11 @@
   </fieldset>
 {/if}
 <p>
-  What it reads goes through our Cloudflare relay to OpenAI. Images stay in the
-  relay's memory for up to 120 seconds, and are only sent while Codex Cryptica
-  is open in front. This ends any other ChatGPT connection in this browser. You
-  can disconnect at any time in Settings → AI.
+  What it reads goes through our Cloudflare relay to {chatClientCompany(
+    client,
+  )}. Images stay in the relay's memory for up to 120 seconds, and are only sent
+  while Codex Cryptica is open in front. This ends any other chat connection in
+  this browser. You can disconnect at any time in Settings → AI.
 </p>
 {#if replaced}
   <p>
@@ -102,8 +103,8 @@
 {#if onUseSample}
   <div class="space-y-2 rounded-lg border border-theme-border p-3">
     <p>
-      This vault is empty. To try ChatGPT with something in it, use a sample
-      world. It becomes a new vault, and this one stays as it is.
+      This vault is empty. To try {client} with something in it, use a sample world.
+      It becomes a new vault, and this one stays as it is.
     </p>
     <button
       type="button"
@@ -116,7 +117,7 @@
   </div>
 {/if}
 <p class="font-semibold">
-  Continue only if you just started this in your own ChatGPT.
+  Continue only if you just started this in your own {client}.
 </p>
 
 <form class="space-y-4" onsubmit={allow}>

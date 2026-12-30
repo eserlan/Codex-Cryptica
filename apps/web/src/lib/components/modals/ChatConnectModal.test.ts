@@ -76,6 +76,20 @@ describe("ChatConnectModal", () => {
     expect(connect.allow).toHaveBeenCalledOnce();
   });
 
+  it("speaks of Claude and Anthropic when Claude asks", () => {
+    setup({ name: "asking", client: "Claude", error: null });
+    const dialog = screen.getByRole("dialog");
+    expect(screen.getByRole("heading").textContent).toBe("Connect Claude");
+    expect(dialog.textContent).toContain("relay to Anthropic");
+    expect(dialog.textContent).toContain("your own Claude");
+    expect(dialog.textContent).not.toMatch(/ChatGPT|OpenAI/);
+    cleanup();
+    const address = "https://claude.ai/api/mcp/auth_callback?code=c";
+    setup({ name: "done", client: "Claude", vaultName: "Dalespire", address });
+    expect(screen.getByRole("link", { name: "Finish in Claude" })).toBeTruthy();
+    expect(screen.getByText(/turn on the connector/)).toBeTruthy();
+  });
+
   it("cancels, and warns before it replaces a connection", async () => {
     const connect = setup(asking, { client: "Older chat" });
     expect(screen.getByText(/replaces the current connection/)).toBeTruthy();

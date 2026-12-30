@@ -13,16 +13,16 @@ import { announceConnected } from "#lib/services/chat-bridge-tabs.js";
 import { sampleVault } from "#lib/services/sample-vault.js";
 import {
   chatBridgeStore,
-  END_MESSAGES,
+  endMessage,
   type ChatBridgeStore,
 } from "./chat-bridge.svelte.js";
 
 const FAILURES: Record<ConnectRequestFailure, string> = {
   expired:
-    "This request has expired or was already answered. Connect again from ChatGPT.",
-  refused: "The connection was refused. Connect again from ChatGPT.",
+    "This request has expired or was already answered. Connect again from your chat app.",
+  refused: "The connection was refused. Connect again from your chat app.",
   unreachable:
-    "The relay could not be reached, so nothing is shared. Check your connection, then connect again from ChatGPT.",
+    "The relay could not be reached, so nothing is shared. Check your connection, then connect again from your chat app.",
 };
 
 export type ChatConnectStep =
@@ -60,10 +60,10 @@ export interface ChatBridgeConnectDependencies {
 
 function obstacle(): string | null {
   if (!featureFlags.isEnabled("chatBridge"))
-    return "Connecting ChatGPT is not available here yet.";
+    return "Connecting a chat app is not available here yet.";
   // Another site could otherwise trick somebody into clicking Allow.
   if (window.self !== window.top)
-    return "Open Codex Cryptica in its own tab to connect ChatGPT.";
+    return "Open Codex Cryptica in its own tab to connect.";
   if (discoveryPolicyStore.aiDisabled)
     return "AI features are turned off. Turn them on in Settings → AI, then use the link on the sign-in page again.";
   if (vault.isGuest)
@@ -175,7 +175,8 @@ export class ChatBridgeConnect {
     const pairingCode = await this.share(vaultId);
     if (!pairingCode) {
       // The request is still unused, so the user can try again.
-      const error = this.endMessage(
+      const error = this.whyEnded(
+        client,
         "The vault could not be shared. Try again.",
       );
       this.step = { name: "asking", client, error };
@@ -204,7 +205,7 @@ export class ChatBridgeConnect {
       return;
     }
     if (!this.deps.bridge.isActive) {
-      const message = this.endMessage("ChatGPT is disconnected.");
+      const message = this.whyEnded(client, endMessage("disconnected", client));
       this.step = { name: "failed", message };
       return;
     }
@@ -228,9 +229,9 @@ export class ChatBridgeConnect {
     return bridge.isActive && grant?.vaultId === vaultId ? pairingCode : null;
   }
 
-  private endMessage(otherwise: string): string {
+  private whyEnded(client: string, otherwise: string): string {
     const { endReason } = this.deps.bridge.state;
-    return endReason ? END_MESSAGES[endReason] : otherwise;
+    return endReason ? endMessage(endReason, client) : otherwise;
   }
 
   private get isBusy(): boolean {

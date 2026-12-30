@@ -1,3 +1,5 @@
+import { readBoundedImageBytes } from "schema";
+
 const MAX_IMAGE_TRANSFER_INPUT_BYTES = 10 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
 const DNS_NAME_RE = /^(?:[a-z0-9-]{1,63}\.)+[a-z][a-z0-9-]{1,62}$/;
@@ -205,37 +207,6 @@ function createTimeoutSignal(timeoutMs, externalSignal) {
   };
 }
 
-async function readStreamChunks(reader, signal) {
-  const chunks = [];
-  let totalBytes = 0;
-  while (true) {
-    if (signal?.aborted) {
-      await reader.cancel().catch(() => {});
-      return mapStreamError(signal.reason);
-    }
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value || value.byteLength === 0) continue;
-    totalBytes += value.byteLength;
-    if (totalBytes > MAX_IMAGE_TRANSFER_INPUT_BYTES) {
-      await reader.cancel().catch(() => {});
-      return {
-        ok: false,
-        errorCode: "too_large",
-        message: "Image exceeds the 10 MiB transfer limit.",
-      };
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, bytes };
-}
-
 function mapStreamError(error) {
   if (error?.name === "TimeoutError" || error?.name === "AbortError") {
     return {
@@ -251,40 +222,13 @@ function mapStreamError(error) {
   };
 }
 
-async function readBoundedBytes(response, signal) {
-  const declaredLength = response.headers.get("Content-Length");
-  if (declaredLength !== null && declaredLength !== "") {
-    const parsedLength = Number(declaredLength);
-    if (
-      Number.isFinite(parsedLength) &&
-      parsedLength > MAX_IMAGE_TRANSFER_INPUT_BYTES
-    ) {
-      await response.body?.cancel?.().catch(() => {});
-      return {
-        ok: false,
-        errorCode: "too_large",
-        message: "Image exceeds the 10 MiB transfer limit.",
-      };
-    }
-  }
-  if (!response.body) {
-    if (signal?.aborted) return mapStreamError(signal.reason);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES
-      ? {
-          ok: false,
-          errorCode: "too_large",
-          message: "Image exceeds the 10 MiB transfer limit.",
-        }
-      : { ok: true, bytes };
-  }
-  const reader = response.body.getReader();
-  try {
-    return await readStreamChunks(reader, signal);
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    return mapStreamError(error);
-  }
+function readBoundedBytes(response, signal) {
+  return readBoundedImageBytes(response, {
+    maxBytes: MAX_IMAGE_TRANSFER_INPUT_BYTES,
+    signal,
+    onAbort: () => mapStreamError(signal.reason),
+    onReadError: mapStreamError,
+  });
 }
 
 function classifyFetchedImage(bytes) {

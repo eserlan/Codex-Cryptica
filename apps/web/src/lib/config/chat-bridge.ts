@@ -4,7 +4,7 @@ const STAGING_RELAY_URL = "https://cc-mcp-staging.espen-erlandsen.workers.dev";
 const PRODUCTION_RELAY_URL = "https://mcp.codexcryptica.com";
 
 /**
- * The ChatGPT relay (`apps/workers/mcp-relay`) of this site. Each relay accepts
+ * The chat relay (`apps/workers/mcp-relay`) of this site. Each relay accepts
  * calls from its own site only. One build serves both sites.
  */
 export const relayUrlFor = (isStaging: boolean): string =>
@@ -13,6 +13,13 @@ export const relayUrlFor = (isStaging: boolean): string =>
 export const CHAT_BRIDGE_RELAY_URL: string =
   import.meta.env?.VITE_CHAT_BRIDGE_URL ||
   relayUrlFor(IS_STAGING || Boolean(import.meta.env?.DEV));
+
+/** Older connections were saved without a name, and are all from ChatGPT. */
+export const chatClientName = (client?: string | null): string =>
+  client || "ChatGPT";
+/** The company that receives what the chat app reads. */
+export const chatClientCompany = (client: string): string =>
+  client === "Claude" ? "Anthropic" : "OpenAI";
 
 export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
 /** OpenAI's own page on who can add a custom MCP server. */
@@ -27,10 +34,10 @@ export const CHAT_BRIDGE_OLD_PASSWORD_KEY = "codex-chat-bridge-password";
 export const CHAT_BRIDGE_ACCEPTED_KEY = "codex-chat-bridge-accepted";
 /** No longer set. Background answers once had a switch, and this kept it on. */
 export const CHAT_BRIDGE_BACKGROUND_CHOICE_KEY = "codex-chat-bridge-background";
-/** No longer set. The same, for images that ChatGPT sends. */
+/** No longer set. The same, for images that the chat app sends. */
 export const CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-direct-images";
-/** No longer set. The same, for vault images that ChatGPT sees. */
+/** No longer set. The same, for vault images that it sees. */
 export const CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-outbound-images";
 /** In the entry database, for the service worker, which cannot see a tab. */

@@ -39,6 +39,7 @@ function setup(
     },
     turnOnBackground: vi.fn(async () => {}),
     includesImages,
+    clientName: state.client ?? "ChatGPT",
   };
   let connectElsewhere = () => {};
   const stopListening = vi.fn();
@@ -137,13 +138,18 @@ describe("ChatBridgeSettings", () => {
     },
   );
 
-  it("names the client and the vault, and disconnects", async () => {
-    const { bridge } = setup({ status: "paired", grant, client: "ChatGPT" });
-    expect(screen.getByText("ChatGPT")).toBeTruthy();
-    expect(screen.getByText("Dalespire")).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    expect(bridge.disconnect).toHaveBeenCalled();
-  });
+  it.each(["ChatGPT", "Claude"])(
+    "names %s, and disconnects",
+    async (client) => {
+      const { bridge, container } = setup({ status: "paired", grant, client });
+      expect(screen.getByText(client)).toBeTruthy();
+      const other = client === "Claude" ? "ChatGPT" : "Claude";
+      expect(container.textContent).not.toContain(other);
+      expect(screen.getByText("Dalespire")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+      expect(bridge.disconnect).toHaveBeenCalled();
+    },
+  );
 
   it("shows immediate editing for a write-capable pairing", () => {
     setup({
