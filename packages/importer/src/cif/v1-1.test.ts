@@ -162,6 +162,16 @@ describe("CIF 1.1 validation warnings", () => {
     ]);
   });
 
+  it("points out a visible entry under a parent hidden by its label", async () => {
+    const manifest = example();
+    delete manifest.entities[3].visibility;
+    manifest.entities[3].labels = [" Hidden "];
+    delete manifest.entities[4].visibility;
+    expect(await codes(manifest)).toEqual([
+      `${CifWarningCode.VisibleUnderHidden}:midnight-ambush`,
+    ]);
+  });
+
   it("points out a hidden label on a visible entry", async () => {
     const manifest = example();
     manifest.entities[1].labels = ["Hidden"];
