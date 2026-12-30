@@ -38,7 +38,7 @@ To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask abou
 ## While you are connected
 
 - ChatGPT can use the vault while Codex Cryptica is in the background or closed, and you get a notification each time. If you did not allow notifications, keep the tab open, or choose **Allow notifications** in **Settings → AI**.
-- A browser can only wake for one connection, so connecting again ends any other one in that browser.
+- A browser keeps one connection, so connecting again, or connecting Claude, ends any other one in that browser.
 - Opening another vault pauses ChatGPT. It continues when you open the connected vault again.
 - The connection ends when you choose **Disconnect**, turn AI off, delete the vault, or do not use it for 30 days.
 

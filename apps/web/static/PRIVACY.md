@@ -4,7 +4,7 @@ Codex Cryptica is designed with a **privacy-first, local-first** philosophy. We 
 
 ## 1. Data Storage
 
-By default, all data you create in Codex Cryptica (lore, chronicles, images, maps, and world configuration) is stored exclusively in your browser's **Origin Private File System (OPFS)** — a private storage area built into your browser, similar to a folder on your hard drive, but one only Codex Cryptica can open. It never leaves your device unless you explicitly export it, sync it to a folder, back it up, publish or share it, connect ChatGPT, or use an AI feature.
+By default, all data you create in Codex Cryptica (lore, chronicles, images, maps, and world configuration) is stored exclusively in your browser's **Origin Private File System (OPFS)** — a private storage area built into your browser, similar to a folder on your hard drive, but one only Codex Cryptica can open. It never leaves your device unless you explicitly export it, sync it to a folder, back it up, publish or share it, connect a chat app, or use an AI feature.
 
 - **No Server Storage by Default:** We do not host your campaign data on our servers unless you turn on Cloud Backup, join a shared vault, or publish or share something yourself.
 - **User Control:** You have full control over your data. Clearing your browser cache or deleting the application storage will remove your data.
@@ -43,14 +43,14 @@ If you use any AI feature (Lore Oracle chat, entity generation/revision, connect
 - **Data Usage:** According to Google's and OpenAI's standard API terms, data sent via their paid/tier-based APIs is typically not used to train their global models.
 - **Opt-out:** You can disable all AI features by enabling "AI Disabled" in the settings.
 
-### Connecting ChatGPT (Optional)
+### Connecting a Chat App (Optional)
 
-If you connect ChatGPT to a vault, it can ask for any entry in that vault, including drafts, hidden entries and GM-only lore, and it can change entries.
+You can connect ChatGPT or, where Settings offers it, Claude. A connected chat app can ask for any entry in that vault, including drafts, hidden entries and GM-only lore, and it can change entries.
 
-- **What passes through:** ChatGPT's requests and your browser's answers go through our Cloudflare relay to OpenAI. The relay holds them in memory while it passes them on, and does not store them. **Allow** also lets ChatGPT see and download the vault's images and add new ones, but only while Codex Cryptica is open in front. Those images stay in the relay's memory for up to two minutes. Connections you made before this was included keep the choices you made then.
-- **What we store:** hashed keys, the name and ID of the connected client, expiry times and, if you allow notifications in your browser, the address it gives us for waking it, so that ChatGPT can get answers in the background. We delete this when you disconnect, or after 30 days without use. The sign-in record of the client can remain for up to 30 days after its last use, but gives no access once you disconnect.
+- **What passes through:** The chat app's requests and your browser's answers go through our Cloudflare relay to the company behind it: OpenAI for ChatGPT, Anthropic for Claude. The relay holds them in memory while it passes them on, and does not store them. **Allow** also lets it see and download the vault's images and add new ones, but only while Codex Cryptica is open in front. Those images stay in the relay's memory for up to two minutes. Connections you made before this was included keep the choices you made then.
+- **What we store:** hashed keys, the name and ID of the connected client, expiry times and, if you allow notifications in your browser, the address it gives us for waking it, so that the chat app can get answers in the background. We delete this when you disconnect, or after 30 days without use. The sign-in record of the client can remain for up to 30 days after its last use, but gives no access once you disconnect.
 - **Limits:** We use Cloudflare Turnstile and your network address to prevent abuse when you connect. We count new connections per day, without saying whose they are.
-- **What OpenAI does with it:** OpenAI handles what ChatGPT reads under your own agreement with them, not under ours.
+- **What OpenAI or Anthropic does with it:** They handle what their app reads under your own agreement with them, not under ours.
 - **Stopping:** You can disconnect at any time in Settings → AI. Turning AI off or deleting the vault also ends the connection.
 
 ## 4. Analytics and Telemetry
