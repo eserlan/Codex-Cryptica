@@ -134,7 +134,14 @@
   </div>
 
   <section class="border border-theme-border bg-theme-surface rounded-lg p-4">
-    <div class="flex flex-wrap gap-4 text-xs text-theme-text">
+    <div
+      class="flex flex-wrap gap-4 text-xs text-theme-text"
+      data-testid="import-report-stats"
+    >
+      <span
+        ><strong>{report.relationshipsSkipped}</strong> links of skipped entries left
+        out</span
+      >
       <span><strong>{report.assetsImported}</strong> assets imported</span>
       <span><strong>{report.assetsSkipped.length}</strong> assets skipped</span>
       <span><strong>{report.typeFallbacks.length}</strong> type fallbacks</span>

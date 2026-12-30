@@ -50,6 +50,31 @@ export interface CCImportSession {
   warnings: ImportWarning[];
 }
 
+/** Every name a package may use for this entry. */
+export function refsOf({ sourceRef, draft }: PreviewItem): string[] {
+  return [sourceRef, draft.sourceId, draft.sourcePath].filter(
+    (ref): ref is string => Boolean(ref),
+  );
+}
+
+/** A new link is stored on the entry it starts from, so skipping that entry leaves the link out. */
+export function countLeftOutLinks(session: CCImportSession): number {
+  const leftOut = new Set(
+    session.items
+      .filter(
+        ({ decision, match, matchDecision }) =>
+          decision === "ignore" ||
+          (match && (matchDecision ?? "skip") === "skip"),
+      )
+      .flatMap(refsOf),
+  );
+  return session.relationships.filter(({ draft }) => leftOut.has(draft.fromRef))
+    .length;
+}
+
+export const hasLinksToImport = (session: CCImportSession): boolean =>
+  countLeftOutLinks(session) < session.relationships.length;
+
 export function setItemDecision(
   session: CCImportSession,
   draftRef: string,

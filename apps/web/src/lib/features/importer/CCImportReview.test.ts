@@ -181,6 +181,45 @@ describe("CCImportReview", () => {
     expect(onItemTypeChange).toHaveBeenCalledWith("hero-1", "character");
   });
 
+  it("doesn't offer links that start from a skipped entry", () => {
+    const setup = (matchDecision: "skip" | "update") => {
+      const item = {
+        ...baseSession.items[0],
+        decision: "include" as const,
+        match: { entityId: "existing" },
+        matchDecision,
+      };
+      return render(CCImportReview, {
+        session: {
+          ...baseSession,
+          items: [item],
+          relationships: [
+            {
+              status: "resolved" as const,
+              draft: { fromRef: item.sourceRef, toRef: "x", type: "knows" },
+            },
+          ],
+          assets: [],
+        },
+        onItemDecisionChange: vi.fn(),
+        onMatchDecisionChange: vi.fn(),
+        onItemTypeChange: vi.fn(),
+        onCommit: vi.fn(),
+        onCancel: vi.fn(),
+      });
+    };
+    const { unmount } = setup("skip");
+    expect(screen.getByText(/new ones won't be added/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Import Links/i })).toBeNull();
+    unmount();
+    setup("update");
+    expect(screen.queryByText(/new ones won't be added/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Import 1/i })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
   it("disables commit when nothing actionable remains", () => {
     const session: CCImportSession = {
       ...baseSession,

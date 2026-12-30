@@ -77,6 +77,19 @@ class ReimportFakeWriter implements VaultWriter {
     return { created: true };
   }
 
+  async findConnection(id: string, connection: Connection) {
+    return (
+      this.connections
+        .get(id)
+        ?.find(
+          (c) =>
+            c.target === connection.target &&
+            c.type === connection.type &&
+            c.label === connection.label,
+        ) ?? null
+    );
+  }
+
   async getEntityFields(id: string): Promise<ExistingEntityFields | null> {
     const entity = this.entities.get(id);
     if (!entity) return null;

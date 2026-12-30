@@ -13,6 +13,7 @@ import type {
 } from "./ports";
 import { findPrivacyChanges } from "./privacy-changes";
 import {
+  hasLinksToImport,
   setMatchDecision,
   setPrivacyChangeConfirmed,
   setRelationshipRevealConfirmed,
@@ -337,7 +338,61 @@ describe("link visibility on import", () => {
     const session = await engine.prepare(
       pkgOf({}, [{ visibility: "visible" }]),
     );
-    await engine.commit(setRelationshipRevealConfirmed(session, 0, true));
+    const report = await engine.commit(
+      setRelationshipRevealConfirmed(session, 0, true),
+    );
     expect(vault.entities.a.connections).toEqual([link(true)]);
+    expect(report.duplicatesSkipped).toHaveLength(1);
+    expect(report.relationshipsSkipped).toBe(0);
+  });
+
+  it.each(["t:a", "a"])(
+    "adds no new link to a skipped entry, named as %s",
+    async (fromRef) => {
+      const vault = new FakeVault();
+      const engine = engineFor(vault);
+      const session = await engine.prepare(pkgOf({}, [{ fromRef }]));
+      expect(hasLinksToImport(session)).toBe(false);
+      const report = await engine.commit(session);
+      expect(vault.entities.a.connections).toBeUndefined();
+      expect(report).toMatchObject({
+        relationshipsSkipped: 1,
+        relationshipsCreated: 0,
+        duplicatesSkipped: [],
+        failures: [],
+      });
+    },
+  );
+
+  it.each([
+    ["skip", "my-own-place"],
+    ["update", "b"],
+  ] as const)("on %s, the parent becomes %s", async (decision, parent) => {
+    const vault = new FakeVault();
+    Object.assign(vault.entities.a, { parent: "my-own-place" });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({ parentRef: "t:b" }));
+    await engine.commit(setMatchDecision(session, "a", decision));
+    expect(vault.entities.a).toMatchObject({ parent });
+  });
+
+  it("still links an updated entry to a skipped one", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    const onlyA = setMatchDecision(session, "b", "skip");
+    expect(hasLinksToImport(onlyA)).toBe(true);
+    const report = await engine.commit(onlyA);
+    expect(vault.entities.a.connections).toHaveLength(1);
+    expect(report.relationshipsSkipped).toBe(0);
+  });
+
+  it("links an entry that isn't in the package", async () => {
+    const vault = new FakeVault();
+    vault.entities.c = entry({ title: "Crypt" });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({}, [{ fromRef: "t:c" }]));
+    expect(hasLinksToImport(session)).toBe(true);
+    await engine.commit(session);
+    expect(vault.entities.c.connections).toHaveLength(1);
   });
 });

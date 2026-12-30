@@ -15,6 +15,7 @@ function baseReport(overrides: Partial<ImportReport> = {}): ImportReport {
     itemsSkipped: 0,
     relationshipsCreated: 0,
     relationshipsUpdated: 0,
+    relationshipsSkipped: 0,
     unresolvedReferences: [],
     assetsImported: 0,
     assetsSkipped: [],
@@ -27,6 +28,18 @@ function baseReport(overrides: Partial<ImportReport> = {}): ImportReport {
 }
 
 describe("CCImportReport — duplicatesSkipped (T021/FR-013)", () => {
+  it("counts links left out with skipped entries", () => {
+    render(CCImportReport, {
+      report: baseReport({ relationshipsSkipped: 3 }),
+      onDone: vi.fn(),
+    });
+    expect(
+      screen
+        .getByTestId("import-report-stats")
+        .textContent?.replace(/\s+/g, " "),
+    ).toContain("3 links of skipped entries left out");
+  });
+
   it("renders no duplicates section when nothing was skipped", () => {
     render(CCImportReport, { report: baseReport(), onDone: vi.fn() });
 

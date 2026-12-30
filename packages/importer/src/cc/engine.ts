@@ -10,6 +10,7 @@ import {
   type MappingRuleSet,
 } from "./mapping";
 import { buildEntitySourceRef } from "./source-ref";
+import { refsOf } from "./session";
 import type {
   CCImportSession,
   PreviewItem,
@@ -274,7 +275,7 @@ export class ImportEngine {
           committedIds.set(item.sourceRef, item.match.entityId);
           // But remember the skip: "skip" means "don't modify", so assets
           // placed on this entity must not be attached either.
-          skippedRefs.add(item.sourceRef);
+          for (const ref of refsOf(item)) skippedRefs.add(ref);
           entityProgress++;
           onProgress?.("entity", entityProgress, totalEntities);
           continue;
@@ -385,7 +386,7 @@ export class ImportEngine {
     for (const item of session.items) {
       if (signal?.aborted) throw new Error("Import aborted");
       const parentRef = item.draft.parentRef;
-      if (!parentRef) continue;
+      if (!parentRef || skippedRefs.has(item.sourceRef)) continue;
       const committedId = committedIds.get(item.sourceRef);
       if (!committedId) continue;
 
@@ -477,10 +478,17 @@ export class ImportEngine {
           label: rel.draft.label,
           ...(rel.draft.visibility === "hidden" ? { hidden: true } : {}),
         };
-        const result = await this.writer.appendConnection(fromRef, link);
         // "Skip" means "don't modify", which covers the entry's own links.
+        const isSkipped = skippedRefs.has(rel.draft.fromRef);
+        if (isSkipped && !(await this.writer.findConnection?.(fromRef, link))) {
+          report.relationshipsSkipped++;
+          continue;
+        }
+        const result = isSkipped
+          ? { created: false }
+          : await this.writer.appendConnection(fromRef, link);
         const outcome =
-          result.created || skippedRefs.has(rel.draft.fromRef)
+          result.created || isSkipped
             ? "unchanged"
             : await syncLinkVisibility(
                 this.writer,

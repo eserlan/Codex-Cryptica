@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { countLeftOutLinks, hasLinksToImport } from "@codex/importer";
   import type {
     CCImportSession,
     MatchDecision,
@@ -72,12 +73,12 @@
   // may be non-empty for entities that will themselves be skipped (FR-006,
   // US2 scenario 3) — unlike other sources, where a standalone asset/link
   // change can be a valid reason to commit on its own.
+  let leftOutLinks = $derived(countLeftOutLinks(session));
+  let hasLinks = $derived(hasLinksToImport(session));
   let canCommit = $derived(
     session.sourceSystem === "vault-files"
       ? actionableCount > 0
-      : actionableCount > 0 ||
-          session.relationships.length > 0 ||
-          session.assets.length > 0,
+      : actionableCount > 0 || hasLinks || session.assets.length > 0,
   );
 
   const draftRefFor = (item: CCImportSession["items"][number]) =>
@@ -440,6 +441,11 @@
               ? ""
               : "s"} found.
           </p>
+          {#if leftOutLinks > 0}
+            <p class="text-xs text-theme-text">
+              {leftOutLinks} start from entries you skip, so new ones won't be added.
+            </p>
+          {/if}
           <ImportLinkPrivacy {session} onConfirm={onLinkRevealConfirm} />
         {/if}
       </div>
@@ -493,7 +499,7 @@
       >
         {#if actionableCount > 0}
           Import {actionableCount}
-        {:else if session.relationships.length > 0}
+        {:else if hasLinks}
           Import Links
         {:else}
           Import Assets
