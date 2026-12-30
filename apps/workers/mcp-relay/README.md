@@ -78,8 +78,7 @@ this manual check once against the user's authorised publishing vault:
 4. **Safe additive classification**: classify publishing operations entries with
    `publishing`, fictional worldbuilding entries with `worldbuilding`, and
    dual-purpose deliverables (`"The Crooked Copper"`, `"Crooked Copper Scenario"`)
-   with both via `update_entity_labels`, using a fresh `get_entity` `revision`
-   and unique `requestId` per call.
+   with both via `update_entity_labels`.
 5. **Verification**: re-read every changed entry with `get_entity` (confirming
    legacy labels, `text`, `gmOnlyLore`, `hiddenFromPlayers`, and `connections`
    are intact), verify `search_entities` (`labelMatch: "all"`,
@@ -94,20 +93,20 @@ this manual check once against the user's authorised publishing vault:
 Read-write grants (`vault:read` + `vault:write`, `16` tools) expose `move_entity` alongside `parentId: string | null` on `get_entity`. Read-only grants (`vault:read`, `7` tools) omit `move_entity` and return `-32602 "Unknown tool"` on `tools/call` (`403` from `relay.js`).
 
 - **Reading containment**: `get_entity` returns explicit `parentId` (`null` at root, or canonical `sanitizeId(parent)` when nested, including when the parent ID is dangling or when the entry also holds an explicit `located_in` edge).
-- **Single-entity move call**: pass `{ id, newParentId, revision, requestId }` (`newParentId` is either `null` or a canonical lowercase ID with `sanitizeId(newParentId) === newParentId`):
+- **Single-entity move call**: pass `{ id, newParentId }` (`newParentId` is either `null` or a canonical lowercase ID with `sanitizeId(newParentId) === newParentId`):
 
 ```json
 {
   "id": "crooked-copper",
-  "newParentId": "winebridge",
-  "revision": "<64-hex-or-get_entity-revision>",
-  "requestId": "req-move-1"
+  "newParentId": "winebridge"
 }
 ```
 
+- **No `revision` or `requestId`** (#6647): `update_entity_labels` and `move_entity` do not ask for them, because OpenAI's scan flagged both tools for wanting more than they need. The relay looks up the current revision with `get_entity`, makes the request ID, and sends the app the full command (`fill-in.js`). A client with the older tool definitions may still send both.
+
 - **Preserved fields & `located_in` vs containment**: `move_entity` updates only the native `parent` field in place via `updateEntity(id, { parent, content })` (triggering immediate OPFS save). The entity's ID, `content`, `gmOnlyLore`, `labels`, `aliases`, artwork, `visibility`, `status`, nested descendants, and all non-containment edges (including independent `located_in` relationships) stay intact. Adding a `located_in` edge via `create_relationship` is never a substitute for moving containment.
 - **Limitations & refusals**:
-  - Single-entity only: there is no bulk move tool; move one entry per call with a fresh `revision` and unique `requestId`.
+  - Single-entity only: there is no bulk move tool; move one entry per call.
   - Subdirectory root-move guard: entries stored inside vault subdirectories (`_path.length > 1` or `filePath` with `/`) cannot be moved to root (`newParentId: null` returns `invalid` / `subdirectory_root`) because reload would re-derive `parent` from `_path`. Moving between explicit parent IDs works on any entry.
   - Self-parenting (`self_parent`), containment cycles (`cycle`), missing target entity/parent (`missing_entity` / `missing_parent`), and stale revisions (`conflict` / `stale_revision`) are refused without mutating the vault.
 - **Disposable staging rehearsal checklist (#6643)**:
