@@ -61,6 +61,7 @@ import {
   isPlayerSafeEntity,
   MAX_IMAGE_TRANSFER_INPUT_BYTES,
   MAX_IMAGE_TRANSFER_STORED_BYTES,
+  normalizeEntityAliases,
   normalizeEntityLabels,
   type Entity,
   type VaultGrantScope,
@@ -302,6 +303,7 @@ export function createVaultNoteSource(
         title: entry.title,
         type: entry.type,
         labels: normalizeEntityLabels(entry.labels),
+        aliases: normalizeEntityAliases(entry.aliases),
         hidden: isSecret(notes, entry),
       }));
     },

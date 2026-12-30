@@ -1,6 +1,7 @@
 import type { IDBPDatabase } from "idb";
 import {
   isPlayerSafeEntity,
+  normalizeEntityAliases,
   normalizeEntityLabels,
   parseGrantRegistryState,
   type Entity,
@@ -43,7 +44,10 @@ import {
   systemIdGenerator,
   type IdGenerator,
 } from "#lib/utils/runtime-deps.js";
-import { searchInactiveVaultNoteIds } from "./chat-bridge-inactive-search";
+import {
+  findInactiveVaultExactNotes,
+  searchInactiveVaultNoteIds,
+} from "./chat-bridge-inactive-search";
 import {
   createInactiveVaultCommitLabels,
   createInactiveVaultCommitMove,
@@ -616,6 +620,15 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           db: this.db,
         });
       },
+      findExactNotes: async (queryKey) => {
+        if (!(await isStillValid(false))) return [];
+        return await findInactiveVaultExactNotes({
+          vaultId,
+          queryKey,
+          defaultVisibility,
+          db: this.db,
+        });
+      },
       readNote: async (id) => {
         if (!(await isStillValid(false))) return null;
         const readResult = await readInactiveVaultEntity(
@@ -664,6 +677,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           title: entry.title,
           type: entry.type,
           labels: normalizeEntityLabels(entry.labels),
+          aliases: normalizeEntityAliases(entry.aliases),
           hidden: isSecret(entry),
         }));
       },

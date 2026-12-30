@@ -1,4 +1,5 @@
 import {
+  normalizeEntityAliases,
   normalizeEntityLabels,
   type EntityImageAttachment,
   type ImageFocus,
@@ -50,7 +51,7 @@ export const toSharedNote = (
     id,
     title,
     type,
-    aliases: aliases ?? [],
+    aliases: normalizeEntityAliases(aliases),
     labels: normalizeEntityLabels(labels),
     parentId: normalizeParentId(entry.parent),
     content: text.content ?? "",

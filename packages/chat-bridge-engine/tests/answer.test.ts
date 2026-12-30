@@ -264,6 +264,7 @@ describe("answerCommand", () => {
       id: "king",
       title: "The King",
       type: "character",
+      aliases: [],
       labels: ["royalty"],
       hiddenFromPlayers: true,
     };
@@ -641,6 +642,7 @@ describe("answerCommand", () => {
             id: "voice",
             title: "Writing Voice",
             type: "note",
+            aliases: ["House style"],
             labels: ["publishing", "worldbuilding"],
             excerpt: voice.content,
           },
@@ -687,6 +689,7 @@ describe("answerCommand", () => {
             title: "The King",
             type: "character",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["royalty"],
             excerpt: king.content,
           },
@@ -773,6 +776,7 @@ describe("answerCommand", () => {
             title: "The King",
             type: "character",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["royalty"],
             gmOnlyExcerpt: king.lore,
           },
@@ -781,6 +785,7 @@ describe("answerCommand", () => {
             title: "The Queen",
             type: "Character",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["royalty"],
             gmOnlyExcerpt: "Secretly poisoned the wine.",
           },
@@ -835,6 +840,7 @@ describe("answerCommand", () => {
             id: "rare-hit",
             title: "Obscure Scroll",
             type: "note",
+            aliases: [],
             labels: ["rare"],
             excerpt: rare.content,
           },
@@ -963,6 +969,7 @@ describe("answerCommand", () => {
             title: "Secret Only",
             type: "note",
             hiddenFromPlayers: true,
+            aliases: [],
             labels: ["cult"],
             gmOnlyExcerpt: "Hidden ritual under the keep.",
           },
@@ -1056,7 +1063,9 @@ describe("answerCommand", () => {
           id: "brace",
           title: "{draft",
           type: "note",
+          aliases: ["House style"],
           labels: ["publishing", "worldbuilding"],
+          matchedBy: "title",
           excerpt: "{draft note",
         },
       ]);
@@ -1635,6 +1644,489 @@ describe("answerCommand", () => {
         sourceUrl: "https://watabou.itch.io/one-page-dungeon",
         sourceLabel: "Watabou",
       });
+    });
+  });
+
+  describe("alias reads, matching, and ambiguity (#6748)", () => {
+    it("normalises, deduplicates, and bounds aliases with aliasesOmitted on get_entity and search_entities", async () => {
+      const manyAliases = [
+        "  Edith  Marchbank ",
+        "edith marchbank",
+        "E\u0301dith",
+        "\u00c9dith",
+        "Bad\nAlias",
+        "",
+        "a".repeat(241),
+        ...Array.from({ length: 16 }, (_, i) => `Alias ${i + 1}`),
+      ];
+      const edith: SharedNote = {
+        id: "edith",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: manyAliases,
+        labels: ["npc"],
+        content: "Archivist of the north.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([edith]);
+
+      const got = JSON.parse((await ask("get_entity", "edith"))!);
+      expect(got.aliases).toHaveLength(16);
+      expect(got.aliases[0]).toBe("Edith Marchbank");
+      expect(got.aliases[1]).toBe("\u00c9dith");
+      expect(got.aliasesOmitted).toBe(2);
+      expect(got).not.toHaveProperty("content");
+
+      // Alias #18 ("Alias 16") is omitted from display output but still matches
+      const found = JSON.parse(
+        (await ask("search_entities", "  alias   16  "))!,
+      );
+      expect(found).toHaveLength(1);
+      expect(found[0].id).toBe("edith");
+      expect(found[0].matchedBy).toBe("alias");
+      expect(found[0].matchedAlias).toBe("Alias 16");
+      expect(found[0].aliasesOmitted).toBe(2);
+      expect(found[0]).not.toHaveProperty("ambiguousMatch");
+    });
+
+    it("matches short 1-2 character exact aliases and avoids cross-boundary matches", async () => {
+      const bo: SharedNote = {
+        id: "bo",
+        title: "Robert",
+        type: "character",
+        aliases: ["Bo", "A", "B"],
+        labels: [],
+        content: "Short alias bearer.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([bo]);
+
+      const hit = JSON.parse((await ask("search_entities", "bo"))!);
+      expect(hit).toHaveLength(1);
+      expect(hit[0]).toMatchObject({
+        id: "bo",
+        matchedBy: "alias",
+        matchedAlias: "Bo",
+      });
+
+      const crossBoundary = JSON.parse((await ask("search_entities", "a b"))!);
+      expect(crossBoundary).toEqual([]);
+    });
+
+    it("finds exact alias hits ranked past FlexSearch top 30 and deduplicates IDs", async () => {
+      const decoys: SharedNote[] = Array.from({ length: 35 }, (_, i) => ({
+        id: `d-${i}`,
+        title: `Decoy ${i}`,
+        type: "note",
+        aliases: [],
+        labels: [],
+        content: "Marchbank appears in passing.",
+        lore: "",
+        hidden: false,
+      }));
+      const target: SharedNote = {
+        id: "hester",
+        title: "Hester Deepwell",
+        type: "character",
+        aliases: ["Hester Malkin"],
+        labels: [],
+        content: "Quiet villager.",
+        lore: "",
+        hidden: true,
+      };
+      const { ask, source } = setup([...decoys, target]);
+      source.findNotes = async (_q, limit) =>
+        decoys.slice(0, limit).map((n) => n.id);
+      source.listNotes = async () =>
+        [...decoys, target].map((n) => ({
+          id: n.id,
+          title: n.title,
+          type: n.type,
+          labels: n.labels,
+          aliases: n.aliases,
+          hidden: n.hidden,
+        }));
+
+      const res = JSON.parse(
+        (await ask("search_entities", "  hester   malkin "))!,
+      );
+      expect(res).toHaveLength(1);
+      expect(res[0]).toMatchObject({
+        id: "hester",
+        hiddenFromPlayers: true,
+        matchedBy: "alias",
+        matchedAlias: "Hester Malkin",
+      });
+    });
+
+    it("flags ambiguous exact matches across pages and clears ambiguity when filtered to one", async () => {
+      const fellward: SharedNote = {
+        id: "fellward",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: ["Edith Marchbank"],
+        labels: ["ancestral"],
+        content: "True name hidden in the archive.",
+        lore: "",
+        hidden: true,
+      };
+      const marchbank: SharedNote = {
+        id: "marchbank",
+        title: "Edith Marchbank",
+        type: "character",
+        aliases: [],
+        labels: ["published"],
+        content: "Published name in the town ledger.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([fellward, marchbank]);
+
+      const page1 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({ query: "Edith Marchbank", limit: 1 }),
+        ))!,
+      );
+      expect(page1.ambiguousMatch).toBe(true);
+      expect(page1.ambiguousCount).toBe(2);
+      expect(page1.truncated).toBe(true);
+      expect(page1.results[0]).toMatchObject({
+        id: "marchbank",
+        matchedBy: "title",
+        ambiguousMatch: true,
+      });
+
+      const page2 = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            query: "Edith Marchbank",
+            limit: 1,
+            cursor: page1.nextCursor,
+          }),
+        ))!,
+      );
+      expect(page2.ambiguousMatch).toBe(true);
+      expect(page2.ambiguousCount).toBe(2);
+      expect(page2.truncated).toBe(false);
+      expect(page2.results[0]).toMatchObject({
+        id: "fellward",
+        hiddenFromPlayers: true,
+        matchedBy: "alias",
+        matchedAlias: "Edith Marchbank",
+        ambiguousMatch: true,
+      });
+
+      const narrowed = JSON.parse(
+        (await ask(
+          "search_entities",
+          JSON.stringify({
+            query: "Edith Marchbank",
+            labels: ["ancestral"],
+          }),
+        ))!,
+      );
+      expect(narrowed.results).toHaveLength(1);
+      expect(narrowed.results[0].id).toBe("fellward");
+      expect(narrowed).not.toHaveProperty("ambiguousMatch");
+      expect(narrowed).not.toHaveProperty("ambiguousCount");
+      expect(narrowed.results[0]).not.toHaveProperty("ambiguousMatch");
+    });
+
+    it("falls back when listNotes is absent and drops reply on mid-flight vault switch", async () => {
+      const edith: SharedNote = {
+        id: "edith",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: ["Edith Marchbank"],
+        labels: [],
+        content: "Archive keeper.",
+        lore: "",
+        hidden: false,
+      };
+      const noList = setup([edith]);
+      noList.source.listNotes = undefined;
+      const legacy = JSON.parse(
+        (await noList.ask("search_entities", "Edith Marchbank"))!,
+      );
+      expect(legacy).toHaveLength(1);
+      expect(legacy[0]).toMatchObject({
+        id: "edith",
+        matchedBy: "alias",
+        matchedAlias: "Edith Marchbank",
+      });
+
+      // Vault switch during listNotes drops the reply
+      let currentVault: string | null = "vault-a";
+      const switched: NoteSource = {
+        activeVaultId: () => currentVault,
+        findNotes: async () => ["edith"],
+        readNote: async () => edith,
+        connectionsOf: () => [],
+        listNotes: async () => {
+          currentVault = "vault-b";
+          return [];
+        },
+      };
+      const res = await answerCommand(
+        { name: "search_entities", value: "Edith Marchbank" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        switched,
+        () => 1_000,
+      );
+      expect(res).toBeNull();
+    });
+
+    it("matches canonically equivalent NFD and NFC Unicode titles and queries", async () => {
+      const decomposedTitle: SharedNote = {
+        id: "nfd-title",
+        title: "E\u0301dith Fellward",
+        type: "character",
+        aliases: [],
+        labels: [],
+        content: "Archivist.",
+        lore: "",
+        hidden: false,
+      };
+      const composedTitle: SharedNote = {
+        id: "nfc-title",
+        title: "Rene\u0301".normalize("NFC"),
+        type: "character",
+        aliases: ["Ame\u0301lie"],
+        labels: [],
+        content: "Cartographer.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([decomposedTitle, composedTitle]);
+
+      // Composed NFC query matches decomposed NFD canonical title
+      const hit1 = JSON.parse(
+        (await ask("search_entities", "\u00c9dith Fellward"))!,
+      );
+      expect(hit1).toHaveLength(1);
+      expect(hit1[0]).toMatchObject({
+        id: "nfd-title",
+        matchedBy: "title",
+      });
+
+      // Decomposed NFD query matches composed NFC canonical title
+      const hit2 = JSON.parse((await ask("search_entities", "Rene\u0301"))!);
+      expect(hit2).toHaveLength(1);
+      expect(hit2[0]).toMatchObject({
+        id: "nfc-title",
+        matchedBy: "title",
+      });
+
+      // Composed NFC query matches decomposed alias
+      const hit3 = JSON.parse((await ask("search_entities", "Am\u00e9lie"))!);
+      expect(hit3).toHaveLength(1);
+      expect(hit3[0]).toMatchObject({
+        id: "nfc-title",
+        matchedBy: "alias",
+        matchedAlias: "Am\u00e9lie",
+      });
+    });
+
+    it("prefers findExactNotes over listNotes and fails closed on mid-flight vault switch", async () => {
+      const edith: SharedNote = {
+        id: "edith",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: ["Edith Marchbank"],
+        labels: [],
+        content: "Archive keeper.",
+        lore: "",
+        hidden: false,
+      };
+      let listNotesCalls = 0;
+      let findExactCalls = 0;
+      let currentVault: string | null = "vault-a";
+      const source: NoteSource = {
+        activeVaultId: () => currentVault,
+        findNotes: async () => [],
+        findExactNotes: async () => {
+          findExactCalls += 1;
+          return [
+            {
+              id: edith.id,
+              title: edith.title,
+              type: edith.type,
+              labels: edith.labels,
+              aliases: edith.aliases,
+              hidden: edith.hidden,
+            },
+          ];
+        },
+        listNotes: async () => {
+          listNotesCalls += 1;
+          throw new Error(
+            "listNotes must not be called when findExactNotes is provided",
+          );
+        },
+        readNote: async (id) => (id === edith.id ? edith : null),
+        connectionsOf: () => [],
+      };
+
+      const res = JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({ query: "Edith Marchbank", limit: 10 }),
+          },
+          { vaultId: "vault-a", expiresAt: 10_000 },
+          source,
+          () => 1_000,
+        ))!,
+      );
+      expect(findExactCalls).toBe(1);
+      expect(listNotesCalls).toBe(0);
+      expect(res.results).toHaveLength(1);
+      expect(res.results[0]).toMatchObject({
+        id: "edith",
+        matchedBy: "alias",
+        matchedAlias: "Edith Marchbank",
+      });
+
+      // Vault switch during findExactNotes drops reply
+      source.findExactNotes = async () => {
+        currentVault = "vault-b";
+        return [];
+      };
+      expect(
+        await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({ query: "Edith Marchbank" }),
+          },
+          { vaultId: "vault-a", expiresAt: 10_000 },
+          source,
+          () => 1_000,
+        ),
+      ).toBeNull();
+    });
+
+    it("preserves exact matches beyond MAX_UNFILTERED_CANDIDATES with bounded per-page hydration", async () => {
+      const exactCount = 205;
+      const exactNotes: SharedNote[] = Array.from(
+        { length: exactCount },
+        (_, idx) => ({
+          id: `g-${String(idx).padStart(3, "0")}`,
+          title: `Goblin Scout ${String(idx).padStart(3, "0")}`,
+          type: "creature",
+          aliases: ["Goblin"],
+          labels: [],
+          content: "Lurks near the pass.",
+          lore: "",
+          hidden: false,
+        }),
+      );
+      const fuzzyNotes: SharedNote[] = [
+        {
+          id: "fuzzy-1",
+          title: "Creek Ambush",
+          type: "note",
+          aliases: [],
+          labels: [],
+          content: "A goblin patrol crossed the creek.",
+          lore: "",
+          hidden: false,
+        },
+        {
+          id: "fuzzy-2",
+          title: "Watchtower Log",
+          type: "note",
+          aliases: [],
+          labels: [],
+          content: "Another goblin sighting at dusk.",
+          lore: "",
+          hidden: false,
+        },
+      ];
+      const allNotes = [...exactNotes, ...fuzzyNotes];
+      const byId = new Map(allNotes.map((note) => [note.id, note]));
+      let readCount = 0;
+
+      const source: NoteSource = {
+        activeVaultId: () => "vault-a",
+        findNotes: async () => fuzzyNotes.map((n) => n.id),
+        findExactNotes: async () =>
+          exactNotes.map((n) => ({
+            id: n.id,
+            title: n.title,
+            type: n.type,
+            labels: n.labels,
+            aliases: n.aliases,
+            hidden: n.hidden,
+          })),
+        readNote: async (id) => {
+          readCount += 1;
+          return byId.get(id) ?? null;
+        },
+        connectionsOf: () => [],
+      };
+      const grant = { vaultId: "vault-a", expiresAt: 10_000 };
+
+      // Page 1: complete ambiguity count (205), bounded reads (only 10)
+      const page1 = JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({ query: "Goblin", limit: 10 }),
+          },
+          grant,
+          source,
+          () => 1_000,
+        ))!,
+      );
+      expect(readCount).toBe(10);
+      expect(page1.ambiguousMatch).toBe(true);
+      expect(page1.ambiguousCount).toBe(205);
+      expect(page1.truncated).toBe(true);
+      expect(page1.nextCursor).toBe("10");
+      expect(page1.results).toHaveLength(10);
+      expect(page1.results[0]).toMatchObject({
+        id: "g-000",
+        matchedBy: "alias",
+        matchedAlias: "Goblin",
+        ambiguousMatch: true,
+      });
+
+      // Tail page at offset 200 reaches exact matches 200..204 plus the 2 fuzzy matches
+      readCount = 0;
+      const tailPage = JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({
+              query: "Goblin",
+              limit: 10,
+              cursor: "200",
+            }),
+          },
+          grant,
+          source,
+          () => 1_000,
+        ))!,
+      );
+      expect(readCount).toBe(7);
+      expect(tailPage.ambiguousMatch).toBe(true);
+      expect(tailPage.ambiguousCount).toBe(205);
+      expect(tailPage.truncated).toBe(false);
+      expect(tailPage.results.map((r: { id: string }) => r.id)).toEqual([
+        "g-200",
+        "g-201",
+        "g-202",
+        "g-203",
+        "g-204",
+        "fuzzy-1",
+        "fuzzy-2",
+      ]);
+      expect(tailPage.results[4].ambiguousMatch).toBe(true);
+      expect(tailPage.results[5]).not.toHaveProperty("ambiguousMatch");
     });
   });
 });

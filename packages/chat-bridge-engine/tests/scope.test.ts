@@ -76,6 +76,7 @@ function makeSource(vaultId: string, notes: SharedNote[]): NoteSource {
         title: n.title,
         type: n.type,
         labels: n.labels,
+        aliases: n.aliases,
         hidden: n.hidden,
       })),
     readEntityImages: async (id) => {
