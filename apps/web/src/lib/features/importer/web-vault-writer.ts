@@ -28,6 +28,10 @@ export interface VaultWriterStoreLike {
     initialData?: Partial<Entity>,
   ): Promise<string>;
   updateEntity(id: string, updates: Partial<Entity>): Promise<boolean>;
+  bulkUpdate?(updates: Record<string, Partial<Entity>>): Promise<{
+    succeededIds: string[];
+    failedIds: string[];
+  }>;
   batchCreateEntities?(
     newEntitiesList: Array<{
       type: string;
@@ -68,6 +72,13 @@ export interface WebVaultWriterOptions {
 
 type Links = NonNullable<Entity["connections"]>;
 
+interface StagedLinks {
+  original: Links;
+  current: Links;
+  byTarget: Map<string, Links>;
+  indices: Map<Connection, number>;
+}
+
 /**
  * Looks links up by target. An entry can hold thousands, so a list that is
  * asked about again gets an index. The vault replaces a list when it changes;
@@ -99,6 +110,7 @@ class LinkIndex {
 
 export class WebVaultWriter implements VaultWriter {
   private readonly linkIndex = new LinkIndex();
+  private readonly stagedLinks = new Map<string, StagedLinks>();
   private sourceMap: Map<string, string> | null = null;
   private titleMap: Map<string, string> | null = null;
   private sanitizedIdMap: Map<string, string> | null = null;
@@ -305,18 +317,34 @@ export class WebVaultWriter implements VaultWriter {
     if (existing && !(isFamilyMatch && !connection.hidden && !existing.hidden))
       return { created: false };
 
-    const success = await this.store.addConnection(
-      id,
-      connection.target,
-      connection.type,
-      connection.label,
-      1,
-      ...(connection.hidden ? [{ hidden: true }] : []),
-    );
-
-    if (!success) {
-      throw new Error(`Failed to append connection for entity ${id}`);
+    // Preserve the vault's family routing (which also creates the inverse and
+    // implied sibling links). Legacy adapters without bulk persistence retain
+    // their existing one-link write path.
+    if (
+      !this.store.bulkUpdate ||
+      isFamilyType(connection.type) ||
+      (connection.label && resolveFamilyAlias(connection.label))
+    ) {
+      const success = await this.store.addConnection(
+        id,
+        connection.target,
+        connection.type,
+        connection.label,
+        1,
+        ...(connection.hidden ? [{ hidden: true }] : []),
+      );
+      if (!success)
+        throw new Error(`Failed to append connection for entity ${id}`);
+      return { created: true };
     }
+
+    const staged = this.stageLinks(id);
+    const stagedConnection = { ...connection, strength: 1 };
+    staged.indices.set(stagedConnection, staged.current.length);
+    staged.current.push(stagedConnection);
+    const sameTarget = staged.byTarget.get(stagedConnection.target);
+    if (sameTarget) sameTarget.push(stagedConnection);
+    else staged.byTarget.set(stagedConnection.target, [stagedConnection]);
     return { created: true };
   }
 
@@ -346,8 +374,27 @@ export class WebVaultWriter implements VaultWriter {
   }
 
   private linksBetween(id: string, target: string): Links {
+    const staged = this.stagedLinks.get(id);
+    if (staged) return staged.byTarget.get(target) ?? [];
     const links = this.store.entities[id]?.connections;
     return links ? this.linkIndex.find(links, target) : [];
+  }
+
+  private stageLinks(id: string): StagedLinks {
+    const existing = this.stagedLinks.get(id);
+    if (existing) return existing;
+    const original = this.store.entities[id]?.connections ?? [];
+    const byTarget = new Map<string, Links>();
+    const indices = new Map<Connection, number>();
+    for (const [index, link] of original.entries()) {
+      indices.set(link, index);
+      const sameTarget = byTarget.get(link.target);
+      if (sameTarget) sameTarget.push(link);
+      else byTarget.set(link.target, [link]);
+    }
+    const staged = { original, current: [...original], byTarget, indices };
+    this.stagedLinks.set(id, staged);
+    return staged;
   }
 
   async setConnectionHidden(
@@ -355,30 +402,119 @@ export class WebVaultWriter implements VaultWriter {
     { target, type, label }: Connection,
     hidden: boolean,
   ): Promise<void> {
+    if (!this.store.bulkUpdate) {
+      let changed = await this.store.setConnectionHidden?.(
+        id,
+        target,
+        type,
+        hidden,
+        label ?? "",
+      );
+      if (isFamilyType(type)) {
+        const inverse = inverseFamilyType(type);
+        const changedInverse = await this.store.setConnectionHidden?.(
+          target,
+          id,
+          inverse,
+          hidden,
+        );
+        changed ||= changedInverse;
+      }
+      if (!changed) {
+        throw new Error(`Failed to change link visibility for entity ${id}`);
+      }
+      return;
+    }
+
     // An empty label matches only the unlabelled link; leaving it out would
     // change every link of this type to the same target.
-    let changed = await this.store.setConnectionHidden?.(
-      id,
-      target,
-      type,
-      hidden,
-      label ?? "",
-    );
+    const update = (
+      sourceId: string,
+      targetId: string,
+      linkType: string,
+      linkLabel?: string,
+    ) => {
+      const staged = this.stageLinks(sourceId);
+      const wantedLabel = linkLabel ?? "";
+      let changed = false;
+      const targetLinks = staged.byTarget.get(targetId) ?? [];
+      for (let index = 0; index < targetLinks.length; index++) {
+        const link = targetLinks[index];
+        if (link.type !== linkType || (link.label ?? "") !== wantedLabel)
+          continue;
+        const next = { ...link };
+        if (hidden) next.hidden = true;
+        else delete next.hidden;
+        targetLinks[index] = next;
+        const listIndex = staged.indices.get(link);
+        if (listIndex !== undefined) {
+          staged.current[listIndex] = next;
+          staged.indices.set(next, listIndex);
+        }
+        changed = true;
+      }
+      return changed;
+    };
+    let changed = update(id, target, type, label);
     // The other side of a family link says the same thing, and may be the only
     // one stored. There is one per pair, whatever its label.
     if (isFamilyType(type)) {
       const inverse = inverseFamilyType(type);
-      const changedInverse = await this.store.setConnectionHidden?.(
-        target,
-        id,
-        inverse,
-        hidden,
-      );
+      const changedInverse = update(target, id, inverse);
       changed ||= changedInverse;
     }
     if (!changed) {
       throw new Error(`Failed to change link visibility for entity ${id}`);
     }
+  }
+
+  async flushConnections(): Promise<void> {
+    if (this.stagedLinks.size === 0) return;
+    const updates = Object.fromEntries(
+      [...this.stagedLinks].map(([id, staged]) => [
+        id,
+        { connections: staged.current },
+      ]),
+    ) as Record<string, Partial<Entity>>;
+    const baselines = Object.fromEntries(
+      [...this.stagedLinks].map(([id, staged]) => [id, staged.original]),
+    ) as Record<string, Links>;
+
+    if (this.store.bulkUpdate) {
+      const result = await this.store.bulkUpdate(updates);
+      if (result.failedIds.length === 0) {
+        this.stagedLinks.clear();
+        return;
+      }
+      const rollback = Object.fromEntries(
+        result.succeededIds.map((id) => [id, { connections: baselines[id] }]),
+      ) as Record<string, Partial<Entity>>;
+      if (Object.keys(rollback).length > 0) {
+        const restored = await this.store.bulkUpdate(rollback);
+        if (restored.failedIds.length > 0) {
+          throw new Error(
+            `Connection save failed for ${result.failedIds.join(", ")}; rollback failed for ${restored.failedIds.join(", ")}`,
+          );
+        }
+      }
+      this.stagedLinks.clear();
+      throw new Error(
+        `Connection save failed for ${result.failedIds.join(", ")}`,
+      );
+    }
+
+    for (const [id, staged] of this.stagedLinks) {
+      const success = await this.store.updateEntity(id, {
+        connections: staged.current,
+      });
+      if (!success)
+        throw new Error(`Failed to save connections for entity ${id}`);
+    }
+    this.stagedLinks.clear();
+  }
+
+  discardConnections(): void {
+    this.stagedLinks.clear();
   }
 
   /**

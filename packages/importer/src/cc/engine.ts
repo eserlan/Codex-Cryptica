@@ -417,7 +417,10 @@ export class ImportEngine {
     let connectionProgress = 0;
 
     for (const [index, rel] of session.relationships.entries()) {
-      if (signal?.aborted) throw new Error("Import aborted");
+      if (signal?.aborted) {
+        this.writer.discardConnections?.();
+        throw new Error("Import aborted");
+      }
       const fromRef = await this._resolveRef(
         rel.draft.fromRef,
         committedIds,
@@ -520,6 +523,12 @@ export class ImportEngine {
       }
     }
 
+    if (signal?.aborted) {
+      this.writer.discardConnections?.();
+      throw new Error("Import aborted");
+    }
+    await this._flushConnections(failures, session.sourceLabel);
+
     // Phase 3: assets
     const totalAssets = session.assets.length;
     let assetProgress = 0;
@@ -585,6 +594,22 @@ export class ImportEngine {
 
   private get _guardsPrivacy(): boolean {
     return this.options.updatePolicy === "cif";
+  }
+
+  private async _flushConnections(
+    failures: CommitFailure[],
+    sourceLabel: string,
+  ): Promise<void> {
+    if (!this.writer.flushConnections) return;
+    try {
+      await this.writer.flushConnections();
+    } catch (err) {
+      failures.push({
+        ref: sourceLabel,
+        stage: "connection",
+        message: String(err),
+      });
+    }
   }
 
   /**
