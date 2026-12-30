@@ -69,7 +69,7 @@ export function parseRelayGrantSummary(raw) {
   return { grantId, vaultId, scope, expiresAt };
 }
 
-export function parseRelayGrantSyncPayload(raw) {
+function parseRelayGrantSyncPayload(raw) {
   let value = raw;
   if (typeof raw === "string") {
     try {

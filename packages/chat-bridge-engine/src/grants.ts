@@ -420,11 +420,11 @@ export interface AddVaultGrantInput {
   expectedConnectionVersion?: number;
 }
 
-export function addVaultGrant(
+function assertGrantCanBeAdded(
   state: GrantRegistryState,
   input: AddVaultGrantInput,
   now: number,
-): GrantRegistryState {
+): ClientConnectionRecord {
   assertFiniteTimestamp(now, "now");
   assertValidId(input.connectionId, "connectionId", MAX_VAULT_ID_LENGTH);
   assertValidId(input.vaultId, "vaultId", MAX_VAULT_ID_LENGTH);
@@ -467,6 +467,15 @@ export function addVaultGrant(
       "Requested scope exceeds the connection OAuth ceiling.",
     );
   }
+  return connection;
+}
+
+export function addVaultGrant(
+  state: GrantRegistryState,
+  input: AddVaultGrantInput,
+  now: number,
+): GrantRegistryState {
+  const connection = assertGrantCanBeAdded(state, input, now);
 
   let nextGrants = { ...state.grants };
   for (const [existingId, existing] of Object.entries(nextGrants)) {

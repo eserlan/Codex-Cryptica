@@ -199,6 +199,51 @@ export class ChatBridgeBackground {
     });
   }
 
+  private async revokeDeletedVaultGrants(
+    vaultId: string,
+    now: number,
+    saved: StoredBackgroundShare | null,
+    pendingSyncs: Array<{ key: string; payload: string }>,
+    keysToRevoke: Set<string>,
+  ): Promise<string | null> {
+    const grantsRow = await this.deps.table.get(CHAT_BRIDGE_GRANTS_KEY);
+    if (grantsRow?.value === undefined) return null;
+    const registry = parseGrantRegistryState(grantsRow.value);
+    if (!registry) return null;
+
+    const { state: nextRegistry, affectedConnectionIds } =
+      revokeVaultAcrossConnections(registry, vaultId, "vault_deleted", now);
+    if (affectedConnectionIds.length === 0) return null;
+    await this.deps.table.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: nextRegistry,
+      updatedAt: now,
+    });
+
+    let savedMatchKey: string | null = null;
+    for (const connectionId of affectedConnectionIds) {
+      const connection = nextRegistry.connections[connectionId];
+      if (!connection) continue;
+      const payload = buildRelayGrantSyncPayload(
+        nextRegistry,
+        connectionId,
+        now,
+      );
+      if (payload.grants.length > 0) {
+        pendingSyncs.push({
+          key: connection.sessionKey,
+          payload: JSON.stringify(payload),
+        });
+        continue;
+      }
+      keysToRevoke.add(connection.sessionKey);
+      if (saved?.key === connection.sessionKey) {
+        savedMatchKey = saved.key;
+      }
+    }
+    return savedMatchKey;
+  }
+
   /** Ends a share of this vault, also when another tab or no tab holds it. */
   async vaultDeleted(vaultId: string): Promise<void> {
     const pendingSyncs: Array<{ key: string; payload: string }> = [];
@@ -207,52 +252,16 @@ export class ChatBridgeBackground {
 
     await this.inTransaction(async () => {
       const now = this.deps.now();
-      const [savedRow, grantsRow] = await Promise.all([
-        this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY),
-        this.deps.table.get(CHAT_BRIDGE_GRANTS_KEY),
-      ]);
+      const savedRow = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
       const saved =
         (savedRow?.value as StoredBackgroundShare | undefined) ?? null;
-
-      if (grantsRow?.value !== undefined) {
-        const registry = parseGrantRegistryState(grantsRow.value);
-        if (registry) {
-          const { state: nextRegistry, affectedConnectionIds } =
-            revokeVaultAcrossConnections(
-              registry,
-              vaultId,
-              "vault_deleted",
-              now,
-            );
-          if (affectedConnectionIds.length > 0) {
-            await this.deps.table.put({
-              key: CHAT_BRIDGE_GRANTS_KEY,
-              value: nextRegistry,
-              updatedAt: now,
-            });
-            for (const connectionId of affectedConnectionIds) {
-              const connection = nextRegistry.connections[connectionId];
-              if (!connection) continue;
-              const payload = buildRelayGrantSyncPayload(
-                nextRegistry,
-                connectionId,
-                now,
-              );
-              if (payload.grants.length > 0) {
-                pendingSyncs.push({
-                  key: connection.sessionKey,
-                  payload: JSON.stringify(payload),
-                });
-              } else {
-                keysToRevoke.add(connection.sessionKey);
-                if (saved?.key === connection.sessionKey) {
-                  savedMatchKey = saved.key;
-                }
-              }
-            }
-          }
-        }
-      }
+      savedMatchKey = await this.revokeDeletedVaultGrants(
+        vaultId,
+        now,
+        saved,
+        pendingSyncs,
+        keysToRevoke,
+      );
 
       if (saved?.grant.vaultId === vaultId) {
         const hasRemainingGrants = pendingSyncs.some(

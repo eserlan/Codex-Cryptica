@@ -333,6 +333,39 @@ const REGISTRY_STATE_KEYS = new Set([
   "syncVersion",
 ]);
 
+function parseRegistryConnections(
+  entries: [string, unknown][],
+): Record<string, ClientConnectionRecord> | null {
+  const parsedConnections: Record<string, ClientConnectionRecord> = {};
+  for (const [key, value] of entries) {
+    const parsed = parseClientConnectionRecord(value);
+    if (!parsed || parsed.connectionId !== key) return null;
+    parsedConnections[key] = parsed;
+  }
+  return parsedConnections;
+}
+
+function parseRegistryGrants(
+  entries: [string, unknown][],
+  connections: Record<string, ClientConnectionRecord>,
+): Record<string, VaultGrantRecord> | null {
+  const parsedGrants: Record<string, VaultGrantRecord> = {};
+  const activeVaultKeys = new Set<string>();
+  for (const [key, value] of entries) {
+    const parsed = parseVaultGrantRecord(value);
+    if (!parsed || parsed.grantId !== key) return null;
+    const connection = connections[parsed.connectionId];
+    if (!connection || parsed.expiresAt > connection.expiresAt) return null;
+    if (parsed.revokedAt === undefined) {
+      const compositeKey = `${parsed.connectionId}\u0000${parsed.vaultId}`;
+      if (activeVaultKeys.has(compositeKey)) return null;
+      activeVaultKeys.add(compositeKey);
+    }
+    parsedGrants[key] = parsed;
+  }
+  return parsedGrants;
+}
+
 export function parseGrantRegistryState(
   raw: unknown,
 ): GrantRegistryState | null {
@@ -365,35 +398,10 @@ export function parseGrantRegistryState(
     return null;
   }
 
-  const parsedConnections: Record<string, ClientConnectionRecord> = {};
-  for (const [key, value] of connectionEntries) {
-    const parsed = parseClientConnectionRecord(value);
-    if (!parsed || parsed.connectionId !== key) {
-      return null;
-    }
-    parsedConnections[key] = parsed;
-  }
-
-  const parsedGrants: Record<string, VaultGrantRecord> = {};
-  const activeVaultKeys = new Set<string>();
-  for (const [key, value] of grantEntries) {
-    const parsed = parseVaultGrantRecord(value);
-    if (!parsed || parsed.grantId !== key) {
-      return null;
-    }
-    const connection = parsedConnections[parsed.connectionId];
-    if (!connection || parsed.expiresAt > connection.expiresAt) {
-      return null;
-    }
-    if (parsed.revokedAt === undefined) {
-      const compositeKey = `${parsed.connectionId}\u0000${parsed.vaultId}`;
-      if (activeVaultKeys.has(compositeKey)) {
-        return null;
-      }
-      activeVaultKeys.add(compositeKey);
-    }
-    parsedGrants[key] = parsed;
-  }
+  const parsedConnections = parseRegistryConnections(connectionEntries);
+  if (!parsedConnections) return null;
+  const parsedGrants = parseRegistryGrants(grantEntries, parsedConnections);
+  if (!parsedGrants) return null;
 
   return {
     schemaVersion: 1,

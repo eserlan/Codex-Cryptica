@@ -630,6 +630,62 @@ export class ChatBridgeGrantsStore {
     }
   }
 
+  private async syncRelayAttempt(
+    connection: ClientConnectionRecord,
+    payload: ReturnType<typeof buildRelayGrantSyncPayload>,
+    connectionId: string,
+    attempt: number,
+  ): Promise<boolean | "retry"> {
+    let response: Response;
+    try {
+      response = await this.deps.fetch(this.deps.relayUrl + "/grants/sync", {
+        method: "POST",
+        body: new URLSearchParams({
+          key: connection.sessionKey,
+          payload: JSON.stringify(payload),
+        }),
+        credentials: "omit",
+      });
+    } catch {
+      this.pendingSyncConnections.add(connectionId);
+      this.syncError =
+        "Could not sync vault permissions to the relay while offline. Changes will retry automatically when online.";
+      return false;
+    }
+
+    if (response.ok) {
+      this.pendingSyncConnections.delete(connectionId);
+      this.syncError = null;
+      return true;
+    }
+    if (response.status === 409 && attempt < MAX_CAS_RETRIES) {
+      const body = (await response.json().catch(() => null)) as {
+        currentVersion?: unknown;
+      } | null;
+      const remoteVersion =
+        typeof body?.currentVersion === "number" &&
+        Number.isSafeInteger(body.currentVersion)
+          ? body.currentVersion
+          : payload.version;
+      await this.mutateWithCas((latest) => ({
+        ...latest,
+        syncVersion: Math.max(latest.syncVersion, remoteVersion) + 1,
+      }));
+      return "retry";
+    }
+    if (response.status === 410 || response.status === 403) {
+      await this.mutateWithCas((latest, now) =>
+        revokeConnection(latest, { connectionId, reason: "expired" }, now),
+      ).catch(() => undefined);
+      this.pendingSyncConnections.delete(connectionId);
+      return false;
+    }
+    this.pendingSyncConnections.add(connectionId);
+    this.syncError =
+      "The relay rejected or failed to confirm the permission update.";
+    return false;
+  }
+
   private async syncConnectionToRelay(connectionId: string): Promise<boolean> {
     if (!this.deps.isMultiVaultEnabled()) return true;
     if (!this.deps.isOnline()) {
@@ -651,58 +707,14 @@ export class ChatBridgeGrantsStore {
         connectionId,
         this.deps.now(),
       );
-
-      let response: Response;
-      try {
-        response = await this.deps.fetch(this.deps.relayUrl + "/grants/sync", {
-          method: "POST",
-          body: new URLSearchParams({
-            key: connection.sessionKey,
-            payload: JSON.stringify(payload),
-          }),
-          credentials: "omit",
-        });
-      } catch {
-        this.pendingSyncConnections.add(connectionId);
-        this.syncError =
-          "Could not sync vault permissions to the relay while offline. Changes will retry automatically when online.";
-        return false;
-      }
-
-      if (response.ok) {
-        this.pendingSyncConnections.delete(connectionId);
-        this.syncError = null;
-        return true;
-      }
-
-      if (response.status === 409 && attempt < MAX_CAS_RETRIES) {
-        const body = (await response.json().catch(() => null)) as {
-          currentVersion?: unknown;
-        } | null;
-        const remoteVersion =
-          typeof body?.currentVersion === "number" &&
-          Number.isSafeInteger(body.currentVersion)
-            ? body.currentVersion
-            : payload.version;
-        await this.mutateWithCas((latest) => ({
-          ...latest,
-          syncVersion: Math.max(latest.syncVersion, remoteVersion) + 1,
-        }));
-        continue;
-      }
-
-      if (response.status === 410 || response.status === 403) {
-        await this.mutateWithCas((latest, now) =>
-          revokeConnection(latest, { connectionId, reason: "expired" }, now),
-        ).catch(() => undefined);
-        this.pendingSyncConnections.delete(connectionId);
-        return false;
-      }
-
-      this.pendingSyncConnections.add(connectionId);
-      this.syncError =
-        "The relay rejected or failed to confirm the permission update.";
-      return false;
+      const result = await this.syncRelayAttempt(
+        connection,
+        payload,
+        connectionId,
+        attempt,
+      );
+      if (result === "retry") continue;
+      return result;
     }
     return false;
   }

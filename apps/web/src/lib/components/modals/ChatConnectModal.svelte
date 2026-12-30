@@ -58,6 +58,14 @@
   const replaced = $derived(
     bridge.state.status === "paired" ? bridge.state.client : null,
   );
+  const title = $derived(
+    step.name === "done" ? "Connected" : "Connect ChatGPT",
+  );
+  const waitingMessage = $derived.by(() => {
+    if (step.name === "loading") return "Checking the request…";
+    if (isPreparing) return "Making a sample world…";
+    return "Opening your vault…";
+  });
 
   // The buttons change with each step. The focus goes to the heading, so that it
   // is never lost and a stray Enter never allows anything.
@@ -81,7 +89,7 @@
     tabindex="-1"
     class="text-base font-bold focus:outline-none"
   >
-    {step.name === "done" ? "Connected" : "Connect ChatGPT"}
+    {title}
   </h2>
 
   <div class="mt-3 space-y-3" aria-live="polite">
@@ -111,13 +119,7 @@
         onDecline={() => void connect.decline()}
       />
     {:else}
-      <p>
-        {step.name === "loading"
-          ? "Checking the request…"
-          : isPreparing
-            ? "Making a sample world…"
-            : "Opening your vault…"}
-      </p>
+      <p>{waitingMessage}</p>
     {/if}
   </div>
 
