@@ -23,6 +23,8 @@ import {
 
 const SECRET = "The abbot is a doppelganger.";
 
+type Stored = ExistingEntityFields & { connections?: Connection[] };
+
 function entry(extra: Partial<Stored> = {}): Stored {
   return { title: "Abbot", content: "", type: "note", labels: [], ...extra };
 }
