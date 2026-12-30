@@ -38,6 +38,8 @@ import {
   encodeEdit,
   updateLabelsTool,
   encodeLabelEdit,
+  updateAliasesTool,
+  encodeAliasEdit,
 } from "./update.js";
 import { moveEntityTool, encodeMove } from "./move.js";
 import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
@@ -549,6 +551,7 @@ function accepted(result, name) {
 const WRITE_TOOLS = new Set([
   updateTool.name,
   updateLabelsTool.name,
+  updateAliasesTool.name,
   moveEntityTool.name,
   ...creationTools.map((t) => t.name),
   ...imageTransferWriteTools.map((t) => t.name),
@@ -562,6 +565,7 @@ const jsonEncoder = (parse) => (args) => {
 const WRITE_ENCODERS = new Map([
   [updateTool.name, encodeEdit],
   [updateLabelsTool.name, encodeLabelEdit],
+  [updateAliasesTool.name, encodeAliasEdit],
   [moveEntityTool.name, encodeMove],
   ["add_entity_image", jsonEncoder(parseAddEntityImage)],
   ["update_entity_image", jsonEncoder(parseUpdateEntityImage)],
@@ -573,7 +577,11 @@ function encodeWrite(name, args) {
   return parseCreation(name, args) && JSON.stringify(args);
 }
 /** Changes that are complete without the `revision` and `requestId` they use. */
-const FILLED_IN = new Set([updateLabelsTool.name, moveEntityTool.name]);
+const FILLED_IN = new Set([
+  updateLabelsTool.name,
+  updateAliasesTool.name,
+  moveEntityTool.name,
+]);
 const NOT_CHANGEABLE = JSON.stringify({
   status: "unavailable",
   message:
@@ -1013,6 +1021,7 @@ function dispatch(env, props, method, params) {
       const writeTools = [
         updateTool,
         updateLabelsTool,
+        updateAliasesTool,
         moveEntityTool,
         ...creationTools,
         ...imageTransferWriteTools,

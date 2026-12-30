@@ -45,6 +45,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "export_entity_image",
         "update_entity",
         "update_entity_labels",
+        "update_entity_aliases",
         "move_entity",
         "create_entity",
         "create_relationship",
