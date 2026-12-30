@@ -318,25 +318,6 @@ function isWordCharBefore(text: string, start: number): boolean {
   return UNICODE_WORD_CHAR_RE.test(text[prevIdx]);
 }
 
-function stepNode(
-  root: TrieNode,
-  asciiRoot: (TrieNode | undefined)[] | undefined,
-  node: TrieNode,
-  code: number,
-): TrieNode {
-  if (node === root) return lookupRootChild(root, asciiRoot, code) ?? root;
-  let current = node;
-  let next = getChild(current, code);
-  while (next === undefined && current !== root) {
-    current = current.fail!;
-    next =
-      current === root
-        ? lookupRootChild(root, asciiRoot, code)
-        : getChild(current, code);
-  }
-  return next ?? root;
-}
-
 function collectBoundaryMatches(
   node: TrieNode,
   text: string,
@@ -410,7 +391,25 @@ export function detectEntityMentionsWithIndex(
   let node = root;
 
   for (let i = 0; i < lower.length; i++) {
-    node = stepNode(root, asciiRoot, node, lower.charCodeAt(i));
+    // Keep the transition path inline: this executes once per UTF-16 code unit,
+    // and the helper-call chain is measurable in coverage-instrumented runs.
+    const code = lower.charCodeAt(i);
+    let next =
+      node === root
+        ? code < 128 && asciiRoot !== undefined
+          ? asciiRoot[code]
+          : getChild(root, code)
+        : getChild(node, code);
+    while (next === undefined && node !== root) {
+      node = node.fail!;
+      next =
+        node === root
+          ? code < 128 && asciiRoot !== undefined
+            ? asciiRoot[code]
+            : getChild(root, code)
+          : getChild(node, code);
+    }
+    node = next ?? root;
     if (node.length === 0 && node.dictFail === null) continue;
 
     const lEnd = i + 1;
