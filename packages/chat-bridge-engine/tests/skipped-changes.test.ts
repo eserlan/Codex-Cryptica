@@ -29,6 +29,15 @@ const move = (id: string, from: string | null, to: string | null) =>
     oldParentId: from,
     newParentId: to,
   }) as StoredChange;
+const aliases = (id: string) =>
+  ({
+    ...base,
+    kind: "aliases",
+    requestId: `aliases-${id}`,
+    before: before(id),
+    afterAliases: ["Monarch"],
+    edit: { id, add: ["Monarch"], revision: "r", requestId: `aliases-${id}` },
+  }) as StoredChange;
 const entry = (id: string, title: string, parentId?: string) =>
   ({
     ...base,
@@ -54,6 +63,7 @@ const blocks = (first: StoredChange, second: StoredChange) => {
 describe("SkippedChanges", () => {
   it.each<[string, StoredChange, StoredChange]>([
     ["the same entry", edit("king"), edit("king")],
+    ["an alias change to the same entry", aliases("king"), edit("king")],
     ["a link to a new entry", entry("queen", "Queen"), link("king", "queen")],
     ["an entry inside a new one", entry("a", "A"), entry("b", "B", "a")],
     ["a move into a new entry", entry("a", "A"), move("king", null, "a")],

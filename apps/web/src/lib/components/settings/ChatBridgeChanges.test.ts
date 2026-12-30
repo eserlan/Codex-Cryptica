@@ -65,6 +65,29 @@ const labelsChange: StoredChange = {
   },
   afterLabels: ["publishing"],
 };
+const aliasesChange: StoredChange = {
+  kind: "aliases",
+  requestId: "a",
+  payload: "",
+  title: "King",
+  problem: "conflict",
+  before: {
+    id: "king",
+    title: "King",
+    content: "Old",
+    labels: [],
+    aliases: ["Monarch"],
+    parentId: null,
+  },
+  edit: {
+    id: "king",
+    revision: "r",
+    requestId: "a",
+    add: ["Sovereign"],
+    remove: ["Monarch"],
+  },
+  afterAliases: ["Sovereign"],
+};
 const moveChange: StoredChange = {
   kind: "move",
   requestId: "m",
@@ -212,6 +235,18 @@ describe("ChatBridgeChanges", () => {
     expect(
       screen.queryByRole("button", { name: "Apply label change" }),
     ).toBeNull();
+  });
+
+  it("shows a clashing alias change with Apply alias change and Copy text", async () => {
+    const { changes, writeText, click } = setup([aliasesChange]);
+    expect(screen.getByText("King (aliases)")).toBeTruthy();
+    expect(screen.getByText(/your aliases were kept/)).toBeTruthy();
+    expect(screen.getByText(/\+Sovereign/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await click("Apply alias change");
+    expect(changes.useTheirs).toHaveBeenCalledWith(aliasesChange);
+    await click("Copy text");
+    expect(writeText).toHaveBeenCalledWith("+Sovereign\n-Monarch");
   });
 
   it("renders image-transfer problems without text-copy or edit actions", async () => {

@@ -15,6 +15,7 @@ export function touchedKeys(change: StoredChange): string[] {
           ]
         : id(change.edit.id);
     case "labels":
+    case "aliases":
       return id(change.edit.id);
     case "move":
       // Any earlier move can decide whether this one makes a loop.
