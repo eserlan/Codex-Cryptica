@@ -121,9 +121,10 @@ describe("EntityConnectionMutations", () => {
     expect(context.entities.hero).toBe(originalHero);
     expect(context.entities.place).toBe(originalPlace);
     expect(persistence.persistImmediately).toHaveBeenCalledTimes(2);
-    expect(persistence.persistImmediately).toHaveBeenLastCalledWith([
-      { entity: originalHero },
-    ]);
+    expect(persistence.persistImmediately).toHaveBeenLastCalledWith(
+      [{ entity: originalHero }],
+      { vaultId: "vault" },
+    );
     expect(deps.onBatchUpdate).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
   });
@@ -318,10 +319,10 @@ describe("EntityConnectionMutations", () => {
     expect(context.entities.hero.connections[0].hidden).toBe(true);
     expect(context.entities.place.connections[0].hidden).toBe(true);
     expect(persistence.persistImmediately).toHaveBeenCalledTimes(2);
-    expect(persistence.persistImmediately).toHaveBeenLastCalledWith([
-      { entity: originalHero },
-      { entity: originalPlace },
-    ]);
+    expect(persistence.persistImmediately).toHaveBeenLastCalledWith(
+      [{ entity: originalHero }, { entity: originalPlace }],
+      { vaultId: "vault" },
+    );
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
   });
 
@@ -380,6 +381,46 @@ describe("EntityConnectionMutations", () => {
 
     expect(ok).toBe(false);
     expect(persistence.persistImmediately).toHaveBeenCalledOnce();
+    expect(deps.onBatchUpdate).not.toHaveBeenCalled();
+    expect(vaultEventBus.emit).not.toHaveBeenCalled();
+  });
+
+  it("aborts before persisting if active vault changes during the visibility journal write", async () => {
+    const { context, deps, persistence } = mutationTestContext();
+    context.entities.hero.connections = [
+      { target: "place", type: "parent_of", label: "Mother", strength: 1 },
+    ];
+    context.entities.place.connections = [
+      { target: "hero", type: "child_of", label: "Daughter", strength: 1 },
+    ];
+    (persistence as any).visibilityJournal = {
+      read: vi.fn().mockResolvedValue([]),
+      write: vi.fn(async () => {
+        deps.activeVaultId.mockReturnValue("vault-b");
+      }),
+    };
+
+    const ok = await new EntityConnectionMutations(
+      context,
+    ).setConnectionsHidden([
+      {
+        sourceId: "hero",
+        targetId: "place",
+        type: "parent_of",
+        label: "Mother",
+        hidden: true,
+      },
+      {
+        sourceId: "place",
+        targetId: "hero",
+        type: "child_of",
+        label: "Daughter",
+        hidden: true,
+      },
+    ]);
+
+    expect(ok).toBe(false);
+    expect(persistence.persistImmediately).not.toHaveBeenCalled();
     expect(deps.onBatchUpdate).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
   });

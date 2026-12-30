@@ -247,5 +247,13 @@ describe("connection-visibility-journal", () => {
 
     const adapter = createOpfsVisibilityJournalAdapter(async () => root);
     await expect(adapter.read("vault-1")).rejects.toThrow(/Invalid/i);
+
+    const recovery = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities: {},
+      persistEntity: async () => {},
+    });
+    expect(recovery.readFailed).toBe(true);
   });
 });

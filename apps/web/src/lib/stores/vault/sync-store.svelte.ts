@@ -131,6 +131,10 @@ export class SyncStore {
     return this.loader.loadFiles(skipSyncIfWarm, options);
   }
 
+  ensureDiskReconciled() {
+    return this.loader.ensureDiskReconciled();
+  }
+
   saveToFolder() {
     return this.folder.saveToFolder();
   }

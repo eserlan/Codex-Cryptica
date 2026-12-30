@@ -200,4 +200,81 @@ describe("VaultFileLoader", () => {
       vaultId: "vault-1",
     });
   });
+
+  it("applies pending visibility journal entries before seeding warm cache and reconciles before public export", async () => {
+    const { loader, repository, deps } = fixture();
+    const staleTobin = {
+      id: "tobin",
+      type: "character",
+      title: "Tobin",
+      connections: [
+        { target: "odile", type: "parent_of", label: "Mother", strength: 1 },
+      ],
+      updatedAt: 1,
+    } as LocalEntity;
+    const recoveredTobin = {
+      ...staleTobin,
+      connections: [
+        {
+          target: "odile",
+          type: "parent_of",
+          label: "Mother",
+          strength: 1,
+          hidden: true,
+        },
+      ],
+    } as LocalEntity;
+    vi.mocked(cacheService.preloadVault).mockResolvedValue(
+      new Map([["tobin.md", { entity: staleTobin, lastModified: 1 }]]),
+    );
+    deps.applyPendingVisibilityToSnapshot = vi.fn().mockResolvedValue({
+      checked: true,
+      updatedEntities: { tobin: recoveredTobin },
+    });
+    const emit = vi.spyOn(vaultEventBus, "emit");
+
+    await loader.loadFiles(true);
+
+    expect(deps.applyPendingVisibilityToSnapshot).toHaveBeenCalledOnce();
+    const cacheLoaded = emit.mock.calls.find(
+      ([event]) => event.type === "CACHE_LOADED",
+    )?.[0];
+    expect((cacheLoaded as any).entities.tobin.connections[0].hidden).toBe(
+      true,
+    );
+
+    // ensureDiskReconciled triggers immediate disk reconciliation rather than waiting for the warm timer.
+    repository.loadFiles.mockImplementationOnce(async () => {
+      repository.entities = { tobin: recoveredTobin };
+      return repository.entities;
+    });
+    await loader.ensureDiskReconciled();
+    expect(repository.loadFiles).toHaveBeenCalledOnce();
+
+    // A second call after reconciliation completes is a no-op.
+    await loader.ensureDiskReconciled();
+    expect(repository.loadFiles).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed in ensureDiskReconciled when the visibility journal cannot be verified", async () => {
+    const { loader, deps } = fixture();
+    const staleTobin = {
+      id: "tobin",
+      title: "Tobin",
+      updatedAt: 1,
+    } as LocalEntity;
+    vi.mocked(cacheService.preloadVault).mockResolvedValue(
+      new Map([["tobin.md", { entity: staleTobin, lastModified: 1 }]]),
+    );
+    deps.recoverVisibilityJournal = vi.fn().mockResolvedValue({
+      checked: false,
+      updatedEntities: {},
+    });
+
+    await loader.loadFiles(true);
+
+    await expect(loader.ensureDiskReconciled()).rejects.toThrow(
+      /could not be verified/i,
+    );
+  });
 });

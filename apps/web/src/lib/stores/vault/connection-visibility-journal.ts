@@ -150,20 +150,21 @@ export interface RecoverVisibilityJournalResult {
   recoveredCount: number;
   remainingCount: number;
   updatedEntities: Record<string, LocalEntity>;
+  readFailed?: boolean;
 }
 
 async function readJournalEntriesSafely(
   adapter: ConnectionVisibilityJournalAdapter,
   vaultId: string,
-): Promise<VisibilityJournalEntry[]> {
+): Promise<{ entries: VisibilityJournalEntry[]; readFailed: boolean }> {
   try {
-    return await adapter.read(vaultId);
+    return { entries: await adapter.read(vaultId), readFailed: false };
   } catch (error) {
     debugStore.warn(
       "[VisibilityJournal] Failed to read journal during recovery.",
       error,
     );
-    return [];
+    return { entries: [], readFailed: true };
   }
 }
 
@@ -222,7 +223,18 @@ export function recoverVisibilityJournal(params: {
   } = params;
 
   return serializeForVault(vaultId, async () => {
-    const entries = await readJournalEntriesSafely(adapter, vaultId);
+    const { entries, readFailed } = await readJournalEntriesSafely(
+      adapter,
+      vaultId,
+    );
+    if (readFailed) {
+      return {
+        recoveredCount: 0,
+        remainingCount: 0,
+        updatedEntities: {},
+        readFailed: true,
+      };
+    }
     if (entries.length === 0) {
       return { recoveredCount: 0, remainingCount: 0, updatedEntities: {} };
     }

@@ -259,6 +259,24 @@ describe("EntityPersistenceService immediate batches", () => {
     expect(onEntityUpdate).toHaveBeenCalledTimes(1);
     expect(onEntityUpdate).toHaveBeenCalledWith(entities.hero);
   });
+
+  it("refuses to persist when an explicit expected vaultId no longer matches activeVaultId", async () => {
+    const saveToDisk = vi.fn(async () => {});
+    const entities = {
+      hero: { id: "hero", title: "Hero", connections: [] },
+    };
+    const { svc } = makeService(saveToDisk, entities, {
+      activeVaultId: () => "vault-b",
+    });
+
+    const results = await svc.persistImmediately(
+      [{ entity: entities.hero as any }],
+      { vaultId: "vault-a" },
+    );
+
+    expect(results).toEqual([{ id: "hero", ok: false }]);
+    expect(saveToDisk).not.toHaveBeenCalled();
+  });
 });
 
 describe("EntityPersistenceService coordinate-only saves", () => {

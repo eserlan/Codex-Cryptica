@@ -115,7 +115,23 @@ export function createVaultSyncStore(
           vault.repository.saveToDisk(vaultHandle, vId, entity, vault.isGuest),
         readOnly: vault.isGuest,
       });
-      return result.updatedEntities;
+      return {
+        updatedEntities: result.updatedEntities,
+        checked: !result.readFailed,
+      };
+    },
+    applyPendingVisibilityToSnapshot: async (vId, vaultHandle, entities) => {
+      const result = await recoverVisibilityJournal({
+        vaultId: vId,
+        adapter: createOpfsVisibilityJournalAdapter(async () => vaultHandle),
+        entities,
+        persistEntity: async () => {},
+        readOnly: true,
+      });
+      return {
+        updatedEntities: result.updatedEntities,
+        checked: !result.readFailed,
+      };
     },
   });
 }

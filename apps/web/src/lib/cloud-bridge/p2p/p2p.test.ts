@@ -1181,5 +1181,74 @@ describe("P2P Services", () => {
       expect((hostService as any)._isHosting).toBe(false);
       expect(mockMapSession.myPeerId).toBeNull();
     });
+
+    it("waits for disk reconciliation before hosting and suppresses hidden inverse family links incrementally on live updates", async () => {
+      const originalEntities = vault.entities;
+      const originalEnsure = (vault as any).ensureDiskReconciled;
+      try {
+        const tobin = {
+          id: "tobin",
+          type: "character",
+          title: "Tobin",
+          connections: [
+            {
+              target: "odile",
+              type: "parent_of",
+              label: "Mother",
+              strength: 1,
+              hidden: false,
+            },
+          ],
+        };
+        const odile = {
+          id: "odile",
+          type: "character",
+          title: "Odile",
+          connections: [
+            {
+              target: "tobin",
+              type: "child_of",
+              label: "Daughter",
+              strength: 1,
+              hidden: false,
+            },
+          ],
+        };
+        vault.entities = { tobin, odile } as any;
+        const ensureDiskReconciled = vi.fn(async () => {
+          vault.entities.tobin.connections[0].hidden = true;
+        });
+        (vault as any).ensureDiskReconciled = ensureDiskReconciled;
+
+        await startHostingHelper(hostService);
+        expect(ensureDiskReconciled).toHaveBeenCalledOnce();
+
+        const transport = (hostService as any).transport;
+        const mockConn = new MockConnection("guest-1");
+        (transport as any)._connections.push(mockConn as any);
+
+        await vault.onEntityUpdate?.(vault.entities.odile as any);
+        const firstUpdate = mockConn.send.mock.calls.at(-1)?.[0];
+        expect(firstUpdate?.type).toBe("ENTITY_UPDATE");
+        expect(firstUpdate?.payload.connections).toEqual([]);
+
+        // Unhiding Tobin updates the reusable index so Odile's inverse link is projected again.
+        vault.entities.tobin = {
+          ...tobin,
+          connections: [{ ...tobin.connections[0], hidden: false }],
+        } as any;
+        await vault.onBatchUpdate?.({
+          tobin: { connections: vault.entities.tobin.connections },
+          odile: { connections: vault.entities.odile.connections },
+        } as any);
+        const batchCalls = mockConn.send.mock.calls
+          .slice(-2)
+          .map(([m]: any[]) => m);
+        expect(batchCalls[1]?.payload.connections).toHaveLength(1);
+      } finally {
+        vault.entities = originalEntities;
+        (vault as any).ensureDiskReconciled = originalEnsure;
+      }
+    });
   });
 });

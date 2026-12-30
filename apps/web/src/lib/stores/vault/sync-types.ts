@@ -45,5 +45,16 @@ export interface SyncStoreDependencies {
   recoverVisibilityJournal?: (
     vaultId: string,
     vaultHandle: FileSystemDirectoryHandle,
-  ) => Promise<Record<string, LocalEntity>>;
+  ) => Promise<
+    | Record<string, LocalEntity>
+    | { updatedEntities: Record<string, LocalEntity>; checked: boolean }
+  >;
+  applyPendingVisibilityToSnapshot?: (
+    vaultId: string,
+    vaultHandle: FileSystemDirectoryHandle,
+    entities: Record<string, LocalEntity>,
+  ) => Promise<{
+    updatedEntities: Record<string, LocalEntity>;
+    checked: boolean;
+  }>;
 }

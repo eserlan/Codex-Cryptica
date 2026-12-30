@@ -181,6 +181,7 @@ export class EntityConnectionMutations {
       failClosedTargets,
     );
     if (journalEntry === "failed") return false;
+    if (this.context.deps.activeVaultId() !== vaultId) return false;
 
     const persisted = await this.persistStagedSources(
       vaultId,
@@ -250,6 +251,7 @@ export class EntityConnectionMutations {
     try {
       return await this.context.deps.persistence.persistImmediately(
         updatedSources.map((entity) => ({ entity })),
+        { vaultId },
       );
     } catch {
       if (journalEntry) {
@@ -268,6 +270,7 @@ export class EntityConnectionMutations {
     failClosedTargets: ConnectionVisibilityTarget[],
   ): Promise<void> {
     const rolledBack = await this.rollbackPersistedSources(
+      vaultId,
       updatedSources,
       bases,
       persistedById,
@@ -365,6 +368,7 @@ export class EntityConnectionMutations {
       if (this.context.deps.activeVaultId() !== vaultId) return false;
       if (updates.some((u) => !u.hidden)) {
         await this.rollbackPersistedSources(
+          vaultId,
           updatedSources,
           bases,
           persistedById,
@@ -407,17 +411,21 @@ export class EntityConnectionMutations {
   }
 
   private async rollbackPersistedSources(
+    vaultId: string,
     updatedSources: LocalEntity[],
     bases: Record<string, LocalEntity>,
     persistedById: Map<string, ImmediateSaveResult>,
   ): Promise<boolean> {
+    if (this.context.deps.activeVaultId() !== vaultId) return false;
     const rollbackEntries = updatedSources
       .filter((entity) => persistedById.get(entity.id)?.ok === true)
       .map((entity) => ({ entity: bases[entity.id] }));
     if (rollbackEntries.length === 0) return true;
     try {
-      const results =
-        await this.context.deps.persistence.persistImmediately(rollbackEntries);
+      const results = await this.context.deps.persistence.persistImmediately(
+        rollbackEntries,
+        { vaultId },
+      );
       const resultsById = new Map(results.map((r) => [r.id, r]));
       return rollbackEntries.every(
         ({ entity }) => resultsById.get(entity.id)?.ok === true,

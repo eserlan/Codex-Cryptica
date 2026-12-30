@@ -256,10 +256,25 @@ export class EntityPersistenceService {
    */
   async persistImmediately(
     entries: ImmediateSaveEntry[],
-    concurrency = 4,
+    concurrencyOrOptions:
+      | number
+      | { concurrency?: number; vaultId?: string } = 4,
   ): Promise<ImmediateSaveResult[]> {
+    const concurrency =
+      typeof concurrencyOrOptions === "number"
+        ? concurrencyOrOptions
+        : (concurrencyOrOptions.concurrency ?? 4);
+    const expectedVaultId =
+      typeof concurrencyOrOptions === "number"
+        ? undefined
+        : concurrencyOrOptions.vaultId;
     const vaultId = this.deps.activeVaultId();
-    if (!vaultId || sessionModeStore.isDemoMode || entries.length === 0) {
+    if (
+      !vaultId ||
+      (expectedVaultId !== undefined && vaultId !== expectedVaultId) ||
+      sessionModeStore.isDemoMode ||
+      entries.length === 0
+    ) {
       return entries.map(({ entity }) => ({ id: entity.id, ok: false }));
     }
 
@@ -518,6 +533,10 @@ export class EntityPersistenceService {
     try {
       const vaultHandle =
         await this.deps.getSpecificVaultHandle(vaultIdAtStart);
+      if (this.deps.activeVaultId() !== vaultIdAtStart) {
+        this._setSettledStatus();
+        return false;
+      }
       if (!vaultHandle) {
         this._setSettledStatus();
         // Preserve the historical no-handle behavior used by guest/test

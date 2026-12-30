@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  HiddenInverseFamilyLinkIndex,
   collectHiddenInverseFamilyLinks,
   hasHiddenInverseFamilyLink,
   isHiddenByInverseFamilyLink,
@@ -127,5 +128,105 @@ describe("hidden-family-links", () => {
         "f-b": factionB,
       }),
     ).toBe(false);
+  });
+
+  it("maintains hidden inverse keys incrementally across updates, type changes, and deletions", () => {
+    const tobin = {
+      id: "tobin",
+      type: "character",
+      connections: [
+        {
+          target: "odile",
+          type: "parent_of",
+          label: "Mother",
+          strength: 1,
+          hidden: true,
+        },
+      ],
+    };
+    const odile = {
+      id: "odile",
+      type: "character",
+      connections: [
+        { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
+      ],
+    };
+    const allEntities: Record<string, any> = { tobin, odile };
+    const index = new HiddenInverseFamilyLinkIndex();
+    index.rebuild([tobin, odile]);
+
+    expect(
+      isHiddenByInverseFamilyLink(
+        odile,
+        odile.connections[0],
+        tobin,
+        index.hiddenKeys,
+      ),
+    ).toBe(true);
+
+    // Unhiding on source removes the inverse key without a full rebuild.
+    allEntities.tobin = {
+      ...tobin,
+      connections: [{ ...tobin.connections[0], hidden: false }],
+    };
+    index.updateEntity(allEntities.tobin, allEntities);
+    expect(
+      isHiddenByInverseFamilyLink(
+        odile,
+        odile.connections[0],
+        allEntities.tobin,
+        index.hiddenKeys,
+      ),
+    ).toBe(false);
+
+    // Re-hiding on source restores it.
+    allEntities.tobin = tobin;
+    index.updateEntity(tobin, allEntities);
+    expect(
+      isHiddenByInverseFamilyLink(
+        odile,
+        odile.connections[0],
+        tobin,
+        index.hiddenKeys,
+      ),
+    ).toBe(true);
+
+    // Adding a newly created character target picks up pre-existing hidden links.
+    const orphan = {
+      id: "mira",
+      type: "character",
+      connections: [
+        { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
+      ],
+    };
+    allEntities.tobin = {
+      ...tobin,
+      connections: [
+        ...tobin.connections,
+        {
+          target: "mira",
+          type: "parent_of",
+          label: "Mother",
+          strength: 1,
+          hidden: true,
+        },
+      ],
+    };
+    index.updateEntity(allEntities.tobin, allEntities);
+    allEntities.mira = orphan;
+    index.updateEntity(orphan, allEntities);
+    expect(
+      isHiddenByInverseFamilyLink(
+        orphan,
+        orphan.connections[0],
+        allEntities.tobin,
+        index.hiddenKeys,
+      ),
+    ).toBe(true);
+
+    // Deleting source removes its contributed hidden inverse keys.
+    delete allEntities.tobin;
+    index.removeEntity("tobin");
+    expect(index.hiddenKeys.size).toBe(0);
   });
 });
