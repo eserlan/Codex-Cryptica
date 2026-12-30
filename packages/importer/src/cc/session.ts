@@ -31,7 +31,12 @@ export interface PreviewRelationship {
   reason?: string;
   /** The link is hidden in the vault and this package would show it. */
   reveals?: boolean;
-  revealConfirmed?: boolean;
+  /** The link is hidden in the vault before this import runs. */
+  storedHidden?: boolean;
+  /** An end is neither in the package nor in the vault, so the link can't be added. */
+  missingEntry?: boolean;
+  /** The vault has this link already, with the same visibility or another one. */
+  stored?: "same" | "differs";
 }
 
 export interface PreviewAsset {
@@ -46,8 +51,67 @@ export interface CCImportSession {
   sourceLabel: string;
   items: PreviewItem[];
   relationships: PreviewRelationship[];
+  /**
+   * Positions in `relationships` of the hidden links to show. Kept apart so
+   * that a tick leaves a list of thousands of links alone.
+   */
+  confirmedReveals?: ReadonlySet<number>;
   assets: PreviewAsset[];
   warnings: ImportWarning[];
+}
+
+/** Every name a package may use for this entry. */
+export function refsOf({ sourceRef, draft }: PreviewItem): string[] {
+  return [sourceRef, draft.sourceId, draft.sourcePath].filter(
+    (ref): ref is string => Boolean(ref),
+  );
+}
+
+type ItemsAndLinks = Pick<CCImportSession, "items" | "relationships">;
+
+const refsWhere = (
+  { items }: ItemsAndLinks,
+  test: (item: PreviewItem) => boolean,
+) => new Set(items.filter(test).flatMap(refsOf));
+
+const isUnticked = ({ decision }: PreviewItem) => decision === "ignore";
+const isLeftAlone = (item: PreviewItem) =>
+  isUnticked(item) ||
+  (item.match !== null && (item.matchDecision ?? "skip") === "skip");
+
+/** The link as the vault has it. An unticked entry has no links to compare, nor has a new copy. */
+function storedLinks(session: ItemsAndLinks) {
+  const notMatched = refsWhere(
+    session,
+    (item) => isUnticked(item) || item.matchDecision === "create",
+  );
+  return ({ draft, stored }: PreviewRelationship) =>
+    notMatched.has(draft.fromRef) || notMatched.has(draft.toRef)
+      ? undefined
+      : stored;
+}
+
+/** A new link is stored on the entry it starts from, so skipping that entry leaves the link out. */
+export function countLeftOutLinks(session: ItemsAndLinks): number {
+  const leftOut = refsWhere(session, isLeftAlone);
+  const storedLink = storedLinks(session);
+  return session.relationships.filter(
+    (link) => leftOut.has(link.draft.fromRef) && !storedLink(link),
+  ).length;
+}
+
+/** Whether importing could add or change at least one link. */
+export function hasLinksToImport(session: ItemsAndLinks): boolean {
+  const leftOut = refsWhere(session, isLeftAlone);
+  const unticked = refsWhere(session, isUnticked);
+  const storedLink = storedLinks(session);
+  return session.relationships.some(
+    (link) =>
+      !link.missingEntry &&
+      !leftOut.has(link.draft.fromRef) &&
+      !unticked.has(link.draft.toRef) &&
+      storedLink(link) !== "same",
+  );
 }
 
 export function setItemDecision(
@@ -108,12 +172,10 @@ export function setRelationshipRevealConfirmed(
   index: number,
   confirmed: boolean,
 ): CCImportSession {
-  return {
-    ...session,
-    relationships: session.relationships.map((rel, i) =>
-      i === index ? { ...rel, revealConfirmed: confirmed } : rel,
-    ),
-  };
+  const confirmedReveals = new Set(session.confirmedReveals);
+  if (confirmed) confirmedReveals.add(index);
+  else confirmedReveals.delete(index);
+  return { ...session, confirmedReveals };
 }
 
 /**

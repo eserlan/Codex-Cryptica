@@ -167,6 +167,15 @@ describe("ChatBridgeBackground", () => {
     expect(await background.load()).toBeNull();
   });
 
+  it("keeps the chat app's name for the worker and the next page", async () => {
+    const { background } = setup();
+    await background.save({ ...share, client: "Claude" }, "visible");
+    expect(await background.load()).toMatchObject({ client: "Claude" });
+    expect(await background.findAbandoned()).toMatchObject({
+      client: "Claude",
+    });
+  });
+
   it("finds a share whose page is gone, and leaves one that is held", async () => {
     const { background, listeners } = setup();
     expect(await background.findAbandoned()).toBeNull();

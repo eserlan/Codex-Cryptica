@@ -1,4 +1,16 @@
-import { isEntryTitle, normalizeEntityLabels, sanitizeId } from "schema";
+import {
+  isEntryTitle,
+  normalizeEntityLabels,
+  parseExpectedVaultId,
+  sanitizeId,
+} from "schema";
+import {
+  makeScopedReceiptKey,
+  makeScopedRevision,
+  resolveRequestScope,
+  verifyScopedRevision,
+  type ScopeContext,
+} from "./scope";
 import type { NoteSource, SharedNote } from "./types";
 
 const CONTROL_CHAR_RE = /[\r\n\0]/;
@@ -46,6 +58,7 @@ export interface Edit {
   requestId: string;
   field: "content" | "gmOnlyLore" | "title";
   body: string;
+  expectedVaultId?: string;
 }
 export type CommitNote = (
   before: Snapshot,
@@ -53,10 +66,26 @@ export type CommitNote = (
   current: () => boolean,
 ) => Promise<"saved" | "editing" | "conflict" | "unavailable">;
 
+const EDIT_KEYS = new Set([
+  "id",
+  "revision",
+  "requestId",
+  "field",
+  "body",
+  "expectedVaultId",
+]);
+
 function valid(edit: Edit) {
+  if (!edit || typeof edit !== "object" || Array.isArray(edit)) return false;
+  const keys = Object.keys(edit);
+  if (!keys.every((k) => EDIT_KEYS.has(k))) return false;
+  if (
+    Object.hasOwn(edit, "expectedVaultId") &&
+    parseExpectedVaultId(edit.expectedVaultId) === null
+  ) {
+    return false;
+  }
   return (
-    edit &&
-    Object.keys(edit).length === 5 &&
     [edit.id, edit.revision, edit.requestId].every(
       (v) => typeof v === "string" && v.trim() && v.length <= 300,
     ) &&
@@ -76,7 +105,28 @@ export function parseEdit(value: string): Edit | null {
     return null;
   }
 }
-const status = (status: string) => JSON.stringify({ status });
+const status = (status: string, vaultId?: string, errorCode?: string) =>
+  JSON.stringify({
+    status,
+    ...(errorCode ? { errorCode } : {}),
+    ...(vaultId ? { vaultId } : {}),
+  });
+
+export function attachVaultIdToReply(raw: string, vaultId?: string): string {
+  if (!vaultId) return raw;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return JSON.stringify({
+        ...(parsed as Record<string, unknown>),
+        vaultId,
+      });
+    }
+  } catch {
+    // Keep original string if non-JSON.
+  }
+  return raw;
+}
 /** Entries of every type can be edited. An answer that is not one cannot. */
 const isEditable = (
   note: {
@@ -121,8 +171,22 @@ export async function revisionOf(
   );
 }
 
+/** Vault-scoped single-use revision (`v2:<vaultTag16>:<sha256>`). */
+export async function revisionOfScoped(
+  vaultId: string,
+  note: Pick<
+    SharedNote,
+    "id" | "title" | "content" | "lore" | "labels" | "parentId"
+  >,
+): Promise<string> {
+  return makeScopedRevision(vaultId, await revisionOf(note));
+}
+
 /** Adds the revision that an edit of the entry in this answer has to name. */
-export async function addRevision(text: string): Promise<string> {
+export async function addRevision(
+  text: string,
+  vaultId?: string,
+): Promise<string> {
   const answer = JSON.parse(text);
   if (!isEditable(answer, text)) return text;
   // From what the client was sent, so it can only replace text it has seen.
@@ -134,15 +198,24 @@ export async function addRevision(text: string): Promise<string> {
     labels = [],
     parentId = null,
   } = answer;
-  const revision = await revisionOf({
+  const noteFields = {
     id,
     title,
     content,
     lore,
     labels,
     parentId,
-  });
+  };
+  const revision = vaultId
+    ? await revisionOfScoped(vaultId, noteFields)
+    : await revisionOf(noteFields);
   return JSON.stringify({ ...answer, revision });
+}
+
+export interface ReceiptScope {
+  vaultId?: string;
+  grantId?: string;
+  scoped?: boolean;
 }
 
 /**
@@ -155,22 +228,113 @@ export class Receipts {
     { payload: string; result: Promise<string> }
   >();
   /** The earlier outcome, a conflict for a reused ID, or null when it is new. */
-  find(requestId: string, payload: string) {
-    const known = this.byId.get(requestId);
+  find(requestId: string, payload: string, scope?: ReceiptScope) {
+    const key = makeScopedReceiptKey(requestId, scope);
+    const known = this.byId.get(key);
     if (!known) return null;
-    return known.payload === payload ? known.result : status("conflict");
+    return known.payload === payload
+      ? known.result
+      : status("conflict", scope?.scoped ? scope.vaultId : undefined);
   }
-  add(requestId: string, payload: string, result: Promise<string>) {
+  add(
+    requestId: string,
+    payload: string,
+    result: Promise<string>,
+    scope?: ReceiptScope,
+  ) {
+    const key = makeScopedReceiptKey(requestId, scope);
     if (this.byId.size >= 32) this.byId.delete(this.byId.keys().next().value!);
-    this.byId.set(requestId, { payload, result });
+    this.byId.set(key, { payload, result });
     void result.then((answer) => {
       const changed = ["saved", "unknown"].includes(JSON.parse(answer).status);
       // It may have made way for a newer request with the same ID.
-      if (!changed && this.byId.get(requestId)?.result === result)
-        this.byId.delete(requestId);
+      if (!changed && this.byId.get(key)?.result === result)
+        this.byId.delete(key);
     });
     return result;
   }
+}
+
+function formatScopedWriteError(
+  resolved: { errorCode: string; message: string },
+  isScoped: boolean,
+  targetVaultId: string | undefined,
+): string {
+  const isInvalid =
+    resolved.errorCode === "expected_vault_required" ||
+    resolved.errorCode === "vault_mismatch";
+  return JSON.stringify({
+    status: isInvalid ? "invalid" : "unavailable",
+    errorCode: resolved.errorCode,
+    ...(isScoped && targetVaultId ? { vaultId: targetVaultId } : {}),
+    message: resolved.message,
+  });
+}
+
+function validateScopedWrite(
+  scope: ScopeContext,
+  isScoped: boolean,
+  targetVaultId: string | undefined,
+  expectedVaultId: string | undefined,
+): string | null {
+  const needsCheck = Boolean(
+    scope.envelope || scope.grant || isScoped || expectedVaultId !== undefined,
+  );
+  if (!needsCheck) return null;
+  const resolved = resolveRequestScope({
+    envelope: scope.envelope,
+    grant: scope.grant,
+    expectedVaultId,
+    requireWrite: true,
+    requireExpectedVaultId: isScoped || scope.requireExpectedVaultId,
+    now: scope.now?.(),
+  });
+  return resolved.ok
+    ? null
+    : formatScopedWriteError(resolved, isScoped, targetVaultId);
+}
+
+function resolveScopeVaultId(scope: ScopeContext): string | undefined {
+  if (scope.envelope?.vaultId) return scope.envelope.vaultId;
+  if (scope.vaultId) return scope.vaultId;
+  return scope.grant?.vaultId;
+}
+
+function resolveScopeGrantId(scope: ScopeContext): string | undefined {
+  if (scope.envelope?.grantId) return scope.envelope.grantId;
+  if (scope.grantId) return scope.grantId;
+  return scope.grant?.grantId;
+}
+
+function resolveScopeContext(
+  scope: ScopeContext | undefined,
+  expectedVaultId: string | undefined,
+):
+  | {
+      ok: true;
+      isScoped: boolean;
+      targetVaultId?: string;
+      receiptScope?: ReceiptScope;
+    }
+  | { ok: false; refusal: string } {
+  if (!scope) return { ok: true, isScoped: false };
+  const isScoped = Boolean(
+    scope.scoped || scope.envelope?.contractVersion === 2,
+  );
+  const targetVaultId = resolveScopeVaultId(scope);
+  const grantId = resolveScopeGrantId(scope);
+  const refusal = validateScopedWrite(
+    scope,
+    isScoped,
+    targetVaultId,
+    expectedVaultId,
+  );
+  if (refusal) return { ok: false, refusal };
+  const receiptScope =
+    isScoped && targetVaultId
+      ? { vaultId: targetVaultId, grantId, scoped: true }
+      : undefined;
+  return { ok: true, isScoped, targetVaultId, receiptScope };
 }
 
 /** Lasts as long as the share, so that a repeat after a drop is recognised. */
@@ -180,22 +344,53 @@ export class NoteEdits {
     private commit: CommitNote,
     private source: Pick<NoteSource, "readNote">,
   ) {}
-  async apply(payload: string, current: () => boolean) {
-    if (!current()) return status("unavailable");
+  async apply(payload: string, current: () => boolean, scope?: ScopeContext) {
+    const isScoped = Boolean(
+      scope?.scoped || scope?.envelope?.contractVersion === 2,
+    );
+    const scopeVaultId =
+      scope?.envelope?.vaultId ?? scope?.vaultId ?? scope?.grant?.vaultId;
+    const responseVaultId = isScoped ? scopeVaultId : undefined;
+    if (!current()) return status("unavailable", responseVaultId);
     const edit = parseEdit(payload);
-    if (!edit) return status("invalid");
+    if (!edit) return status("invalid", responseVaultId);
+    const resolved = resolveScopeContext(scope, edit.expectedVaultId);
+    if (!resolved.ok) return resolved.refusal;
     return (
-      this.receipts.find(edit.requestId, payload) ??
+      this.receipts.find(edit.requestId, payload, resolved.receiptScope) ??
       this.receipts.add(
         edit.requestId,
         payload,
-        this.save(edit, current).then(status, () => status("unknown")),
+        this.save(
+          edit,
+          current,
+          resolved.targetVaultId ?? "",
+          resolved.isScoped,
+        ).then(
+          (outcome) => status(outcome, responseVaultId),
+          () => status("unknown", responseVaultId),
+        ),
+        resolved.receiptScope,
       )
     );
   }
-  private async save(edit: Edit, current: () => boolean) {
+  private async save(
+    edit: Edit,
+    current: () => boolean,
+    targetVaultId: string,
+    isScoped: boolean,
+  ) {
     const note = await this.source.readNote(edit.id);
-    if (!note || (await revisionOf(note)) !== edit.revision) return "conflict";
+    if (!current()) return "unavailable";
+    if (!note) return "conflict";
+    const expectedSha = await revisionOf(note);
+    const revOk = await verifyScopedRevision({
+      presented: edit.revision,
+      vaultId: targetVaultId,
+      expectedContentSha256: expectedSha,
+      allowLegacyV1: !isScoped,
+    });
+    if (!revOk) return "conflict";
     const { id, title, content, lore, labels, parentId } = note;
     // This checks the entry against `before` again, just before it saves.
     return this.commit(
@@ -214,7 +409,12 @@ export class NoteEdits {
 }
 
 export interface StructuredEditHandlers<
-  TEdit extends { id: string; revision: string; requestId: string },
+  TEdit extends {
+    id: string;
+    revision: string;
+    requestId: string;
+    expectedVaultId?: string;
+  },
   TResult,
 > {
   parse: (
@@ -232,7 +432,12 @@ export interface StructuredEditHandlers<
 
 /** Shared idempotency + revision-verified commit runner for structured edits. */
 export class StructuredNoteEdits<
-  TEdit extends { id: string; revision: string; requestId: string },
+  TEdit extends {
+    id: string;
+    revision: string;
+    requestId: string;
+    expectedVaultId?: string;
+  },
   TResult,
 > {
   private receipts = new Receipts();
@@ -241,30 +446,62 @@ export class StructuredNoteEdits<
     private source: Pick<NoteSource, "readNote">,
   ) {}
 
-  async apply(payload: string, current: () => boolean): Promise<string> {
-    if (!current()) return status("unavailable");
+  async apply(
+    payload: string,
+    current: () => boolean,
+    scope?: ScopeContext,
+  ): Promise<string> {
+    const isScoped = Boolean(
+      scope?.scoped || scope?.envelope?.contractVersion === 2,
+    );
+    const scopeVaultId =
+      scope?.envelope?.vaultId ?? scope?.vaultId ?? scope?.grant?.vaultId;
+    const responseVaultId = isScoped ? scopeVaultId : undefined;
+    if (!current()) return status("unavailable", responseVaultId);
     const parsed = this.handlers.parse(payload);
-    if (!parsed.ok) return parsed.refusal;
+    if (!parsed.ok)
+      return attachVaultIdToReply(parsed.refusal, responseVaultId);
     const { edit } = parsed;
+    const resolved = resolveScopeContext(scope, edit.expectedVaultId);
+    if (!resolved.ok) return resolved.refusal;
     const canonical = this.handlers.canonical(edit);
     return (
-      this.receipts.find(edit.requestId, canonical) ??
+      this.receipts.find(edit.requestId, canonical, resolved.receiptScope) ??
       this.receipts.add(
         edit.requestId,
         canonical,
-        this.save(edit, current).then(
-          (result) => JSON.stringify(result),
-          () => status("unknown"),
+        this.save(
+          edit,
+          current,
+          resolved.targetVaultId ?? "",
+          resolved.isScoped,
+        ).then(
+          (result) =>
+            attachVaultIdToReply(JSON.stringify(result), responseVaultId),
+          () => status("unknown", responseVaultId),
         ),
+        resolved.receiptScope,
       )
     );
   }
 
-  private async save(edit: TEdit, current: () => boolean): Promise<TResult> {
+  private async save(
+    edit: TEdit,
+    current: () => boolean,
+    targetVaultId: string,
+    isScoped: boolean,
+  ): Promise<TResult> {
     const note = await this.source.readNote(edit.id);
     if (!current()) return { status: "unavailable" } as TResult;
     if (!note || note.id !== edit.id) return this.handlers.onMissing();
-    if ((await revisionOf(note)) !== edit.revision) {
+    const expectedSha = await revisionOf(note);
+    const revOk = await verifyScopedRevision({
+      presented: edit.revision,
+      vaultId: targetVaultId,
+      expectedContentSha256: expectedSha,
+      allowLegacyV1: !isScoped,
+    });
+    if (!revOk) {
       return this.handlers.onStale();
     }
     const { id, title, content, lore, labels, parentId } = note;

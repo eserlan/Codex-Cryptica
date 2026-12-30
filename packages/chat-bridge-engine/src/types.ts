@@ -2,6 +2,8 @@ import type {
   AcceptedImageTransferMimeType,
   EntityImageRole,
   PreviewImageMimeType,
+  RequestEnvelope,
+  VaultGrantScope,
 } from "schema";
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
@@ -15,6 +17,7 @@ import type {
 import type { ValidatedImageMeta } from "./image-validation";
 import type { CommitLabels } from "./label-edits";
 import type { CommitMove } from "./move-edits";
+import type { VaultAccessProvider } from "./scope";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
 
@@ -86,15 +89,25 @@ export interface NoteSource {
   readEntityImages?(id: string): Promise<EntityImageDiscoverySource | null>;
 }
 
+/** A NoteSource explicitly bound to a single authorised vaultId rather than mutable UI state. */
+export interface VaultScopedNoteSource extends NoteSource {
+  readonly vaultId: string;
+}
+
 /** What the user agreed to share: every entry of this vault, until then. */
 export interface ShareGrant {
   readonly vaultId: string;
   readonly expiresAt: number;
+  readonly grantId?: string;
+  readonly connectionId?: string;
+  readonly clientId?: string;
+  readonly scope?: VaultGrantScope;
 }
 
 export interface BridgeCommand {
   name: string;
   value: string;
+  envelope?: RequestEnvelope;
 }
 
 export type BridgeStatus =
@@ -133,6 +146,8 @@ export interface SavedShare {
   grant: ShareGrant;
   pairingCode: string;
   codeExpiresAt: number;
+  /** The connected chat app, once there is one. */
+  client?: string;
 }
 
 export interface BridgeState {
@@ -142,7 +157,7 @@ export interface BridgeState {
   /** Shown to the user until a client pairs. */
   pairingCode: string | null;
   codeExpiresAt: number | null;
-  /** The client's self-declared name: a label, not proof of identity. */
+  /** The chat app's name, as the relay gives it. */
   client: string | null;
   canWrite?: boolean;
   /** Another vault is open, so every request is refused. The share stands. */
@@ -188,6 +203,7 @@ export type OutboundImageReader = (
   entityId: string,
   imageId: string,
   signal?: AbortSignal,
+  expectedVaultId?: string,
 ) => Promise<OutboundImageReaderResult>;
 
 export interface EncodedPreviewImage {
@@ -227,11 +243,14 @@ export interface BridgeDependencies {
   ) => Promise<VerifyPreparedImageResult>;
   relayUrl: string;
   source: NoteSource;
+  vaultAccess?: VaultAccessProvider;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
   /** Returns true when the Codex Cryptica tab is currently open in front. */
   isForeground?: () => boolean;
+  /** Checks the current local per-vault consent before answering or writing. */
+  isGrantAllowed?: (share: SavedShare, write: boolean) => boolean;
   /** Explicit user consent for temporary Cloudflare relay direct image fetches (default false). */
   allowDirectImageTransfer?: boolean | (() => boolean);
   /** Explicit user consent for outbound entity image previews and exports (default false). */

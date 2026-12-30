@@ -4,7 +4,7 @@
  */
 export const PAUSED = 409;
 export const PAUSED_MESSAGE =
-  "The connection is paused, because another vault is open in Codex Cryptica. Ask the user to open the vault they connected to ChatGPT, then try again. They do not need to connect again.";
+  "The connection is paused, because another vault is open in Codex Cryptica. Ask the user to open the vault they connected, then try again. They do not need to connect again.";
 
 export const isPausedReply = (message) =>
   message?.refused === true && message.paused === true;

@@ -2,6 +2,7 @@ import {
   equalContent,
   findStoredAssets,
   getLocalCloudBackupRecord,
+  listStoredAssets,
   pushDeltaToCloudBackup,
   pushVaultToCloudBackup,
   uploadSnapshotAssets,
@@ -20,7 +21,12 @@ import {
   type MapAssetPreparer,
   type SnapshotOutcome,
 } from "./cloud-backup-types";
-import { createMapAssetPreparer } from "#lib/services/cloud-backup-map-assets.js";
+import {
+  createMapAssetPreparer,
+  storedPathIds,
+} from "#lib/services/cloud-backup-map-assets.js";
+import { assetIdForPath } from "#lib/services/cloud-backup-payload.js";
+import { isMapMediaPath } from "#lib/services/map-media-path.js";
 import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
 import { runArtworkBackup } from "./cloud-backup-artwork-scope";
 import type { PullOutcome } from "./cloud-backup-pulls";
@@ -66,6 +72,9 @@ function uploadFailure(result: {
 
 /** An editor's push that sent nothing the backup cannot take: changes stay here. */
 const KEPT_LOCAL: SnapshotOutcome = { ok: true, keptLocal: true };
+
+const withoutHashes = (assets: readonly { assetId: string }[]) =>
+  Object.fromEntries(assets.map(({ assetId }) => [assetId, ""]));
 
 /** Plain JSON copy, so later edits and reactive proxies cannot change it. */
 const deepCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -378,8 +387,15 @@ export class CloudBackupUploads {
     signal: AbortSignal,
   ): MapAssetPreparer {
     const deps = this.deps!;
+    let stored: Set<string> | null = null;
     return createMapAssetPreparer({
       readFile: async (path) => deps.readLocalFile?.(vaultId, path) ?? null,
+      isNowhere: async (path) => {
+        const isMissing = await deps.isLocalFileMissing?.(vaultId, path);
+        if (!isMissing || !(await this.learnMapFiles(vaultId))) return false;
+        stored ??= storedPathIds(Object.keys(this.media.hashes));
+        return !stored.has(assetIdForPath(path));
+      },
       isStored: (assetId) => assetId in this.media.hashes,
       upload: async (files) => {
         const record = await getLocalCloudBackupRecord(deps.runtime, vaultId);
@@ -402,6 +418,26 @@ export class CloudBackupUploads {
         this.media.save(vaultId);
       },
     });
+  }
+
+  /**
+   * Asks the backup which map files it holds, once per session: a map sent
+   * without one of them deletes it. False when the backup cannot be asked.
+   */
+  private async learnMapFiles(vaultId: string): Promise<boolean> {
+    if (this.media.knowsMapFiles) return true;
+    const runtime = this.deps!.runtime;
+    const record = await getLocalCloudBackupRecord(runtime, vaultId);
+    if (!record) return false;
+    const stored = await listStoredAssets(runtime, record);
+    if (!stored.ok || this.deps!.activeVaultId() !== vaultId) return false;
+    this.media.addMapFiles(
+      vaultId,
+      stored.value
+        .filter((asset) => isMapMediaPath(asset.path))
+        .map((asset) => asset.assetId),
+    );
+    return true;
   }
 
   /** Upserts equal to their merge base are pulled changes echoing back. */
@@ -657,19 +693,28 @@ export class CloudBackupUploads {
     // before hashing or uploading assets, both of which await before the
     // request body is serialised.
     const outboundPayload = { ...payload, bundle: deepCopy(payload.bundle) };
-    const { skippedAssets = [], skippedEntities = [] } = payload as {
+    const {
+      skippedAssets: unread = [],
+      missingFog = [],
+      skippedEntities = [],
+    } = payload as {
       skippedAssets?: string[];
+      missingFog?: string[];
       skippedEntities?: string[];
     };
-    const stored = await this.keepStoredFiles(
-      vaultId,
-      outboundPayload,
-      skippedAssets,
-    );
+    const stored = await this.keepStoredFiles(vaultId, outboundPayload, [
+      ...unread,
+      ...missingFog,
+    ]);
     if (signal.aborted) return BACKUP_OFF;
     if (!stored.ok) return uploadFailure(stored);
-    this.state.skippedAssets = skippedAssets;
-    this.state.keptAssets = stored.value.map((asset) => asset.path);
+    const kept = stored.value.map((asset) => asset.path);
+    // Fog that is in neither place was never changed, so nothing is missing.
+    this.state.skippedAssets = [
+      ...unread,
+      ...missingFog.filter((path) => kept.includes(path)),
+    ];
+    this.state.keptAssets = kept;
     this.state.skippedEntities = skippedEntities;
     const { skipAssetUploadIds, freshHashes } = await this.media.planUploads(
       payload.assets ?? [],
@@ -698,7 +743,8 @@ export class CloudBackupUploads {
     if (!result.value) return BACKUP_OFF;
     this.media.commit(
       vaultId,
-      freshHashes,
+      // Without a hash the file is still in the backup, which must stay known.
+      { ...withoutHashes(payload.assets ?? []), ...freshHashes },
       stored.value.map((asset) => asset.assetId),
     );
     this.state.lastPushedAt = result.value.lastPushedAt;

@@ -6,6 +6,7 @@ import {
 } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY as CHOICE,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY as DIRECT_IMAGE_CHOICE,
   CHAT_BRIDGE_OLD_PASSWORD_KEY as OLD_PASSWORD,
@@ -75,6 +76,7 @@ function setup({
   let remember = (_: SavedShare | null) => {};
   let wake = () => {};
   let ready = () => {};
+  let connectElsewhere = () => {};
   let change = (_: BridgeState) => {};
   let opening = (_: string) => {};
   let loaded = () => {};
@@ -136,6 +138,10 @@ function setup({
       hide = listener;
       return unsubscribe;
     },
+    onConnectedElsewhere: (listener) => {
+      connectElsewhere = listener;
+      return unsubscribe;
+    },
     background,
     changes,
     defaultVisibility: () => "hidden",
@@ -172,6 +178,7 @@ function setup({
     hide: () => hide(),
     wake: () => wake(),
     vaultReady: () => ready(),
+    connectElsewhere: () => connectElsewhere(),
     open: (id: string) => opening(id),
     loaded: () => loaded(),
     deleted: (id: string) => deleted(id),
@@ -239,6 +246,63 @@ describe("ChatBridgeStore", () => {
       ["ChatGPT created Pier."],
     ]);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("names the chat app that is connected, also after it has ended", async () => {
+    const s = setup();
+    await s.store.start();
+    s.remember(share);
+    s.become({ status: "paired", grant, client: "Claude" });
+    s.write.mockResolvedValueOnce("saved");
+    await s.commits.commitNote!(
+      { title: "Harbour" } as never,
+      {} as never,
+      () => true,
+    );
+    expect(s.notifyEdit).toHaveBeenCalledWith(
+      "Claude saved changes to Harbour.",
+    );
+    s.become({ status: "ended", endReason: "expired" });
+    expect(s.notify).toHaveBeenLastCalledWith(
+      "Claude was disconnected because the connection was not used.",
+      "error",
+    );
+  });
+
+  it("credits a save to the app that asked, when another connects meanwhile", async () => {
+    const s = setup();
+    await s.store.start();
+    s.become({ status: "paired", grant, client: "ChatGPT" });
+    const before = { title: "Harbour" } as never;
+    let finish = (_: string) => {};
+    s.write.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const saving = s.commits.commitNote!(before, {} as never, () => true);
+    s.become({ status: "paired", grant, client: "Claude" });
+    finish("saved");
+    await saving;
+    expect(s.notifyEdit).toHaveBeenCalledWith(
+      "ChatGPT saved changes to Harbour.",
+    );
+  });
+
+  it("knows the name after a reload, before the relay answers", () => {
+    const s = setup();
+    s.remember({ ...share, client: "Claude" });
+    expect(s.store.clientName).toBe("Claude");
+  });
+
+  it("gives way to a newer connection in another tab", async () => {
+    const s = setup();
+    await s.store.start();
+    s.connectElsewhere();
+    expect(s.bridge.disconnect).not.toHaveBeenCalled();
+    s.become({ status: "paired", grant, client: "ChatGPT" });
+    s.connectElsewhere();
+    expect(s.bridge.disconnect).toHaveBeenCalledOnce();
+    expect(s.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("ChatGPT was disconnected here"),
+      "info",
+    );
   });
 
   it("starts saving stored changes along with a share", async () => {
@@ -630,6 +694,18 @@ describe("background answers", () => {
       // Removes its own share only, so a newer one stays.
       expect(background.forget).toHaveBeenCalledExactlyOnceWith("k");
     });
+  });
+
+  it("leaves the key that a new tab starts from, until the share ends", async () => {
+    const deviceStorage = memory();
+    const { store, remember, become } = setup({ deviceStorage });
+    remember(share);
+    expect(deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY)).toBeNull();
+    store.acceptAll();
+    // initializeGlobalListeners() resumes only when it finds this one.
+    expect(deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY)).toBe(share.key);
+    become({ status: "ended", endReason: "disconnected" });
+    expect(deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY)).toBeNull();
   });
 
   it("picks up a share that outlived its page", async () => {

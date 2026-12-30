@@ -329,6 +329,10 @@ export const HELP_ARTICLE_METADATA = [
     title: "Connect ChatGPT",
   },
   {
+    id: "connect-claude",
+    title: "Connect Claude",
+  },
+  {
     id: "chatgpt-image-handoff",
     title: "ChatGPT Image Handoff",
   },

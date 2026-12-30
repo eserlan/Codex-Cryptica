@@ -1,20 +1,31 @@
 import {
   answerInBackground,
   buildImageTransferHandoffUrl,
+  isEnvelopeCurrent,
   MAX_STORED_CHANGES,
+  renewConnectionExpiry,
+  verifyStoredChangeGrant,
   type AddResult,
   type BackgroundShare,
   type OpenedVault,
   type StoredChange,
 } from "chat-bridge-engine";
 import { openDB, type IDBPDatabase } from "idb";
-import { isPlayerSafeEntity, type Entity } from "schema";
+import {
+  isPlayerSafeEntity,
+  parseGrantRegistryState,
+  type Entity,
+  type RequestEnvelope,
+} from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
+  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_NEW_CHANGES,
+  chatClientName,
 } from "../config/chat-bridge";
 import type {
   AppSettingRecord,
@@ -26,6 +37,7 @@ import { isVaultAppPath } from "./routing";
 /** What the page stores while it lets this worker answer for it. */
 export interface StoredBackgroundShare extends BackgroundShare {
   defaultVisibility: "visible" | "hidden";
+  canWrite?: boolean;
 }
 
 export interface ChatAnswerDependencies {
@@ -68,15 +80,49 @@ interface PersistedBackgroundState {
   aiDisabled: boolean;
 }
 
+function hasValidActiveGrant(
+  grantsRow: AppSettingRecord | undefined,
+  share: StoredBackgroundShare | null,
+  now: number,
+  requireWrite = false,
+  envelope?: RequestEnvelope,
+): boolean {
+  if (!share) return false;
+  if (envelope) {
+    if (!isEnvelopeCurrent(envelope, now, requireWrite)) return false;
+    if (envelope.vaultId !== share.grant.vaultId) return false;
+  }
+  if (grantsRow === undefined) {
+    if (envelope?.grantId !== undefined) return false;
+    if (!(share.grant?.expiresAt > now)) return false;
+    return requireWrite ? share.canWrite === true : true;
+  }
+  const registry = parseGrantRegistryState(grantsRow.value);
+  if (!registry) return false;
+  const check = verifyStoredChangeGrant({
+    registry,
+    sessionKey: share.key,
+    vaultId: envelope?.vaultId ?? share.grant.vaultId,
+    grantId: envelope?.grantId,
+    now,
+    requireWrite,
+  });
+  return check.ok;
+}
+
 const loadState = () =>
   withEntryDb<PersistedBackgroundState>(async (db) => {
     const store = db.transaction("appSettings").objectStore("appSettings");
-    const [shareRow, disabledRow] = await Promise.all([
+    const [shareRow, disabledRow, grantsRow] = await Promise.all([
       store.get(CHAT_BRIDGE_BACKGROUND_KEY),
       store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+      store.get(CHAT_BRIDGE_GRANTS_KEY),
     ]);
+    const rawShare =
+      (shareRow?.value as StoredBackgroundShare | undefined) ?? null;
+    const grantValid = hasValidActiveGrant(grantsRow, rawShare, Date.now());
     return {
-      share: (shareRow?.value as StoredBackgroundShare | undefined) ?? null,
+      share: grantValid ? rawShare : null,
       aiDisabled: disabledRow?.value !== false,
     };
   });
@@ -103,27 +149,76 @@ async function forgetShare(key: string): Promise<void> {
   });
 }
 
+function computeRenewedRegistry(
+  grantsRow: { value: unknown } | undefined,
+  key: string,
+  expiresAt: number,
+  now: number,
+): ReturnType<typeof renewConnectionExpiry> | null {
+  if (grantsRow === undefined) return null;
+  const registry = parseGrantRegistryState(grantsRow.value);
+  if (!registry) return null;
+  const connId = key.split(".")[0];
+  const connection = Object.values(registry.connections).find(
+    (c) => c.sessionKey === key || c.connectionId === connId,
+  );
+  if (!connection) return null;
+  const renewed = renewConnectionExpiry(
+    registry,
+    connection.connectionId,
+    expiresAt,
+    now,
+  );
+  return renewed !== registry ? renewed : null;
+}
+
 async function renewShare(key: string, expiresAt: number): Promise<void> {
+  let registryUpdated = false;
   await withEntryDb(async (db) => {
     const { store, done } = db.transaction("appSettings", "readwrite");
-    const [saved, disabled] = await Promise.all([
+    const [saved, disabled, grantsRow] = await Promise.all([
       store.get(CHAT_BRIDGE_BACKGROUND_KEY),
       store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+      store.get(CHAT_BRIDGE_GRANTS_KEY),
     ]);
-    if (disabled?.value === false && saved?.value?.key === key) {
+    const now = Date.now();
+    if (
+      disabled?.value === false &&
+      saved?.value?.key === key &&
+      hasValidActiveGrant(grantsRow, saved.value, now)
+    ) {
       const grant = { ...saved.value.grant, expiresAt };
       await store.put({ ...saved, value: { ...saved.value, grant } });
+      const renewed = computeRenewedRegistry(grantsRow, key, expiresAt, now);
+      if (renewed) {
+        await store.put({
+          key: CHAT_BRIDGE_GRANTS_KEY,
+          value: renewed,
+          updatedAt: now,
+        });
+        registryUpdated = true;
+      }
     }
     await done;
   });
+  if (registryUpdated && typeof BroadcastChannel !== "undefined") {
+    try {
+      const channel = new BroadcastChannel(CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL);
+      channel.postMessage(null);
+      channel.close();
+    } catch {
+      // Ignore BroadcastChannel errors in restricted contexts.
+    }
+  }
 }
 
 const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
   row?.value ?? [];
 
-async function openVault({
-  grant: { vaultId },
-}: BackgroundShare): Promise<OpenedVault> {
+async function openVault(
+  { grant: { vaultId } }: BackgroundShare,
+  envelope?: RequestEnvelope,
+): Promise<OpenedVault> {
   const stored = await withEntryDb(async (db) => {
     const transaction = db.transaction([
       "graphEntities",
@@ -134,18 +229,29 @@ async function openVault({
       transaction.objectStore(table).index("vaultId").getAll(vaultId);
     const settings = transaction.objectStore("appSettings");
     // Together, so that a change the page saves meanwhile is seen once.
-    const [entries, texts, share, changes, disabled] = await Promise.all([
-      rows("graphEntities") as Promise<GraphEntityRecord[]>,
-      rows("entityContent") as Promise<EntityContentRecord[]>,
-      settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
-      settings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
-      settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
-    ]);
-    const aiDisabled = disabled?.value !== false;
+    const [entries, texts, share, changes, disabled, grantsRow] =
+      await Promise.all([
+        rows("graphEntities") as Promise<GraphEntityRecord[]>,
+        rows("entityContent") as Promise<EntityContentRecord[]>,
+        settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
+        settings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
+        settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+        settings.get(CHAT_BRIDGE_GRANTS_KEY),
+      ]);
+    const shareValue =
+      (share?.value as StoredBackgroundShare | undefined) ?? null;
+    const grantValid = hasValidActiveGrant(
+      grantsRow,
+      shareValue,
+      Date.now(),
+      false,
+      envelope,
+    );
+    const aiDisabled = disabled?.value !== false || !grantValid;
     return {
       entries: aiDisabled ? [] : entries,
       texts: aiDisabled ? [] : texts,
-      share: share?.value as StoredBackgroundShare,
+      share: shareValue,
       changes: aiDisabled ? [] : changesIn(changes),
       aiDisabled,
     };
@@ -172,24 +278,37 @@ async function addChange(
   { key, grant: { vaultId } }: BackgroundShare,
   change: StoredChange,
   seen: StoredChange[],
+  envelope?: RequestEnvelope,
 ): Promise<AddResult> {
+  if (change.vaultId !== undefined && change.vaultId !== vaultId) {
+    return "ended";
+  }
   const result = await withEntryDb(async (db): Promise<AddResult> => {
     const { store, done } = db.transaction("appSettings", "readwrite");
     const row = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
-    const [share, saved, disabled] = await Promise.all([
+    const [share, saved, disabled, grantsRow] = await Promise.all([
       store.get(CHAT_BRIDGE_BACKGROUND_KEY),
       store.get(row),
       store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+      store.get(CHAT_BRIDGE_GRANTS_KEY),
     ]);
     const waiting = changesIn(saved);
-    if (disabled?.value !== false || share?.value?.key !== key) return "ended";
+    if (
+      disabled?.value !== false ||
+      share?.value?.key !== key ||
+      !hasValidActiveGrant(grantsRow, share.value, Date.now(), true, envelope)
+    )
+      return "ended";
     // Another vault was opened while this change was being checked.
     if (share.value.paused) return "ended";
     if (!sameChanges(waiting, seen)) return "changed";
     if (waiting.length >= MAX_STORED_CHANGES) return "full";
     await store.put({
       key: row,
-      value: [...waiting, change],
+      value: [
+        ...waiting,
+        share.value.client ? { ...change, client: share.value.client } : change,
+      ],
       updatedAt: Date.now(),
     });
     await done;
@@ -206,15 +325,15 @@ const DONE = {
   move: "moved",
   "image-transfer": "requested an image for",
 };
-const describe = (change: StoredChange) => {
+const describe = (change: StoredChange, client: string) => {
   if (change.kind === "edit" && change.edit.field === "title")
-    return `ChatGPT renamed ${change.title} to ${change.edit.body}`;
+    return `${client} renamed ${change.title} to ${change.edit.body}`;
   if (change.kind === "image-transfer")
-    return `ChatGPT wants an image for ${change.title}`;
-  return `ChatGPT ${DONE[change.kind]} ${change.title}`;
+    return `${client} wants an image for ${change.title}`;
+  return `${client} ${DONE[change.kind]} ${change.title}`;
 };
 
-/** Answers ChatGPT after a wake-up from the relay. */
+/** Answers the chat app after a wake-up from the relay. */
 export async function handleChatPush({
   showNotification,
   fetch,
@@ -239,15 +358,16 @@ export async function handleChatPush({
 
   // Browsers demand a notification for every wake-up, whatever comes of it.
   const state = await loadState();
+  const client = chatClientName(state?.share?.client);
   if (state?.aiDisabled)
-    return showNotification("ChatGPT is paused", {
+    return showNotification(`${client} is paused`, {
       body: "AI features are disabled in Codex Cryptica.",
       icon: "/logo.png",
       tag: NOTIFICATION_TAG,
       silent: true,
     });
   if (!state?.share)
-    return showNotification("ChatGPT is not connected", {
+    return showNotification("Your chat app is not connected", {
       body: "Open Codex Cryptica to connect it again.",
       icon: "/logo.png",
       tag: NOTIFICATION_TAG,
@@ -255,12 +375,12 @@ export async function handleChatPush({
     });
   if (state.share.paused)
     await notify(
-      "ChatGPT is paused",
+      `${client} is paused`,
       "Another vault is open. Open the connected one to continue.",
     );
   else
     await notify(
-      "ChatGPT is reading your vault",
+      `${client} is reading your vault`,
       "Tap to open Codex Cryptica.",
     );
   const sw = globalThis as {
@@ -286,7 +406,7 @@ export async function handleChatPush({
       channel.close();
       if (change.kind === "image-transfer") {
         return notify(
-          describe(change),
+          describe(change, client),
           "Tap to open Codex Cryptica and choose a file.",
           true,
           {
@@ -298,7 +418,7 @@ export async function handleChatPush({
         );
       }
       return notify(
-        describe(change),
+        describe(change, client),
         waiting === 1
           ? "Open Codex Cryptica to add this to your vault."
           : `Open Codex Cryptica to add ${waiting} changes to your vault.`,
@@ -307,13 +427,13 @@ export async function handleChatPush({
     },
     onWaitingPicture: () =>
       notify(
-        "ChatGPT wants to see a picture",
+        `${client} wants to see a picture`,
         "Tap now to open Codex Cryptica, and keep it open for a few seconds.",
         true,
       ),
     onWaitingWrite: () =>
       notify(
-        "ChatGPT wants to change your vault",
+        `${client} wants to change your vault`,
         "Tap now to open Codex Cryptica and let it save.",
         true,
       ),

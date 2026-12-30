@@ -112,9 +112,9 @@ test("Faction Roster editorial page preserves one Note and individual character 
   const importedRow = page
     .getByTestId("entity-table-row")
     .filter({ hasText: title });
-  await expect(importedRow).toContainText("RPG-FACTION");
-  await expect(importedRow).toContainText("FACTION-ROSTER");
-  await expect(importedRow).toContainText("FACTION-ROSTER-GENERATOR");
+  await expect(importedRow).toContainText("rpg-faction");
+  await expect(importedRow).toContainText("faction-roster");
+  await expect(importedRow).toContainText("faction-roster-generator");
   const second = await generateRoster(page, "The River Guild");
   await page.getByRole("button", { name: "Add to my Codex" }).focus();
   await page.keyboard.press("Enter");

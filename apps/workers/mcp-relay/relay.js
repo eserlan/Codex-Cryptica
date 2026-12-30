@@ -1,4 +1,5 @@
 import { ConnectRequest } from "./connect-request.js";
+import { GrantMetadataStore, isMultiVaultEnabled } from "./grants.js";
 import { fetchBoundedImage } from "./image-fetch.js";
 import { countToday } from "./limits.js";
 import {
@@ -18,6 +19,7 @@ import {
   sha256Bytes,
 } from "./outbound-export.js";
 import { isPausedReply, PAUSED, PAUSED_MESSAGE, pausedJson } from "./paused.js";
+import { resolveRelayScope, revalidateEnvelope } from "./scope.js";
 import { Waker } from "./wake.js";
 
 // Until a client pairs. Nothing is shared yet.
@@ -89,7 +91,7 @@ const DIRECT_IMAGE_PROBE = { name: "awake", value: "direct_image" };
 const TAB_OFFLINE_MESSAGE =
   "Codex Cryptica is not open in front, so the image could not be transferred directly. No bytes were stored. Ask the user to open Codex Cryptica and retry, or call request_image_transfer without file for a manual handoff.";
 const CONSENT_REQUIRED_MESSAGE =
-  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again, or call request_image_transfer without file for a browser-local handoff.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again, or call request_image_transfer without file for a browser-local handoff.";
 
 function parseDirectProbeAck(message) {
   if (typeof message?.text !== "string") {
@@ -151,11 +153,15 @@ export async function openSession(env) {
 }
 
 /** Uses up a pairing code. Returns its session, or null when refused. */
-export async function claimSession(env, value, client) {
+export async function claimSession(env, value, client, initialGrant = null) {
   const credential = parseCredential(value);
   if (!credential) return null;
   const { session, secret } = credential;
-  const response = await ask(env, session, "/claim", { secret, client });
+  const response = await ask(env, session, "/claim", {
+    secret,
+    client,
+    ...(initialGrant ? { initialGrant } : {}),
+  });
   return response.ok ? session : null;
 }
 
@@ -192,6 +198,15 @@ export function pullRelayTransfer(
 }
 
 /** `props` come from the OAuth grant, never from the caller's arguments. */
+export const resolveScopeThrough = async (env, props, payload) => {
+  const response = await ask(env, props.session, "/resolve-scope", {
+    sessionId: props.session,
+    client: props.client,
+    canWrite: props.canWrite === true,
+    ...payload,
+  });
+  return response.json();
+};
 export const readThrough = (env, props, command) =>
   sendRead(env, props, command).catch(() =>
     // A new version of the relay restarts the object, which forgets what it
@@ -203,17 +218,20 @@ export const readThrough = (env, props, command) =>
 export const directTransferThrough = (env, props, payload) =>
   ask(env, props.session, "/direct-transfer", {
     client: props.client,
+    vaultId: payload.envelope?.vaultId,
     ...payload,
   }).catch(() => empty(503));
 export const outboundPreviewThrough = (env, props, command) =>
   ask(env, props.session, "/outbound-preview", {
     client: props.client,
+    vaultId: command.envelope?.vaultId,
     command,
   }).catch(() => empty(503));
 export const outboundExportThrough = (env, props, command) =>
   ask(env, props.session, "/outbound-export", {
     client: props.client,
     session: props.session,
+    vaultId: command.envelope?.vaultId,
     command,
   }).catch(() => empty(503));
 export function pushOutboundExport(
@@ -246,19 +264,46 @@ export function pullOutboundExport(env, session, exportId, token) {
   });
 }
 const sendRead = (env, props, command) =>
-  ask(env, props.session, "/read", { client: props.client, command });
+  ask(env, props.session, "/read", {
+    client: props.client,
+    vaultId: command.envelope?.vaultId,
+    envelope: command.envelope,
+    command: { name: command.name, value: command.value },
+  });
 
 const empty = (status) => new Response(null, { status });
 
 /** Why this client may not run this command now, as a status, or null. */
-function refusal(session, { client, command }) {
+function refusal(
+  session,
+  { client, command, vaultId, envelope },
+  grants = null,
+) {
   if (!session) return 410;
   if (!session.client || session.client.id !== client) return 403;
-  return session.client.canWrite ||
-    READS.has(command.name) ||
-    FOREGROUND_READS.has(command.name)
-    ? null
-    : 403;
+  if (
+    !(
+      session.client.canWrite ||
+      READS.has(command.name) ||
+      FOREGROUND_READS.has(command.name)
+    )
+  ) {
+    return 403;
+  }
+  const targetVaultId = envelope?.vaultId ?? vaultId;
+  if (grants && !grants.allowsSync(command, targetVaultId)) {
+    return 403;
+  }
+  if (envelope) {
+    const check = revalidateEnvelope({
+      envelope,
+      session,
+      grantsState: grants?.cached,
+      toolName: command.name,
+    });
+    if (!check.ok) return check.status;
+  }
+  return null;
 }
 
 function abortedDirectResponse(signal, failJson, hasSocket) {
@@ -290,6 +335,7 @@ export class Relay {
   activeDirectTransfers = new Map();
   stagedTransferBytes = 0;
   inFlightDirectFetches = 0;
+  activeVaultId = null;
   outbound = new OutboundExportStore();
   get stagedExports() {
     return this.outbound.stagedExports;
@@ -306,6 +352,41 @@ export class Relay {
     );
     this.waker = new Waker(ctx.storage, env);
     this.connectRequest = new ConnectRequest(ctx.storage);
+    this.grants = new GrantMetadataStore(ctx.storage);
+  }
+
+  activeGrants() {
+    return isMultiVaultEnabled(this.env) ? this.grants : null;
+  }
+
+  async ensureGrantsLoaded() {
+    if (isMultiVaultEnabled(this.env)) {
+      await this.grants.ensureLoaded();
+    }
+    return this.activeGrants();
+  }
+
+  async ensureActiveVaultId() {
+    if (this.activeVaultId !== null) return this.activeVaultId;
+    const stored = await this.ctx.storage.get("activeVaultId");
+    if (typeof stored === "string" && stored) {
+      this.activeVaultId = stored;
+    }
+    return this.activeVaultId;
+  }
+
+  async setActiveVaultId(vaultId) {
+    this.activeVaultId = vaultId ?? null;
+    if (vaultId) {
+      await this.ctx.storage.put("activeVaultId", vaultId);
+    }
+    return this.activeVaultId;
+  }
+
+  broadcastState(session) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState === 1) this.announce(ws, session);
+    }
   }
 
   fetchHttpBinaryRoute(request, path) {
@@ -325,6 +406,16 @@ export class Relay {
         {
           liveSession: () => this.live(),
           hasSocket: () => !!this.socket(),
+          revalidateScope: async (envelope) => {
+            const session = await this.live();
+            const grants = await this.ensureGrantsLoaded();
+            return revalidateEnvelope({
+              envelope,
+              session,
+              grantsState: grants?.cached,
+              toolName: "export_entity_image",
+            });
+          },
         },
       );
     }
@@ -333,6 +424,16 @@ export class Relay {
         path.slice("/export/".length),
         request.headers.get("X-Relay-Export-Download-Token") ?? "",
         () => this.live(),
+        async (envelope) => {
+          const session = await this.live();
+          const grants = await this.ensureGrantsLoaded();
+          return revalidateEnvelope({
+            envelope,
+            session,
+            grantsState: grants?.cached,
+            toolName: "export_entity_image",
+          });
+        },
       );
     }
     return null;
@@ -345,19 +446,55 @@ export class Relay {
     const binary = this.fetchHttpBinaryRoute(request, path);
     if (binary) return binary;
     const body = await request.json();
-    if (path === "/count") return countToday(this.ctx.storage, body);
-    if (path === "/open") return this.open(body);
-    if (path === "/claim") return this.claim(body);
-    if (path === "/revoke") return this.revoke(body);
-    if (path === "/request/open") return this.connectRequest.open(body);
-    if (path === "/request/show") return this.connectRequest.show(body);
-    if (path === "/request/take") return this.connectRequest.take(body);
-    if (path === "/subscribe" || path === "/take" || path === "/answer")
-      return this.serve(path, body);
-    if (path === "/direct-transfer") return this.directTransfer(body);
-    if (path === "/outbound-preview") return this.outboundPreview(body);
-    if (path === "/outbound-export") return this.outboundExport(body);
-    return this.read(body);
+    return this.dispatchJsonRoute(path, body);
+  }
+
+  async dispatchJsonRoute(path, body) {
+    const servePaths = new Set([
+      "/subscribe",
+      "/take",
+      "/answer",
+      "/grants/sync",
+    ]);
+    if (servePaths.has(path)) return this.serve(path, body);
+    const routes = {
+      "/count": () => countToday(this.ctx.storage, body),
+      "/open": () => this.open(body),
+      "/claim": () => this.claim(body),
+      "/revoke": () => this.revoke(body),
+      "/request/open": () => this.connectRequest.open(body),
+      "/request/show": () => this.connectRequest.show(body),
+      "/request/take": () => this.connectRequest.take(body),
+      "/resolve-scope": () => this.resolveScopeRoute(body),
+      "/active-vault": async () => {
+        await this.setActiveVaultId(body.vaultId ?? null);
+        return Response.json({ activeVaultId: this.activeVaultId });
+      },
+      "/direct-transfer": () => this.directTransfer(body),
+      "/outbound-preview": () => this.outboundPreview(body),
+      "/outbound-export": () => this.outboundExport(body),
+    };
+    const handler = routes[path];
+    return handler ? handler() : this.read(body);
+  }
+
+  async resolveScopeRoute(body) {
+    const session = await this.live();
+    const grants = await this.ensureGrantsLoaded();
+    const activeVaultId = await this.ensureActiveVaultId();
+    const resolved = resolveRelayScope({
+      env: this.env,
+      session,
+      grantsState: grants?.cached ?? null,
+      activeVaultId,
+      sessionId: body.sessionId ?? session?.id ?? "",
+      clientId: body.client,
+      canWrite: body.canWrite === true,
+      toolName: body.toolName,
+      expectedVaultId: body.expectedVaultId,
+      protocolContractVersion: body.protocolContractVersion,
+    });
+    return Response.json(resolved);
   }
 
   async open({ browser, code, session: sessionId }) {
@@ -383,20 +520,33 @@ export class Relay {
     return session && session.until > Date.now() ? session : null;
   }
 
-  async claim({ secret, client }) {
+  async claim({ secret, client, initialGrant }) {
     const offered = await hash(secret);
     const session = await this.live();
     if (!session || session.code !== offered || session.codeUntil < Date.now())
       return empty(403);
+    if (isMultiVaultEnabled(this.env) && initialGrant !== undefined) {
+      const result = await this.grants.setInitialGrant(
+        initialGrant,
+        Date.now() + IDLE_MS,
+        client?.canWrite === true,
+      );
+      if (!result.ok) return empty(result.status);
+      await this.setActiveVaultId(result.state.grants[0]?.vaultId ?? null);
+    }
     await this.renew({ ...session, code: null, client });
     return empty(204);
   }
 
   /** Moves the end of a session, and tells the browser. */
   async renew(session) {
-    const renewed = { ...session, until: Date.now() + IDLE_MS };
+    const now = Date.now();
+    const renewed = { ...session, until: now + IDLE_MS };
     await this.ctx.storage.put("session", renewed);
     await this.ctx.storage.setAlarm(renewed.until);
+    if (isMultiVaultEnabled(this.env)) {
+      await this.grants.renewActiveGrants(renewed.until, now);
+    }
     for (const ws of this.ctx.getWebSockets())
       if (ws.readyState === 1) this.announce(ws, renewed);
   }
@@ -405,6 +555,7 @@ export class Relay {
     const offered = await hash(secret ?? "");
     const session = await this.live();
     if (session && session.browser !== offered) return empty(403);
+    if (session) await this.ensureGrantsLoaded();
     const [client, server] = Object.values(new WebSocketPair());
     // A browser cannot see why a WebSocket was refused, so an ended session
     // says so in a message. Otherwise the tab would keep trying.
@@ -429,7 +580,7 @@ export class Relay {
     this.ctx.acceptWebSocket(server);
     this.announce(server, session);
     for (const item of [...this.pending.values()]) {
-      const status = refusal(session, item);
+      const status = refusal(session, item, this.activeGrants());
       // It asks the new socket by itself.
       if (item.waitsForFront) continue;
       // The service worker is storing this one, and will answer for it.
@@ -464,6 +615,8 @@ export class Relay {
   async end(reason) {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.grants.reset();
+    this.activeVaultId = null;
     for (const controller of [...this.activeDirectTransfers.keys()]) {
       controller.abort("gone");
     }
@@ -480,6 +633,19 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     if (session.browser !== offered) return empty(403);
+    if (path === "/grants/sync") {
+      if (!isMultiVaultEnabled(this.env)) return empty(404);
+      const res = await this.grants.sync(body.payload, session, {
+        onBroadcast: () => this.broadcastState(session),
+      });
+      if (res.status === 200) {
+        const currentActive = await this.ensureActiveVaultId();
+        if (!currentActive && this.grants.cached?.grants?.length) {
+          await this.setActiveVaultId(this.grants.cached.grants[0].vaultId);
+        }
+      }
+      return res;
+    }
     if (path === "/take") return this.take(body);
     if (path === "/answer") return this.accept(session, body);
     return empty((await this.waker.subscribe(body.address)) ? 204 : 400);
@@ -496,12 +662,19 @@ export class Relay {
     if (waited) await this.waker.listen();
     const session = await this.live();
     if (!session) return empty(410);
-    const items = this.asleep().filter((item) => !refusal(session, item));
+    const grants = await this.ensureGrantsLoaded();
+    const items = this.asleep().filter(
+      (item) => !refusal(session, item, grants),
+    );
     const { reads, workerWrites, pageWrites, pictures } = partitionTakeItems(
       items,
       wantsChanges,
     );
-    const describe = ({ id, command }) => ({ id, ...command });
+    const describe = ({ id, command, envelope }) => ({
+      id,
+      ...command,
+      ...(envelope ? { envelope } : {}),
+    });
     // The line may have died while the worker waited. A change that is handed
     // over is never sent again, so first let it show that it is still there.
     if (
@@ -542,17 +715,21 @@ export class Relay {
   }
 
   /** An answer from the service worker, for something it was handed. */
-  accept(session, { id, text, refused, paused }) {
+  async accept(session, { id, text, refused, paused }) {
     const item = this.pending.get(id);
     const isTheirs = item?.taken || READS.has(item?.command.name);
     if (!item?.asleep || !isTheirs) return empty(404);
-    const status = refusal(session, item);
+    const grants = await this.ensureGrantsLoaded();
+    const status = refusal(session, item, grants);
     const usable = typeof text === "string" && text.length <= MAX_MESSAGE_CHARS;
     if (!status && !refused && !usable) return empty(400);
     // For the log. A worker that was already waiting did not arrive since.
     item.answered = true;
-    if (status) item.done(status);
-    else if (refused) item.done(paused === "true" ? PAUSED : 404);
+    if (status) {
+      item.done(status);
+      return empty(status === 403 ? 403 : 204);
+    }
+    if (refused) item.done(paused === "true" ? PAUSED : 404);
     else item.done(200, text);
     return empty(204);
   }
@@ -575,14 +752,48 @@ export class Relay {
         pings: true,
         client: client?.name ?? null,
         ...(client?.canWrite ? { canWrite: true } : {}),
+        ...(isMultiVaultEnabled(this.env)
+          ? { grantVersion: this.grants.version }
+          : {}),
         expiresAt: until,
       }),
     );
   }
 
-  async read({ client, command }) {
+  async read({ client, command, vaultId, envelope = null }) {
     const session = await this.live();
-    const status = refusal(session, { client, command });
+    const grants = await this.ensureGrantsLoaded();
+    let effectiveEnvelope = envelope;
+    if (
+      !effectiveEnvelope &&
+      isMultiVaultEnabled(this.env) &&
+      grants?.version > 0
+    ) {
+      const activeVaultId = await this.ensureActiveVaultId();
+      const resolved = resolveRelayScope({
+        env: this.env,
+        session,
+        grantsState: grants.cached,
+        activeVaultId: vaultId ?? activeVaultId,
+        sessionId: session?.id ?? "",
+        clientId: client,
+        canWrite: session?.client?.canWrite === true,
+        toolName: command.name,
+        expectedVaultId: vaultId,
+      });
+      if (!resolved.ok) return empty(resolved.status);
+      effectiveEnvelope = resolved.envelope;
+    }
+    const status = refusal(
+      session,
+      {
+        client,
+        command,
+        vaultId: effectiveEnvelope?.vaultId ?? vaultId,
+        envelope: effectiveEnvelope,
+      },
+      grants,
+    );
     if (status) return empty(status);
     // Only the paired client's own requests keep a session alive.
     if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS)
@@ -591,7 +802,15 @@ export class Relay {
     return new Promise((resolve) => {
       const id = crypto.randomUUID();
       // `sent` means a write has gone out, so it may have run.
-      const item = { id, client, command, ws: null, sent: false };
+      const item = {
+        id,
+        client,
+        command,
+        vaultId: effectiveEnvelope?.vaultId ?? vaultId,
+        envelope: effectiveEnvelope,
+        ws: null,
+        sent: false,
+      };
       const timers = [];
       const later = (run, ms) => timers.push(setTimeout(run, ms));
       later(() => this.fail(item, 503), HOLD_MS);
@@ -741,6 +960,20 @@ export class Relay {
     if (this.stagedTransfers.get(transferId) !== entry || !entry.bytes) {
       return empty(404);
     }
+    if (entry.envelope && isMultiVaultEnabled(this.env)) {
+      const session = await this.live();
+      const grants = await this.ensureGrantsLoaded();
+      const check = revalidateEnvelope({
+        envelope: entry.envelope,
+        session,
+        grantsState: grants?.cached,
+        toolName: "request_image_transfer",
+      });
+      if (!check.ok) {
+        this.purgeTransfer(transferId);
+        return empty(check.status);
+      }
+    }
 
     // Delete buffer synchronously before returning bytes (single-use guarantee).
     const bytes = entry.bytes;
@@ -831,7 +1064,12 @@ export class Relay {
     }
   }
 
-  sendOutboundOp(ws, client, command, { exportId = null } = {}) {
+  sendOutboundOp(
+    ws,
+    client,
+    command,
+    { exportId = null, envelope = null } = {},
+  ) {
     return new Promise((resolve) => {
       const id = crypto.randomUUID();
       let settled = false;
@@ -839,6 +1077,7 @@ export class Relay {
         id,
         client,
         command,
+        envelope,
         ws,
         sent: true,
         isOutboundOp: true,
@@ -857,14 +1096,24 @@ export class Relay {
       }, EXPORT_UPLOAD_HOLD_MS);
       this.pending.set(id, item);
       try {
-        ws.send(JSON.stringify({ type: "read", id, ...command }));
+        ws.send(
+          JSON.stringify({
+            type: "read",
+            id,
+            ...command,
+            ...(envelope ? { envelope } : {}),
+          }),
+        );
       } catch {
         this.fail(item, 503);
       }
     });
   }
 
-  async prepareOutboundCall({ client, command }, kind) {
+  async prepareOutboundCall(
+    { client, command, vaultId, envelope = null },
+    kind,
+  ) {
     const askedAt = Date.now();
     const requestId = crypto.randomUUID();
     const logTelemetry = (status, hadPage, byteLength = 0, mode) => {
@@ -881,13 +1130,25 @@ export class Relay {
     const failJson = (status, errorCode, message, hadPage, mode) => {
       logTelemetry(status, hadPage, 0, mode);
       return Response.json(
-        { status: "unavailable", errorCode, message },
+        {
+          status: "unavailable",
+          errorCode,
+          ...(envelope?.contractVersion === 2
+            ? { vaultId: envelope.vaultId }
+            : {}),
+          message,
+        },
         { status },
       );
     };
 
     const session = await this.live();
-    const authErr = refusal(session, { client, command });
+    const grants = await this.ensureGrantsLoaded();
+    const authErr = refusal(
+      session,
+      { client, command, vaultId: envelope?.vaultId ?? vaultId, envelope },
+      grants,
+    );
     if (authErr) {
       logTelemetry(authErr, false);
       return { ok: false, response: empty(authErr) };
@@ -998,22 +1259,52 @@ export class Relay {
     };
   }
 
-  async outboundPreview({ client, command }) {
+  async outboundPreview({ client, command, vaultId }) {
+    const envelope = command?.envelope ?? null;
+    const cmdPayload = { name: command.name, value: command.value };
     const prep = await this.prepareOutboundCall(
-      { client, command },
+      { client, command: cmdPayload, vaultId, envelope },
       "outbound_preview",
     );
     if (!prep.ok) return prep.response;
     const { logTelemetry, failJson } = prep;
-    const probed = await this.readyOutboundPage({ client, command }, failJson);
+    const probed = await this.readyOutboundPage(
+      { client, command: cmdPayload },
+      failJson,
+    );
     if (!probed.ok) return probed.response;
-    if (!(await this.live())) return empty(410);
+    const liveSession = await this.live();
+    if (!liveSession) return empty(410);
+    if (envelope) {
+      const grants = await this.ensureGrantsLoaded();
+      const check = revalidateEnvelope({
+        envelope,
+        session: liveSession,
+        grantsState: grants?.cached,
+        toolName: cmdPayload.name,
+      });
+      if (!check.ok) {
+        return failJson(
+          check.status,
+          check.errorCode,
+          "Grant is no longer active.",
+          true,
+        );
+      }
+    }
     const liveWs = this.socket();
     if (!liveWs) {
       return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE, false);
     }
-    const outcome = await this.sendOutboundOp(liveWs, client, command);
-    return this.finishOutboundOutcome(outcome, logTelemetry);
+    const outcome = await this.sendOutboundOp(liveWs, client, cmdPayload, {
+      envelope,
+    });
+    return this.finishOutboundOutcome(
+      outcome,
+      logTelemetry,
+      undefined,
+      envelope,
+    );
   }
 
   async reserveAndDispatchExport({
@@ -1022,6 +1313,7 @@ export class Relay {
     sessionUuid,
     parsedCmd,
     mode,
+    envelope = null,
   }) {
     const exportId = newExportId(sessionUuid);
     const uploadToken = newSecret();
@@ -1037,6 +1329,9 @@ export class Relay {
       downloadTokenHash,
       mode,
       ws: liveWs,
+      vaultId: envelope?.vaultId,
+      grantId: envelope?.grantId,
+      envelope,
     });
     const outcome = await this.sendOutboundOp(
       liveWs,
@@ -1049,9 +1344,11 @@ export class Relay {
           exportId,
           uploadToken,
           mode,
+          ...(envelope?.vaultId ? { vaultId: envelope.vaultId } : {}),
+          ...(envelope?.grantId ? { grantId: envelope.grantId } : {}),
         }),
       },
-      { exportId },
+      { exportId, envelope },
     );
     return { exportId, downloadToken, startEpoch, outcome };
   }
@@ -1060,7 +1357,7 @@ export class Relay {
     exportId,
     parsedCmd,
     reply,
-    { failJson, logTelemetry },
+    { failJson, logTelemetry, envelope = null },
   ) {
     const taken = this.outbound.takeStagedExport(exportId);
     if (!taken) {
@@ -1087,6 +1384,7 @@ export class Relay {
     taken.bytes.fill(0);
     return Response.json({
       status: "ok",
+      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
       mode: "resource",
       exportId,
       entityId: parsedCmd.entityId,
@@ -1106,7 +1404,7 @@ export class Relay {
     downloadToken,
     parsedCmd,
     reply,
-    { failJson, logTelemetry },
+    { failJson, logTelemetry, envelope = null },
   ) {
     const staged = this.outbound.stagedExports.get(exportId);
     if (!staged) {
@@ -1122,6 +1420,7 @@ export class Relay {
     logTelemetry(200, true, staged.byteLength, "url");
     return Response.json({
       status: "ok",
+      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
       exportId,
       entityId: parsedCmd.entityId,
       imageId: parsedCmd.imageId,
@@ -1145,9 +1444,9 @@ export class Relay {
     }
   }
 
-  async verifyReadyForExport(client, command, mode) {
+  async verifyReadyForExport(client, command, mode, vaultId, envelope = null) {
     const prep = await this.prepareOutboundCall(
-      { client, command },
+      { client, command, vaultId, envelope },
       "outbound_export",
     );
     if (!prep.ok) return prep;
@@ -1170,7 +1469,29 @@ export class Relay {
       mode,
     );
     if (!probed.ok) return probed;
-    if (!(await this.live())) return { ok: false, response: empty(410) };
+    const liveSession = await this.live();
+    if (!liveSession) return { ok: false, response: empty(410) };
+    if (envelope) {
+      const grants = await this.ensureGrantsLoaded();
+      const check = revalidateEnvelope({
+        envelope,
+        session: liveSession,
+        grantsState: grants?.cached,
+        toolName: command.name,
+      });
+      if (!check.ok) {
+        return {
+          ok: false,
+          response: failJson(
+            check.status,
+            check.errorCode,
+            "Grant is no longer active.",
+            true,
+            mode,
+          ),
+        };
+      }
+    }
     const liveWs = this.socket();
     if (!liveWs) {
       return {
@@ -1199,11 +1520,95 @@ export class Relay {
     return { ...prep, liveWs };
   }
 
-  async outboundExport({ client, session: reqSession, command }) {
-    const parsedCmd = this.parseStagedReply(command.value);
+  async revalidateExportEnvelope(envelope, toolName, exportId, mode, failJson) {
+    if (!envelope) return null;
+    const grants = await this.ensureGrantsLoaded();
+    const check = revalidateEnvelope({
+      envelope,
+      session: await this.live(),
+      grantsState: grants?.cached,
+      toolName,
+    });
+    if (check.ok) return null;
+    this.outbound.purgeStagedExport(exportId);
+    return failJson(
+      check.status,
+      check.errorCode,
+      "Grant is no longer active.",
+      true,
+      mode,
+    );
+  }
+
+  async verifyStagedExportOutcome({
+    exportId,
+    startEpoch,
+    outcome,
+    mode,
+    envelope,
+    toolName,
+    logTelemetry,
+    failJson,
+  }) {
+    if (outcome.status !== 200 || !outcome.text) {
+      this.outbound.purgeStagedExport(exportId);
+      return {
+        ok: false,
+        response: this.finishOutboundOutcome(
+          outcome,
+          logTelemetry,
+          mode,
+          envelope,
+        ),
+      };
+    }
+    const reply = this.parseStagedReply(outcome.text);
+    if (!reply || reply.status !== "staged") {
+      this.outbound.purgeStagedExport(exportId);
+      return {
+        ok: false,
+        response: reply
+          ? this.finishOutboundOutcome(outcome, logTelemetry, mode, envelope)
+          : (logTelemetry(503, true, 0, mode), empty(503)),
+      };
+    }
+    if (this.outbound.revocationEpoch !== startEpoch) {
+      this.outbound.purgeStagedExport(exportId);
+      return {
+        ok: false,
+        response: failJson(
+          403,
+          "consent_required",
+          OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+          true,
+          mode,
+        ),
+      };
+    }
+    const envelopeError = await this.revalidateExportEnvelope(
+      envelope,
+      toolName,
+      exportId,
+      mode,
+      failJson,
+    );
+    if (envelopeError) return { ok: false, response: envelopeError };
+    return { ok: true, reply };
+  }
+
+  async outboundExport({ client, session: reqSession, command, vaultId }) {
+    const envelope = command?.envelope ?? null;
+    const cmdPayload = { name: command.name, value: command.value };
+    const parsedCmd = this.parseStagedReply(cmdPayload.value);
     if (!parsedCmd) return empty(400);
     const mode = parsedCmd.mode === "resource" ? "resource" : "url";
-    const ready = await this.verifyReadyForExport(client, command, mode);
+    const ready = await this.verifyReadyForExport(
+      client,
+      cmdPayload,
+      mode,
+      vaultId,
+      envelope,
+    );
     if (!ready.ok) return ready.response;
 
     const { session, liveWs, logTelemetry, failJson } = ready;
@@ -1218,47 +1623,50 @@ export class Relay {
         sessionUuid,
         parsedCmd,
         mode,
+        envelope,
       });
-    if (outcome.status !== 200 || !outcome.text) {
-      this.outbound.purgeStagedExport(exportId);
-      return this.finishOutboundOutcome(outcome, logTelemetry, mode);
-    }
-    const reply = this.parseStagedReply(outcome.text);
-    if (!reply || reply.status !== "staged") {
-      this.outbound.purgeStagedExport(exportId);
-      return reply
-        ? this.finishOutboundOutcome(outcome, logTelemetry, mode)
-        : (logTelemetry(503, true, 0, mode), empty(503));
-    }
-    if (this.outbound.revocationEpoch !== startEpoch) {
-      this.outbound.purgeStagedExport(exportId);
-      return failJson(
-        403,
-        "consent_required",
-        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
-        true,
-        mode,
-      );
-    }
+    const verified = await this.verifyStagedExportOutcome({
+      exportId,
+      startEpoch,
+      outcome,
+      mode,
+      envelope,
+      toolName: cmdPayload.name,
+      logTelemetry,
+      failJson,
+    });
+    if (!verified.ok) return verified.response;
+
+    const opts = { failJson, logTelemetry, envelope };
     return mode === "resource"
-      ? this.finalizeResourceExport(exportId, parsedCmd, reply, {
-          failJson,
-          logTelemetry,
-        })
-      : this.finalizeUrlExport(exportId, downloadToken, parsedCmd, reply, {
-          failJson,
-          logTelemetry,
-        });
+      ? this.finalizeResourceExport(exportId, parsedCmd, verified.reply, opts)
+      : this.finalizeUrlExport(
+          exportId,
+          downloadToken,
+          parsedCmd,
+          verified.reply,
+          opts,
+        );
   }
 
-  finishOutboundOutcome(outcome, logTelemetry, mode) {
+  finishOutboundOutcome(outcome, logTelemetry, mode, envelope = null) {
     if (outcome.status === 410) {
       logTelemetry(410, true, 0, mode);
       return empty(410);
     }
     if (outcome.status === PAUSED) {
       logTelemetry(PAUSED, true, 0, mode);
-      return pausedJson();
+      return envelope?.contractVersion === 2
+        ? Response.json(
+            {
+              status: "unavailable",
+              errorCode: "vault_paused",
+              vaultId: envelope.vaultId,
+              message: PAUSED_MESSAGE,
+            },
+            { status: PAUSED },
+          )
+        : pausedJson();
     }
     if (outcome.status === 503 && outcome.text === null) {
       logTelemetry(503, !!this.socket(), 0, mode);
@@ -1299,7 +1707,7 @@ export class Relay {
     return new Response(outcome.text, { status });
   }
 
-  sendDirectTransfer(ws, client, transferId, payloadValue) {
+  sendDirectTransfer(ws, client, transferId, payloadValue, envelope = null) {
     return new Promise((resolve) => {
       const id = crypto.randomUUID();
       let settled = false;
@@ -1307,6 +1715,7 @@ export class Relay {
         id,
         client,
         command: { name: "ingest_image_transfer", value: payloadValue },
+        envelope,
         ws,
         sent: true,
         isDirectTransfer: true,
@@ -1326,7 +1735,14 @@ export class Relay {
       }, PULL_HOLD_MS);
       this.pending.set(id, item);
       try {
-        ws.send(JSON.stringify({ type: "read", id, ...item.command }));
+        ws.send(
+          JSON.stringify({
+            type: "read",
+            id,
+            ...item.command,
+            ...(envelope ? { envelope } : {}),
+          }),
+        );
       } catch {
         this.fail(item, 503);
       }
@@ -1344,7 +1760,7 @@ export class Relay {
   }
 
   async stageAndDispatchDirectTransfer(
-    { ws, command, fetched, fileName, signal },
+    { ws, command, fetched, fileName, signal, envelope = null },
     failJson,
   ) {
     const abortedBefore = abortedDirectResponse(signal, failJson, !!ws);
@@ -1379,6 +1795,9 @@ export class Relay {
       bytes: fetched.bytes,
       byteLength,
       tokenHash,
+      ...(envelope?.vaultId ? { vaultId: envelope.vaultId } : {}),
+      ...(envelope?.grantId ? { grantId: envelope.grantId } : {}),
+      ...(envelope ? { envelope } : {}),
       expiresAt: Date.now() + STAGED_TRANSFER_TTL_MS,
       timer,
     });
@@ -1391,6 +1810,8 @@ export class Relay {
       byteLength,
       mimeType: fetched.mimeType,
       ...(fileName ? { fileName } : {}),
+      ...(envelope?.vaultId ? { vaultId: envelope.vaultId } : {}),
+      ...(envelope?.grantId ? { grantId: envelope.grantId } : {}),
     });
     return { ok: true, transferId, byteLength, payloadValue };
   }
@@ -1481,7 +1902,7 @@ export class Relay {
   }
 
   async runAuthorizedDirectTransfer(
-    { initialWs, client, command, downloadUrl, fileName },
+    { initialWs, client, command, downloadUrl, fileName, envelope = null },
     { failJson, logTelemetry },
   ) {
     let inFlightHeld = true;
@@ -1505,6 +1926,23 @@ export class Relay {
         logTelemetry(410, !!liveWs);
         return empty(410);
       }
+      if (envelope) {
+        const grants = await this.ensureGrantsLoaded();
+        const check = revalidateEnvelope({
+          envelope,
+          session: liveSession,
+          grantsState: grants?.cached,
+          toolName: "request_image_transfer",
+        });
+        if (!check.ok) {
+          return failJson(
+            check.status,
+            check.errorCode,
+            "Nothing was changed. The vault grant is no longer active.",
+            !!liveWs,
+          );
+        }
+      }
       const aborted = abortedDirectResponse(
         abortController.signal,
         failJson,
@@ -1522,6 +1960,7 @@ export class Relay {
           fetched: fetchStep.fetched,
           fileName,
           signal: abortController.signal,
+          envelope,
         },
         failJson,
       );
@@ -1537,6 +1976,7 @@ export class Relay {
         client,
         staged.transferId,
         staged.payloadValue,
+        envelope,
       );
       logTelemetry(outcome.status, true, staged.byteLength);
       return this.formatDirectOutcome(outcome);
@@ -1546,7 +1986,14 @@ export class Relay {
     }
   }
 
-  async directTransfer({ client, command, downloadUrl, fileName }) {
+  async directTransfer({
+    client,
+    command,
+    downloadUrl,
+    fileName,
+    vaultId,
+    envelope = null,
+  }) {
     const askedAt = Date.now();
     const requestId = crypto.randomUUID();
     const logTelemetry = (status, hadPage, byteLength = 0) => {
@@ -1562,13 +2009,31 @@ export class Relay {
     const failJson = (status, errorCode, message, hadPage) => {
       logTelemetry(status, hadPage);
       return Response.json(
-        { status: "unavailable", transferState: "failed", errorCode, message },
+        {
+          status: "unavailable",
+          transferState: "failed",
+          errorCode,
+          ...(envelope?.contractVersion === 2
+            ? { vaultId: envelope.vaultId }
+            : {}),
+          message,
+        },
         { status },
       );
     };
 
     const session = await this.live();
-    const authErr = refusal(session, { client, command });
+    const grants = await this.ensureGrantsLoaded();
+    const authErr = refusal(
+      session,
+      {
+        client,
+        command,
+        vaultId: envelope?.vaultId ?? vaultId,
+        envelope,
+      },
+      grants,
+    );
     if (authErr) {
       logTelemetry(authErr, false);
       return empty(authErr);
@@ -1591,7 +2056,7 @@ export class Relay {
     }
 
     return this.runAuthorizedDirectTransfer(
-      { initialWs, client, command, downloadUrl, fileName },
+      { initialWs, client, command, downloadUrl, fileName, envelope },
       { failJson, logTelemetry },
     );
   }
@@ -1599,9 +2064,17 @@ export class Relay {
   /** Sends a read, or asks whether the tab is awake before a write. */
   offer(item, ws) {
     item.ws = ws;
-    const command = READS.has(item.command.name) ? item.command : PROBE;
+    const isRead = READS.has(item.command.name);
+    const command = isRead ? item.command : PROBE;
     try {
-      ws.send(JSON.stringify({ type: "read", id: item.id, ...command }));
+      ws.send(
+        JSON.stringify({
+          type: "read",
+          id: item.id,
+          ...command,
+          ...(isRead && item.envelope ? { envelope: item.envelope } : {}),
+        }),
+      );
     } catch {
       item.ws = null;
     }
@@ -1611,12 +2084,18 @@ export class Relay {
   async sendWrite(item) {
     // Set before waiting, so that nothing can send it a second time.
     item.sent = true;
-    const status = refusal(await this.live(), item);
+    const grants = await this.ensureGrantsLoaded();
+    const status = refusal(await this.live(), item, grants);
     if (!this.pending.has(item.id)) return;
     if (status) return item.done(status);
     try {
       item.ws.send(
-        JSON.stringify({ type: "read", id: item.id, ...item.command }),
+        JSON.stringify({
+          type: "read",
+          id: item.id,
+          ...item.command,
+          ...(item.envelope ? { envelope: item.envelope } : {}),
+        }),
       );
     } catch {
       this.fail(item, 503);

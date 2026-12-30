@@ -20,7 +20,7 @@ Codex Cryptica can transform your unstructured notes into a structured Knowledge
 
 If you already have Codex Cryptica files on your computer — from another vault, a folder you saved, or a portable backup you unzipped — you can bring specific ones straight in, no AI analysis needed:
 
-- **Drag and drop**: Drag individual files, or a whole folder, onto the **Import Files** area.
+- **Drag and drop**: Drag individual files, or a whole folder, onto the **Codex and CIF files** area.
 - **Choose Files**: Use the button to pick files from the traditional file upload dialog instead.
 - **Review before anything is written**: You'll see exactly what was picked up, how many files will be added, and how many already exist in this vault (those are always skipped — this flow never overwrites, updates, or merges existing entities).
 - **Images come along automatically**: If a dropped file references an image, that image (and its thumbnail) is included automatically whenever it was part of the same drop — for example when you drag in a whole folder. If it wasn't, you'll be prompted to add the image file directly or, in browsers that support it, grant access to the source folder so it can be found there.
@@ -29,7 +29,7 @@ If you already have Codex Cryptica files on your computer — from another vault
 
 For an existing monster, character or other entity in another vault in this
 browser, the **Shelf** is the direct route: send it to the Shelf, switch vaults,
-and choose **Import into this vault**. Use **Import Files** for Markdown files
+and choose **Import into this vault**. Use **Codex and CIF files** on the Import page for Markdown files
 and their assets on your computer. File import skips entries already present;
 Shelf imports keep both entries by renaming incoming title clashes.
 See [The Shelf](/help#help/entity-shelf).
@@ -47,14 +47,18 @@ An AI assistant such as ChatGPT, Claude or Gemini can turn your campaign notes i
 1. Open the [CIF world file guide](/cif-import) and copy the prompt.
 2. Give the prompt and your notes to the assistant. Whatever you share goes to that provider, so leave out anything you want to keep private.
 3. Save its answer as a file called `world.cif.json`.
-4. On the Import page, drop the file on **Drag files here or paste content**, or choose it with **Browse Files**. The **Import Files** area above only takes Markdown files.
+4. On the Import page, drop the file on **Codex and CIF files**, on its own, or choose it with **Choose Files**.
 5. Check the entries, links and warnings, then confirm. Nothing is written to your vault before that, and the import runs on your device.
 
 If the file can't be read, the importer tells you what is wrong. Paste that message back to the assistant and ask it to correct the file.
 
 To bring in a newer version later, ask the assistant to keep the same `source` details and entry keys. Codex then recognises the entries it already has, and you choose **Skip**, **Update** or **Create** for each one. The prompt covers text only, so pictures are not included.
 
-CIF files can't mark entries or links as hidden, or text as GM-only, yet. A file that tries is refused, so nothing private comes in where players could see it.
+### Private content in CIF 1.1
+
+CIF 1.1 files can hold GM-only text, which goes to your GM Notes, and can hide entries and links from players. When you choose Update, tick each change that would reveal something or replace your GM Notes. Unticked changes are left out.
+
+The file isn't encrypted: anyone who has it can read the hidden parts. The guide's prompt still writes CIF 1.0, which has no private content.
 
 To convert a published adventure you own into something you can play, use the [Adventure JSON guide](/adventure-import) instead.
 

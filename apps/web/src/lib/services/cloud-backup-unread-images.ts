@@ -1,10 +1,10 @@
 import type { LocalEntity } from "@codex/vault-engine";
-import { collectAssetPaths } from "./cloud-backup-payload";
+import { collectAssetPaths, collectFogPaths } from "./cloud-backup-payload";
 
 export interface UnreadImageOwner {
   id: string;
   name: string;
-  kind: "entry" | "map";
+  kind: "entry" | "map" | "map fog";
   /** True when the backup still holds an earlier copy of every one of them. */
   kept: boolean;
 }
@@ -41,8 +41,13 @@ export function unreadImageOwners(
     ...(entities as LocalEntity[]).flatMap((entity) =>
       owner("entry", entity.id, entity.title, collectAssetPaths([entity])),
     ),
-    ...(maps as { id: string; name?: string }[]).flatMap((map) =>
-      owner("map", map.id, map.name, collectAssetPaths([], [map])),
-    ),
+    ...(maps as { id: string; name?: string }[]).flatMap((map) => {
+      const fog = collectFogPaths([map]);
+      const pictures = collectAssetPaths([], [map]).filter((p) => !fog.has(p));
+      return [
+        ...owner("map", map.id, map.name, pictures),
+        ...owner("map fog", map.id, map.name, [...fog]),
+      ];
+    }),
   ];
 }

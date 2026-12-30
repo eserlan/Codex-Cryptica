@@ -243,7 +243,7 @@ describe("ImportEngine — updatePolicy: 'cif' (T017/FR-015/FR-016)", () => {
     });
   }
 
-  it("replaces title/content/lore/dates and unions labels/aliases with the existing entity", async () => {
+  it("replaces title/content/dates and confirmed lore, and unions labels/aliases with the existing entity", async () => {
     const writer = mockWriter({
       findBySourceRef: vi.fn().mockResolvedValue({ id: "existing-id" }),
       getEntityFields: vi.fn().mockResolvedValue({
@@ -257,7 +257,11 @@ describe("ImportEngine — updatePolicy: 'cif' (T017/FR-015/FR-016)", () => {
     });
     const engine = new ImportEngine({ writer }, { updatePolicy: "cif" });
     const session = await engine.prepare(pkgForUpdate());
-    const updated = { ...session.items[0], matchDecision: "update" as const };
+    const updated = {
+      ...session.items[0],
+      matchDecision: "update" as const,
+      confirmedPrivacyChanges: ["replace-gm-notes" as const],
+    };
     await engine.commit({ ...session, items: [updated] });
 
     const patch = (writer.updateEntity as ReturnType<typeof vi.fn>).mock

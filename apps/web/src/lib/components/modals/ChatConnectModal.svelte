@@ -26,7 +26,13 @@
       | "allow"
       | "decline"
       | "close"
-    >;
+    > &
+      Partial<
+        Pick<
+          ChatBridgeConnect,
+          "multiVaultEnabled" | "selectedScope" | "setScope"
+        >
+      >;
     bridge?: Pick<ChatBridgeStore, "state">;
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
@@ -48,10 +54,19 @@
       ? step
       : null,
   );
+  const title = $derived.by(() => {
+    if (step.name === "done") return "Connected";
+    return "client" in step ? `Connect ${step.client}` : "Connect a chat app";
+  });
   const error = $derived(step.name === "asking" ? step.error : null);
   const replaced = $derived(
     bridge.state.status === "paired" ? bridge.state.client : null,
   );
+  const waitingMessage = $derived.by(() => {
+    if (step.name === "loading") return "Checking the request…";
+    if (isPreparing) return "Making a sample world…";
+    return "Opening your vault…";
+  });
 
   // The buttons change with each step. The focus goes to the heading, so that it
   // is never lost and a stray Enter never allows anything.
@@ -75,7 +90,7 @@
     tabindex="-1"
     class="text-base font-bold focus:outline-none"
   >
-    {step.name === "done" ? "Connected" : "Connect ChatGPT"}
+    {title}
   </h2>
 
   <div class="mt-3 space-y-3" aria-live="polite">
@@ -95,6 +110,9 @@
         {replaced}
         {error}
         {isWorking}
+        multiVaultEnabled={connect.multiVaultEnabled ?? false}
+        selectedScope={connect.selectedScope ?? "read_write"}
+        onChangeScope={(scope) => connect.setScope?.(scope)}
         onUseSample={connect.offersSample
           ? () => void connect.useSample()
           : null}
@@ -102,13 +120,7 @@
         onDecline={() => void connect.decline()}
       />
     {:else}
-      <p>
-        {step.name === "loading"
-          ? "Checking the request…"
-          : isPreparing
-            ? "Making a sample world…"
-            : "Opening your vault…"}
-      </p>
+      <p>{waitingMessage}</p>
     {/if}
   </div>
 

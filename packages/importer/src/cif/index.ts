@@ -1,7 +1,6 @@
 export {
   CIF_FORMAT,
   SUPPORTED_CIF_VERSIONS,
-  CIF_VERSIONS,
   CifManifestSchema,
   CifManifestV1_1Schema,
   CifSourceSchema,

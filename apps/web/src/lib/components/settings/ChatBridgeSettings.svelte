@@ -1,10 +1,15 @@
 <script lang="ts">
   import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
+  import ChatBridgeConnections from "./ChatBridgeConnections.svelte";
   import ChatBridgeLive from "./ChatBridgeLive.svelte";
   import ChatBridgeStart from "./ChatBridgeStart.svelte";
   import {
+    chatBridgeGrantsStore,
+    type ChatBridgeGrantsStore,
+  } from "#lib/stores/chat-bridge-grants.svelte.js";
+  import {
     chatBridgeStore,
-    END_MESSAGES,
+    endMessage,
     type ChatBridgeStore,
   } from "#lib/stores/chat-bridge.svelte.js";
   import { onConnectedElsewhere } from "#lib/services/chat-bridge-tabs.js";
@@ -15,6 +20,7 @@
 
   let {
     bridge = chatBridgeStore,
+    grantsStore = chatBridgeGrantsStore,
     vault = defaultVault,
     policy = discoveryPolicyStore,
     clipboard = navigator.clipboard,
@@ -30,6 +36,19 @@
       | "background"
       | "turnOnBackground"
       | "includesImages"
+      | "clientName"
+    >;
+    grantsStore?: Pick<
+      ChatBridgeGrantsStore,
+      | "activeConnections"
+      | "corrupt"
+      | "syncError"
+      | "grantsForConnection"
+      | "addGrant"
+      | "updateGrantScope"
+      | "revokeGrant"
+      | "disconnectConnection"
+      | "resetCorruptRegistry"
     >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
     policy?: { aiDisabled: boolean; aiDisabledSyncError?: string | null };
@@ -42,6 +61,7 @@
   const available = $derived(
     flags.isEnabled("chatBridge") && !vault.isGuest && !policy.aiDisabled,
   );
+  const multiVaultEnabled = $derived(flags.isEnabled("chatBridgeMultiVault"));
   const showSyncError = $derived(
     flags.isEnabled("chatBridge") &&
       !vault.isGuest &&
@@ -80,12 +100,13 @@
       id="chat-bridge-heading"
       class="text-sm font-bold text-chrome-accent uppercase font-header tracking-widest"
     >
-      Share this vault with ChatGPT (trial)
+      Share this vault with a chat app (trial)
     </h3>
     <ChatBridgeChanges {clipboard} />
     {#if bridge.isActive}
       <ChatBridgeLive
         {connection}
+        client={bridge.clientName}
         vaultName={sharedVaultName}
         background={bridge.background}
         includesImages={bridge.includesImages}
@@ -97,16 +118,28 @@
         role="status"
         class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
       >
-        <strong>Connected.</strong> ChatGPT was connected in another Codex Cryptica
+        <strong>Connected.</strong> A chat app was connected in another Codex Cryptica
         tab. Keep that tab open, and manage the connection there.
       </p>
     {:else}
       {#if connection.endReason}
         <p role="status" class="text-sm text-chrome-text">
-          {END_MESSAGES[connection.endReason]}
+          {endMessage(connection.endReason, bridge.clientName)}
         </p>
       {/if}
       <ChatBridgeStart vaultName={vault.vaultName} {clipboard} />
+    {/if}
+    {#if multiVaultEnabled}
+      <ChatBridgeConnections
+        {grantsStore}
+        {vaults}
+        {multiVaultEnabled}
+        onDisconnectConnection={(connectionId) => {
+          if (bridge.isActive) {
+            bridge.disconnect(connectionId);
+          }
+        }}
+      />
     {/if}
   </section>
 {:else if showSyncError}

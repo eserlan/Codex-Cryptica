@@ -7,6 +7,12 @@ import type { StorageLike } from "#lib/utils/runtime-deps.js";
 /** Device-local media hashes. Storage/hash failures only increase upload work. */
 export class CloudBackupMediaCache {
   hashes: Record<string, string> = {};
+  /**
+   * Whether `hashes` names every map file in the backup. The stored copy may
+   * have been lost, so this is only true after a full save or a look at the
+   * backup; pulls add what other devices send after that.
+   */
+  knowsMapFiles = false;
 
   constructor(
     private storage: () => StorageLike,
@@ -15,6 +21,7 @@ export class CloudBackupMediaCache {
 
   reset(vaultId: string): void {
     this.hashes = {};
+    this.knowsMapFiles = false;
     this.save(vaultId);
   }
 
@@ -61,6 +68,14 @@ export class CloudBackupMediaCache {
   ): void {
     const kept = keptIds.map((id) => [id, this.hashes[id] ?? ""]);
     this.hashes = { ...Object.fromEntries(kept), ...fresh };
+    this.knowsMapFiles = true;
+    this.save(vaultId);
+  }
+
+  /** Adds the map files the backup lists; an empty hash marks an unread one. */
+  addMapFiles(vaultId: string, ids: readonly string[]): void {
+    for (const id of ids) this.hashes[id] ??= "";
+    this.knowsMapFiles = true;
     this.save(vaultId);
   }
 
@@ -69,6 +84,7 @@ export class CloudBackupMediaCache {
   }
 
   load(vaultId: string): void {
+    this.knowsMapFiles = false;
     try {
       const raw = this.storage().getItem(this.hashCacheKey(vaultId));
       this.hashes = raw ? (JSON.parse(raw) as Record<string, string>) : {};

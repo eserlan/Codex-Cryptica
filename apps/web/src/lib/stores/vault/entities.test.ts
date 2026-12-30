@@ -12,6 +12,7 @@ import {
   updateConnection,
   removeConnection,
   setConnectionHidden,
+  setConnectionsHidden,
   bulkAddLabel,
   bulkRemoveLabel,
   renameLabel,
@@ -703,6 +704,101 @@ describe("Vault Entities Operations", () => {
           setConnectionHidden({ e1: source() }, "e1", "e2", "nope", true)
             .updatedSource,
         ).toBeNull();
+      });
+    });
+
+    describe("setConnectionsHidden", () => {
+      it("updates multiple owners atomically and rolls back all on any missing link", () => {
+        const entities = {
+          e1: {
+            id: "e1",
+            status: "active",
+            connections: [
+              { target: "e2", type: "parent_of", label: "Mother", strength: 1 },
+            ],
+          },
+          e2: {
+            id: "e2",
+            status: "active",
+            connections: [
+              {
+                target: "e1",
+                type: "child_of",
+                label: "Daughter",
+                strength: 1,
+              },
+            ],
+          },
+        } as any;
+
+        const applied = setConnectionsHidden(entities, [
+          {
+            sourceId: "e1",
+            targetId: "e2",
+            type: "parent_of",
+            label: "mother",
+            hidden: true,
+          },
+          {
+            sourceId: "e2",
+            targetId: "e1",
+            type: "child_of",
+            label: "Daughter",
+            hidden: true,
+          },
+        ]);
+        expect(applied.ok).toBe(true);
+        expect(applied.updatedSources).toHaveLength(2);
+        expect(applied.entities.e1.connections[0].hidden).toBe(true);
+        expect(applied.entities.e2.connections[0].hidden).toBe(true);
+
+        const missing = setConnectionsHidden(entities, [
+          {
+            sourceId: "e1",
+            targetId: "e2",
+            type: "parent_of",
+            label: "Mother",
+            hidden: true,
+          },
+          {
+            sourceId: "e2",
+            targetId: "e1",
+            type: "child_of",
+            label: "Missing",
+            hidden: true,
+          },
+        ]);
+        expect(missing.ok).toBe(false);
+        expect(missing.updatedSources).toEqual([]);
+        expect(missing.entities).toBe(entities);
+      });
+
+      it("scans duplicate-heavy connections in a single pass", () => {
+        const total = 1000;
+        let reads = 0;
+        const connections = Array.from({ length: total }, () => ({
+          get target() {
+            reads++;
+            return "e2";
+          },
+          type: "parent_of",
+          label: "Mother",
+          strength: 1,
+        }));
+        const targets = Array.from({ length: total }, () => ({
+          sourceId: "e1",
+          targetId: "e2",
+          type: "parent_of",
+          label: "Mother",
+          hidden: true,
+        }));
+        const result = setConnectionsHidden(
+          { e1: { id: "e1", status: "active", connections } as any },
+          targets,
+        );
+        expect(result.ok).toBe(true);
+        expect(result.changes).toHaveLength(1);
+        expect(reads).toBeLessThan(total * 3);
       });
     });
 

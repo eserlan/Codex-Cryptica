@@ -85,7 +85,7 @@ On 30 December 2026 the tool calls behind the positive cases gave the expected r
 
 - [ ] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
 - [ ] `/support` and the new privacy policy and terms are on codexcryptica.com. They reach it with the next release.
-- [ ] The relay accepts the callback addresses of the listed plugin. Today it accepts one.
+- [ ] The relay accepts the callback address that the portal shows for the plugin (`LISTING_CALLBACK`), and still the one for servers added by hand. Ask OpenAI whether Codex uses another.
 - [ ] `MAX_NEW_PER_DAY` is still high enough. Production allows 2,000 new connections a day.
 - [ ] The portal has confirmed the domain.
 - [ ] All eight cases pass in ChatGPT and Codex.

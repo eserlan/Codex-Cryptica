@@ -1,15 +1,19 @@
-import { normalizeEntityLabels } from "schema";
+import { normalizeEntityLabels, parseGrantRegistryState } from "schema";
 import {
   applyLabelMutation,
   normalizeParentId,
   normalTitle,
+  verifyStoredChangeGrant,
   type MoveRefusalReason,
   type StoredChange,
 } from "chat-bridge-engine";
 import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_NEW_CHANGES,
+  chatClientName,
 } from "#lib/config/chat-bridge.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -111,8 +115,14 @@ function listen(listener: () => void): () => void {
   };
 }
 
+/** The chat apps that made these changes. */
+const madeBy = (changes: StoredChange[]): string =>
+  [...new Set(changes.map(({ client }) => chatClientName(client)))].join(
+    " and ",
+  );
+
 /**
- * Saves the changes ChatGPT made while the app was closed or asleep. They go
+ * Saves the changes the chat app made while the app was closed or asleep. They go
  * through the ordinary save path, one by one and in order. One that clashes
  * with the user's own work stays in the list until the user decides.
  */
@@ -173,7 +183,7 @@ export class ChatBridgeChanges {
     }
   }
 
-  /** Applies ChatGPT's text, additive label delta, or move on top of the user's version. */
+  /** Applies the chat app's text, additive label delta, or move on top of the user's version. */
   async useTheirs(change: StoredChange): Promise<void> {
     const vaultId = this.openVault();
     if (
@@ -183,6 +193,10 @@ export class ChatBridgeChanges {
         change.kind !== "move")
     )
       return;
+    if (!(await this.verifyChangeGrant(change, vaultId))) {
+      await this.remove(vaultId, change.requestId);
+      return;
+    }
     const { notes, notify } = this.deps;
     const { id } = change.edit;
     await notes.loadEntityContent(id);
@@ -250,14 +264,17 @@ export class ChatBridgeChanges {
   }
 
   /** For after the user has cleared the way, such as by renaming an entry. */
-  async tryAgain({ requestId }: StoredChange): Promise<void> {
+  async tryAgain(change: StoredChange): Promise<void> {
+    const { requestId } = change;
     const vaultId = this.openVault();
     if (!vaultId) return;
+    if (!(await this.verifyChangeGrant(change, vaultId))) {
+      await this.remove(vaultId, requestId);
+      return;
+    }
     await this.update(vaultId, (changes) =>
-      changes.map((change) =>
-        change.requestId === requestId
-          ? { ...change, problem: undefined }
-          : change,
+      changes.map((item) =>
+        item.requestId === requestId ? { ...item, problem: undefined } : item,
       ),
     );
     await this.save();
@@ -275,6 +292,40 @@ export class ChatBridgeChanges {
     return isReady ? activeVaultId : null;
   }
 
+  private async verifyChangeGrant(
+    change: StoredChange,
+    vaultId: string,
+  ): Promise<boolean> {
+    if (change.vaultId !== undefined && change.vaultId !== vaultId) {
+      return false;
+    }
+    if (change.scope !== undefined && change.scope !== "read_write") {
+      return false;
+    }
+    const [disabledRow, grantsRow] = await Promise.all([
+      this.deps.settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+      this.deps.settings.get(CHAT_BRIDGE_GRANTS_KEY),
+    ]);
+    if (disabledRow !== undefined && disabledRow.value !== false) {
+      return false;
+    }
+    if (grantsRow !== undefined || change.grantId !== undefined) {
+      const registry = grantsRow
+        ? parseGrantRegistryState(grantsRow.value)
+        : null;
+      const check = verifyStoredChangeGrant({
+        registry,
+        sessionKey: change.connectionId,
+        vaultId,
+        grantId: change.grantId,
+        now: Date.now(),
+        requireWrite: true,
+      });
+      if (!check.ok) return false;
+    }
+    return true;
+  }
+
   private async saveOnce(): Promise<void> {
     const vaultId = this.openVault();
     if (!vaultId) return;
@@ -285,6 +336,10 @@ export class ChatBridgeChanges {
         // Read again each time, as the worker can add more meanwhile.
         const next = (await this.load(vaultId)).find((c) => !c.problem);
         if (!next || this.openVault() !== vaultId) return;
+        if (!(await this.verifyChangeGrant(next, vaultId))) {
+          await this.remove(vaultId, next.requestId);
+          continue;
+        }
         const outcome = await this.saveChange(next, vaultId);
         // The rest may build on this one, so it has to wait as well.
         if (outcome === "later") return this.retryLater();
@@ -314,17 +369,17 @@ export class ChatBridgeChanges {
     );
     if (savedVaultChanges.length === 1)
       notify(
-        `Added ChatGPT's change to ${savedVaultChanges[0].title}.`,
+        `Added ${madeBy(savedVaultChanges)}'s change to ${savedVaultChanges[0].title}.`,
         "info",
       );
     else if (savedVaultChanges.length > 1)
       notify(
-        `Added ${savedVaultChanges.length} changes from ChatGPT to your vault.`,
+        `Added ${savedVaultChanges.length} changes from ${madeBy(savedVaultChanges)} to your vault.`,
         "info",
       );
     if (clashed.length > 0)
       notify(
-        `Not everything from ChatGPT could be added (${clashed.length}). Open Settings, then AI, to decide.`,
+        `Not everything from ${madeBy(clashed)} could be added (${clashed.length}). Open Settings, then AI, to decide.`,
         "error",
       );
   }

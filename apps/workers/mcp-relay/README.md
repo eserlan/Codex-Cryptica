@@ -1,6 +1,7 @@
 # CC relay pilot (#6473, #6474)
 
-This staging experiment connects one browser tab to one ChatGPT client per pairing.
+This connects one browser tab to one chat app per pairing: ChatGPT, or Claude where
+`ALLOW_CLAUDE` is on (`clients.js`).
 It never imports CC code, enumerates OPFS or opens an existing CC vault. Use a
 dedicated origin and a fresh browser profile. The fixture writes a fixed sample
 to its own synthetic-voice file every time it connects.
@@ -365,7 +366,11 @@ secrets and limits, and each relay refuses the other's keys, tickets and tokens.
 
 `TRIAL = "true"` marks staging. Only there do PILOT_SECRET and /fixture exist. Production ignores a PILOT_SECRET that was set by mistake.
 
-ChatGPT registers itself at /register, and only its own callback is accepted.
+ChatGPT and Claude register themselves at /register, and only their own exact
+callbacks are accepted (`clients.js`). ChatGPT has two in production: CALLBACK for
+a server that a user adds by hand, and LISTING_CALLBACK for our entry in its
+directory (#6647). The callback also decides the name that the
+user sees, as a client can register with any name.
 OpenAI prefers that ChatGPT identifies itself with a public document instead
 (CIMD). That cannot work here: chatgpt.com answers 403 to every request from a
 Worker, for the document and for its keys

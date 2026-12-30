@@ -10,6 +10,7 @@ import { themeStore } from "#lib/stores/theme.svelte.js";
 import { createWebVaultWriter } from "#lib/features/importer/web-vault-writer.js";
 import type { CreaturePack } from "@codex/content-packs";
 import {
+  DEFAULT_MAX_MANIFEST_BYTES,
   TextParser,
   DocxParser,
   JsonParser,
@@ -23,6 +24,8 @@ import {
   ImportEngine,
   cifSourceRefBuilder,
   CIF_MAPPING_RULES,
+  CIF_SOURCE_SYSTEM,
+  SUPPORTED_CIF_VERSIONS,
   vaultFileSourceRefBuilder,
 } from "@codex/importer";
 import type {
@@ -87,7 +90,8 @@ export class ImportSettingsController {
   importMode = $state<ImportMode>(null);
   statusMessage = $state("");
   discoveredEntities = $state<DiscoveredEntity[]>([]);
-  ccSession = $state<CCImportSession | null>(null);
+  // Always replaced, never edited in place, and it can hold thousands of links.
+  ccSession = $state.raw<CCImportSession | null>(null);
   ccReport = $state<ImportReport | null>(null);
   extractedAssets = new Map<string, any>();
   totalChunks = $state(0);
@@ -232,6 +236,7 @@ export class ImportSettingsController {
         mappingRules: CIF_MAPPING_RULES,
         sourceRefBuilder: cifSourceRefBuilder,
         updatePolicy: "cif",
+        acceptedVersions: [...SUPPORTED_CIF_VERSIONS],
       },
     );
 
@@ -578,8 +583,25 @@ export class ImportSettingsController {
     }));
   }
 
-  handleVaultFiles = (items: DroppedItem[]) =>
-    this.vaultFilesProcessor.handleVaultFiles(items);
+  handleVaultFiles = async (items: DroppedItem[]) => {
+    // People drop these here too. Only formats that never need AI are passed
+    // on: `handleFiles` would send any other JSON to the Oracle.
+    if (items.length === 1) {
+      const [{ file: blob, relativePath }] = items;
+      const file =
+        blob instanceof File
+          ? blob
+          : new File([blob], relativePath.split("/").pop()!);
+      if (
+        (await this.looksLikeCifFile(file)) ||
+        (file.size <= DEFAULT_MAX_MANIFEST_BYTES &&
+          (await this.looksLikeThreadWeaverFile(file)))
+      ) {
+        return this.handleFiles([file]);
+      }
+    }
+    return this.vaultFilesProcessor.handleVaultFiles(items);
+  };
 
   private prepareVaultFilesSession = () =>
     this.vaultFilesProcessor.prepareVaultFilesSession();
@@ -614,7 +636,10 @@ export class ImportSettingsController {
       resumeSaving: () => this.deps.vault.resumeSaving(),
       flushPendingSaves: () => this.deps.vault.flushPendingSaves(),
       notifyError: (msg) => this.deps.notificationStore.notify(msg, "error"),
-      createEngine: () => this.createEngine(),
+      createEngine: (sourceSystem) =>
+        sourceSystem === CIF_SOURCE_SYSTEM
+          ? this.createCifEngine()
+          : this.createEngine(),
       resetState: () => {
         this.step = "upload";
         this.importMode = null;
@@ -638,6 +663,18 @@ export class ImportSettingsController {
 
   handleCCItemTypeChange = (draftRef: string, type: string) =>
     this.reviewManager.handleCCItemTypeChange(draftRef, type);
+
+  handleCCPrivacyChangeConfirm = (
+    ...args: Parameters<ImportReviewManager["handleCCPrivacyChangeConfirm"]>
+  ) => this.reviewManager.handleCCPrivacyChangeConfirm(...args);
+
+  handleCCLinkRevealConfirm = (index: number, confirmed: boolean) =>
+    this.reviewManager.handleCCLinkRevealConfirm(index, confirmed);
+
+  /** `visible` in a package doesn't override a vault that hides by default. */
+  get hiddenByDefault() {
+    return this.deps.vault.defaultVisibility === "hidden";
+  }
 
   handleCCCommit = () => this.reviewManager.handleCCCommit();
 

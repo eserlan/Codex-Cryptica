@@ -1,6 +1,7 @@
 import {
   normalizeEntityImagesForWrite,
   resolveEntityImages,
+  SCOPED_REVISION_PREFIX,
   type DetachEntityImageInput,
   type DetachEntityImageOutput,
   type EntityImageAttachment,
@@ -84,6 +85,7 @@ async function prepareDetachCommit(
     entityId: string;
     command: DetachEntityImageInput;
     timestamp: number;
+    vaultId: string;
   },
 ): Promise<
   | {
@@ -99,6 +101,7 @@ async function prepareDetachCommit(
     params.editing,
     params.entityId,
     params.command,
+    params.vaultId,
   );
   if (!found.ok) return found;
 
@@ -156,6 +159,7 @@ async function commitEntityDetach(params: {
     editing,
     snapshot.id,
     current,
+    command.expectedVaultId,
   );
   if (!access.ok) return access.reply;
   const { startingVaultId, vaultHandle } = access;
@@ -173,6 +177,7 @@ async function commitEntityDetach(params: {
         entityId: snapshot.id,
         command,
         timestamp,
+        vaultId: startingVaultId,
       }),
   });
 
@@ -203,6 +208,7 @@ async function commitEntityDetach(params: {
     current,
     (entity) =>
       !resolveEntityImages(entity).some((item) => item.id === command.imageId),
+    command.expectedImageRevision.startsWith(SCOPED_REVISION_PREFIX),
   );
   if (!imageRevision) return UNKNOWN_DETACH_RESULT;
 

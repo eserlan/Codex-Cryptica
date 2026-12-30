@@ -4,11 +4,14 @@ import type {
   MatchDecision,
   ImportReport,
   ImportEngine,
+  PrivacyChange,
 } from "@codex/importer";
 import {
   setItemDecision,
   setMatchDecision,
   setItemType,
+  setPrivacyChangeConfirmed,
+  setRelationshipRevealConfirmed,
 } from "@codex/importer";
 import { wrapWithAbort } from "./import-abort-utils";
 
@@ -27,7 +30,8 @@ export interface ReviewSessionCallbacks {
   resumeSaving: () => void;
   flushPendingSaves: () => Promise<void>;
   notifyError: (msg: string) => void;
-  createEngine: () => ImportEngine;
+  /** The engine for the session's source; each has its own update rules. */
+  createEngine: (sourceSystem: string) => ImportEngine;
   resetState: () => void;
 }
 
@@ -57,6 +61,26 @@ export class ImportReviewManager {
     this.callbacks.setSession(setItemType(session, draftRef, type));
   };
 
+  handleCCPrivacyChangeConfirm = (
+    sourceRef: string,
+    change: PrivacyChange,
+    confirmed: boolean,
+  ) => {
+    const session = this.callbacks.getSession();
+    if (!session) return;
+    this.callbacks.setSession(
+      setPrivacyChangeConfirmed(session, sourceRef, change, confirmed),
+    );
+  };
+
+  handleCCLinkRevealConfirm = (index: number, confirmed: boolean) => {
+    const session = this.callbacks.getSession();
+    if (!session) return;
+    this.callbacks.setSession(
+      setRelationshipRevealConfirmed(session, index, confirmed),
+    );
+  };
+
   handleCCCommit = async () => {
     const session = this.callbacks.getSession();
     if (!session || this.isCommitting) return;
@@ -73,7 +97,7 @@ export class ImportReviewManager {
     this.callbacks.suspendSaving();
     try {
       const report = await wrapWithAbort(
-        this.callbacks.createEngine().commit(
+        this.callbacks.createEngine(session.sourceSystem).commit(
           session,
           (stage: string, current: number, total: number) => {
             this.callbacks.setImportProgress({ current, total });

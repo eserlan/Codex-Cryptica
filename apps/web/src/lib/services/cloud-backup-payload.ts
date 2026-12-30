@@ -46,6 +46,8 @@ export interface CloudBackupPayloadDeps {
   /** Resolves a vault-relative path to a fetchable URL, as the vault store does. */
   resolveImageUrl: (path: string) => Promise<string | null | undefined>;
   fetch?: typeof fetch;
+  /** Whether a vault file does not exist, as opposed to one that cannot be read. */
+  isFileMissing?: (path: string) => Promise<boolean>;
   digestSnapshot?: (bytes: Uint8Array) => Promise<string>;
   /** Present only after the owner explicitly opts in to expanded backup. */
   adventureInclusion?: {
@@ -103,6 +105,11 @@ export interface CloudBackupPayloadResult {
   assets: { assetId: string; bytes: Uint8Array; mimeType: string }[];
   /** Paths that could not be read; surfaced so a partial backup is never silent. */
   skippedAssets: string[];
+  /**
+   * Fog files that do not exist on this device. Usually the fog was never
+   * changed, but the backup can hold one that this device failed to download.
+   */
+  missingFog: string[];
   /** Entities whose body could not be hydrated, for the same reason. */
   skippedEntities: string[];
 }
@@ -160,6 +167,20 @@ export function collectAssetPaths(
   }
   return [...paths];
 }
+
+/**
+ * The maps' fog files. Every map names one, but it only exists once the fog
+ * was changed, so a missing one is normal.
+ */
+export const collectFogPaths = (maps: readonly unknown[]): Set<string> =>
+  new Set(
+    collectAssetPaths(
+      [],
+      maps.map((map) => ({
+        fogOfWar: (map as { fogOfWar?: unknown }).fogOfWar,
+      })),
+    ),
+  );
 
 /**
  * Replaces every entity in the list with its fully-hydrated self.
@@ -336,20 +357,35 @@ function recordAssetReadFailure(
   skippedAssets.push(path);
 }
 
+/** False when in doubt, so the file is reported instead of passed over. */
+async function isFileMissing(
+  path: string,
+  deps: CloudBackupPayloadDeps,
+): Promise<boolean> {
+  try {
+    return (await deps.isFileMissing?.(path)) ?? false;
+  } catch {
+    return false;
+  }
+}
+
 async function collectBackupAssets(
   allPaths: ReadonlySet<string>,
   deps: CloudBackupPayloadDeps,
   privateSnapshots: ReadonlySet<string>,
   expectedSnapshots: ReadonlyMap<string, BackupSnapshotMeta>,
+  fogPaths: ReadonlySet<string>,
 ): Promise<{
   assets: BackupAsset[];
   assetManifest: BackupAssetManifestEntry[];
   skippedAssets: string[];
+  missingFog: string[];
   assetBytesTotal: number;
 }> {
   const assets: BackupAsset[] = [];
   const assetManifest: BackupAssetManifestEntry[] = [];
   const skippedAssets: string[] = [];
+  const missingFog: string[] = [];
   let assetBytesTotal = 0;
 
   for (const path of allPaths) {
@@ -364,10 +400,14 @@ async function collectBackupAssets(
       assetManifest.push(entry.manifest);
       assetBytesTotal += entry.bytesLength;
     } catch {
-      recordAssetReadFailure(path, privateSnapshots, skippedAssets);
+      if (fogPaths.has(path) && (await isFileMissing(path, deps))) {
+        missingFog.push(path);
+      } else {
+        recordAssetReadFailure(path, privateSnapshots, skippedAssets);
+      }
     }
   }
-  return { assets, assetManifest, skippedAssets, assetBytesTotal };
+  return { assets, assetManifest, skippedAssets, missingFog, assetBytesTotal };
 }
 
 function assertNotAborted(signal?: AbortSignal): void {
@@ -426,6 +466,7 @@ function assemblePayloadResult(
     },
     assets: collected.assets,
     skippedAssets: collected.skippedAssets,
+    missingFog: collected.missingFog,
     skippedEntities,
   };
 }
@@ -466,6 +507,7 @@ export async function buildCloudBackupPayload(
     deps,
     privateSnapshots,
     expectedSnapshots,
+    collectFogPaths(maps),
   );
   if (deps.adventureInclusion?.consented) assertNotAborted(deps.signal);
 

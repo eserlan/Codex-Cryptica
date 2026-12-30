@@ -1,4 +1,4 @@
-import { sanitizeId } from "schema";
+import { parseExpectedVaultId, sanitizeId } from "schema";
 import {
   isValidBridgeKey,
   normalizeParentId,
@@ -6,6 +6,7 @@ import {
   StructuredNoteEdits,
   type Snapshot,
 } from "./edits";
+import type { ScopeContext } from "./scope";
 import type { NoteSource } from "./types";
 
 export interface MoveEdit {
@@ -13,6 +14,7 @@ export interface MoveEdit {
   newParentId: string | null;
   revision: string;
   requestId: string;
+  expectedVaultId?: string;
 }
 
 export type MoveRefusalReason =
@@ -47,7 +49,14 @@ export type ParentLookup =
   | ReadonlyMap<string, { parent?: string | null }>
   | Readonly<Record<string, { parent?: string | null } | undefined>>;
 
-const ALLOWED_KEYS = new Set(["id", "newParentId", "revision", "requestId"]);
+const ALLOWED_KEYS = new Set([
+  "id",
+  "newParentId",
+  "revision",
+  "requestId",
+  "expectedVaultId",
+]);
+const REQUIRED_MOVE_KEYS = ["id", "newParentId", "revision", "requestId"];
 
 type DetailedMoveParse =
   | { ok: true; edit: MoveEdit }
@@ -59,17 +68,23 @@ export function parseMoveEditDetailed(value: string): DetailedMoveParse {
   if (!obj) return { ok: false };
   const keys = Object.keys(obj);
   if (
-    keys.length !== ALLOWED_KEYS.size ||
+    !REQUIRED_MOVE_KEYS.every((key) => Object.hasOwn(obj, key)) ||
     !keys.every((key) => ALLOWED_KEYS.has(key))
   ) {
     return { ok: false };
   }
-  const { id, newParentId, revision, requestId } = obj;
+  const { id, newParentId, revision, requestId, expectedVaultId } = obj;
   if (
     !isValidBridgeKey(id) ||
     !isValidBridgeKey(revision) ||
     !isValidBridgeKey(requestId)
   ) {
+    return { ok: false };
+  }
+  const parsedVaultId = Object.hasOwn(obj, "expectedVaultId")
+    ? parseExpectedVaultId(expectedVaultId)
+    : undefined;
+  if (Object.hasOwn(obj, "expectedVaultId") && parsedVaultId === null) {
     return { ok: false };
   }
   if (newParentId !== null) {
@@ -85,7 +100,15 @@ export function parseMoveEditDetailed(value: string): DetailedMoveParse {
   }
   return {
     ok: true,
-    edit: { id, newParentId, revision, requestId },
+    edit: {
+      id,
+      newParentId,
+      revision,
+      requestId,
+      ...(typeof parsedVaultId === "string"
+        ? { expectedVaultId: parsedVaultId }
+        : {}),
+    },
   };
 }
 
@@ -102,6 +125,9 @@ export function canonicalMoveEditPayload(edit: MoveEdit): string {
     newParentId: edit.newParentId,
     revision: edit.revision,
     requestId: edit.requestId,
+    ...(edit.expectedVaultId !== undefined
+      ? { expectedVaultId: edit.expectedVaultId }
+      : {}),
   });
 }
 
@@ -218,7 +244,11 @@ export class NoteMoves {
     );
   }
 
-  apply(payload: string, current: () => boolean): Promise<string> {
-    return this.runner.apply(payload, current);
+  apply(
+    payload: string,
+    current: () => boolean,
+    scope?: ScopeContext,
+  ): Promise<string> {
+    return this.runner.apply(payload, current, scope);
   }
 }

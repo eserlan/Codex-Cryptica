@@ -664,16 +664,70 @@ describe("import-settings-controller — Thread Weaver direct import", () => {
   });
 });
 
-describe("import-settings-controller — CIF blocking validation (T016/FR-003)", () => {
-  it("still refuses CIF 1.1 until the review can confirm privacy changes (#6679)", async () => {
-    const controller = new ImportSettingsController(baseDeps());
-    const text = cifManifestText({ version: "1.1" });
+describe("import-settings-controller — other imports dropped on Import Files", () => {
+  const drop = async (name: string, text: string, vault?: any) => {
+    const controller = new ImportSettingsController(
+      baseDeps(vault ? { vault } : {}),
+    );
+    await controller.handleVaultFiles([
+      { relativePath: name, file: new File([text], name) },
+    ]);
+    return controller;
+  };
 
-    await controller.handleFiles([new File([text], "world.cif.json")]);
+  it.each([
+    ["a CIF file with any name", "Dracahn.json", () => cifManifestText()],
+    ["a Thread Weaver export", "campaign.json", () => threadWeaverExportText()],
+  ])("reviews %s", async (_what, name, text) => {
+    const controller = await drop(name, text());
+    expect(controller.rejectedFiles).toEqual([]);
+    expect(controller.step).toBe("review");
+    expect(controller.ccSession?.sourceSystem).toBe("cif");
+  });
 
+  it("says what is wrong with a CIF file that isn't valid JSON", async () => {
+    const controller = await drop(
+      "Dracahn.json",
+      "```json\n" + cifManifestText() + "\n```",
+    );
     expect(controller.step).toBe("upload");
+    expect(controller.rejectedFiles[0].reason).toMatch(/JSON/);
+    expect(controller.rejectedFiles[0].reason).not.toMatch(/vault/);
+  });
+
+  it("never sends an unknown JSON file to the AI, and says where to drop it", async () => {
+    const controller = await drop("notes.json", '{"some":"notes"}');
+    expect(controller.step).toBe("upload");
+    expect(controller.importMode).toBeNull();
+    expect(controller.rejectedFiles).toEqual([
+      {
+        name: "notes.json",
+        reason: expect.stringContaining("Notes, documents and other exports"),
+      },
+    ]);
+  });
+
+  it("refuses a CIF file from a guest", async () => {
+    const controller = await drop("world.json", cifManifestText(), {
+      isGuest: true,
+    });
     expect(controller.ccSession).toBeNull();
-    expect(controller.rejectedFiles[0].reason).toContain("1.1");
+    expect(controller.rejectedFiles[0].reason).toMatch(/Guests/);
+  });
+});
+
+describe("import-settings-controller — CIF blocking validation (T016/FR-003)", () => {
+  it("suggests CIF 1.1 when a 1.0 file has private fields (#6679)", async () => {
+    const controller = new ImportSettingsController(baseDeps());
+    const manifest = JSON.parse(cifManifestText());
+    manifest.entities[0].visibility = "hidden";
+
+    await controller.handleFiles([
+      new File([JSON.stringify(manifest)], "world.cif.json"),
+    ]);
+
+    expect(controller.ccSession).toBeNull();
+    expect(controller.rejectedFiles[0].reason).toContain("CIF 1.1 can");
   });
 
   it("refuses a CIF 1.0 file with a hidden link before opening review (#6679)", async () => {
@@ -1139,5 +1193,79 @@ describe("import-settings-controller — Import Files (file-system drag/drop & u
     expect(controller.step).toBe("upload");
     expect(controller.ccSession).toBeNull();
     expect(controller.rejectedFiles.length).toBeGreaterThan(0);
+  });
+});
+
+describe("import-settings-controller — CIF privacy confirmations (#6679)", () => {
+  async function reviewUpdate() {
+    const updates: Record<string, unknown>[] = [];
+    const deps = baseDeps();
+    Object.assign(deps.vault, {
+      entities: {
+        a: {
+          id: "a",
+          title: "A",
+          type: "location",
+          labels: ["mine"],
+          lore: "My own notes",
+          visibility: "hidden",
+          connections: [],
+        },
+      },
+      updateEntity: async (_id: string, update: Record<string, unknown>) => {
+        updates.push(update);
+        return true;
+      },
+    });
+    const controller = new ImportSettingsController(deps);
+    const manifest = JSON.parse(cifManifestText({ version: "1.1" }));
+    Object.assign(manifest.entities[0], {
+      visibility: "visible",
+      gmOnlyLore: { format: "markdown", body: "Their notes" },
+    });
+    // The first import records the identity that the second one matches.
+    await controller.handleFiles([
+      new File([JSON.stringify(manifest)], "world.cif.json"),
+    ]);
+    const { sourceRef } = controller.ccSession!.items[0];
+    const stored = (deps.vault as any).entities.a;
+    stored.discoverySource = sourceRef;
+    Object.assign(deps.vault, { allEntities: [stored] });
+    await controller.handleFiles([
+      new File([JSON.stringify(manifest)], "world.cif.json"),
+    ]);
+    const item = controller.ccSession!.items[0];
+    controller.handleCCMatchDecisionChange(item.draft.sourceId!, "update");
+    return { controller, updates, sourceRef, item };
+  }
+
+  it("imports CIF 1.1 with the CIF update rules, keeping what wasn't confirmed", async () => {
+    const { controller, updates, item } = await reviewUpdate();
+    expect(item.privacyChanges).toEqual(["reveal", "replace-gm-notes"]);
+
+    await controller.handleCCCommit();
+
+    expect(controller.step).toBe("report");
+    expect(updates[0]).toMatchObject({ title: "A", labels: ["mine"] });
+    for (const field of ["lore", "visibility", "type"]) {
+      expect(updates[0]).not.toHaveProperty(field);
+    }
+    expect(
+      controller.ccReport!.warnings.filter(
+        ({ code }) => code === "privacy-change-withheld",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("applies a change that was confirmed", async () => {
+    const { controller, updates, sourceRef } = await reviewUpdate();
+    controller.handleCCPrivacyChangeConfirm(
+      sourceRef,
+      "replace-gm-notes",
+      true,
+    );
+    await controller.handleCCCommit();
+    expect(updates[0]).toMatchObject({ lore: "Their notes" });
+    expect(updates[0]).not.toHaveProperty("visibility");
   });
 });

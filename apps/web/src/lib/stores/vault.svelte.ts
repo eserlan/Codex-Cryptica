@@ -377,6 +377,11 @@ export class VaultStore {
       ...(label === undefined ? [] : [label]),
     );
   }
+  setConnectionsHidden(
+    updates: import("./vault/entities").ConnectionVisibilityTarget[],
+  ) {
+    return this.entityStore.setConnectionsHidden(updates);
+  }
   removeConnection(sId: string, tId: string, type: string) {
     return this.entityStore.removeConnection(sId, tId, type);
   }

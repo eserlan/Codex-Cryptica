@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import type { BridgeState } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import ChatBridgeSettings from "./ChatBridgeSettings.svelte";
+import ChatBridgeStart from "./ChatBridgeStart.svelte";
 
 const OFF: BridgeState = {
   status: "off",
@@ -23,12 +24,16 @@ function setup(
     flagOn = true,
     background = {} as object,
     includesImages = true,
+    activeConnectionId = "conn-active" as string | null,
+    grantsStore = undefined as Record<string, unknown> | undefined,
   } = {},
 ) {
   const status = state.status ?? "off";
   const bridge = {
     state: { ...OFF, ...state },
     isActive: status !== "off" && status !== "ended",
+    activeConnectionId:
+      status !== "off" && status !== "ended" ? activeConnectionId : null,
     disconnect: vi.fn(),
     background: {
       isSupported: true,
@@ -39,12 +44,14 @@ function setup(
     },
     turnOnBackground: vi.fn(async () => {}),
     includesImages,
+    clientName: state.client ?? "ChatGPT",
   };
   let connectElsewhere = () => {};
   const stopListening = vi.fn();
   const writeText = vi.fn(async (_: string) => {});
   const props = {
     bridge,
+    ...(grantsStore ? { grantsStore: grantsStore as never } : {}),
     vault: { vaultName: "Dalespire", isGuest },
     policy: { aiDisabled, aiDisabledSyncError },
     clipboard: { writeText },
@@ -94,6 +101,50 @@ describe("ChatBridgeSettings", () => {
     expect(await screen.findByText("Server URL copied.")).toBeTruthy();
   });
 
+  it("shows Claude's own steps, where the relay accepts it", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    const { container } = render(ChatBridgeStart, {
+      props: {
+        vaultName: "Dalespire",
+        clipboard: { writeText },
+        offersClaude: true,
+      },
+    });
+    expect(
+      screen.getByRole<HTMLInputElement>("radio", { name: "ChatGPT" }).checked,
+    ).toBe(true);
+    await fireEvent.click(screen.getByRole("radio", { name: "Claude" }));
+    expect(
+      screen
+        .getByRole("link", { name: "Open Claude connectors" })
+        .getAttribute("href"),
+    ).toBe("https://claude.ai/customize/connectors");
+    const text = container.textContent?.replace(/\s+/g, " ");
+    expect(text).toContain("relay to Anthropic");
+    expect(text).toContain("Connect again from Claude");
+    expect(text?.match(/ChatGPT|OpenAI/g)).toEqual(["ChatGPT"]);
+    expect(
+      screen.queryByRole("button", { name: "Copy Description" }),
+    ).toBeNull();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Copy Server URL" }),
+    );
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:.*\/mcp$/),
+    );
+  });
+
+  it("offers no choice where the relay only accepts ChatGPT", () => {
+    const clipboard = { writeText: vi.fn(async (_: string) => {}) };
+    render(ChatBridgeStart, {
+      props: { vaultName: "Dalespire", clipboard, offersClaude: false },
+    });
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open ChatGPT plugins" }),
+    ).toBeTruthy();
+  });
+
   it("says so when the address cannot be copied", async () => {
     const { writeText } = setup();
     writeText.mockRejectedValueOnce(new Error("denied"));
@@ -137,13 +188,18 @@ describe("ChatBridgeSettings", () => {
     },
   );
 
-  it("names the client and the vault, and disconnects", async () => {
-    const { bridge } = setup({ status: "paired", grant, client: "ChatGPT" });
-    expect(screen.getByText("ChatGPT")).toBeTruthy();
-    expect(screen.getByText("Dalespire")).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    expect(bridge.disconnect).toHaveBeenCalled();
-  });
+  it.each(["ChatGPT", "Claude"])(
+    "names %s, and disconnects",
+    async (client) => {
+      const { bridge, container } = setup({ status: "paired", grant, client });
+      expect(screen.getByText(client)).toBeTruthy();
+      const other = client === "Claude" ? "ChatGPT" : "Claude";
+      expect(container.textContent).not.toContain(other);
+      expect(screen.getByText("Dalespire")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+      expect(bridge.disconnect).toHaveBeenCalled();
+    },
+  );
 
   it("shows immediate editing for a write-capable pairing", () => {
     setup({
@@ -246,5 +302,64 @@ describe("ChatBridgeSettings", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Could not save AI Disabled to background storage.",
     );
+  });
+
+  it("only disconnects the active tab bridge when the disconnected connectionId matches", async () => {
+    const now = Date.now();
+    const connections = [
+      {
+        connectionId: "conn-active",
+        sessionKey: `conn-active.${"a".repeat(64)}`,
+        clientId: "client-1",
+        clientName: "ChatGPT",
+        oauthScopeCeiling: "read_write",
+        createdAt: now - 10_000,
+        expiresAt: now + 60_000,
+        version: 1,
+      },
+      {
+        connectionId: "conn-other",
+        sessionKey: `conn-other.${"b".repeat(64)}`,
+        clientId: "client-2",
+        clientName: "Claude",
+        oauthScopeCeiling: "read",
+        createdAt: now - 5_000,
+        expiresAt: now + 60_000,
+        version: 1,
+      },
+    ];
+    const grantsStore = {
+      activeConnections: connections,
+      corrupt: false,
+      syncError: null,
+      grantsForConnection: () => [],
+      addGrant: vi.fn(async () => null),
+      updateGrantScope: vi.fn(async () => null),
+      revokeGrant: vi.fn(async () => null),
+      disconnectConnection: vi.fn(async () => null),
+      resetCorruptRegistry: vi.fn(async () => {}),
+    };
+    const { bridge } = setup(
+      { status: "paired", grant, client: "ChatGPT" },
+      { grantsStore },
+    );
+
+    const disconnectButtons = screen.getAllByRole("button", {
+      name: "Disconnect",
+    });
+    // Button 0 is ChatBridgeLive's Disconnect; buttons 1 and 2 belong to conn-active and conn-other.
+    await fireEvent.click(disconnectButtons[2]);
+    expect(grantsStore.disconnectConnection).toHaveBeenCalledWith(
+      "conn-other",
+      "connection_disconnected",
+    );
+    expect(bridge.disconnect).toHaveBeenCalledWith("conn-other");
+
+    await fireEvent.click(disconnectButtons[1]);
+    expect(grantsStore.disconnectConnection).toHaveBeenCalledWith(
+      "conn-active",
+      "connection_disconnected",
+    );
+    expect(bridge.disconnect).toHaveBeenCalledWith("conn-active");
   });
 });

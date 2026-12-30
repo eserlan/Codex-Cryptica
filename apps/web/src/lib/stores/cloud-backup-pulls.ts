@@ -582,11 +582,14 @@ export class CloudBackupPulls {
     };
   }
 
-  /** Whether the files a map names are already here, going by the media cache. */
+  /**
+   * Whether the files a map names are already here, going by the media cache.
+   * An empty hash marks a file that only the backup has.
+   */
   private hasFiles(kind: WholeKind, entry: FeedWholeItem): boolean {
     if (kind === "canvas") return true;
     const { hashes } = this.uploads.media;
-    if (entry.assets) return entry.assets.every((a) => a.assetId in hashes);
+    if (entry.assets) return entry.assets.every((a) => !!hashes[a.assetId]);
     return collectAssetPaths([], [entry.item]).length === 0;
   }
 
@@ -605,10 +608,30 @@ export class CloudBackupPulls {
       download,
     );
     if (deps.activeVaultId() !== vaultId) throw new Error("The vault changed.");
-    this.rememberHashes(vaultId, hashes);
+    this.rememberHashes(vaultId, {
+      ...this.stillOnlyStored(changes, failed),
+      ...hashes,
+    });
     if (failed.length > 0) {
       console.warn("[CloudBackup] Could not download map files", failed);
     }
+  }
+
+  /**
+   * Marks files that are in the backup but could not be downloaded, so a later
+   * edit of their map here does not drop them from it.
+   */
+  private stillOnlyStored(
+    changes: PulledWholeChanges,
+    failed: readonly string[],
+  ): Record<string, string> {
+    const { hashes } = this.uploads.media;
+    const missing = new Set(failed);
+    const ids = changes.writes
+      .flatMap((write) => write.assets ?? [])
+      .map((asset) => asset.assetId)
+      .filter((id) => missing.has(id) && !hashes[id]);
+    return Object.fromEntries(ids.map((id) => [id, ""]));
   }
 
   /** Tells the user about deletes this pull applied, which a resync never does. */

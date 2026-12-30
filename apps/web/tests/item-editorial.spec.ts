@@ -104,8 +104,8 @@ test("Item editorial page keeps the find's narrative and separate GM properties 
     .getByTestId("entity-table-row")
     .filter({ hasText: title });
   await expect(importedRow).toContainText("Item");
-  await expect(importedRow).toContainText("RPG-ITEM");
-  await expect(importedRow).toContainText("IMPORTED-DRAFT");
+  await expect(importedRow).toContainText("rpg-item");
+  await expect(importedRow).toContainText("imported-draft");
 
   const second = await generateItem(
     page,

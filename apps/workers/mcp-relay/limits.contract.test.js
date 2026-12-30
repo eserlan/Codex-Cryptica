@@ -145,7 +145,8 @@ describe("a relay without a password", () => {
       headers: { origin: app, "CF-Connecting-IP": "192.0.2.8" },
     });
     expect(other.status).toBe(403);
-  });
+    // Over 500 real requests, next to every other suite in CI.
+  }, 30_000);
 
   it("stops new connections at the daily cap, and keeps the existing ones", async () => {
     const last = await relay.pair({ turnstile: token() }, "192.0.2.5");

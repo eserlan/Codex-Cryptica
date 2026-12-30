@@ -1,4 +1,20 @@
 export {
+  assertExpectedVaultId,
+  isEnvelopeCurrent,
+  makeScopedReceiptKey,
+  makeScopedRevision,
+  resolveRequestScope,
+  verifyScopedRevision,
+  verifyStoredChangeGrant,
+  type ImmutableRequestScope,
+  type ScopeContext,
+  type ScopeValidationResult,
+  type VaultAccessAvailability,
+  type VaultAccessProvider,
+  type VaultAccessStatus,
+  type VaultAvailabilityState,
+} from "./scope";
+export {
   answerInBackground,
   storedVault,
   type BackgroundShare,
@@ -40,6 +56,31 @@ export {
   type OutboundImageDependencies,
   type StageOutboundExportDependencies,
 } from "./image-outbound";
+export {
+  addVaultGrant,
+  buildRelayGrantSyncPayload,
+  createEmptyGrantRegistry,
+  createLegacyMigratedRegistry,
+  effectiveGrantScope,
+  GrantRegistryError,
+  isGrantActive,
+  registerConnectionWithGrant,
+  renewConnectionExpiry,
+  revokeAllGrants,
+  revokeConnection,
+  revokeVaultAcrossConnections,
+  revokeVaultGrant,
+  updateVaultGrantScope,
+  validateRelayGrantSummary,
+  type AddVaultGrantInput,
+  type GrantRegistryErrorCode,
+  type LegacyMigrationInput,
+  type LegacyShareInput,
+  type RegisterConnectionInput,
+  type RevokeConnectionInput,
+  type RevokeVaultGrantInput,
+  type UpdateVaultGrantScopeInput,
+} from "./grants";
 export { aggregateLabels } from "./labels";
 export type {
   BridgeDependencies,
@@ -61,8 +102,14 @@ export type {
   ShareGrant,
   VaultLabelSummary,
   VaultNoteSummary,
+  VaultScopedNoteSource,
 } from "./types";
-export { normalizeParentId, type CommitNote } from "./edits";
+export {
+  normalizeParentId,
+  revisionOf,
+  revisionOfScoped,
+  type CommitNote,
+} from "./edits";
 export {
   applyLabelMutation,
   type CommitLabels,

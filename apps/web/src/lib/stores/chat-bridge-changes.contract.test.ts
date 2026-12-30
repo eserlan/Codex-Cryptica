@@ -4,6 +4,7 @@ import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_GRANTS_KEY,
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
@@ -155,6 +156,7 @@ describe("changes from ChatGPT that waited for the page", () => {
         relayUrl: "https://relay",
         grant: { vaultId: "a", expiresAt: Date.now() + 60_000 },
         defaultVisibility: "visible",
+        canWrite: true,
       },
       updatedAt: 1,
     });
@@ -632,5 +634,135 @@ describe("changes from ChatGPT that waited for the page", () => {
     await page.save();
     expect(adopted).toEqual([stored.transferId]);
     expect(await waiting()).toEqual([]);
+  });
+
+  it("drops queued writes without applying if grant is revoked, expired, downgraded to read, or vaultId mismatches (#6701)", async () => {
+    const now = Date.now();
+    const makeRegistry = (grantPatch: Record<string, unknown> = {}) => ({
+      schemaVersion: 1,
+      migratedFromLegacy: false,
+      syncVersion: 1,
+      connections: {
+        k1: {
+          connectionId: "k1",
+          sessionKey: "k1",
+          clientId: "client-1",
+          clientName: "ChatGPT",
+          oauthScopeCeiling: "read_write",
+          createdAt: now - 1000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+      },
+      grants: {
+        "g-a": {
+          grantId: "g-a",
+          connectionId: "k1",
+          vaultId: "a",
+          scope: "read_write",
+          createdAt: now - 1000,
+          updatedAt: now - 1000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+          ...grantPatch,
+        },
+      },
+    });
+
+    await changeKing("ShouldNotApply-Revoked", "e-rev");
+    const queuedRev = await waiting();
+    expect(queuedRev).toHaveLength(1);
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: [{ ...queuedRev[0], vaultId: "a", grantId: "g-a" }],
+      updatedAt: now,
+    });
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry({
+        revokedAt: now - 100,
+        revokedReason: "user_revoked",
+      }),
+      updatedAt: now,
+    });
+    const p1 = openPage();
+    await p1.page.save();
+    expect(p1.entities.king.content).toBe("Old.");
+    expect(p1.write).not.toHaveBeenCalled();
+    expect(await waiting()).toEqual([]);
+
+    // Downgraded to read -> dropped without applying
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(),
+      updatedAt: now,
+    });
+    await changeKing("ShouldNotApply-ReadOnly", "e-ro");
+    const queuedRo = await waiting();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: [{ ...queuedRo[0], vaultId: "a", grantId: "g-a" }],
+      updatedAt: now,
+    });
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry({ scope: "read" }),
+      updatedAt: now,
+    });
+    const p2 = openPage();
+    await p2.page.save();
+    expect(p2.entities.king.content).toBe("Old.");
+    expect(p2.write).not.toHaveBeenCalled();
+    expect(await waiting()).toEqual([]);
+
+    // Expired grant -> dropped without applying
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(),
+      updatedAt: now,
+    });
+    await changeKing("ShouldNotApply-Expired", "e-exp");
+    const queuedExp = await waiting();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: [{ ...queuedExp[0], vaultId: "a", grantId: "g-a" }],
+      updatedAt: now,
+    });
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry({ expiresAt: now - 1 }),
+      updatedAt: now,
+    });
+    const p3 = openPage();
+    await p3.page.save();
+    expect(p3.entities.king.content).toBe("Old.");
+    expect(p3.write).not.toHaveBeenCalled();
+    expect(await waiting()).toEqual([]);
+
+    // Mismatched vaultId on queued change -> dropped without applying and useTheirs also blocks
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(),
+      updatedAt: now,
+    });
+    const p4 = openPage();
+    const wrongVaultChange = {
+      ...queuedExp[0],
+      vaultId: "vault-b",
+      grantId: "g-a",
+    };
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+      value: [wrongVaultChange],
+      updatedAt: now,
+    });
+    await p4.page.save();
+    expect(p4.entities.king.content).toBe("Old.");
+    expect(p4.write).not.toHaveBeenCalled();
+    await p4.page.useTheirs(wrongVaultChange);
+    expect(p4.entities.king.content).toBe("Old.");
+    expect(p4.write).not.toHaveBeenCalled();
   });
 });

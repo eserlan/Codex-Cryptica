@@ -64,7 +64,7 @@
     bind:this={fileInputRef}
     type="file"
     multiple
-    accept=".md,.markdown"
+    accept=".md,.markdown,.json,.zip"
     onchange={handleFileSelect}
     class="hidden-input"
     aria-label="Choose files to import"

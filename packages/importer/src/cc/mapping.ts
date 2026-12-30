@@ -45,6 +45,11 @@ export function mapDraftToType(
   return { resolvedType: rules.defaultType, typeFallback: true };
 }
 
+/** Player View matches labels such as "hidden" exactly, so it would show an entry labelled " Hidden ". */
+const trimmed = (values: string[] = []): string[] => [
+  ...new Set(values.map((value) => value.trim()).filter(Boolean)),
+];
+
 export function mapDraftToFields(
   draft: EntityDraft,
   resolvedType: string,
@@ -71,11 +76,8 @@ export function mapDraftToFields(
     title: draft.title,
     content: draft.content ?? "",
     lore: draft.lore,
-    tags: draft.tags ?? [],
-    labels:
-      draft.labels && draft.labels.length > 0
-        ? draft.labels
-        : (draft.tags ?? []),
+    tags: trimmed(draft.tags),
+    labels: trimmed(draft.labels?.length ? draft.labels : draft.tags),
     aliases: draft.aliases,
     image: draft.image,
     thumbnail: draft.thumbnail,

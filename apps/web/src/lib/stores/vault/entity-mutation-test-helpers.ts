@@ -54,6 +54,7 @@ export function mutationTestContext() {
   };
   const persistence = {
     scheduleSave: vi.fn().mockResolvedValue(undefined),
+    flushPendingSaves: vi.fn(async () => {}),
     persistImmediately: vi.fn(async (entries: { entity: LocalEntity }[]) =>
       entries.map(({ entity }) => ({ id: entity.id, ok: true })),
     ),

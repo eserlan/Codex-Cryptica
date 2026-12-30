@@ -51,7 +51,7 @@
 
 ## 3. Tasks & Execution Sequence (When)
 
-<!-- PR Slice Plan (required if >20 non-mechanical files or crossing engine + UI + multi-store persistence): group tasks into sequential, independently mergeable PR Slices (e.g. PR 1: Pure Engine / Contract -> PR 2: Primary UI -> PR 3: Secondary Surface / Persistence), keeping each PR <= 15-20 files. -->
+<!-- PR Slice Plan (strongly recommended if >15-20 non-mechanical files, >~1,200 added lines, or crossing architectural layers like schema/engine + worker + UI/persistence): group tasks into sequential, independently mergeable PR Slices (e.g. PR 1: Pure Engine / Contract -> PR 2: Worker / Integration -> PR 3: Primary UI). -->
 
 - [ ] **Task 1: Tests first** — Add failing tests covering the happy path and at least one negative/failure path.
 - [ ] **Task 2: Core logic** — Implement the business logic, state changes or handlers.
@@ -65,6 +65,9 @@
 ## 4. Verification Gate
 
 ```bash
+# Pre-PR size check (strong guidance: <= 15-20 non-mechanical files, <= ~1,200 added lines, 1 layer):
+# git diff --shortstat <base>...HEAD
+#
 # Replace with the project's impacted-only commands (see the project overlay), e.g.:
 # <test changed files>
 # <lint changed files>

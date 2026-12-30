@@ -4,7 +4,6 @@ import {
   CIF_FORMAT,
   SUPPORTED_CIF_VERSIONS,
   type CifManifest,
-  type CifVersion,
 } from "./package";
 import type { CifValidationError } from "./package";
 import { findPrivateFieldErrors } from "./private-fields";
@@ -21,8 +20,6 @@ export interface CifFileInput {
 export interface CifParseOptions {
   /** Manifest size guard (FR-005). Default 20 MB. */
   maxManifestBytes?: number;
-  /** CIF versions to accept. Default {@link SUPPORTED_CIF_VERSIONS}. */
-  versions?: readonly CifVersion[];
 }
 
 export type CifParseResult =
@@ -94,7 +91,7 @@ export async function parseCifFile(
     };
   }
 
-  return parseManifestText(text, options.versions);
+  return parseManifestText(text);
 }
 
 /**
@@ -162,10 +159,7 @@ export async function parseCifPackage(
     };
   }
 
-  const manifestResult = parseManifestText(
-    zipResult.contents.manifestText,
-    options.versions,
-  );
+  const manifestResult = parseManifestText(zipResult.contents.manifestText);
   if (!manifestResult.ok) {
     return manifestResult;
   }
@@ -201,10 +195,7 @@ function structureError(
 }
 
 /** Shared manifest-text validation for both package forms. */
-function parseManifestText(
-  text: string,
-  versions: readonly CifVersion[] = SUPPORTED_CIF_VERSIONS,
-): CifParseResult {
+function parseManifestText(text: string): CifParseResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -237,13 +228,13 @@ function parseManifestText(
   }
 
   const { version } = parsed as Record<string, unknown>;
-  if (!(versions as readonly unknown[]).includes(version)) {
+  if (!(SUPPORTED_CIF_VERSIONS as readonly unknown[]).includes(version)) {
     return {
       ok: false,
       errors: [
         {
           code: "unsupported-version",
-          message: `This package declares CIF version "${String(version ?? "unknown")}", but this app only supports version ${versions.join(", ")}.`,
+          message: `This package declares CIF version "${String(version ?? "unknown")}", but this app only supports version ${SUPPORTED_CIF_VERSIONS.join(" and ")}.`,
         },
       ],
     };

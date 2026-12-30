@@ -134,6 +134,21 @@ describe("ChatBridgeConnection", () => {
     ]);
   });
 
+  it("rechecks a downgraded local grant before foreground writes", async () => {
+    let writeAllowed = true;
+    const commitNote = vi.fn(async () => "saved");
+    const { pair, receive, sockets } = setup(undefined, {
+      isGrantAllowed: (_share, write) => !write || writeAllowed,
+      commitNote: commitNote as unknown as CommitNote,
+    });
+    await pair();
+    await receive(read);
+    writeAllowed = false;
+    await receive({ ...read, id: "2", name: "update_entity", value: "{}" });
+    expect(sentTo(sockets[0]).at(-1)).toEqual({ id: "2", refused: true });
+    expect(commitNote).not.toHaveBeenCalled();
+  });
+
   const paused = { id: "1", refused: true, paused: true };
   const sentTo = (socket: { sent: string[] }) =>
     socket.sent.map((data) => JSON.parse(data)).filter((data) => data.id);
@@ -613,6 +628,18 @@ describe("ChatBridgeConnection", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(sockets.map((socket) => socket.sent)).toEqual([[], []]);
     bridge.disconnect();
+  });
+
+  it("saves the client's name with the share, once", async () => {
+    const { bridge, receive, saved } = setup();
+    await bridge.start(prove);
+    await receive({ type: "state", client: null });
+    expect(saved.at(-1)).not.toHaveProperty("client");
+    await receive({ type: "state", client: "Claude" });
+    expect(saved.at(-1)).toMatchObject({ key: "key", client: "Claude" });
+    const count = saved.length;
+    await receive({ type: "state", client: "Claude" });
+    expect(saved).toHaveLength(count);
   });
 
   it("resumes a saved share after a reload, and paused in another vault", async () => {

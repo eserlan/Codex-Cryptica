@@ -197,14 +197,18 @@ describe("DiscoveryPolicyStore", () => {
     expect(store.aiDisabledSyncError).toBeNull();
 
     expect(await store.toggleAiDisabled(true)).toBe(false);
-    expect(store.aiDisabledSyncError).toMatch(/background ChatGPT sharing/i);
+    expect(store.aiDisabledSyncError).toMatch(/background chat sharing/i);
   });
 
   it("reports true only when IndexedDB commits or does not exist yet, and false on errors", async () => {
     const original = globalThis.indexedDB;
     const emptyTx = (mode: "complete" | "error" | "abort") => {
       const tx: Record<string, any> = {
-        objectStore: () => ({ put: vi.fn(), delete: vi.fn() }),
+        objectStore: () => ({
+          put: vi.fn(),
+          delete: vi.fn(),
+          get: () => ({ onsuccess: null }),
+        }),
         oncomplete: null,
         onerror: null,
         onabort: null,

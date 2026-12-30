@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { VaultGrantScope } from "schema";
+  import { chatClientCompany } from "#lib/config/chat-bridge.js";
   import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
 
   let {
@@ -7,17 +9,22 @@
     replaced,
     error,
     isWorking,
+    multiVaultEnabled = false,
+    selectedScope = "read_write" as VaultGrantScope,
+    onChangeScope,
     onUseSample,
     onAllow,
     onDecline,
   }: {
-    /** It chose this name itself. */
     client: string;
     vaultName: string;
     /** The client that loses its connection to this vault. */
     replaced: string | null;
     error: string | null;
     isWorking: boolean;
+    multiVaultEnabled?: boolean;
+    selectedScope?: VaultGrantScope;
+    onChangeScope?: (scope: VaultGrantScope) => void;
     /** Set when the vault is empty. */
     onUseSample: (() => void) | null;
     onAllow: () => void;
@@ -41,19 +48,51 @@
   </li>
   <li>
     see and download the images in your vault, including ones hidden from
-    players, and add new ones
+    players{selectedScope === "read_write" ? ", and add new ones" : ""}
   </li>
-  <li>create and change entries at once, without asking you here first</li>
+  {#if selectedScope === "read_write"}
+    <li>create and change entries at once, without asking you here first</li>
+  {/if}
   <li>
     do this while Codex Cryptica is in the background or closed. You get a
     notification each time, so your browser may ask you to allow them
   </li>
 </ul>
+{#if multiVaultEnabled}
+  <fieldset class="space-y-2">
+    <legend class="text-xs font-semibold text-theme-text">
+      Permission level for {vaultName}
+    </legend>
+    <label class="flex cursor-pointer items-center gap-2">
+      <input
+        type="radio"
+        name="initial-vault-scope"
+        value="read"
+        checked={selectedScope === "read"}
+        disabled={isWorking}
+        onchange={() => onChangeScope?.("read")}
+      />
+      <span>Read only</span>
+    </label>
+    <label class="flex cursor-pointer items-center gap-2">
+      <input
+        type="radio"
+        name="initial-vault-scope"
+        value="read_write"
+        checked={selectedScope === "read_write"}
+        disabled={isWorking}
+        onchange={() => onChangeScope?.("read_write")}
+      />
+      <span>Read &amp; write</span>
+    </label>
+  </fieldset>
+{/if}
 <p>
-  What it reads goes through our Cloudflare relay to OpenAI. Images stay in the
-  relay's memory for up to 120 seconds, and are only sent while Codex Cryptica
-  is open in front. This ends any other ChatGPT connection in this browser. You
-  can disconnect at any time in Settings → AI.
+  What it reads goes through our Cloudflare relay to {chatClientCompany(
+    client,
+  )}. Images stay in the relay's memory for up to 120 seconds, and are only sent
+  while Codex Cryptica is open in front. This ends any other chat connection in
+  this browser. You can disconnect at any time in Settings → AI.
 </p>
 {#if replaced}
   <p>
@@ -64,8 +103,8 @@
 {#if onUseSample}
   <div class="space-y-2 rounded-lg border border-theme-border p-3">
     <p>
-      This vault is empty. To try ChatGPT with something in it, use a sample
-      world. It becomes a new vault, and this one stays as it is.
+      This vault is empty. To try {client} with something in it, use a sample world.
+      It becomes a new vault, and this one stays as it is.
     </p>
     <button
       type="button"
@@ -78,7 +117,7 @@
   </div>
 {/if}
 <p class="font-semibold">
-  Continue only if you just started this in your own ChatGPT.
+  Continue only if you just started this in your own {client}.
 </p>
 
 <form class="space-y-4" onsubmit={allow}>

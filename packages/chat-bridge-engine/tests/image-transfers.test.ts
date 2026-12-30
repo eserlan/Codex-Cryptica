@@ -1368,4 +1368,99 @@ describe("TransferSessionStore & ImageTransfers (#6593)", () => {
       1,
     );
   });
+
+  it("rejects cross-vault and cross-grant transferId and requestId reuse with scope_mismatch (#6701)", async () => {
+    const store = new InMemoryTransferSessionStore();
+    const clock = 10_000;
+    const png = makePng(320, 240);
+    const createdA = store.create(
+      {
+        sessionKey: "s1",
+        vaultId: "vault-a",
+        grantId: "grant-a",
+        clientId: "client-1",
+        entityId: "crooked-copper",
+        intent: "add",
+        requestId: "req-1",
+        requestPayload: "p-a",
+      },
+      clock,
+    )!;
+    expect(createdA).not.toBeNull();
+    await submitTransferBytes(store, createdA.transferId, png, { now: clock });
+
+    // Cross-vault consume rejected
+    expect(
+      store.consume(
+        createdA.transferId,
+        {
+          sessionKey: "s1",
+          vaultId: "vault-b",
+          grantId: "grant-a",
+          entityId: "crooked-copper",
+        },
+        clock,
+      ),
+    ).toEqual({ ok: false, reason: "scope_mismatch", state: "ready" });
+
+    // Cross-grant consume in same vault rejected
+    expect(
+      store.consume(
+        createdA.transferId,
+        {
+          sessionKey: "s1",
+          vaultId: "vault-a",
+          grantId: "grant-b",
+          entityId: "crooked-copper",
+        },
+        clock,
+      ),
+    ).toEqual({ ok: false, reason: "scope_mismatch", state: "ready" });
+
+    // Status lookup on vault-b returns scope_mismatch in multi-vault mode
+    const mgrB = new ImageTransfers({
+      store,
+      source: makeNoteSource("vault-b"),
+      grant: {
+        vaultId: "vault-b",
+        grantId: "grant-b",
+        expiresAt: clock + 60_000,
+      },
+      sessionKey: "s1",
+      now: () => clock,
+    });
+    const statusCross = JSON.parse(
+      mgrB.status(JSON.stringify({ transferId: createdA.transferId }), {
+        contractVersion: 2,
+        requestId: "r-st",
+        connectionId: "s1",
+        clientId: "client-1",
+        grantId: "grant-b",
+        vaultId: "vault-b",
+        scope: "read_write",
+        grantVersion: 1,
+        admittedAt: clock,
+        expiresAt: clock + 60_000,
+      })!,
+    );
+    expect(statusCross).toMatchObject({
+      status: "unavailable",
+      errorCode: "scope_mismatch",
+      vaultId: "vault-b",
+    });
+
+    // Same requestId in vault-b is isolated from vault-a's requestId index
+    expect(
+      store.findByRequestId("s1", "vault-b", "req-1", clock, "grant-b"),
+    ).toBeNull();
+    expect(
+      store.findByRequestId("s1", "vault-a", "req-1", clock, "grant-a")?.record
+        .transferId,
+    ).toBe(createdA.transferId);
+
+    // Same requestId in same vault with different grantId is also isolated
+    expect(
+      store.findByRequestId("s1", "vault-a", "req-1", clock, "grant-other"),
+    ).toBeNull();
+  });
 });

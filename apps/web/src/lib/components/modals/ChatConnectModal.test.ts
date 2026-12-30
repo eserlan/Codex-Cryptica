@@ -76,6 +76,20 @@ describe("ChatConnectModal", () => {
     expect(connect.allow).toHaveBeenCalledOnce();
   });
 
+  it("speaks of Claude and Anthropic when Claude asks", () => {
+    setup({ name: "asking", client: "Claude", error: null });
+    const dialog = screen.getByRole("dialog");
+    expect(screen.getByRole("heading").textContent).toBe("Connect Claude");
+    expect(dialog.textContent).toContain("relay to Anthropic");
+    expect(dialog.textContent).toContain("your own Claude");
+    expect(dialog.textContent).not.toMatch(/ChatGPT|OpenAI/);
+    cleanup();
+    const address = "https://claude.ai/api/mcp/auth_callback?code=c";
+    setup({ name: "done", client: "Claude", vaultName: "Dalespire", address });
+    expect(screen.getByRole("link", { name: "Finish in Claude" })).toBeTruthy();
+    expect(screen.getByText(/turn on the connector/)).toBeTruthy();
+  });
+
   it("cancels, and warns before it replaces a connection", async () => {
     const connect = setup(asking, { client: "Older chat" });
     expect(screen.getByText(/replaces the current connection/)).toBeTruthy();
@@ -157,5 +171,52 @@ describe("ChatConnectModal", () => {
     clipboard.writeText.mockRejectedValueOnce(new Error("denied"));
     await fireEvent.click(button("Copy prompt")!);
     expect(await screen.findByText(/Could not copy/)).toBeTruthy();
+  });
+
+  it("shows read-only vs read/write choice only when multiVaultEnabled is true", async () => {
+    setup();
+    expect(screen.queryByRole("radio", { name: "Read only" })).toBeNull();
+    cleanup();
+
+    const setScope = vi.fn();
+    const connect = {
+      step: asking,
+      vaultName: "Dalespire",
+      obstacle: null,
+      offersSample: false,
+      multiVaultEnabled: true,
+      selectedScope: "read" as const,
+      setScope,
+      useSample: vi.fn(async () => {}),
+      allow: vi.fn(async () => {}),
+      decline: vi.fn(async () => {}),
+      close: vi.fn(),
+    };
+    render(ChatConnectModal, {
+      props: {
+        connect,
+        bridge: {
+          state: {
+            status: "off" as const,
+            grant: null,
+            pairingCode: null,
+            codeExpiresAt: null,
+            client: null,
+            endReason: null,
+          },
+        },
+        clipboard: { writeText: vi.fn(async () => {}) },
+      },
+    });
+    const readOnly = screen.getByRole("radio", {
+      name: "Read only",
+    }) as HTMLInputElement;
+    const readWrite = screen.getByRole("radio", {
+      name: "Read & write",
+    }) as HTMLInputElement;
+    expect(readOnly.checked).toBe(true);
+    expect(screen.queryByText(/create and change entries at once/)).toBeNull();
+    await fireEvent.click(readWrite);
+    expect(setScope).toHaveBeenCalledWith("read_write");
   });
 });

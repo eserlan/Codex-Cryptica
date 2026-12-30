@@ -1,3 +1,4 @@
+import { isMultiVaultEnabled, parseRelayGrantSummary } from "./grants.js";
 import { newSecret } from "./outbound-export.js";
 import { askSession, claimSession, parseCredential } from "./relay.js";
 
@@ -22,9 +23,12 @@ async function askRequest(env, ticket, path) {
  * Ties a session to the client that asked, and finishes the sign-in. Returns
  * where the client's page goes next, or null when the code is refused.
  */
-async function grantAccess(env, { request, name, code, scope }) {
+async function grantAccess(
+  env,
+  { request, name, code, scope, initialGrant = null },
+) {
   const client = { id: request.clientId, name, canWrite: true };
-  const session = await claimSession(env, code, client);
+  const session = await claimSession(env, code, client, initialGrant);
   if (!session) return null;
   const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request,
@@ -47,10 +51,39 @@ export async function showRequest(env, { request: ticket }) {
     : gone();
 }
 
-export async function approveRequest(env, { request: ticket, code }, scope) {
+function parseInitialGrantField(raw) {
+  if (typeof raw !== "string" || !raw) return { provided: false, value: null };
+  try {
+    const parsed = parseRelayGrantSummary(JSON.parse(raw));
+    return parsed
+      ? { provided: true, value: parsed }
+      : { provided: true, value: null };
+  } catch {
+    return { provided: true, value: null };
+  }
+}
+
+export async function approveRequest(
+  env,
+  { request: ticket, code, initialGrant },
+  scope,
+) {
+  let parsedInitialGrant = null;
+  if (isMultiVaultEnabled(env)) {
+    const checked = parseInitialGrantField(initialGrant);
+    if (checked.provided && !checked.value) {
+      return new Response(null, { status: 400 });
+    }
+    parsedInitialGrant = checked.value;
+  }
   const taken = await askRequest(env, ticket, "/request/take");
   if (!taken) return gone();
-  const redirectTo = await grantAccess(env, { ...taken, code, scope });
+  const redirectTo = await grantAccess(env, {
+    ...taken,
+    code,
+    scope,
+    initialGrant: parsedInitialGrant,
+  });
   return redirectTo ? goTo(redirectTo) : new Response(null, { status: 403 });
 }
 
@@ -71,7 +104,7 @@ export async function declineRequest(env, { request: ticket }) {
  * reaches only a page open in the browser that approved, so a link sent to
  * somebody else gives the sender nothing. Never let this page poll for it.
  */
-function handoff(env, ticket, nonce) {
+function handoff(env, ticket, callback, nonce) {
   const literal = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
   return (
     '<a class="main" target="_blank" rel="opener" href="' +
@@ -87,7 +120,7 @@ function handoff(env, ticket, nonce) {
     literal(env.APP_ORIGIN) +
     ")return;const to=event.data?.codexConnect;" +
     'if(typeof to==="string"&&to.startsWith(' +
-    literal(env.CALLBACK + "?") +
+    literal(callback + "?") +
     "))location.replace(to)})</script>"
   );
 }
@@ -111,7 +144,7 @@ export async function offerApp(env, request, name, nonce) {
   if (!env.APP_ORIGIN) return null;
   try {
     const ticket = await openRequest(env, request, name);
-    return handoff(env, ticket, nonce);
+    return handoff(env, ticket, request.redirectUri, nonce);
   } catch {
     return null;
   }

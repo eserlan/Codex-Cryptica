@@ -22,7 +22,7 @@ export const OUTBOUND_TAB_OFFLINE_MESSAGE =
   "Codex Cryptica was not open in front, so the vault image could not be read or exported. No bytes were stored. The request waits up to 25 seconds for it. If the user is on a phone, tell them to switch to Codex Cryptica as soon as you retry and to stay there for a few seconds, then call this tool again.";
 
 export const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
-  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect ChatGPT again.";
+  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again.";
 
 const MIME_TO_EXT = {
   "image/png": "png",
@@ -351,6 +351,9 @@ export class OutboundExportStore {
     downloadTokenHash,
     mode,
     ws,
+    vaultId,
+    grantId,
+    envelope,
   }) {
     const timer = setTimeout(
       () => this.purgePendingUpload(exportId),
@@ -361,6 +364,9 @@ export class OutboundExportStore {
       downloadTokenHash,
       mode,
       ws,
+      ...(vaultId ? { vaultId } : {}),
+      ...(grantId ? { grantId } : {}),
+      ...(envelope ? { envelope } : {}),
       expiresAt: Date.now() + EXPORT_UPLOAD_HOLD_MS,
       timer,
       aborted: false,
@@ -470,6 +476,9 @@ export class OutboundExportStore {
       mimeType: read.mimeType,
       sha256: read.sha256,
       downloadTokenHash: pending.downloadTokenHash,
+      ...(pending.vaultId ? { vaultId: pending.vaultId } : {}),
+      ...(pending.grantId ? { grantId: pending.grantId } : {}),
+      ...(pending.envelope ? { envelope: pending.envelope } : {}),
       fileName: undefined,
       expiresAt,
       failedAttempts: 0,
@@ -479,9 +488,25 @@ export class OutboundExportStore {
     return new Response(null, { status: 204 });
   }
 
-  async handleUpload(request, exportId, { liveSession, hasSocket }) {
+  async handleUpload(
+    request,
+    exportId,
+    { liveSession, hasSocket, revalidateScope },
+  ) {
     const auth = await this.authorizeUpload(request, exportId, liveSession);
     if (!auth.ok) return auth.response;
+
+    if (auth.pending.envelope && revalidateScope) {
+      const check = await revalidateScope(auth.pending.envelope);
+      if (!check.ok) {
+        await request.body?.cancel?.().catch(() => {});
+        return failJson(
+          check.status ?? 403,
+          check.errorCode ?? "grant_revoked",
+          "Export upload rejected because the vault grant is no longer active.",
+        );
+      }
+    }
 
     const startEpoch = this.revocationEpoch;
     this.inFlightUploads++;
@@ -492,6 +517,17 @@ export class OutboundExportStore {
       );
       if (!read.ok) {
         return failJson(read.status, read.errorCode, read.message);
+      }
+      if (auth.pending.envelope && revalidateScope) {
+        const checkAfterRead = await revalidateScope(auth.pending.envelope);
+        if (!checkAfterRead.ok) {
+          read.bytes.fill(0);
+          return failJson(
+            checkAfterRead.status ?? 403,
+            checkAfterRead.errorCode ?? "grant_revoked",
+            "Export upload rejected because the vault grant is no longer active.",
+          );
+        }
       }
       return await this.stageValidatedUpload(
         exportId,
@@ -536,10 +572,18 @@ export class OutboundExportStore {
     return { status: 200 };
   }
 
-  async handleDownload(exportId, token, liveSession) {
+  async handleDownload(exportId, token, liveSession, revalidateScope) {
     const check = await this.verifyDownloadEntry(exportId, token, liveSession);
     if (check.status !== 200)
       return new Response(null, { status: check.status });
+    const entry = this.stagedExports.get(exportId);
+    if (entry?.envelope && revalidateScope) {
+      const scopeCheck = await revalidateScope(entry.envelope);
+      if (!scopeCheck.ok) {
+        this.purgeStagedExport(exportId);
+        return new Response(null, { status: scopeCheck.status ?? 403 });
+      }
+    }
     const taken = this.takeStagedExport(exportId);
     if (!taken) return new Response(null, { status: 404 });
 

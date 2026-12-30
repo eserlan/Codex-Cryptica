@@ -1,4 +1,8 @@
 import {
+  chatBridgeGrantsStore,
+  type ChatBridgeGrantsStore,
+} from "./chat-bridge-grants.svelte";
+import {
   chatBridgeChanges,
   registerChatBridgeImageTransferHandler,
 } from "./chat-bridge-changes.svelte";
@@ -56,6 +60,7 @@ import {
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   normalizeEntityLabels,
   type Entity,
+  type VaultGrantScope,
 } from "schema";
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
@@ -67,11 +72,13 @@ import {
   CHAT_BRIDGE_OLD_PASSWORD_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
+  chatClientName,
 } from "#lib/config/chat-bridge.js";
 import {
   ChatBridgeBackground,
   type BackgroundFailure,
 } from "#lib/services/chat-bridge-background.js";
+import { onConnectedElsewhere } from "#lib/services/chat-bridge-tabs.js";
 import { getConnectTurnstileToken } from "#lib/services/publishing/turnstile.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
@@ -128,6 +135,8 @@ export interface ChatBridgeStoreDependencies {
   onWake: (listener: () => void) => () => void;
   /** Reports that the page is no longer on screen. Returns an unsubscribe. */
   onHide: (listener: () => void) => () => void;
+  /** Reports a newer connection in another tab. Returns an unsubscribe. */
+  onConnectedElsewhere: (listener: () => void) => () => void;
   /** Lets the service worker answer without the page. */
   background: Pick<
     ChatBridgeBackground,
@@ -159,7 +168,7 @@ export interface ChatBridgeStoreDependencies {
     type: "success" | "info" | "error",
     action?: { label: string; run: () => void },
   ) => void;
-  /** Says that ChatGPT changed something. Dismissing one quietens the run. */
+  /** Says that the chat app changed something. Dismissing one quietens the run. */
   notifyEdit: (message: string, action?: NotificationAction) => void;
   /** Scoped Path B image transfer session store. */
   transfers?: TransferSessionStore;
@@ -181,20 +190,35 @@ export interface ChatBridgeStoreDependencies {
   tabStorage: StorageLike;
   /** Lasts on this device. Holds the user's choices. */
   deviceStorage: StorageLike;
+  /** Device-trusted per-vault grant registry. */
+  grantsStore?: Pick<
+    ChatBridgeGrantsStore,
+    | "ensureInitialized"
+    | "recordPairedConnection"
+    | "renewConnectionExpiry"
+    | "handleVaultDeleted"
+    | "disconnectConnection"
+    | "flushPendingSyncs"
+    | "allowsSessionVault"
+  >;
   /** Shows the relay that this is a real browser on our site. */
   prove: () => Promise<RelayProof>;
 }
 
-export const END_MESSAGES: Record<BridgeEndReason, string> = {
-  disconnected: "ChatGPT is disconnected.",
-  "vault-changed": "ChatGPT was disconnected because you changed vault.",
-  "vault-deleted": "ChatGPT was disconnected because its vault was deleted.",
-  expired: "ChatGPT was disconnected because the connection was not used.",
+/** What to tell the user when a connection with this chat app has ended. */
+export const endMessage = (reason: BridgeEndReason, client: string): string =>
+  END_MESSAGES[reason].replaceAll("{client}", client);
+
+const END_MESSAGES: Record<BridgeEndReason, string> = {
+  disconnected: "{client} is disconnected.",
+  "vault-changed": "{client} was disconnected because you changed vault.",
+  "vault-deleted": "{client} was disconnected because its vault was deleted.",
+  expired: "{client} was disconnected because the connection was not used.",
   "connection-lost":
-    "The ChatGPT connection has ended. Connect again from ChatGPT.",
-  "opened-elsewhere": "Another tab took over the ChatGPT connection.",
+    "The {client} connection has ended. Connect again from {client}.",
+  "opened-elsewhere": "Another tab took over the {client} connection.",
   "ended-elsewhere":
-    "ChatGPT was disconnected from another tab or a notification.",
+    "{client} was disconnected from another tab or a notification.",
   refused:
     "The relay could not confirm that this is a real browser. Try again, or reload the page first.",
   unverified:
@@ -328,6 +352,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
     }, "chat-bridge-vault-deleted"),
   onWake,
   onHide,
+  onConnectedElsewhere: (listener) => onConnectedElsewhere(listener),
   background: new ChatBridgeBackground(),
   changes: chatBridgeChanges,
   defaultVisibility: () => vault.defaultVisibility,
@@ -352,6 +377,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   encodePreviewImage: encodeOutboundPreviewImage,
   tabStorage: browserSessionStorage,
   deviceStorage: browserStorage,
+  grantsStore: chatBridgeGrantsStore,
 });
 
 function defaultAppUrl(): string | undefined {
@@ -471,12 +497,14 @@ function parseShare(raw: string | null): SavedShare | null {
 const MAX_ACCEPTED = 10;
 
 /**
- * The live ChatGPT connection. It outlives the Settings window, so it also
+ * The live connection with a chat app. It outlives the Settings window, so it also
  * tells the user when a client pairs and when sharing ends by itself.
  */
 export class ChatBridgeStore {
   state = $state.raw<BridgeState>() as BridgeState;
   readonly transfers: TransferSessionStore;
+  /** The connected chat app, or the last one after it has ended. */
+  clientName = $state(chatClientName());
   pendingImageTransfers = $state.raw<TransferSessionRecord[]>([]);
   private readonly bridge: Bridge;
   private readonly deps: ChatBridgeStoreDependencies;
@@ -507,41 +535,51 @@ export class ChatBridgeStore {
         this.adoptPendingTransfer(change),
       );
     }
-    const baseImageWriter = this.deps.writeEntityImage({
-      onAdded: (undo) => {
-        this.deps.notifyEdit(
-          `ChatGPT added ${undo.role} image to ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoEntityImage(undo),
-          },
-        );
-      },
-      onUpdated: (undo) => {
-        const verb = undo.replacedBytes ? "replaced" : "updated";
-        this.deps.notifyEdit(
-          `ChatGPT ${verb} ${undo.role} image on ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoUpdatedImage?.(undo),
-          },
-        );
-      },
-      onDetached: (undo) => {
-        this.deps.notifyEdit(
-          `ChatGPT removed ${undo.role} image link from ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoDetachedImage?.(undo),
-          },
-        );
-      },
-    });
+    // One for each save, as another chat app can connect while it saves.
+    const imageWriter = (client = this.clientName) =>
+      this.deps.writeEntityImage({
+        onAdded: (undo) => {
+          this.deps.notifyEdit(
+            `${client} added ${undo.role} image to ${undo.entityTitle}.`,
+            {
+              label: "Undo",
+              run: () => void this.deps.undoEntityImage(undo),
+            },
+          );
+        },
+        onUpdated: (undo) => {
+          const verb = undo.replacedBytes ? "replaced" : "updated";
+          this.deps.notifyEdit(
+            `${client} ${verb} ${undo.role} image on ${undo.entityTitle}.`,
+            {
+              label: "Undo",
+              run: () => void this.deps.undoUpdatedImage?.(undo),
+            },
+          );
+        },
+        onDetached: (undo) => {
+          this.deps.notifyEdit(
+            `${client} removed ${undo.role} image link from ${undo.entityTitle}.`,
+            {
+              label: "Undo",
+              run: () => void this.deps.undoDetachedImage?.(undo),
+            },
+          );
+        },
+      });
+    const baseImageWriter = imageWriter();
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
       transfers: this.transfers,
       appOrigin: this.deps.appOrigin,
+      isGrantAllowed: (share, write) =>
+        !featureFlags.isEnabled("chatBridgeMultiVault") ||
+        !!this.deps.grantsStore?.allowsSessionVault(
+          share.key,
+          share.grant.vaultId,
+          write,
+        ),
       isForeground: () =>
         this.deps.isTabVisible
           ? this.deps.isTabVisible()
@@ -561,7 +599,7 @@ export class ChatBridgeStore {
             () => this.deps.isAllowed() && current(),
           ),
         commitAdd: (snapshot, command, staged, current) =>
-          baseImageWriter.commitAdd(
+          imageWriter().commitAdd(
             snapshot,
             command,
             staged,
@@ -569,7 +607,7 @@ export class ChatBridgeStore {
           ),
         commitUpdate: baseImageWriter.commitUpdate
           ? (snapshot, command, staged, current) =>
-              baseImageWriter.commitUpdate!(
+              imageWriter().commitUpdate!(
                 snapshot,
                 command,
                 staged,
@@ -578,7 +616,7 @@ export class ChatBridgeStore {
           : undefined,
         commitDetach: baseImageWriter.commitDetach
           ? (snapshot, command, current) =>
-              baseImageWriter.commitDetach!(
+              imageWriter().commitDetach!(
                 snapshot,
                 command,
                 () => this.deps.isAllowed() && current(),
@@ -600,37 +638,37 @@ export class ChatBridgeStore {
         if (result.status === "saved" && current())
           this.deps.notifyEdit(
             cmd.name === "create_entity"
-              ? "ChatGPT created " + cmd.title + "."
-              : "ChatGPT added a relationship.",
+              ? `${this.clientName} created ${cmd.title}.`
+              : `${this.clientName} added a relationship.`,
           );
         return result;
       },
       commitNote: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
+        // Another chat app can connect while this saves.
+        const client = this.clientName;
         const result = await this.deps.write(before, edit, allowed);
         if (result === "saved")
-          this.deps.notifyEdit(
-            "ChatGPT saved changes to " + before.title + ".",
-          );
+          this.deps.notifyEdit(`${client} saved changes to ${before.title}.`);
         return result;
       },
       commitLabels: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
+        const client = this.clientName;
         const result = await this.deps.writeLabels(before, edit, allowed);
         if (result.status === "saved")
-          this.deps.notifyEdit(
-            "ChatGPT updated labels on " + before.title + ".",
-          );
+          this.deps.notifyEdit(`${client} updated labels on ${before.title}.`);
         return result;
       },
       commitMove: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
+        const client = this.clientName;
         const result = await this.deps.writeMove(before, edit, allowed);
         if (
           result.status === "saved" &&
           result.oldParentId !== result.newParentId
         ) {
-          this.deps.notifyEdit("ChatGPT moved " + before.title + ".");
+          this.deps.notifyEdit(`${client} moved ${before.title}.`);
         }
         return result;
       },
@@ -658,11 +696,30 @@ export class ChatBridgeStore {
    * Called after Allow, which covers everything that its window lists. Kept for
    * this share only, as another tab can hold one that was allowed less.
    */
-  acceptAll(): void {
+  acceptAll(consent?: {
+    clientName?: string;
+    clientId?: string | null;
+    scope?: VaultGrantScope;
+    consentVersion?: number;
+    acceptedAt?: number;
+  }): void {
     if (!this.share) return;
-    const { key } = this.share;
+    const { key, grant } = this.share;
     this.saveAccepted([...this.accepted().filter((k) => k !== key), key]);
     this.isAccepted = true;
+    void this.deps.grantsStore
+      ?.recordPairedConnection({
+        sessionKey: key,
+        clientId: consent?.clientId ?? null,
+        clientName: consent?.clientName ?? this.state.client ?? "ChatGPT",
+        oauthScopeCeiling: "read_write",
+        expiresAt: grant.expiresAt,
+        vaultId: grant.vaultId,
+        scope: consent?.scope ?? "read_write",
+        consentVersion: consent?.consentVersion ?? 1,
+        imagesConsented: true,
+      })
+      .catch(() => undefined);
   }
 
   /** The shares of this browser for which Allow covered everything. */
@@ -689,6 +746,7 @@ export class ChatBridgeStore {
   async start(): Promise<void> {
     // First, while the click still counts. Refusing only costs the background.
     this.asked = this.deps.background.askPermission().catch(() => undefined);
+    void this.deps.grantsStore?.ensureInitialized().catch(() => undefined);
     this.listen();
     this.isStarting = true;
     await this.bridge.start(this.deps.prove);
@@ -700,6 +758,7 @@ export class ChatBridgeStore {
    */
   resume(): () => void {
     this.watchDeletions();
+    void this.deps.grantsStore?.ensureInitialized().catch(() => undefined);
     const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
     const share = parseShare(saved);
     let cancelled = false;
@@ -795,8 +854,16 @@ export class ChatBridgeStore {
   }
 
   /** The share, and whether it is paused right now. */
-  private shareNow(share: SavedShare): SavedShare & { paused?: boolean } {
-    return this.state.paused ? { ...share, paused: true } : share;
+  private shareNow(
+    share: SavedShare,
+  ): SavedShare & { paused?: boolean; canWrite?: boolean } {
+    return {
+      ...share,
+      ...(this.state.paused ? { paused: true } : {}),
+      ...(typeof this.state.canWrite === "boolean"
+        ? { canWrite: this.state.canWrite }
+        : {}),
+    };
   }
 
   /** The service worker reads this copy, so keep it as the page last was. */
@@ -808,7 +875,23 @@ export class ChatBridgeStore {
       .catch(() => undefined);
   }
 
-  disconnect(): void {
+  /** One chat app at a time, so a newer connection ends this one. */
+  private giveWay(): void {
+    if (!this.isActive) return;
+    this.disconnect();
+    this.deps.notify(
+      `${this.clientName} was disconnected here, because you made a new connection in another tab.`,
+      "info",
+    );
+  }
+
+  disconnect(connectionId?: string): void {
+    if (
+      connectionId !== undefined &&
+      (!this.isActive || this.share?.key.split(".")[0] !== connectionId)
+    ) {
+      return;
+    }
     this.purgeActiveTransfers("cancelled");
     this.bridge.revokeOutboundImageExport();
     this.bridge.disconnect();
@@ -832,7 +915,7 @@ export class ChatBridgeStore {
     if (record?.state === "awaiting_upload") {
       const target = record.entityTitle || record.entityId;
       this.deps.notify(
-        `ChatGPT is waiting for an image for ${target}.`,
+        `${this.clientName} is waiting for an image for ${target}.`,
         "info",
         {
           label: "Choose image",
@@ -905,7 +988,10 @@ export class ChatBridgeStore {
     );
     this.syncPendingTransfers();
     if (result.ok) {
-      this.deps.notify("Image validated and ready for ChatGPT.", "success");
+      this.deps.notify(
+        `Image validated and ready for ${this.clientName}.`,
+        "success",
+      );
     }
     return result;
   }
@@ -959,10 +1045,14 @@ export class ChatBridgeStore {
   private handleTransferRequested(transfer: TransferSessionRecord): void {
     this.syncPendingTransfers();
     const target = transfer.entityTitle || transfer.entityId;
-    this.deps.notify(`ChatGPT wants an image for ${target}.`, "info", {
-      label: "Choose image",
-      run: () => this.openImageTransfer(transfer.transferId),
-    });
+    this.deps.notify(
+      `${this.clientName} wants an image for ${target}.`,
+      "info",
+      {
+        label: "Choose image",
+        run: () => this.openImageTransfer(transfer.transferId),
+      },
+    );
     this.deps.openTransferDialog(transfer.transferId);
   }
 
@@ -970,7 +1060,10 @@ export class ChatBridgeStore {
     if (!this.isAccepted && !this.directImageTransfer) return;
     this.syncPendingTransfers();
     const target = transfer.entityTitle || transfer.entityId;
-    this.deps.notify(`Image received from ChatGPT for ${target}.`, "success");
+    this.deps.notify(
+      `Image received from ${this.clientName} for ${target}.`,
+      "success",
+    );
   }
 
   private syncPendingTransfers(): void {
@@ -1000,6 +1093,9 @@ export class ChatBridgeStore {
     this.stopWatching ??= this.deps.onVaultDeleted((vaultId) => {
       this.bridge.vaultDeleted(vaultId);
       void this.deps.background.vaultDeleted(vaultId).catch(() => undefined);
+      void this.deps.grantsStore
+        ?.handleVaultDeleted(vaultId)
+        .catch(() => undefined);
     });
   }
 
@@ -1020,8 +1116,10 @@ export class ChatBridgeStore {
         this.syncPendingTransfers();
         this.bridge.reconnect();
         void this.refreshAddress();
+        void this.deps.grantsStore?.flushPendingSyncs().catch(() => undefined);
       }),
       this.deps.onHide(() => this.refreshBackground()),
+      this.deps.onConnectedElsewhere(() => this.giveWay()),
       this.deps.background.hold(),
     ];
     this.stopListening = () => stops.forEach((stop) => stop());
@@ -1033,9 +1131,15 @@ export class ChatBridgeStore {
     tabStorage.setItem(CHAT_BRIDGE_SHARE_KEY, JSON.stringify(share));
     const isRenewed = this.share?.key === share.key;
     this.share = share;
+    if (share.client) this.clientName = share.client;
     this.isAccepted = this.accepted().includes(share.key);
     if (!isRenewed) void this.deps.changes.save?.();
-    if (isRenewed) return this.refreshBackground();
+    if (isRenewed) {
+      void this.deps.grantsStore
+        ?.renewConnectionExpiry(share.key, share.grant.expiresAt)
+        .catch(() => undefined);
+      return this.refreshBackground();
+    }
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
     void this.restoreBackground(share, this.isStarting);
     this.isStarting = false;
@@ -1044,6 +1148,7 @@ export class ChatBridgeStore {
   private handleChange(next: BridgeState): void {
     const before = this.state;
     this.state = next;
+    if (next.client) this.clientName = next.client;
     if (before.grant && next.grant && !before.paused !== !next.paused)
       this.handlePause(next);
     if (next.client && !before.client && !next.paused) {
@@ -1065,8 +1170,8 @@ export class ChatBridgeStore {
     if (!client) return;
     this.deps.notify(
       paused
-        ? "ChatGPT is paused while another vault is open. It continues when you open the connected vault again."
-        : "ChatGPT can use this vault again.",
+        ? `${this.clientName} is paused while another vault is open. It continues when you open the connected vault again.`
+        : `${this.clientName} can use this vault again.`,
       "info",
     );
   }
@@ -1086,6 +1191,13 @@ export class ChatBridgeStore {
     if (ended && next.endReason !== "opened-elsewhere") {
       this.saveAccepted(this.accepted().filter((key) => key !== ended.key));
       void this.deps.background.forget(ended.key).catch(() => undefined);
+      if (next.endReason !== "vault-deleted") {
+        const reason =
+          next.endReason === "expired" ? "expired" : "connection_disconnected";
+        void this.deps.grantsStore
+          ?.disconnectConnection(ended.key.split(".")[0], reason)
+          .catch(() => undefined);
+      }
     }
     // Ending it yourself, or failing to start, is already on screen.
     if (
@@ -1093,7 +1205,7 @@ export class ChatBridgeStore {
       next.endReason &&
       next.endReason !== "disconnected"
     ) {
-      this.deps.notify(END_MESSAGES[next.endReason], "error");
+      this.deps.notify(endMessage(next.endReason, this.clientName), "error");
     }
   }
 }

@@ -41,7 +41,7 @@ Links between entities travel too, with a couple of sensible limits:
 
 Use the **Shelf** to move an existing monster, character or other entity between
 vaults in this browser. Shelve it, switch vaults, and choose **Import into this vault**.
-Use **Import Files** when the material is already in files on your computer, or
+Use **Codex and CIF files** on the Import page when the material is already in files on your computer, or
 when bringing files from another device. The Shelf does not transfer between
 browsers or devices. Neither flow overwrites an existing entity.
 See [Importing Notes](/help#help/importing) for file import.

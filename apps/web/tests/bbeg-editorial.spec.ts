@@ -52,9 +52,9 @@ async function openGmNotes(page: Page) {
 async function reopenPersistedVillain(page: Page, title: string) {
   const row = page.getByTestId("entity-table-row").filter({ hasText: title });
   await expect(row).toContainText("Character");
-  await expect(row).toContainText("VILLAIN");
-  await expect(row).toContainText("BBEG-GENERATOR");
-  await expect(row).toContainText("IMPORTED-DRAFT");
+  await expect(row).toContainText("villain");
+  await expect(row).toContainText("bbeg-generator");
+  await expect(row).toContainText("imported-draft");
   // The first import itself must not show onboarding. The shared first-run
   // invitation can reappear after a full reload (#5328); dismiss it normally
   // to verify the actual stored data without bypassing the UI.
@@ -184,9 +184,9 @@ test("BBEG editorial page preserves the public face and the full private plan in
     timeout: 30_000,
   });
   await expect(page.getByTestId("goal-invitation")).toHaveCount(0);
-  await expect(page.getByTestId("entity-main-text")).not.toContainText(
-    "The Villain's Plan",
-  );
+  expect(
+    (await page.getByTestId("entity-main-text").allTextContents()).join("\n"),
+  ).not.toContain("The Villain's Plan");
   await expect(await openGmNotes(page)).toContainText("The Villain's Plan");
   await page.goto("/table");
   const rows = page.getByTestId("entity-table-row");

@@ -39,9 +39,9 @@
     </h3>
 
     <p class="text-sm text-theme-text/70 leading-relaxed">
-      Import existing documents, lore bibles, or JSON data. The Oracle will
-      automatically break down large files into distinct entities and extract
-      embedded art.
+      Import existing documents, lore bibles, or exports from other tools. The
+      Oracle breaks notes and documents into entities and extracts embedded art.
+      CIF files and exports from other tools don't need AI.
     </p>
   {/if}
 
@@ -214,6 +214,9 @@
           onItemDecisionChange={controller.handleCCItemDecisionChange}
           onMatchDecisionChange={controller.handleCCMatchDecisionChange}
           onItemTypeChange={controller.handleCCItemTypeChange}
+          onPrivacyChangeConfirm={controller.handleCCPrivacyChangeConfirm}
+          onLinkRevealConfirm={controller.handleCCLinkRevealConfirm}
+          hiddenByDefault={controller.hiddenByDefault}
           onCommit={controller.handleCCCommit}
           onCancel={controller.handleCCReportDone}
           {isStandalone}

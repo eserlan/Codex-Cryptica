@@ -2,6 +2,7 @@ import type { mapDraftToFields } from "./mapping";
 import type { EntityPatch, ExistingEntityFields } from "./ports";
 import {
   findPrivacyChanges,
+  isHidingLabel,
   privacyChangeWithheldWarning,
   withoutRevealingLabels,
   type PrivacyChange,
@@ -38,16 +39,15 @@ function withholdUnconfirmed(
  * (a mismatch is reported instead of silently changing it); parent is
  * left to the later resolution pass, same as on create.
  *
- * GM Notes and visibility are sent only when the package has them. With
- * `guardPrivacy`, a change to GM-only data that the review didn't confirm is
- * left out and reported, and the rest of the update goes ahead (#6679).
+ * GM Notes and visibility are sent only when the package has them. A change
+ * to GM-only data that the review didn't confirm is left out and reported,
+ * and the rest of the update goes ahead (#6679).
  */
 export function buildCifUpdatePatch(
   item: PreviewItem,
   fields: ReturnType<typeof mapDraftToFields>,
   existing: ExistingEntityFields | undefined,
   report: ImportReport,
-  guardPrivacy: boolean,
 ): EntityPatch {
   if (existing && existing.type !== fields.type) {
     report.warnings.push({
@@ -57,9 +57,7 @@ export function buildCifUpdatePatch(
     });
   }
 
-  const withheld = guardPrivacy
-    ? withholdUnconfirmed(item, fields, existing, report)
-    : new Set<PrivacyChange>();
+  const withheld = withholdUnconfirmed(item, fields, existing, report);
 
   const patch: EntityPatch = {
     title: fields.title,
@@ -75,12 +73,19 @@ export function buildCifUpdatePatch(
   }
   // Unreadable lists can't be merged, and replacing them could drop a
   // "hidden" label.
-  if (existing || !guardPrivacy) {
+  if (existing) {
     const labels = withheld.has("reveal")
       ? withoutRevealingLabels(fields.labels)
       : fields.labels;
-    patch.labels = union(existing?.labels, labels);
-    patch.aliases = union(existing?.aliases, fields.aliases);
+    // Left in place, a "hidden" label would undo a reveal that was confirmed.
+    const isRevealed =
+      item.confirmedPrivacyChanges?.includes("reveal") &&
+      findPrivacyChanges(fields, existing).includes("reveal");
+    const kept = isRevealed
+      ? existing.labels?.filter((label) => !isHidingLabel(label))
+      : existing.labels;
+    patch.labels = union(kept, labels);
+    patch.aliases = union(existing.aliases, fields.aliases);
   }
   return patch;
 }
