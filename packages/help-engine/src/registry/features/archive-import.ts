@@ -16,7 +16,7 @@ export const archiveImport: FeatureEntry = {
       title: "Import files into this vault",
       steps: [
         "Open the Import page.",
-        "Drag files or a folder onto Import Files, or use Choose Files.",
+        "Drag files or a folder onto Codex and CIF files, or use Choose Files.",
         "Review what was found, then confirm. Nothing is written before you confirm.",
       ],
       actionIds: ["import.open", "import.open-help"],
@@ -27,7 +27,7 @@ export const archiveImport: FeatureEntry = {
       steps: [
         "Copy the prompt from the CIF world file guide at /cif-import and give it to the assistant with your notes.",
         "Save its answer as world.cif.json.",
-        "On the Import page, choose it with Browse Files. The Import Files area only takes Markdown.",
+        "On the Import page, drop it on Codex and CIF files, on its own, or use Choose Files.",
         "Review the entries, links and warnings, then confirm.",
       ],
       actionIds: ["import.open", "import.open-help"],

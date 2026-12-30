@@ -1,5 +1,6 @@
 import { wrapWithAbort } from "./import-abort-utils";
 import {
+  DEFAULT_MAX_MANIFEST_BYTES,
   parseCifPackage,
   validateCifManifest,
   resolveCifAssets,
@@ -8,18 +9,25 @@ import {
   convertThreadWeaverJsonToCif,
 } from "@codex/importer";
 
+const CIF_FORMAT = "codex-world-interchange";
+const PEEK_BYTES = 64 * 1024;
+
 export async function looksLikeCifFile(file: File): Promise<boolean> {
   if (/\.cif\.(json|zip)$/i.test(file.name)) return true;
   if (!file.name.toLowerCase().endsWith(".json")) return false;
+  if (file.size > DEFAULT_MAX_MANIFEST_BYTES) {
+    // Too big to import, so don't read it all. A CIF file names its format at
+    // the start, and the importer then says that it is too big.
+    const start = await file.slice(0, PEEK_BYTES).text();
+    return start.includes(`"${CIF_FORMAT}"`);
+  }
+  const text = await file.text();
   try {
-    const parsed = JSON.parse(await file.text());
-    return (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      (parsed as Record<string, unknown>).format === "codex-world-interchange"
-    );
+    return JSON.parse(text)?.format === CIF_FORMAT;
   } catch {
-    return false;
+    // An assistant may leave its Markdown around the JSON. The CIF importer
+    // can then say what is wrong with the file.
+    return text.includes(`"${CIF_FORMAT}"`);
   }
 }
 

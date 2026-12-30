@@ -664,6 +664,58 @@ describe("import-settings-controller — Thread Weaver direct import", () => {
   });
 });
 
+describe("import-settings-controller — other imports dropped on Import Files", () => {
+  const drop = async (name: string, text: string, vault?: any) => {
+    const controller = new ImportSettingsController(
+      baseDeps(vault ? { vault } : {}),
+    );
+    await controller.handleVaultFiles([
+      { relativePath: name, file: new File([text], name) },
+    ]);
+    return controller;
+  };
+
+  it.each([
+    ["a CIF file with any name", "Dracahn.json", () => cifManifestText()],
+    ["a Thread Weaver export", "campaign.json", () => threadWeaverExportText()],
+  ])("reviews %s", async (_what, name, text) => {
+    const controller = await drop(name, text());
+    expect(controller.rejectedFiles).toEqual([]);
+    expect(controller.step).toBe("review");
+    expect(controller.ccSession?.sourceSystem).toBe("cif");
+  });
+
+  it("says what is wrong with a CIF file that isn't valid JSON", async () => {
+    const controller = await drop(
+      "Dracahn.json",
+      "```json\n" + cifManifestText() + "\n```",
+    );
+    expect(controller.step).toBe("upload");
+    expect(controller.rejectedFiles[0].reason).toMatch(/JSON/);
+    expect(controller.rejectedFiles[0].reason).not.toMatch(/vault/);
+  });
+
+  it("never sends an unknown JSON file to the AI, and says where to drop it", async () => {
+    const controller = await drop("notes.json", '{"some":"notes"}');
+    expect(controller.step).toBe("upload");
+    expect(controller.importMode).toBeNull();
+    expect(controller.rejectedFiles).toEqual([
+      {
+        name: "notes.json",
+        reason: expect.stringContaining("Notes, documents and other exports"),
+      },
+    ]);
+  });
+
+  it("refuses a CIF file from a guest", async () => {
+    const controller = await drop("world.json", cifManifestText(), {
+      isGuest: true,
+    });
+    expect(controller.ccSession).toBeNull();
+    expect(controller.rejectedFiles[0].reason).toMatch(/Guests/);
+  });
+});
+
 describe("import-settings-controller — CIF blocking validation (T016/FR-003)", () => {
   it("suggests CIF 1.1 when a 1.0 file has private fields (#6679)", async () => {
     const controller = new ImportSettingsController(baseDeps());

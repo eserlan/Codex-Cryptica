@@ -23,7 +23,7 @@ describe("ImportSourcePicker", () => {
   it("shows deterministic Kanka, Scabard, and Chronica guidance before file selection", () => {
     render(ImportSourcePicker, baseProps);
 
-    expect(screen.getByText("Kanka, Scabard, and Chronica")).toBeTruthy();
+    expect(screen.getByText("CIF, Kanka, Scabard, and Chronica")).toBeTruthy();
     expect(
       screen.getByText(
         /Structured exports use a deterministic review and import flow/,
@@ -38,5 +38,17 @@ describe("ImportSourcePicker", () => {
     expect(screen.getByTestId("vault-files-section")).toBeTruthy();
     expect(screen.getByTestId("vault-files-dropzone")).toBeTruthy();
     expect(screen.getByText(/nothing already in this vault is/i)).toBeTruthy();
+  });
+
+  it("names both drop areas and links to the CIF guide", () => {
+    render(ImportSourcePicker, baseProps);
+
+    expect(screen.getByText("Codex and CIF files")).toBeTruthy();
+    expect(screen.getByText("Notes, documents and other exports")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "How to make a CIF file" })
+        .getAttribute("href"),
+    ).toMatch(/\/cif-import$/);
   });
 });

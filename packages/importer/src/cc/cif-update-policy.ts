@@ -2,6 +2,7 @@ import type { mapDraftToFields } from "./mapping";
 import type { EntityPatch, ExistingEntityFields } from "./ports";
 import {
   findPrivacyChanges,
+  isHidingLabel,
   privacyChangeWithheldWarning,
   withoutRevealingLabels,
   type PrivacyChange,
@@ -76,7 +77,14 @@ export function buildCifUpdatePatch(
     const labels = withheld.has("reveal")
       ? withoutRevealingLabels(fields.labels)
       : fields.labels;
-    patch.labels = union(existing.labels, labels);
+    // Left in place, a "hidden" label would undo a reveal that was confirmed.
+    const isRevealed =
+      item.confirmedPrivacyChanges?.includes("reveal") &&
+      findPrivacyChanges(fields, existing).includes("reveal");
+    const kept = isRevealed
+      ? existing.labels?.filter((label) => !isHidingLabel(label))
+      : existing.labels;
+    patch.labels = union(kept, labels);
     patch.aliases = union(existing.aliases, fields.aliases);
   }
   return patch;

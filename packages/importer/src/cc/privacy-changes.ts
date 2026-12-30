@@ -45,6 +45,10 @@ export function findPrivacyChanges(
   return changes;
 }
 
+/** This label keeps an entry from players, whatever else it says. */
+export const isHidingLabel = (label: string) =>
+  label.trim().toLowerCase() === "hidden";
+
 export const withoutRevealingLabels = (labels: string[]) =>
   labels.filter((label) => !isRevealingLabel(label));
 

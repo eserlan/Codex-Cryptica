@@ -10,6 +10,7 @@ import { themeStore } from "#lib/stores/theme.svelte.js";
 import { createWebVaultWriter } from "#lib/features/importer/web-vault-writer.js";
 import type { CreaturePack } from "@codex/content-packs";
 import {
+  DEFAULT_MAX_MANIFEST_BYTES,
   TextParser,
   DocxParser,
   JsonParser,
@@ -582,8 +583,25 @@ export class ImportSettingsController {
     }));
   }
 
-  handleVaultFiles = (items: DroppedItem[]) =>
-    this.vaultFilesProcessor.handleVaultFiles(items);
+  handleVaultFiles = async (items: DroppedItem[]) => {
+    // People drop these here too. Only formats that never need AI are passed
+    // on: `handleFiles` would send any other JSON to the Oracle.
+    if (items.length === 1) {
+      const [{ file: blob, relativePath }] = items;
+      const file =
+        blob instanceof File
+          ? blob
+          : new File([blob], relativePath.split("/").pop()!);
+      if (
+        (await this.looksLikeCifFile(file)) ||
+        (file.size <= DEFAULT_MAX_MANIFEST_BYTES &&
+          (await this.looksLikeThreadWeaverFile(file)))
+      ) {
+        return this.handleFiles([file]);
+      }
+    }
+    return this.vaultFilesProcessor.handleVaultFiles(items);
+  };
 
   private prepareVaultFilesSession = () =>
     this.vaultFilesProcessor.prepareVaultFilesSession();

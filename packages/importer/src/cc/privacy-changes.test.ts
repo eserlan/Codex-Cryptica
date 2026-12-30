@@ -209,6 +209,27 @@ describe("guarded updates", () => {
     expect(JSON.stringify(report)).not.toContain(SECRET);
   });
 
+  it.each([
+    ["removes a hidden label once confirmed", true, ["monk"], ["monk"]],
+    ["keeps it when not confirmed", false, ["monk"], [" Hidden ", "monk"]],
+    ["keeps one from the file", true, ["hidden"], ["monk", "hidden"]],
+  ])("showing an entry: %s", async (_name, confirmed, labels, expected) => {
+    const vault = new FakeVault({
+      visibility: "hidden",
+      labels: [" Hidden ", "monk"],
+    });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({ visibility: "visible", labels }),
+    );
+    const ref = session.items[0].sourceRef;
+    await engine.commit(
+      setPrivacyChangeConfirmed(session, ref, "reveal", confirmed),
+    );
+    expect(vault.entities.a.labels).toEqual(expected);
+    expect(vault.entities.a.visibility).toBe(confirmed ? "visible" : "hidden");
+  });
+
   it("applies exactly the change that was confirmed", async () => {
     const vault = new FakeVault(hiddenAbbot);
     const { engine, session } = await prepareUpdate(
