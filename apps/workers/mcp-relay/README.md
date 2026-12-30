@@ -88,6 +88,16 @@ this manual check once against the user's authorised publishing vault:
    remaining), ambiguous cases deferred to the user, and any pending background
    `stored` changes awaiting app-open reconciliation.
 
+## Naming the vault (#6699)
+
+With `MULTI_VAULT_ENABLED` on, every tool that changes a vault takes a `vaultId` from `list_vaults` (`vault-field.js`). With it off, the field is not in the tool definitions and is refused.
+
+- **One vault connected**: it can be left out. The relay fills it in.
+- **Several connected**: a change without it is refused with `expected_vault_required`. The selected vault belongs to the connection, not to one chat, so another chat may have switched it.
+- **A vault that is not the selected one**: refused with `vault_mismatch`.
+
+Between the relay and the app the value is called `expectedVaultId`. A client that sends that name is refused.
+
 ## Moving entities (#6643)
 
 Read-write grants (`vault:read` + `vault:write`, `16` tools) expose `move_entity` alongside `parentId: string | null` on `get_entity`. Read-only grants (`vault:read`, `7` tools) omit `move_entity` and return `-32602 "Unknown tool"` on `tools/call` (`403` from `relay.js`).

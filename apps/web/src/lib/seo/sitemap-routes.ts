@@ -49,6 +49,7 @@ export const STATIC_SITEMAP_ROUTES: SitemapRoute[] = [
     changefreq: "monthly",
     priority: "0.7",
   },
+  { path: "/publications", changefreq: "monthly", priority: "0.5" },
   { path: "/topics", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/heists", changefreq: "weekly", priority: "0.8" },
   { path: "/topics/puzzles", changefreq: "weekly", priority: "0.8" },

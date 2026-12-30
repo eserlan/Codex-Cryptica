@@ -350,7 +350,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
     }
   });
 
-  it("enforces expectedVaultId, vaultId in responses, scoped tokens, and cross-vault rejection for two identical vaults", async () => {
+  it("enforces the named vault, vaultId in responses, scoped tokens, and cross-vault rejection for two identical vaults", async () => {
     const h = createMultiVaultHarness(true);
     harnesses.push(h);
 
@@ -407,7 +407,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
     expect(searchA.body.vaultId).toBe("vault-a");
     expect(searchA.body.nextCursor).toMatch(/^v2:/);
 
-    // 2. Mutation without expectedVaultId fails with -32602 / expected_vault_required before any side effect
+    // 2. With two vaults, a mutation that names none fails with expected_vault_required before any side effect
     const missingExpected = await h.callTool(
       "update_entity",
       {
@@ -415,7 +415,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
         revision: readA.body.revision,
         requestId: "r-no-vault",
         field: "content",
-        body: "Changed without expectedVaultId",
+        body: "Changed without naming a vault",
       },
       ctx,
     );
@@ -423,15 +423,35 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
       code: -32602,
       data: { errorCode: "expected_vault_required", vaultId: "vault-a" },
     });
+    expect(missingExpected.rpcError.message).toMatch(/list_vaults/);
     expect(vaultA.entries.get("tavern").content).toBe("Identical prose.");
 
-    // 3. Mismatched expectedVaultId fails with vault_mismatch before any side effect
+    // The name used between the relay and the app is not for clients
+    const internalName = await h.callTool(
+      "create_entity",
+      { requestId: "c-name", title: "Internal", expectedVaultId: "vault-a" },
+      ctx,
+    );
+    expect(internalName.rpcError.code).toBe(-32602);
+    expect(vaultA.entries.has("internal")).toBe(false);
+
+    for (const vaultId of [null, "", 5, ["vault-a"], "bad\nid"]) {
+      const invalid = await h.callTool(
+        "create_entity",
+        { requestId: "c-invalid", title: "Invalid", vaultId },
+        ctx,
+      );
+      expect(invalid.rpcError.code).toBe(-32602);
+    }
+    expect(vaultA.entries.has("invalid")).toBe(false);
+
+    // 3. Naming a vault that is not selected fails with vault_mismatch before any side effect
     const mismatch = await h.callTool(
       "create_entity",
       {
         requestId: "c-mismatch",
         title: "Forbidden",
-        expectedVaultId: "vault-b",
+        vaultId: "vault-b",
       },
       ctx,
     );
@@ -486,7 +506,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
         id: "tavern",
         revision: readA.body.revision,
         requestId: "cross-rev-1",
-        expectedVaultId: "vault-b",
+        vaultId: "vault-b",
         field: "content",
         body: "Hijack",
       },
@@ -503,16 +523,26 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
 
     // The revision that the relay looks up itself is the right vault's (#6647)
     const labels = { id: "tavern", add: ["inn"] };
-    const unscoped = await hB.callTool("update_entity_labels", labels, ctxB);
-    expect(unscoped.isError ?? true).toBe(true);
-    expect(vaultB.entries.get("tavern").labels ?? []).not.toContain("inn");
-    const scoped = await hB.callTool(
+    const elsewhere = await hB.callTool(
       "update_entity_labels",
-      { ...labels, expectedVaultId: "vault-b" },
+      { ...labels, vaultId: "vault-a" },
       ctxB,
     );
-    expect(scoped.body).toMatchObject({ status: "saved", vaultId: "vault-b" });
+    expect(elsewhere.body).toMatchObject({
+      errorCode: "vault_mismatch",
+      vaultId: "vault-b",
+    });
+    expect(vaultB.entries.get("tavern").labels).not.toContain("inn");
+    // This connection has one vault, so there is no need to name it
+    const unnamed = await hB.callTool("update_entity_labels", labels, ctxB);
+    expect(unnamed.body).toMatchObject({ status: "saved", vaultId: "vault-b" });
     expect(vaultB.entries.get("tavern").labels).toContain("inn");
+    const named = await hB.callTool(
+      "create_entity",
+      { requestId: "named-1", title: "Named", vaultId: "vault-b" },
+      ctxB,
+    );
+    expect(named.body).toMatchObject({ status: "saved", vaultId: "vault-b" });
 
     // Vault-A's imageRevision rejected on Vault-B
     const crossImgDetach = await hB.callTool(
@@ -522,7 +552,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
         imageId: "legacy-primary",
         expectedImageRevision: imgsA.body.imageRevision,
         requestId: "cross-img-1",
-        expectedVaultId: "vault-b",
+        vaultId: "vault-b",
       },
       ctxB,
     );
@@ -559,7 +589,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
         id: "tavern",
         revision: readB.body.revision,
         requestId: "valid-b-1",
-        expectedVaultId: "vault-b",
+        vaultId: "vault-b",
         field: "content",
         body: "Updated B only.",
       },
@@ -613,7 +643,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
       {
         requestId: "ro-1",
         title: "Blocked",
-        expectedVaultId: "vault-a",
+        vaultId: "vault-a",
       },
       ctx,
     );
@@ -725,7 +755,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
       {
         requestId: "bg-1",
         title: "Harbor",
-        expectedVaultId: "vault-a",
+        vaultId: "vault-a",
       },
       ctx,
     );
@@ -749,7 +779,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
       {
         requestId: "bg-2",
         title: "BlockedAfterRevoke",
-        expectedVaultId: "vault-a",
+        vaultId: "vault-a",
       },
       ctx,
     );
@@ -795,7 +825,7 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
     );
     expect(Array.isArray(legacySearch.body)).toBe(true);
 
-    // Legacy mutation without expectedVaultId succeeds unchanged
+    // Legacy mutation that names no vault succeeds unchanged
     const legacyEdit = await h.callTool(
       "update_entity",
       {
@@ -811,6 +841,50 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
       isError: false,
       body: { status: "saved" },
     });
+
+    // There is no vault to choose, so naming one is not part of the tools
+    const named = await h.callTool(
+      "create_entity",
+      { requestId: "legacy-c1", title: "Named", vaultId: "vault-a" },
+      ctx,
+    );
+    expect(named.rpcError.code).toBe(-32602);
+    expect(vaultA.entries.has("named")).toBe(false);
     bridge.disconnect();
+  });
+
+  it("offers the vault on every tool that changes one, and only in multi-vault mode", async () => {
+    const listTools = async (flag) => {
+      const response = await apiHandler.fetch(
+        new Request("https://relay.test/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        { MULTI_VAULT_ENABLED: flag },
+        {
+          auth: { scope: ["vault:read", "vault:write"] },
+          props: { session: "s", client: "client-1", canWrite: true },
+        },
+      );
+      return (await response.json()).result.tools;
+    };
+    const naming = (tools) =>
+      tools
+        .filter((tool) => tool.inputSchema.properties?.vaultId)
+        .map((tool) => tool.name);
+
+    const off = await listTools("false");
+    const on = await listTools("true");
+    expect(naming(off)).toEqual([]);
+    expect(naming(on)).toEqual([
+      "switch_vault",
+      ...off
+        .filter((tool) => !tool.annotations.readOnlyHint)
+        .map((tool) => tool.name),
+    ]);
+    for (const tool of on.filter((t) => t.name !== "switch_vault"))
+      expect(tool.inputSchema.required ?? []).not.toContain("vaultId");
+    expect(JSON.stringify([off, on])).not.toContain("expectedVaultId");
   });
 });

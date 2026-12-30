@@ -34,12 +34,6 @@ export const moveEntityTool = {
         description:
           "Canonical lowercase target parent entity ID, or null to move a root-file entry to root.",
       },
-      expectedVaultId: {
-        type: "string",
-        minLength: 1,
-        maxLength: 128,
-        description: "Target vaultId assertion (required in multi-vault mode).",
-      },
     },
     required: ["id", "newParentId"],
     additionalProperties: false,

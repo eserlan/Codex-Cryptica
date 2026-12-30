@@ -102,6 +102,13 @@ export const EXPLORE_SECTIONS: ExploreSection[] = [
           "Curated links to real castle and palace floor plans for mapping your own locations.",
         icon: "icon-[lucide--map]",
       },
+      {
+        href: "/publications",
+        label: "Publications",
+        summary:
+          "Tabletop supplements from Codex Cryptica Publishing, and worldbuilding articles written for other sites.",
+        icon: "icon-[lucide--book-open]",
+      },
     ],
   },
   {

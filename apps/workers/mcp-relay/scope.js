@@ -89,6 +89,7 @@ function validateWriteGrant(
   effectiveScope,
   contractVersion,
   expectedVaultId,
+  isOnlyVault,
 ) {
   if (effectiveScope !== "read_write") {
     return {
@@ -102,6 +103,8 @@ function validateWriteGrant(
   }
   if (contractVersion !== MCP_CONTRACT_VERSION) return null;
   if (expectedVaultId === undefined) {
+    // With one vault connected there is no other that could be meant.
+    if (isOnlyVault) return null;
     return {
       ok: false,
       status: 400,
@@ -109,7 +112,7 @@ function validateWriteGrant(
       vaultId: grant.vaultId,
       contractVersion,
       message:
-        "expectedVaultId is required on all mutation tools in multi-vault mode.",
+        "Nothing was changed. More than one vault is connected, so name the one to change in vaultId. Call list_vaults to see them.",
     };
   }
   if (expectedVaultId !== grant.vaultId) {
@@ -174,10 +177,17 @@ function buildAdmittedScopeResult({
       effectiveScope,
       contractVersion,
       expectedVaultId,
+      activeGrants.length === 1,
     );
     if (writeError) return writeError;
   }
 
+  // The app checks this again, also when the client had no need to name it.
+  const checkedVaultId =
+    expectedVaultId ??
+    (isWrite && contractVersion === MCP_CONTRACT_VERSION
+      ? grant.vaultId
+      : undefined);
   const envelope = {
     contractVersion,
     requestId: crypto.randomUUID(),
@@ -186,7 +196,9 @@ function buildAdmittedScopeResult({
     grantId: grant.grantId,
     vaultId: grant.vaultId,
     scope: effectiveScope,
-    ...(expectedVaultId !== undefined ? { expectedVaultId } : {}),
+    ...(checkedVaultId !== undefined
+      ? { expectedVaultId: checkedVaultId }
+      : {}),
     grantVersion,
     admittedAt: now,
     expiresAt: Math.min(session.until, grant.expiresAt),
