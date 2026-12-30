@@ -29,6 +29,12 @@ describe("production deploy configuration (#6646)", () => {
     expect(production.vars).not.toHaveProperty("TURNSTILE_SECRET_KEY");
   });
 
+  // Without it, the next deploy breaks the proof OpenAI's listing relies on.
+  it("keeps the proof to OpenAI that we own the address (#6647)", () => {
+    expect(production.vars.OPENAI_CHALLENGE).toMatch(/^[\w-]{43}$/);
+    expect(staging.vars).not.toHaveProperty("OPENAI_CHALLENGE");
+  });
+
   it("shares no name or counter with staging, but the same limits", () => {
     expect(production.name).not.toBe(staging.name);
     const ids = ({ ratelimits }) => ratelimits.map((item) => item.namespace_id);
