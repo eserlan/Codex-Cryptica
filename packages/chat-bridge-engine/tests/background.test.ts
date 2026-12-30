@@ -1436,4 +1436,170 @@ describe("storedVault", () => {
     expect(await disabled.listNotes?.()).toEqual([]);
     expect(await disabled.readEntityImages?.("king")).toBeNull();
   });
+
+  it("answers multi-vault enveloped reads using envelope.vaultId for storedVault while still failing closed on expired envelopes", async () => {
+    const calls: { path: string; fields: Record<string, string> }[] = [];
+    const batches = [
+      {
+        reads: [
+          {
+            id: "r-valid",
+            name: "get_entity",
+            value: "king",
+            envelope: {
+              contractVersion: 2,
+              requestId: "req-1",
+              connectionId: "k1",
+              clientId: "c1",
+              grantId: "g-b",
+              vaultId: "vault-b",
+              scope: "read",
+              grantVersion: 1,
+              admittedAt: 0,
+              expiresAt: 1000,
+            },
+          },
+          {
+            id: "r-expired",
+            name: "get_entity",
+            value: "king",
+            envelope: {
+              contractVersion: 2,
+              requestId: "req-2",
+              connectionId: "k1",
+              clientId: "c1",
+              grantId: "g-b",
+              vaultId: "vault-b",
+              scope: "read",
+              grantVersion: 1,
+              admittedAt: 0,
+              expiresAt: 50,
+            },
+          },
+        ],
+        writes: 0,
+      },
+    ];
+    await answerInBackground({
+      loadShare: async () => ({ ...share, paused: true }),
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async (_share, envelope) => {
+        expect(envelope?.vaultId).toBe("vault-b");
+        return { entries, texts, isSecret, changes: [] };
+      },
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => 100,
+      multiVaultEnabled: true,
+      fetch: async (url, init) => {
+        const path = url.replace("https://relay", "");
+        const { key: _k, ...fields } = Object.fromEntries(
+          init.body as URLSearchParams,
+        ) as Record<string, string>;
+        if (path === "/take") {
+          return Response.json(batches.shift() ?? { reads: [], writes: 0 });
+        }
+        calls.push({ path, fields });
+        return new Response(null, { status: 204 });
+      },
+    });
+    const byId = Object.fromEntries(calls.map((c) => [c.fields.id, c.fields]));
+    expect(JSON.parse(byId["r-valid"].text)).toMatchObject({
+      text: "Rules the north.",
+    });
+    expect(byId["r-expired"]).toMatchObject({
+      id: "r-expired",
+      refused: "true",
+    });
+  });
+
+  it("checks openVault per grant identity and refuses a revoked grant batched behind a valid grant for the same vault", async () => {
+    const calls: { path: string; fields: Record<string, string> }[] = [];
+    const openedGrants: (string | undefined)[] = [];
+    const batches = [
+      {
+        reads: [
+          {
+            id: "r-valid",
+            name: "get_entity",
+            value: "king",
+            envelope: {
+              contractVersion: 2,
+              requestId: "req-1",
+              connectionId: "k1",
+              clientId: "c1",
+              grantId: "g-valid",
+              vaultId: "vault-b",
+              scope: "read",
+              grantVersion: 1,
+              admittedAt: 0,
+              expiresAt: 1000,
+            },
+          },
+          {
+            id: "r-revoked",
+            name: "get_entity",
+            value: "king",
+            envelope: {
+              contractVersion: 2,
+              requestId: "req-2",
+              connectionId: "k1",
+              clientId: "c1",
+              grantId: "g-revoked",
+              vaultId: "vault-b",
+              scope: "read",
+              grantVersion: 1,
+              admittedAt: 0,
+              expiresAt: 1000,
+            },
+          },
+        ],
+        writes: 0,
+      },
+    ];
+    await answerInBackground({
+      loadShare: async () => ({ ...share, paused: true }),
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async (_share, envelope) => {
+        openedGrants.push(envelope?.grantId);
+        if (envelope?.grantId === "g-revoked") {
+          return {
+            entries: [],
+            texts: new Map(),
+            isSecret: () => false,
+            changes: [],
+          };
+        }
+        return { entries, texts, isSecret, changes: [] };
+      },
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => 100,
+      multiVaultEnabled: true,
+      fetch: async (url, init) => {
+        const path = url.replace("https://relay", "");
+        const { key: _k, ...fields } = Object.fromEntries(
+          init.body as URLSearchParams,
+        ) as Record<string, string>;
+        if (path === "/take") {
+          return Response.json(batches.shift() ?? { reads: [], writes: 0 });
+        }
+        calls.push({ path, fields });
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(openedGrants).toEqual(["g-valid", "g-revoked"]);
+    const byId = Object.fromEntries(calls.map((c) => [c.fields.id, c.fields]));
+    expect(JSON.parse(byId["r-valid"].text)).toMatchObject({
+      text: "Rules the north.",
+    });
+    expect(byId["r-revoked"]).toMatchObject({
+      id: "r-revoked",
+      refused: "true",
+    });
+  });
 });

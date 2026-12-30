@@ -10,6 +10,8 @@ import { systemClock } from "#lib/utils/runtime-deps.js";
 import { runWithConcurrency } from "./bulk-results";
 
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
+import { withVaultWriteLock } from "#lib/services/chat-bridge-vault-lock.js";
 
 export interface PersistenceDependencies {
   repository: VaultRepository;
@@ -41,6 +43,11 @@ export interface PersistenceDependencies {
   isContentLoaded: (id: string) => boolean;
   loadContent: (id: string) => Promise<void>;
   markContentLoaded: (id: string) => void;
+  /** Optional per-vault write lock hook for coordinating with background/inactive writers. */
+  withWriteLock?: <T>(
+    vaultId: string,
+    operation: () => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface ScheduleSaveOptions {
@@ -334,12 +341,25 @@ export class EntityPersistenceService {
 
       this.deps.setStatus("saving");
       try {
-        await this.deps.repository.saveToDisk(
-          vaultHandle,
-          vaultId,
-          prepared.next,
-          false,
-        );
+        return await this._runWithWriteLock(vaultId, async () => {
+          try {
+            await this.deps.repository.saveToDisk(
+              vaultHandle,
+              vaultId,
+              prepared.next,
+              false,
+            );
+          } catch (error) {
+            if (this.deps.activeVaultId() === vaultId) {
+              this.deps.setStatus("error");
+              this.deps.setErrorMessage("Failed to access storage for saving.");
+            }
+            return { status: "write-failed", error };
+          }
+
+          this._failedSaveRetries.delete(entityId);
+          return this._finalizeCommittedEntity(params, live, prepared);
+        });
       } catch (error) {
         if (this.deps.activeVaultId() === vaultId) {
           this.deps.setStatus("error");
@@ -347,9 +367,6 @@ export class EntityPersistenceService {
         }
         return { status: "write-failed", error };
       }
-
-      this._failedSaveRetries.delete(entityId);
-      return this._finalizeCommittedEntity(params, live, prepared);
     });
   }
 
@@ -509,54 +526,14 @@ export class EntityPersistenceService {
 
     this.deps.setStatus("saving");
     try {
-      const vaultHandle =
-        await this.deps.getSpecificVaultHandle(vaultIdAtStart);
-      if (!vaultHandle) {
-        this._setSettledStatus();
-        // Preserve the historical no-handle behavior used by guest/test
-        // adapters: there is no durable target to write, but the in-memory
-        // mutation itself remains valid.
-        return true;
-      }
-
-      // Retry the disk write a few times before giving up. Bulk imports issue
-      // many OPFS writes in quick succession and a transient failure here used
-      // to be swallowed, silently dropping the write (e.g. an entity's freshly
-      // added connections) while the in-memory/cache copy still looked saved.
-      await this._saveToDiskWithRetry(
-        vaultHandle,
-        vaultIdAtStart,
-        latestEntity,
+      return await this._runWithWriteLock(vaultIdAtStart, () =>
+        this._writeEntityUnderLock(
+          id,
+          vaultIdAtStart,
+          latestEntity,
+          hydratedContent,
+        ),
       );
-
-      // Disk write succeeded — clear any prior failure bookkeeping for this id.
-      this._failedSaveRetries.delete(id);
-
-      await updateLastInternalChange(vaultIdAtStart, {
-        kind: "entity",
-        ids: [latestEntity.id],
-      });
-
-      const path = latestEntity._path || [`${latestEntity.id}.md`];
-      const cached = await cacheService.set(
-        `${vaultIdAtStart}:${path.join("/")}`,
-        systemClock.now(),
-        latestEntity,
-      );
-      // Explicitly `false`, not falsy: a cache layer that returns nothing must
-      // not be read as "every save failed" and thrash the preload.
-      if (cached === false) {
-        // The entity is on disk; only the fast-start cache row is missing. Drop
-        // the in-memory preload snapshot so nothing downstream reads a copy we
-        // know is behind OPFS (#2619).
-        cacheService.invalidatePreload();
-      }
-
-      if (hydratedContent) {
-        this.deps.markContentLoaded(latestEntity.id);
-      }
-      this._setSettledStatus();
-      return true;
     } catch (error) {
       debugStore.error(
         "[EntityPersistence] Failed to save entity to disk",
@@ -573,6 +550,108 @@ export class EntityPersistenceService {
       }
       return false;
     }
+  }
+
+  private async _writeEntityUnderLock(
+    id: string,
+    vaultIdAtStart: string,
+    snapshot: LocalEntity,
+    hydratedContent: boolean,
+  ): Promise<boolean> {
+    if (this.deps.activeVaultId() !== vaultIdAtStart) {
+      return false;
+    }
+    if (this._isStaleSnapshot(snapshot, this.entities[id])) {
+      debugStore.log(
+        `[EntityPersistence] Skipping stale snapshot for ${id} - newer revision exists.`,
+      );
+      this._setSettledStatus();
+      return false;
+    }
+
+    const vaultHandle = await this.deps.getSpecificVaultHandle(vaultIdAtStart);
+    if (!vaultHandle) {
+      this._setSettledStatus();
+      // Preserve the historical no-handle behavior used by guest/test
+      // adapters: there is no durable target to write, but the in-memory
+      // mutation itself remains valid.
+      return true;
+    }
+
+    // Retry the disk write a few times before giving up. Bulk imports issue
+    // many OPFS writes in quick succession and a transient failure here used
+    // to be swallowed, silently dropping the write (e.g. an entity's freshly
+    // added connections) while the in-memory/cache copy still looked saved.
+    await this._saveToDiskWithRetry(vaultHandle, vaultIdAtStart, snapshot);
+
+    // Disk write succeeded — clear any prior failure bookkeeping for this id.
+    this._failedSaveRetries.delete(id);
+
+    await updateLastInternalChange(vaultIdAtStart, {
+      kind: "entity",
+      ids: [snapshot.id],
+    });
+
+    const path = snapshot._path || [`${snapshot.id}.md`];
+    const cached = await cacheService.set(
+      `${vaultIdAtStart}:${path.join("/")}`,
+      systemClock.now(),
+      snapshot,
+    );
+    // Explicitly `false`, not falsy: a cache layer that returns nothing must
+    // not be read as "every save failed" and thrash the preload.
+    if (cached === false) {
+      // The entity is on disk; only the fast-start cache row is missing. Drop
+      // the in-memory preload snapshot so nothing downstream reads a copy we
+      // know is behind OPFS (#2619).
+      cacheService.invalidatePreload();
+    }
+
+    if (hydratedContent) {
+      this.deps.markContentLoaded(snapshot.id);
+    }
+    this._setSettledStatus();
+    return true;
+  }
+
+  private _isStaleSnapshot(
+    snapshot: LocalEntity,
+    live: LocalEntity | undefined,
+  ): boolean {
+    if (!live) return true;
+    if (live === snapshot) return false;
+    const liveUpdatedAt = this._parseUpdatedAt(live.updatedAt);
+    const snapshotUpdatedAt = this._parseUpdatedAt(snapshot.updatedAt);
+    if (liveUpdatedAt !== null && snapshotUpdatedAt !== null) {
+      return liveUpdatedAt > snapshotUpdatedAt;
+    }
+    return liveUpdatedAt !== null && snapshotUpdatedAt === null;
+  }
+
+  private _parseUpdatedAt(value: unknown): number | null {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.length > 0) {
+      const parsed = Date.parse(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  }
+
+  private _runWithWriteLock<T>(
+    vaultId: string,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    if (this.deps.withWriteLock) {
+      return this.deps.withWriteLock(vaultId, operation);
+    }
+    try {
+      if (featureFlags.isEnabled("chatBridgeMultiVault")) {
+        return withVaultWriteLock(vaultId, operation);
+      }
+    } catch {
+      // Preserve single-vault fallback if featureFlags is unavailable in isolation.
+    }
+    return operation();
   }
 
   private async _saveToDiskWithRetry(

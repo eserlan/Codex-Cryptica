@@ -162,6 +162,8 @@ export interface BridgeState {
   canWrite?: boolean;
   /** Another vault is open, so every request is refused. The share stands. */
   paused?: boolean;
+  /** Currently selected vault in multi-vault mode (`null` when none selected). */
+  selectedVaultId?: string | null;
   endReason: BridgeEndReason | null;
 }
 
@@ -244,8 +246,8 @@ export interface BridgeDependencies {
   relayUrl: string;
   source: NoteSource;
   vaultAccess?: VaultAccessProvider;
-  /** Returns the set of vault IDs currently authorised on this connection for availability probes. */
-  getAuthorisedVaultIds?: () => ReadonlySet<string>;
+  /** Active authorised vault IDs for the current session (used by `vault_availability` probes). */
+  getAuthorisedVaultIds?: () => ReadonlySet<string> | readonly string[];
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
