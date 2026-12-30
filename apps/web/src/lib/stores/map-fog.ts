@@ -22,11 +22,12 @@ export class MapFog {
 
   async saveMask(canvas: HTMLCanvasElement) {
     this.state.fogRevision++;
-    if (!this.state.activeMap?.fogOfWar || !this.state.activeMapId) return;
+    // Taken before anything is awaited: another map can be opened meanwhile.
+    const mapId = this.state.activeMapId;
+    if (!this.state.activeMap?.fogOfWar || !mapId) return;
     const vaultDir = await this.vault.getActiveVaultHandle();
     if (!vaultDir) return;
 
-    const mapId = this.state.activeMapId;
     return this.vault.saveQueue.enqueue(`mask-${mapId}`, async () => {
       try {
         const blob = await new Promise<Blob>((resolve, reject) => {
@@ -39,7 +40,7 @@ export class MapFog {
           );
         });
         await writeOpfsFile(
-          ["maps", `${this.state.activeMapId}_mask.png`],
+          ["maps", `${mapId}_mask.png`],
           blob,
           vaultDir,
           vaultDir.name,

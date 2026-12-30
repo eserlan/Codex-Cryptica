@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   contentAssetId,
   createMapAssetPreparer,
+  storedPathIds,
 } from "./cloud-backup-map-assets";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -22,6 +23,7 @@ function setup(overrides: Partial<Io> = {}) {
     readFile: vi.fn(async (path: string) =>
       path in files ? { bytes: bytes(files[path]), mimeType: "image/x" } : null,
     ),
+    isNowhere: vi.fn(async (path: string) => !(path in files)),
     isStored: vi.fn(() => false),
     upload: vi.fn(async (_files: Parameters<Io["upload"]>[0]) => true),
     remember: vi.fn((_hashes: Record<string, string>) => {}),
@@ -71,9 +73,25 @@ describe("createMapAssetPreparer", () => {
 
   it("answers null when a file cannot be read, and uploads nothing", async () => {
     const { io, prepare, files } = setup();
-    delete files["maps/m1_mask.png"];
+    delete files["maps/m1.webp"];
     expect(await prepare(map)).toBeNull();
     expect(io.upload).not.toHaveBeenCalled();
+  });
+
+  it("sends a map whose fog was never changed, without a fog file", async () => {
+    const { prepare, files } = setup();
+    delete files["maps/m1_mask.png"];
+    expect((await prepare(map))!.map((asset) => asset.path)).toEqual([
+      "maps/m1.webp",
+    ]);
+    // A blank map has no picture either.
+    expect(await prepare({ ...map, assetPath: "" })).toEqual([]);
+  });
+
+  it("holds a map back while its fog may exist somewhere", async () => {
+    const { prepare, files } = setup({ isNowhere: async () => false });
+    delete files["maps/m1_mask.png"];
+    expect(await prepare(map)).toBeNull();
   });
 
   it("answers null when a read throws or the upload fails", async () => {
@@ -94,6 +112,16 @@ describe("createMapAssetPreparer", () => {
       await prepare({ id: "m2", assetPath: "https://example.com/a.png" }),
     ).toEqual([]);
     expect(io.readFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("storedPathIds", () => {
+  it("knows a file by its path id, with or without a content hash", () => {
+    const stored = storedPathIds([
+      "maps_a_mask.png",
+      "maps_b_mask.png--0123456789abcdef",
+    ]);
+    expect([...stored]).toEqual(["maps_a_mask.png", "maps_b_mask.png"]);
   });
 });
 

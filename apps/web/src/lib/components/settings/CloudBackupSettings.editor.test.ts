@@ -65,7 +65,14 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
 }));
 vi.mock("#lib/stores/map-registry.svelte.js", () => ({
   mapRegistry: {
-    allMaps: [{ id: "m1", name: "Fens", assetPath: "maps/fens.webp" }],
+    allMaps: [
+      {
+        id: "m1",
+        name: "Fens",
+        assetPath: "maps/fens.webp",
+        fogOfWar: { maskPath: "maps/fens_mask.png" },
+      },
+    ],
   },
 }));
 vi.mock("#lib/stores/vault-registry.svelte.js", () => ({
@@ -240,6 +247,18 @@ describe("images the last save could not read", () => {
       "Mira (entry): not in the backup",
       "Fens (map): an earlier copy is still in the backup",
     ]);
+  });
+
+  it("says when only a map's fog is affected", () => {
+    store.skippedAssets = ["maps/fens_mask.png"];
+    store.keptAssets = ["maps/fens_mask.png"];
+    render(CloudBackupSettings);
+    const [item, ...rest] = region()!.querySelectorAll("li");
+    expect(rest).toEqual([]);
+    expect(item.textContent!.replace(/\s+/g, " ").trim()).toBe(
+      "Fens (map fog): an earlier copy is still in the backup",
+    );
+    expect(region()!.textContent).toContain("Keep the maps listed here");
   });
 
   it("shows nothing once no entry or map refers to the image", () => {

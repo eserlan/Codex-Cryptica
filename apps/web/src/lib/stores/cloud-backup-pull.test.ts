@@ -795,6 +795,27 @@ describe("maps and canvases as whole items", () => {
     warn.mockRestore();
   });
 
+  it("remembers that a file it could not download is still in the backup", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const id = "maps_m_mask.png--bbbb";
+    const h = await setup(
+      {
+        changes: [
+          wholeFeed(2, [
+            { item: map(), assets: [asset("maps/m_mask.png", id)] },
+          ]),
+        ],
+      },
+      {},
+      {
+        remote: { applyWhole: async () => ({ hashes: {}, failed: [id] }) },
+      },
+    );
+    await pull(h);
+    expect((h.store as any).uploads.media.hashes[id]).toBe("");
+    warn.mockRestore();
+  });
+
   it("removes an unchanged map and canvas a tombstone names, with the delete notice", async () => {
     const notifyDeletes = vi.fn();
     const canvas = { id: "c1", title: "", name: "Plot" };

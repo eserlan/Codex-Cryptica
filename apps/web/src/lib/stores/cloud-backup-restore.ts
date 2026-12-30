@@ -84,7 +84,11 @@ async function restoreAsset(
     credentials,
     asset.assetId,
   );
-  if (!bytes.ok) return false;
+  if (!bytes.ok) {
+    // In the backup but not here, which a later upload must know.
+    if (hashes) hashes[asset.assetId] = "";
+    return false;
+  }
   try {
     await importAsset(asset.path, bytes.value, asset.mimeType);
     if (hashes) hashes[asset.assetId] = await sha256Hex(bytes.value);
