@@ -11,9 +11,10 @@ import {
   normalizeCifPackage,
   parseCifFile,
   setMatchDecision,
+  setPrivacyChangeConfirmed,
   setRelationshipRevealConfirmed,
 } from "@codex/importer";
-import { isEntityVisible, type Entity } from "schema";
+import { isEntityVisible, isPlayerSafeEntity, type Entity } from "schema";
 import { describe, expect, it } from "vitest";
 import { buildSharedGraphPayload } from "#lib/cloud-bridge/p2p/p2p-helpers.js";
 import * as vaultEntities from "#lib/stores/vault/entities.js";
@@ -129,6 +130,10 @@ async function importInto(
     if (reveals && confirmReveals)
       session = setRelationshipRevealConfirmed(session, index, true);
   });
+  for (const { sourceRef, privacyChanges } of session.items) {
+    if (privacyChanges?.includes("reveal") && confirmReveals)
+      session = setPrivacyChangeConfirmed(session, sourceRef, "reveal", true);
+  }
   const report = await engine.commit(session);
   expect(report.failures).toEqual([]);
   return report;
@@ -232,6 +237,22 @@ describe("CIF 1.1 from file to vault to players (#6679)", () => {
       report.warnings.filter((w) => w.code === "privacy-change-withheld"),
     ).toHaveLength(3);
   });
+
+  it.each([false, true])(
+    "shows an entry that also has a hidden label only once confirmed (%s)",
+    async (confirmed) => {
+      const vault = new MemoryVault();
+      await importInto(vault, example());
+      const { id } = vault.list.find((e) => e.visibility === "hidden")!;
+      await vault.updateEntity(id, { labels: ["hidden", "old"] });
+      const revealing = example();
+      for (const entity of revealing.entities) entity.visibility = "visible";
+      await importInto(vault, revealing, "update", confirmed);
+
+      expect(isPlayerSafeEntity(vault.entities[id])).toBe(confirmed);
+      expect(vault.entities[id].labels).toContain("old");
+    },
+  );
 
   it.each([false, true])(
     "asks before a second copy shows a hidden link (confirmed: %s)",

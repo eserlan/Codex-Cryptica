@@ -38,12 +38,17 @@
       return draft;
     }
     if (item.matchDecision !== "update") return existing;
+    const isRevealed =
+      item.privacyChanges?.includes("reveal") && isConfirmed("reveal");
     // An update keeps what the file doesn't mention.
     return {
       visibility:
         (isWithheld("reveal") ? undefined : draft.visibility) ??
         existing.visibility,
-      labels: [...draft.labels, ...(existing.labels ?? [])],
+      // Showing the entry also takes away its "hidden" label.
+      labels: isRevealed
+        ? draft.labels
+        : [...draft.labels, ...(existing.labels ?? [])],
       tags: [...(draft.tags ?? []), ...(existing.tags ?? [])],
       lore:
         (isWithheld("clear-gm-notes") ? undefined : draft.lore) ??

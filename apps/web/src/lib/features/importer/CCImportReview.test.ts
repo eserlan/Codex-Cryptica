@@ -483,6 +483,7 @@ describe("CCImportReview privacy (#6679)", () => {
         content: "",
         type: "character",
         visibility: "hidden" as const,
+        labels: ["hidden"],
         lore: "Secret",
       },
       privacyChanges: ["reveal", "clear-gm-notes"] as (
