@@ -222,7 +222,7 @@ export class ChatBridgeChanges {
   }
 
   private async applyLoaded(
-    change: Kind<"edit"> | Kind<"labels"> | Kind<"move">,
+    change: Kind<"edit"> | Kind<"labels"> | Kind<"aliases"> | Kind<"move">,
     vaultId: string,
     current: () => boolean,
   ): Promise<void> {
