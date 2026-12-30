@@ -8,6 +8,7 @@ import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { updateLastInternalChange } from "./registry";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { runWithConcurrency } from "./bulk-results";
+import type { ConnectionVisibilityJournalAdapter } from "./connection-visibility-journal";
 
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
@@ -41,6 +42,8 @@ export interface PersistenceDependencies {
   isContentLoaded: (id: string) => boolean;
   loadContent: (id: string) => Promise<void>;
   markContentLoaded: (id: string) => void;
+  /** Optional write-ahead journal for multi-owner connection visibility batches. */
+  visibilityJournal?: ConnectionVisibilityJournalAdapter;
 }
 
 export interface ScheduleSaveOptions {
@@ -126,6 +129,10 @@ export class EntityPersistenceService {
 
   get entities() {
     return this.deps.repository.entities;
+  }
+
+  get visibilityJournal() {
+    return this.deps.visibilityJournal;
   }
 
   private _savingSuspended = false;

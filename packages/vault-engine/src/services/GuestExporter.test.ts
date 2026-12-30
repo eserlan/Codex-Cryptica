@@ -922,6 +922,76 @@ describe("GuestExporter", () => {
     expect(JSON.stringify(bundle)).not.toContain("requires: Brass Key");
   });
 
+  it("suppresses the visible inverse direction of a hidden family link between characters", () => {
+    const tobin: Entity = {
+      id: "tobin",
+      type: "character",
+      title: "Tobin Reed",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "Ferry hand.",
+      connections: [
+        {
+          target: "odile",
+          type: "parent_of",
+          strength: 1,
+          label: "Mother",
+          hidden: true,
+        },
+        {
+          target: "odile",
+          type: "knows",
+          strength: 1,
+          label: "Crewmate",
+        },
+      ],
+    };
+    const odile: Entity = {
+      id: "odile",
+      type: "character",
+      title: "Odile Marsh",
+      status: "active",
+      labels: [],
+      aliases: [],
+      content: "Ferry owner.",
+      connections: [
+        {
+          target: "tobin",
+          type: "child_of",
+          strength: 1,
+          label: "Daughter",
+        },
+        {
+          target: "tobin",
+          type: "knows",
+          strength: 1,
+          label: "Employer",
+        },
+      ],
+    };
+
+    const bundle = GuestExporter.export({
+      ...defaultOptions,
+      entities: [tobin, odile],
+    });
+    const json = JSON.stringify(bundle);
+    expect(json).not.toContain("Mother");
+    expect(json).not.toContain("Daughter");
+    expect(bundle.relationships.map((r) => r.label).sort()).toEqual([
+      "Crewmate",
+      "Employer",
+    ]);
+    expect(bundle.entities.find((e) => e.id === "odile")?.connections).toEqual([
+      {
+        target: "tobin",
+        type: "knows",
+        strength: 1,
+        label: "Employer",
+      },
+    ]);
+  });
+
   it("strips escalationStep, playState, outcomeNote, and all GM-only Adventure Canvas fields on playerVisible canvases without mutating source", () => {
     const PLAY_CANARY = "GM-OUTCOME-NOTE-SECRET-CANARY";
     const sourceCanvas = {

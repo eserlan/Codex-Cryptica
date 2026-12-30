@@ -1,0 +1,251 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  appendVisibilityJournalEntry,
+  createOpfsVisibilityJournalAdapter,
+  recoverVisibilityJournal,
+  removeVisibilityJournalEntry,
+  type ConnectionVisibilityJournalAdapter,
+  type VisibilityJournalEntry,
+} from "./connection-visibility-journal";
+import type { LocalEntity } from "./types";
+
+vi.mock("../debug.svelte", () => ({
+  debugStore: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+function makeMemoryJournalAdapter(): ConnectionVisibilityJournalAdapter & {
+  getEntries: () => VisibilityJournalEntry[];
+} {
+  let stored: VisibilityJournalEntry[] = [];
+  return {
+    async read() {
+      return structuredClone(stored);
+    },
+    async write(_vaultId, entries) {
+      stored = structuredClone(entries);
+    },
+    getEntries: () => stored,
+  };
+}
+
+function makeFakeOpfsRoot() {
+  const files = new Map<string, string>();
+  const makeDir = (prefix: string): FileSystemDirectoryHandle =>
+    ({
+      kind: "directory",
+      name: prefix || "root",
+      async getDirectoryHandle(name: string, opts?: { create?: boolean }) {
+        const nextPrefix = prefix ? `${prefix}/${name}` : name;
+        const exists = [...files.keys()].some((k) =>
+          k.startsWith(`${nextPrefix}/`),
+        );
+        if (!exists && !opts?.create) {
+          throw Object.assign(new Error("Not found"), {
+            name: "NotFoundError",
+          });
+        }
+        return makeDir(nextPrefix);
+      },
+      async getFileHandle(name: string, opts?: { create?: boolean }) {
+        const full = prefix ? `${prefix}/${name}` : name;
+        if (!files.has(full) && !opts?.create) {
+          throw Object.assign(new Error("Not found"), {
+            name: "NotFoundError",
+          });
+        }
+        return {
+          kind: "file",
+          name,
+          async getFile() {
+            return { text: async () => files.get(full) ?? "" };
+          },
+          async createWritable() {
+            let buffer = "";
+            return {
+              write: async (data: string) => {
+                buffer += data;
+              },
+              close: async () => {
+                files.set(full, buffer);
+              },
+            };
+          },
+        } as unknown as FileSystemFileHandle;
+      },
+      async removeEntry(name: string) {
+        const full = prefix ? `${prefix}/${name}` : name;
+        if (!files.delete(full)) {
+          throw Object.assign(new Error("Not found"), {
+            name: "NotFoundError",
+          });
+        }
+      },
+    }) as unknown as FileSystemDirectoryHandle;
+
+  return { root: makeDir(""), files };
+}
+
+function makeEntity(
+  id: string,
+  connections: LocalEntity["connections"],
+): LocalEntity {
+  return {
+    id,
+    title: id,
+    type: "character",
+    content: "",
+    lore: "",
+    labels: [],
+    aliases: [],
+    connections,
+    metadata: {},
+  } as LocalEntity;
+}
+
+describe("connection-visibility-journal", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("serializes concurrent append and remove calls through the OPFS adapter", async () => {
+    const { root, files } = makeFakeOpfsRoot();
+    const adapter = createOpfsVisibilityJournalAdapter(async () => root);
+
+    await Promise.all([
+      appendVisibilityJournalEntry(adapter, "vault-1", {
+        id: "e1",
+        failClosedTargets: [],
+      }),
+      appendVisibilityJournalEntry(adapter, "vault-1", {
+        id: "e2",
+        failClosedTargets: [],
+      }),
+    ]);
+    expect((await adapter.read("vault-1")).map((e) => e.id).sort()).toEqual([
+      "e1",
+      "e2",
+    ]);
+
+    await removeVisibilityJournalEntry(adapter, "vault-1", "e1");
+    await removeVisibilityJournalEntry(adapter, "vault-1", "e2");
+    expect(files.has(".codex/connection-visibility-journal.json")).toBe(false);
+  });
+
+  it("forces targets hidden on recovery, skips deleted owners, and keeps unresolved entries until disk saves succeed", async () => {
+    const adapter = makeMemoryJournalAdapter();
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "op-1",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          hidden: true,
+          label: "Mother",
+        },
+        {
+          sourceId: "odile",
+          targetId: "tobin",
+          type: "child_of",
+          hidden: true,
+          label: "Daughter",
+        },
+        {
+          sourceId: "deleted",
+          targetId: "tobin",
+          type: "knows",
+          hidden: true,
+          label: "",
+        },
+      ],
+    });
+
+    const entities: Record<string, LocalEntity> = {
+      tobin: makeEntity("tobin", [
+        { target: "odile", type: "parent_of", label: "Mother", strength: 1 },
+      ]),
+      odile: makeEntity("odile", [
+        {
+          target: "tobin",
+          type: "child_of",
+          label: "Daughter",
+          strength: 1,
+          hidden: true,
+        },
+      ]),
+    };
+
+    const failFirst = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities,
+      persistEntity: async (entity) => {
+        if (entity.id === "tobin") throw new Error("disk full");
+      },
+    });
+    expect(failFirst.recoveredCount).toBe(0);
+    expect(failFirst.remainingCount).toBe(1);
+    expect(entities.tobin.connections[0].hidden).toBe(true);
+    expect(entities.odile.connections[0].hidden).toBe(true);
+    expect(adapter.getEntries()).toHaveLength(1);
+
+    const retry = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities,
+      persistEntity: async () => {},
+    });
+    expect(retry.recoveredCount).toBe(1);
+    expect(retry.remainingCount).toBe(0);
+    expect(adapter.getEntries()).toHaveLength(0);
+  });
+
+  it("applies fail-closed visibility in memory without writing when readOnly is true", async () => {
+    const adapter = makeMemoryJournalAdapter();
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "op-1",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "knows",
+          hidden: true,
+          label: "Spy",
+        },
+      ],
+    });
+    const entities: Record<string, LocalEntity> = {
+      tobin: makeEntity("tobin", [
+        { target: "odile", type: "knows", label: "Spy", strength: 1 },
+      ]),
+    };
+    const persistEntity = vi.fn();
+
+    const result = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities,
+      persistEntity,
+      readOnly: true,
+    });
+    expect(entities.tobin.connections[0].hidden).toBe(true);
+    expect(persistEntity).not.toHaveBeenCalled();
+    expect(result.remainingCount).toBe(1);
+    expect(adapter.getEntries()).toHaveLength(1);
+  });
+
+  it("throws instead of wiping when journal JSON fails schema validation", async () => {
+    const { root } = makeFakeOpfsRoot();
+    const codexDir = await root.getDirectoryHandle(".codex", { create: true });
+    const file = await codexDir.getFileHandle(
+      "connection-visibility-journal.json",
+      { create: true },
+    );
+    const writable = await file.createWritable();
+    await writable.write('[{"bad": true}]');
+    await writable.close();
+
+    const adapter = createOpfsVisibilityJournalAdapter(async () => root);
+    await expect(adapter.read("vault-1")).rejects.toThrow(/Invalid/i);
+  });
+});

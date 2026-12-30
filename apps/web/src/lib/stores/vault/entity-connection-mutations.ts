@@ -1,3 +1,11 @@
+import {
+  appendVisibilityJournalEntry,
+  applyFailClosedTargets,
+  collectFailClosedTargets,
+  createVisibilityJournalEntryId,
+  removeVisibilityJournalEntry,
+  type VisibilityJournalEntry,
+} from "./connection-visibility-journal";
 import * as vaultEntities from "./entities";
 import type {
   ConnectionVisibilityChange,
@@ -112,11 +120,7 @@ export class EntityConnectionMutations {
     ]);
   }
 
-  /**
-   * Applies connection visibility updates across one or more owner entities as
-   * a single all-or-none batch, persisting immediately before publishing
-   * in-memory state or events.
-   */
+  /** Applies connection visibility updates atomically, persisting before publishing. */
   async setConnectionsHidden(
     updates: ConnectionVisibilityTarget[],
   ): Promise<boolean> {
@@ -170,14 +174,21 @@ export class EntityConnectionMutations {
       bases[source.id] = this.context.entities[source.id];
     }
 
-    let persisted: ImmediateSaveResult[];
-    try {
-      persisted = await this.context.deps.persistence.persistImmediately(
-        staged.updatedSources.map((entity) => ({ entity })),
-      );
-    } catch {
-      return false;
-    }
+    const failClosedTargets = collectFailClosedTargets(bases, staged.changes);
+    const journalEntry = await this.writeJournalEntry(
+      vaultId,
+      staged.updatedSources.length,
+      failClosedTargets,
+    );
+    if (journalEntry === "failed") return false;
+
+    const persisted = await this.persistStagedSources(
+      vaultId,
+      staged.updatedSources,
+      journalEntry,
+      failClosedTargets,
+    );
+    if (!persisted) return false;
 
     const stillSameVault = this.context.deps.activeVaultId() === vaultId;
     const persistedById = new Map(persisted.map((r) => [r.id, r]));
@@ -186,28 +197,195 @@ export class EntityConnectionMutations {
     );
     if (!stillSameVault || !allPersisted) {
       if (stillSameVault) {
-        await this.rollbackPersistedSources(
+        await this.handleFailedVisibilityBatch(
+          vaultId,
           staged.updatedSources,
           bases,
           persistedById,
+          journalEntry,
+          failClosedTargets,
         );
       }
       return false;
     }
 
-    return this.commitVisibilityBatch(updates, staged, bases, persistedById);
+    return this.commitVisibilityBatch(
+      vaultId,
+      updates,
+      staged,
+      bases,
+      persistedById,
+      journalEntry,
+      failClosedTargets,
+    );
+  }
+
+  private async writeJournalEntry(
+    vaultId: string,
+    ownerCount: number,
+    failClosedTargets: ConnectionVisibilityTarget[],
+  ): Promise<VisibilityJournalEntry | null | "failed"> {
+    const journal = this.context.deps.persistence.visibilityJournal;
+    if (!journal || ownerCount <= 1 || failClosedTargets.length === 0) {
+      return null;
+    }
+    const entry: VisibilityJournalEntry = {
+      id: createVisibilityJournalEntryId(),
+      failClosedTargets,
+    };
+    try {
+      await appendVisibilityJournalEntry(journal, vaultId, entry);
+      return entry;
+    } catch {
+      return "failed";
+    }
+  }
+
+  private async persistStagedSources(
+    vaultId: string,
+    updatedSources: LocalEntity[],
+    journalEntry: VisibilityJournalEntry | null,
+    failClosedTargets: ConnectionVisibilityTarget[],
+  ): Promise<ImmediateSaveResult[] | null> {
+    try {
+      return await this.context.deps.persistence.persistImmediately(
+        updatedSources.map((entity) => ({ entity })),
+      );
+    } catch {
+      if (journalEntry) {
+        this.applyFailClosedIfSameVault(vaultId, failClosedTargets);
+      }
+      return null;
+    }
+  }
+
+  private async handleFailedVisibilityBatch(
+    vaultId: string,
+    updatedSources: LocalEntity[],
+    bases: Record<string, LocalEntity>,
+    persistedById: Map<string, ImmediateSaveResult>,
+    journalEntry: VisibilityJournalEntry | null,
+    failClosedTargets: ConnectionVisibilityTarget[],
+  ): Promise<void> {
+    const rolledBack = await this.rollbackPersistedSources(
+      updatedSources,
+      bases,
+      persistedById,
+    );
+    const journal = this.context.deps.persistence.visibilityJournal;
+    if (rolledBack && journal && journalEntry) {
+      await removeVisibilityJournalEntry(
+        journal,
+        vaultId,
+        journalEntry.id,
+      ).catch(() => {});
+      return;
+    }
+    if (!rolledBack && journalEntry) {
+      this.applyFailClosedIfSameVault(vaultId, failClosedTargets);
+    }
+  }
+
+  private findOvertakenIds(
+    liveEntities: Record<string, LocalEntity>,
+    updatedSources: LocalEntity[],
+    bases: Record<string, LocalEntity>,
+  ): string[] {
+    return updatedSources
+      .map((entity) => entity.id)
+      .filter((id) => liveEntities[id] !== bases[id]);
   }
 
   private async commitVisibilityBatch(
+    vaultId: string,
     updates: ConnectionVisibilityTarget[],
     staged: ReturnType<typeof vaultEntities.setConnectionsHidden>,
     bases: Record<string, LocalEntity>,
     persistedById: Map<string, ImmediateSaveResult>,
+    journalEntry: VisibilityJournalEntry | null,
+    failClosedTargets: ConnectionVisibilityTarget[],
   ): Promise<boolean> {
     const liveEntities = this.context.entities;
-    const overtakenIds = staged.updatedSources
-      .map((entity) => entity.id)
-      .filter((id) => liveEntities[id] !== bases[id]);
+    const overtakenIds = this.findOvertakenIds(
+      liveEntities,
+      staged.updatedSources,
+      bases,
+    );
+
+    if (overtakenIds.length > 0) {
+      const rebased = vaultEntities.setConnectionsHidden(liveEntities, updates);
+      if (!rebased.ok) {
+        await this.handleFailedVisibilityBatch(
+          vaultId,
+          staged.updatedSources.filter((e) => Boolean(liveEntities[e.id])),
+          bases,
+          persistedById,
+          journalEntry,
+          failClosedTargets,
+        );
+        return false;
+      }
+    }
+
+    if (
+      !(await this.clearJournalOrFailClosed(
+        vaultId,
+        updates,
+        staged.updatedSources,
+        bases,
+        persistedById,
+        journalEntry,
+        failClosedTargets,
+      ))
+    ) {
+      return false;
+    }
+
+    if (this.context.deps.activeVaultId() !== vaultId) return false;
+    return this.publishCommittedBatch(updates, staged, bases);
+  }
+
+  private async clearJournalOrFailClosed(
+    vaultId: string,
+    updates: ConnectionVisibilityTarget[],
+    updatedSources: LocalEntity[],
+    bases: Record<string, LocalEntity>,
+    persistedById: Map<string, ImmediateSaveResult>,
+    journalEntry: VisibilityJournalEntry | null,
+    failClosedTargets: ConnectionVisibilityTarget[],
+  ): Promise<boolean> {
+    const journal = this.context.deps.persistence.visibilityJournal;
+    if (!journal || !journalEntry) return true;
+    try {
+      await removeVisibilityJournalEntry(journal, vaultId, journalEntry.id);
+      return true;
+    } catch {
+      // Keep memory fail-closed (and attempt rollback if the batch revealed a link)
+      // because reload will replay the pending journal entry as hidden.
+      if (this.context.deps.activeVaultId() !== vaultId) return false;
+      if (updates.some((u) => !u.hidden)) {
+        await this.rollbackPersistedSources(
+          updatedSources,
+          bases,
+          persistedById,
+        );
+      }
+      this.applyFailClosedIfSameVault(vaultId, failClosedTargets);
+      return false;
+    }
+  }
+
+  private publishCommittedBatch(
+    updates: ConnectionVisibilityTarget[],
+    staged: ReturnType<typeof vaultEntities.setConnectionsHidden>,
+    bases: Record<string, LocalEntity>,
+  ): boolean {
+    const liveEntities = this.context.entities;
+    const overtakenIds = this.findOvertakenIds(
+      liveEntities,
+      staged.updatedSources,
+      bases,
+    );
 
     if (overtakenIds.length === 0) {
       const committed = { ...liveEntities };
@@ -218,17 +396,8 @@ export class EntityConnectionMutations {
       this.publishConnectionVisibility(staged.updatedSources, staged.changes);
       return true;
     }
-
     const rebased = vaultEntities.setConnectionsHidden(liveEntities, updates);
-    if (!rebased.ok) {
-      await this.rollbackPersistedSources(
-        staged.updatedSources.filter((e) => Boolean(liveEntities[e.id])),
-        bases,
-        persistedById,
-      );
-      return false;
-    }
-
+    if (!rebased.ok) return false;
     this.context.entities = rebased.entities;
     for (const id of overtakenIds) {
       void this.context.deps.persistence.scheduleSave(rebased.entities[id]);
@@ -241,14 +410,35 @@ export class EntityConnectionMutations {
     updatedSources: LocalEntity[],
     bases: Record<string, LocalEntity>,
     persistedById: Map<string, ImmediateSaveResult>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const rollbackEntries = updatedSources
       .filter((entity) => persistedById.get(entity.id)?.ok === true)
       .map((entity) => ({ entity: bases[entity.id] }));
-    if (rollbackEntries.length === 0) return;
-    await this.context.deps.persistence
-      .persistImmediately(rollbackEntries)
-      .catch(() => {});
+    if (rollbackEntries.length === 0) return true;
+    try {
+      const results =
+        await this.context.deps.persistence.persistImmediately(rollbackEntries);
+      const resultsById = new Map(results.map((r) => [r.id, r]));
+      return rollbackEntries.every(
+        ({ entity }) => resultsById.get(entity.id)?.ok === true,
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private applyFailClosedIfSameVault(
+    vaultId: string,
+    failClosedTargets: ConnectionVisibilityTarget[],
+  ): void {
+    if (this.context.deps.activeVaultId() !== vaultId) return;
+    const applied = applyFailClosedTargets(
+      this.context.entities,
+      failClosedTargets,
+    );
+    if (applied.updatedSources.length === 0) return;
+    this.context.entities = applied.entities;
+    this.context.deps.onBatchUpdate?.(applied.patches);
   }
 
   private publishConnectionVisibility(

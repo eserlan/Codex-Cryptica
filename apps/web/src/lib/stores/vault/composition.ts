@@ -12,6 +12,10 @@ import { EntityStore } from "./entity-store.svelte";
 import { EntityContentLoader } from "./entity-content-loader.svelte";
 import { EntityPersistenceService } from "./entity-persistence";
 import { EntityMutationService } from "./entity-mutations";
+import {
+  createOpfsVisibilityJournalAdapter,
+  recoverVisibilityJournal,
+} from "./connection-visibility-journal";
 import { SyncStore } from "./sync-store.svelte";
 import { SyncCoordinator } from "@codex/vault-engine";
 import { withVaultMirrorLock } from "@codex/runtime";
@@ -102,6 +106,17 @@ export function createVaultSyncStore(
       });
       return summary.status === "up_to_date" || summary.status === "disabled";
     },
+    recoverVisibilityJournal: async (vId, vaultHandle) => {
+      const result = await recoverVisibilityJournal({
+        vaultId: vId,
+        adapter: createOpfsVisibilityJournalAdapter(async () => vaultHandle),
+        entities: vault.repository.entities,
+        persistEntity: (entity) =>
+          vault.repository.saveToDisk(vaultHandle, vId, entity, vault.isGuest),
+        readOnly: vault.isGuest,
+      });
+      return result.updatedEntities;
+    },
   });
 }
 
@@ -130,6 +145,9 @@ export function createVaultEntityStore(vault: CompositionVault): EntityStore {
     isContentLoaded: (id) => loader.isContentLoaded(id),
     loadContent: (id) => loader.internalLoadContent(id),
     markContentLoaded: (id) => loader.markContentLoaded(id),
+    visibilityJournal: createOpfsVisibilityJournalAdapter((vId) =>
+      vault.getSpecificVaultHandle(vId),
+    ),
   });
 
   const mutations = new EntityMutationService({

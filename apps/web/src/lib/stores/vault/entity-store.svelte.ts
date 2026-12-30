@@ -4,6 +4,7 @@ import { VaultRepository } from "@codex/vault-engine";
 import type { Entity } from "schema";
 import type { InboundMap } from "./relationships";
 import { EntityContentLoader } from "./entity-content-loader.svelte";
+import { createOpfsVisibilityJournalAdapter } from "./connection-visibility-journal";
 import {
   EntityPersistenceService,
   type VaultScopedEntityCommitParams,
@@ -179,6 +180,9 @@ export class EntityStore {
         isContentLoaded: (id) => this.loader.isContentLoaded(id),
         loadContent: (id) => this.loader.internalLoadContent(id),
         markContentLoaded: (id) => this.loader.markContentLoaded(id),
+        visibilityJournal: createOpfsVisibilityJournalAdapter(
+          deps.getSpecificVaultHandle,
+        ),
       });
 
       this.mutations = new EntityMutationService({

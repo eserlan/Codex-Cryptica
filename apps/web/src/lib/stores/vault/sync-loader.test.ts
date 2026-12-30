@@ -170,4 +170,34 @@ describe("VaultFileLoader", () => {
       emit.mock.calls.some(([event]) => event.type === "SYNC_COMPLETE"),
     ).toBe(false);
   });
+
+  it("replays pending visibility journal entries after parsing and emits recovered entities before completing", async () => {
+    const { loader, repository, deps } = fixture();
+    const recovered = { id: "tobin", title: "Tobin" } as LocalEntity;
+    const emit = vi.spyOn(vaultEventBus, "emit");
+    deps.recoverVisibilityJournal = vi.fn().mockResolvedValue({
+      tobin: recovered,
+    });
+    repository.loadFiles.mockImplementationOnce(async () => {
+      repository.entities = { tobin: { id: "tobin" } as LocalEntity };
+      return repository.entities;
+    });
+
+    await loader.loadFiles(false);
+
+    expect(deps.recoverVisibilityJournal).toHaveBeenCalledOnce();
+    const chunkCall = emit.mock.calls.find(
+      ([event]) => event.type === "SYNC_CHUNK_READY",
+    );
+    expect(chunkCall?.[0]).toEqual({
+      type: "SYNC_CHUNK_READY",
+      vaultId: "vault-1",
+      entities: { tobin: recovered },
+      newOrChangedIds: ["tobin"],
+    });
+    expect(emit).toHaveBeenLastCalledWith({
+      type: "SYNC_COMPLETE",
+      vaultId: "vault-1",
+    });
+  });
 });

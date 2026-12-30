@@ -145,11 +145,29 @@ export class VaultFileLoader {
     this.state.loadPhase = "parsing";
     await this.parseFiles(run, vaultDir);
     if (this.stopStale(run)) return;
+    if (!(await this.recoverPendingVisibility(run, vaultDir))) return;
     await this.loadAuxiliary(run, vaultDir);
     if (this.stopStale(run)) return;
     if (this.state.currentStatus === "loading") this.state.setStatus("idle");
     vaultEventBus.emit({ type: "SYNC_COMPLETE", vaultId: run.vaultId });
     run.measurement.complete();
+  }
+
+  private async recoverPendingVisibility(
+    run: LoadRun,
+    vaultDir: FileSystemDirectoryHandle,
+  ): Promise<boolean> {
+    if (!this.deps.recoverVisibilityJournal) return true;
+    const recovered = await this.deps.recoverVisibilityJournal(
+      run.vaultId,
+      vaultDir,
+    );
+    if (this.stopStale(run)) return false;
+    if (Object.keys(recovered).length > 0) {
+      const total = Object.keys(this.deps.repository.entities).length;
+      this.onChunkReady(run, total, total, recovered);
+    }
+    return true;
   }
 
   private async syncBeforeParsing(

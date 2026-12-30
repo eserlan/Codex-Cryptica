@@ -772,6 +772,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@codex/events": "workspace:*",
+        "@codex/family-engine": "workspace:*",
         "@codex/runtime": "workspace:*",
         "dexie": "^4.4.7",
         "idb": "^8.0.4",

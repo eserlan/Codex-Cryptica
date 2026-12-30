@@ -1,4 +1,8 @@
 import {
+  collectHiddenInverseFamilyLinks,
+  isHiddenByInverseFamilyLink,
+} from "@codex/family-engine";
+import {
   isPlayerSafeEntity,
   isPrivateArtworkSnapshotPath,
   sanitizePlayerSafeEntity,
@@ -95,26 +99,36 @@ export class GuestExporter {
 
   private static collectEntityRelationships(
     entity: Entity,
-    includedEntityIds: ReadonlySet<string>,
+    includedEntitiesMap: ReadonlyMap<string, Entity>,
+    hiddenInverseFamilyLinks: ReadonlySet<string>,
   ): GuestRelationship[] {
     return (entity.connections ?? [])
-      .filter(
-        (conn) =>
-          !conn.hidden &&
-          Boolean(conn.target) &&
-          includedEntityIds.has(conn.target),
-      )
+      .filter((conn) => {
+        if (conn.hidden || !conn.target) return false;
+        const target = includedEntitiesMap.get(conn.target);
+        if (!target) return false;
+        return !isHiddenByInverseFamilyLink(
+          entity,
+          conn,
+          target,
+          hiddenInverseFamilyLinks,
+        );
+      })
       .map((conn) => GuestExporter.toGuestRelationship(entity.id, conn));
   }
 
   private static buildGuestRelationships(
     includedEntitiesMap: ReadonlyMap<string, Entity>,
-    includedEntityIds: ReadonlySet<string>,
+    hiddenInverseFamilyLinks: ReadonlySet<string>,
   ): GuestRelationship[] {
     const relationships: GuestRelationship[] = [];
     for (const entity of includedEntitiesMap.values()) {
       relationships.push(
-        ...GuestExporter.collectEntityRelationships(entity, includedEntityIds),
+        ...GuestExporter.collectEntityRelationships(
+          entity,
+          includedEntitiesMap,
+          hiddenInverseFamilyLinks,
+        ),
       );
     }
     return relationships;
@@ -146,6 +160,7 @@ export class GuestExporter {
     includedEntitiesMap: globalThis.Map<string, Entity>,
     includedEntityIds: Set<string>,
     allKnownEntityIds: Set<string>,
+    hiddenInverseFamilyLinks: ReadonlySet<string>,
     sanitizeStatSheet?: GuestSheetSanitizer,
   ): Entity {
     const sanitized = sanitizePlayerSafeEntity(
@@ -153,6 +168,17 @@ export class GuestExporter {
       includedEntityIds,
       allKnownEntityIds,
     );
+    if (Array.isArray(sanitized.connections) && hiddenInverseFamilyLinks.size) {
+      sanitized.connections = sanitized.connections.filter(
+        (conn) =>
+          !isHiddenByInverseFamilyLink(
+            entity,
+            conn,
+            includedEntitiesMap.get(conn.target),
+            hiddenInverseFamilyLinks,
+          ),
+      );
+    }
     if (sanitized.statSheet) {
       sanitized.statSheet = this.sanitizeSheet(
         sanitized.statSheet,
@@ -203,12 +229,16 @@ export class GuestExporter {
       defaultVisibility,
     );
     const includedEntityIds = new Set(includedEntitiesMap.keys());
+    const hiddenInverseFamilyLinks = collectHiddenInverseFamilyLinks(
+      includedEntitiesMap.values(),
+    );
     const sanitizedEntities = [...includedEntitiesMap.values()].map((entity) =>
       GuestExporter.sanitizeEntity(
         entity,
         includedEntitiesMap,
         includedEntityIds,
         allKnownEntityIds,
+        hiddenInverseFamilyLinks,
         sanitizeStatSheet,
       ),
     );
@@ -224,7 +254,7 @@ export class GuestExporter {
       entities: sanitizedEntities,
       relationships: GuestExporter.buildGuestRelationships(
         includedEntitiesMap,
-        includedEntityIds,
+        hiddenInverseFamilyLinks,
       ),
       maps: GuestExporter.sanitizeGuestMaps(maps, includedEntityIds),
       canvases: sanitizeGuestCanvases(canvases, includedEntityIds),

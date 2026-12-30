@@ -15,6 +15,51 @@ import type { Map, GuestChatTranscript, PublishRegistry } from "schema";
 // Clock skew tolerance for comparing timestamps across different filesystems
 const SKEW_MS = 2000;
 
+export async function saveVisibilityJournalToDisk(
+  vaultHandle: FileSystemDirectoryHandle,
+  activeVaultId: string,
+  entries: unknown[],
+) {
+  if (!vaultHandle) return;
+  if (entries.length === 0) {
+    try {
+      await deleteOpfsEntry(
+        vaultHandle,
+        [".codex", "connection-visibility-journal.json"],
+        activeVaultId,
+      );
+    } catch (err: any) {
+      if (!isNotFoundError(err)) throw err;
+    }
+    return;
+  }
+  await writeOpfsFile(
+    [".codex", "connection-visibility-journal.json"],
+    JSON.stringify(entries),
+    vaultHandle,
+    activeVaultId,
+  );
+}
+
+export async function loadVisibilityJournalFromDisk(
+  vaultHandle: FileSystemDirectoryHandle,
+): Promise<unknown> {
+  if (!vaultHandle) return [];
+  try {
+    const codexDir = await vaultHandle.getDirectoryHandle(".codex", {
+      create: false,
+    });
+    const fileHandle = await codexDir.getFileHandle(
+      "connection-visibility-journal.json",
+    );
+    const file = await fileHandle.getFile();
+    return JSON.parse(await file.text()) as unknown;
+  } catch (err: any) {
+    if (isNotFoundError(err)) return [];
+    throw err;
+  }
+}
+
 export async function savePublishRegistryToDisk(
   vaultHandle: FileSystemDirectoryHandle,
   registry: PublishRegistry,
