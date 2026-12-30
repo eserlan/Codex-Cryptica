@@ -184,9 +184,9 @@ test("BBEG editorial page preserves the public face and the full private plan in
     timeout: 30_000,
   });
   await expect(page.getByTestId("goal-invitation")).toHaveCount(0);
-  await expect(page.getByTestId("entity-main-text")).not.toContainText(
-    "The Villain's Plan",
-  );
+  expect(
+    (await page.getByTestId("entity-main-text").allTextContents()).join("\n"),
+  ).not.toContain("The Villain's Plan");
   await expect(await openGmNotes(page)).toContainText("The Villain's Plan");
   await page.goto("/table");
   const rows = page.getByTestId("entity-table-row");
