@@ -23,7 +23,6 @@ import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
 } from "schema/src/labels";
-import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
 import {
   VAULT_CONTEXT_TOOL_NAMES,
   vaultContextTools,
@@ -31,6 +30,7 @@ import {
 import { isMultiVaultEnabled } from "./grants.js";
 import { fillIn } from "./fill-in.js";
 import { overToolLimit } from "./limits.js";
+import { takeVaultField, withVaultField } from "./vault-field.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import { dispatchVaultContextTool } from "./vaults.js";
 import {
@@ -909,19 +909,8 @@ function scopeRejectionOutcome(name, resolved) {
   };
 }
 
-async function resolveCallEnvelope(env, props, name, params) {
+async function resolveCallEnvelope(env, props, name, params, expectedVaultId) {
   if (!isMultiVaultEnabled(env)) return { ok: true, envelope: null };
-  const rawArgs = params?.arguments;
-  let expectedVaultId;
-  if (isPlainObject(rawArgs) && Object.hasOwn(rawArgs, "expectedVaultId")) {
-    expectedVaultId = parseExpectedVaultId(rawArgs.expectedVaultId);
-    if (expectedVaultId === null) {
-      return {
-        ok: false,
-        response: failure(-32602, "Invalid expectedVaultId"),
-      };
-    }
-  }
   const resolved = await resolveScopeThrough(env, props, {
     toolName: name,
     expectedVaultId,
@@ -987,12 +976,29 @@ async function callTool(env, props, params) {
   const readTool = isWrite ? null : tools.find((t) => t.name === name);
   if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
 
-  const scoped = await resolveCallEnvelope(env, props, name, params);
-  if (!scoped.ok) return scoped.response;
+  if (!isWrite) {
+    const scoped = await resolveCallEnvelope(env, props, name, params);
+    if (!scoped.ok) return scoped.response;
+    const { envelope } = scoped;
+    return executeReadTool(env, props, readTool, params.arguments, envelope);
+  }
 
-  return isWrite
-    ? executeWriteTool(env, props, name, params.arguments, scoped.envelope)
-    : executeReadTool(env, props, readTool, params.arguments, scoped.envelope);
+  const taken = takeVaultField(params.arguments, isMultiVaultEnabled(env));
+  if (!taken) return failure(-32602, "Invalid edit");
+  const scoped = await resolveCallEnvelope(
+    env,
+    props,
+    name,
+    params,
+    taken.expectedVaultId,
+  );
+  if (!scoped.ok) return scoped.response;
+  const expectedVaultId = scoped.envelope?.expectedVaultId;
+  const args =
+    expectedVaultId && isPlainObject(taken.args)
+      ? { ...taken.args, expectedVaultId }
+      : taken.args;
+  return executeWriteTool(env, props, name, args, scoped.envelope);
 }
 
 function dispatch(env, props, method, params) {
@@ -1002,20 +1008,24 @@ function dispatch(env, props, method, params) {
     case "ping":
       return { result: {} };
     case "tools/list": {
-      const contextTools = isMultiVaultEnabled(env) ? vaultContextTools : [];
+      const isMultiVault = isMultiVaultEnabled(env);
+      const contextTools = isMultiVault ? vaultContextTools : [];
+      const writeTools = [
+        updateTool,
+        updateLabelsTool,
+        moveEntityTool,
+        ...creationTools,
+        ...imageTransferWriteTools,
+        ...addImageWriteTools,
+        ...imageManageWriteTools,
+      ];
       return {
         result: {
           tools: props.canWrite
             ? [
                 ...tools,
                 ...contextTools,
-                updateTool,
-                updateLabelsTool,
-                moveEntityTool,
-                ...creationTools,
-                ...imageTransferWriteTools,
-                ...addImageWriteTools,
-                ...imageManageWriteTools,
+                ...(isMultiVault ? writeTools.map(withVaultField) : writeTools),
               ]
             : [...tools, ...contextTools],
         },

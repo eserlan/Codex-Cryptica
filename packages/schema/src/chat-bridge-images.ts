@@ -69,13 +69,6 @@ const CAN_OVERWRITE = {
   openWorldHint: false,
 } as const;
 
-const EXPECTED_VAULT_ID_SCHEMA = {
-  type: "string",
-  minLength: 1,
-  maxLength: 128,
-  description: "Target vaultId assertion (required in multi-vault mode).",
-} as const;
-
 export const requestImageTransferTool = {
   name: "request_image_transfer",
   description:
@@ -99,7 +92,6 @@ export const requestImageTransferTool = {
       targetImageId: { type: "string", minLength: 1, maxLength: 64 },
       roleHint: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       labelHint: { type: "string", minLength: 1, maxLength: 120 },
-      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
       file: {
         type: "object",
         required: ["download_url", "file_id"],
@@ -184,7 +176,6 @@ export const addEntityImageTool = {
         pattern: "^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$",
       },
       requestId: { type: "string", minLength: 1, maxLength: 300 },
-      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
       role: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       label: { type: "string", minLength: 1, maxLength: 120 },
       caption: { type: "string", maxLength: 500 },
@@ -213,7 +204,6 @@ export const updateEntityImageTool = {
         pattern: "^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$",
       },
       requestId: { type: "string", minLength: 1, maxLength: 300 },
-      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
       transferId: { type: "string", minLength: 1, maxLength: 128 },
       role: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       label: { type: ["string", "null"], minLength: 1, maxLength: 120 },
@@ -244,7 +234,6 @@ export const detachEntityImageTool = {
         pattern: "^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$",
       },
       requestId: { type: "string", minLength: 1, maxLength: 300 },
-      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
     },
   },
 } as const;

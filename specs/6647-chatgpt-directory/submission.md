@@ -104,7 +104,7 @@ In Codex CLI, cases 1 and 2 and the three negative cases passed, over the connec
 ## During the review
 
 - [ ] Multi-vault access stays switched off in production: `MULTI_VAULT_ENABLED` on the relay and `chatBridgeMultiVault` in the app. The listing and the second negative case rule it out. The code is in `staging`, switched off.
-- [ ] The production relay is not deployed from `staging`. #6707 changes the `cursor` field of three tools and adds `expectedVaultId` to the tools that change entries, also with the switch off. The relay that was scanned is on `fix/relay-simple-changes-live` (`3d7acc080`), so build urgent fixes from there.
+- [ ] The production relay is not deployed from `staging`. Also with the switch off, #6707 changes the pattern of `cursor` in three tools and of `expectedImageRevision` in three others. The relay that was scanned is on `fix/relay-simple-changes-live` (`3d7acc080`), so build urgent fixes from there.
 - [ ] Someone reads the email of the OpenAI account. A slow answer can count against the plugin.
 
 ## After approval
