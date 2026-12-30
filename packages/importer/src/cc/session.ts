@@ -31,6 +31,8 @@ export interface PreviewRelationship {
   reason?: string;
   /** The link is hidden in the vault and this package would show it. */
   reveals?: boolean;
+  /** An end is neither in the package nor in the vault, so the link can't be added. */
+  missingEntry?: boolean;
 }
 
 export interface PreviewAsset {
@@ -61,26 +63,36 @@ export function refsOf({ sourceRef, draft }: PreviewItem): string[] {
   );
 }
 
+type ItemsAndLinks = Pick<CCImportSession, "items" | "relationships">;
+
+const refsWhere = (
+  { items }: ItemsAndLinks,
+  test: (item: PreviewItem) => boolean,
+) => new Set(items.filter(test).flatMap(refsOf));
+
+const isUnticked = ({ decision }: PreviewItem) => decision === "ignore";
+const isLeftAlone = (item: PreviewItem) =>
+  isUnticked(item) ||
+  (item.match !== null && (item.matchDecision ?? "skip") === "skip");
+
 /** A new link is stored on the entry it starts from, so skipping that entry leaves the link out. */
-export function countLeftOutLinks(
-  session: Pick<CCImportSession, "items" | "relationships">,
-): number {
-  const leftOut = new Set(
-    session.items
-      .filter(
-        ({ decision, match, matchDecision }) =>
-          decision === "ignore" ||
-          (match && (matchDecision ?? "skip") === "skip"),
-      )
-      .flatMap(refsOf),
-  );
+export function countLeftOutLinks(session: ItemsAndLinks): number {
+  const leftOut = refsWhere(session, isLeftAlone);
   return session.relationships.filter(({ draft }) => leftOut.has(draft.fromRef))
     .length;
 }
 
-export const hasLinksToImport = (
-  session: Pick<CCImportSession, "items" | "relationships">,
-): boolean => countLeftOutLinks(session) < session.relationships.length;
+/** Whether importing could add or change at least one link. */
+export function hasLinksToImport(session: ItemsAndLinks): boolean {
+  const leftOut = refsWhere(session, isLeftAlone);
+  const unticked = refsWhere(session, isUnticked);
+  return session.relationships.some(
+    ({ draft, missingEntry }) =>
+      !missingEntry &&
+      !leftOut.has(draft.fromRef) &&
+      !unticked.has(draft.toRef),
+  );
+}
 
 export function setItemDecision(
   session: CCImportSession,

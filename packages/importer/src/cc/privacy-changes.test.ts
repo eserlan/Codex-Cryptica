@@ -457,6 +457,27 @@ describe("link visibility on import", () => {
     expect(report.relationshipsSkipped).toBe(0);
   });
 
+  it.each([
+    ["starts from an unknown entry", { fromRef: "t:gone" }],
+    ["leads to an unknown entry", { toRef: "t:gone" }],
+  ])("offers no import for a link that %s", async (_what, ends) => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [ends]));
+    expect(hasLinksToImport(session)).toBe(false);
+    const report = await engine.commit(session);
+    expect(report.relationshipsCreated).toBe(0);
+    expect(report.unresolvedReferences).toHaveLength(1);
+  });
+
+  it("offers no import for a link to an unticked entry", async () => {
+    const vault = new FakeVault();
+    const { engine, session } = await prepareUpdate(vault, pkgOf({}, [{}]));
+    const withoutB = setItemDecision(session, "b", "ignore");
+    expect(hasLinksToImport(withoutB)).toBe(false);
+    const report = await engine.commit(withoutB);
+    expect(report.relationshipsCreated).toBe(0);
+  });
+
   it("links an entry that isn't in the package", async () => {
     const vault = new FakeVault();
     vault.entities.c = entry({ title: "Crypt" });

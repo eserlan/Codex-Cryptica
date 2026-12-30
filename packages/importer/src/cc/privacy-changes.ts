@@ -77,7 +77,7 @@ async function revealsLink(
 const PREVIEW_BATCH = 2000;
 const pause = () => new Promise<void>((done) => setTimeout(done));
 
-/** Marks the links that would become visible to players. */
+/** Marks the links that would become visible to players, and those that can't be added. */
 export async function previewLinks(
   writer: VaultWriter,
   drafts: RelationshipDraft[],
@@ -88,27 +88,26 @@ export async function previewLinks(
     items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
   );
   // A link may also name an entry that is only in the vault.
-  const storedId = async (ref: string) =>
-    itemsByRef.has(ref)
-      ? itemsByRef.get(ref)?.match?.entityId
+  const lookUp = async (ref: string) => {
+    const item = itemsByRef.get(ref);
+    const id = item
+      ? item.match?.entityId
       : (await writer.findBySourceRef(ref))?.id;
+    return { id, missing: !item && !id };
+  };
 
   const links: PreviewRelationship[] = [];
   for (const [index, draft] of drafts.entries()) {
     if (index > 0 && index % PREVIEW_BATCH === 0) await pause();
     if (signal?.aborted) throw new Error("Import aborted");
-    const reveals =
-      draft.visibility === "visible" &&
-      (await revealsLink(
-        writer,
-        draft,
-        await storedId(draft.fromRef),
-        await storedId(draft.toRef),
-      ));
+    const from = await lookUp(draft.fromRef);
+    const to = await lookUp(draft.toRef);
+    const reveals = await revealsLink(writer, draft, from.id, to.id);
     links.push({
       draft,
       status: "unresolved",
       ...(reveals ? { reveals } : {}),
+      ...(from.missing || to.missing ? { missingEntry: true } : {}),
     });
   }
   return links;
