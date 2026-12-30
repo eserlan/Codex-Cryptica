@@ -1002,6 +1002,15 @@ describe("the browser tab", () => {
       },
       commitNote: async (before, edit, current) => {
         if (!current() || before.id !== "king") return "conflict";
+        if (edit.field === "title" && edit.preserveOldTitleAsAlias) {
+          const planned = engine.planTitleRenameAliases(
+            before,
+            edit.body,
+            true,
+          );
+          if (!planned.ok) return "invalid";
+          notes.king.aliases = planned.aliases;
+        }
         notes.king[edit.field === "title" ? "title" : "lore"] = edit.body;
         return "saved";
       },
@@ -1268,6 +1277,97 @@ describe("the browser tab", () => {
     expect(
       textOf(await call("search_entities", { query: "agatha" }, bearer)),
     ).toContain("Agatha Whitcombe");
+
+    // preserveOldTitleAsAlias validation & backward compatibility (#6750)
+    const updateToolDef = (
+      await rpc("tools/list", {}, bearer)
+    ).result.tools.find((t) => t.name === "update_entity");
+    expect(
+      updateToolDef.inputSchema.properties.preserveOldTitleAsAlias,
+    ).toMatchObject({
+      type: "boolean",
+    });
+    expect(updateToolDef.description).toContain("preserveOldTitleAsAlias");
+
+    // Reject preserveOldTitleAsAlias on non-title fields and non-boolean values
+    for (const bad of [
+      { ...edit, preserveOldTitleAsAlias: true },
+      { ...edit, preserveOldTitleAsAlias: false },
+      { ...rename, preserveOldTitleAsAlias: "true" },
+      { ...rename, preserveOldTitleAsAlias: 1 },
+      { ...rename, preserveOldTitleAsAlias: null },
+    ]) {
+      expect((await call("update_entity", bad, bearer)).error?.code).toBe(
+        -32602,
+      );
+    }
+
+    // Rename with preserveOldTitleAsAlias: true preserves previous title as alias
+    const renameKeep = {
+      id: "king",
+      field: "title",
+      requestId: "rename-keep",
+      revision: JSON.parse(textOf(renamed)).revision,
+      body: "Agatha Marchbank",
+      preserveOldTitleAsAlias: true,
+    };
+    expect(textOf(await call("update_entity", renameKeep, bearer))).toContain(
+      "saved",
+    );
+    const afterKeep = await call("get_entity", { id: "king" }, bearer);
+    expect(JSON.parse(textOf(afterKeep))).toMatchObject({
+      id: "king",
+      title: "Agatha Marchbank",
+      aliases: ["Agatha Whitcombe"],
+      text: "Nothing to see.",
+      gmOnlyLore: "Canon",
+    });
+    const aliasSearch = JSON.parse(
+      textOf(
+        await call("search_entities", { query: "Agatha Whitcombe" }, bearer),
+      ),
+    );
+    const aliasHits = Array.isArray(aliasSearch)
+      ? aliasSearch
+      : (aliasSearch.matches ?? aliasSearch.results ?? aliasSearch.entries);
+    expect(aliasHits[0]).toMatchObject({
+      id: "king",
+      matchedBy: "alias",
+      matchedAlias: "Agatha Whitcombe",
+    });
+
+    // Idempotent replay with same requestId succeeds; flipping flag conflicts
+    expect(textOf(await call("update_entity", renameKeep, bearer))).toContain(
+      "saved",
+    );
+    expect(
+      textOf(
+        await call(
+          "update_entity",
+          { ...renameKeep, preserveOldTitleAsAlias: false },
+          bearer,
+        ),
+      ),
+    ).toContain("conflict");
+
+    // preserveOldTitleAsAlias: false omits flag and leaves aliases unchanged
+    const renamePlain = {
+      id: "king",
+      field: "title",
+      requestId: "rename-plain",
+      revision: JSON.parse(textOf(afterKeep)).revision,
+      body: "Agatha Thorne",
+      preserveOldTitleAsAlias: false,
+    };
+    expect(textOf(await call("update_entity", renamePlain, bearer))).toContain(
+      "saved",
+    );
+    const afterPlain = await call("get_entity", { id: "king" }, bearer);
+    expect(JSON.parse(textOf(afterPlain))).toMatchObject({
+      id: "king",
+      title: "Agatha Thorne",
+      aliases: ["Agatha Whitcombe"],
+    });
     const args = {
       title: "Market",
       requestId: "new",
