@@ -28,12 +28,6 @@ const changeInputs = {
       "A new random value that you make up for this change, such as a UUID. Only used so that a repeated call does not make the change twice. Never ask the user for it, and put no personal information in it.",
   },
 };
-const expectedVaultIdSchema = {
-  type: "string",
-  minLength: 1,
-  maxLength: 128,
-  description: "Target vaultId assertion (required in multi-vault mode).",
-};
 const MAX_LABEL_MUTATION_ITEMS = 64;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 const ALLOWED_EDIT_KEYS = new Set([
@@ -65,7 +59,6 @@ export const updateTool = {
     type: "object",
     properties: {
       ...changeInputs,
-      expectedVaultId: expectedVaultIdSchema,
       field: {
         type: "string",
         enum: ["content", "gmOnlyLore", "title"],
@@ -101,7 +94,6 @@ export const updateLabelsTool = {
     type: "object",
     properties: {
       id: entryId,
-      expectedVaultId: expectedVaultIdSchema,
       add: {
         ...labelListSchema,
         description:

@@ -496,7 +496,6 @@ describe("/mcp", () => {
     expect(labelsTool.inputSchema.required).toEqual(["id"]);
     expect(Object.keys(labelsTool.inputSchema.properties)).toEqual([
       "id",
-      "expectedVaultId",
       "add",
       "remove",
     ]);
@@ -513,7 +512,6 @@ describe("/mcp", () => {
     expect(Object.keys(moveTool.inputSchema.properties)).toEqual([
       "id",
       "newParentId",
-      "expectedVaultId",
     ]);
     expect(moveTool.inputSchema.properties.newParentId.type).toEqual([
       "string",

@@ -41,13 +41,7 @@ const hidden = {
   description:
     "Optional. Entities inherit vault visibility when omitted. Links are visible by default.",
 };
-const expectedVaultId = {
-  type: "string",
-  minLength: 1,
-  maxLength: 128,
-  description: "Target vaultId assertion (required in multi-vault mode).",
-};
-const common = { requestId: key, hidden, expectedVaultId };
+const common = { requestId: key, hidden };
 const hints = {
   readOnlyHint: false,
   destructiveHint: false,
@@ -152,7 +146,11 @@ export function parseCreation(name: string, args: unknown): Creation | null {
   if (!schema || !args || typeof args !== "object" || Array.isArray(args))
     return null;
   if (!schema.required.every((k) => Object.hasOwn(args, k))) return null;
-  const fields = schema.properties as Record<string, Rule>;
+  const fields: Record<string, Rule> = {
+    ...(schema.properties as Record<string, Rule>),
+    // Added by the relay, so the tool definitions leave it out.
+    expectedVaultId: { type: "string" },
+  };
   for (const [k, v] of Object.entries(args)) {
     if (!Object.hasOwn(fields, k) || !accepts(fields[k], v, k)) return null;
   }

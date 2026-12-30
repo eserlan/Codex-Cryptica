@@ -123,7 +123,7 @@ export const getActiveVaultTool = {
 export const switchVaultTool = {
   name: "switch_vault",
   description:
-    "Switch this MCP session's active vault context to another authorised vault ID returned by list_vaults without changing the Codex Cryptica UI or reauthorising. Always inspect availability before reading or mutating; mutations still require expectedVaultId.",
+    "Switch this MCP session's active vault context to another authorised vault ID returned by list_vaults without changing the Codex Cryptica UI or reauthorising. Always inspect availability before reading or changing anything. While more than one vault is connected, every change must also name its vault in vaultId.",
   annotations: {
     readOnlyHint: false,
     openWorldHint: false,
