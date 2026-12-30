@@ -268,6 +268,22 @@ describe("ChatBridgeStore", () => {
     );
   });
 
+  it("credits a save to the app that asked, when another connects meanwhile", async () => {
+    const s = setup();
+    await s.store.start();
+    s.become({ status: "paired", grant, client: "ChatGPT" });
+    const before = { title: "Harbour" } as never;
+    let finish = (_: string) => {};
+    s.write.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const saving = s.commits.commitNote!(before, {} as never, () => true);
+    s.become({ status: "paired", grant, client: "Claude" });
+    finish("saved");
+    await saving;
+    expect(s.notifyEdit).toHaveBeenCalledWith(
+      "ChatGPT saved changes to Harbour.",
+    );
+  });
+
   it("knows the name after a reload, before the relay answers", () => {
     const s = setup();
     s.remember({ ...share, client: "Claude" });

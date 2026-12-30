@@ -518,36 +518,39 @@ export class ChatBridgeStore {
         this.adoptPendingTransfer(change),
       );
     }
-    const baseImageWriter = this.deps.writeEntityImage({
-      onAdded: (undo) => {
-        this.deps.notifyEdit(
-          `${this.clientName} added ${undo.role} image to ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoEntityImage(undo),
-          },
-        );
-      },
-      onUpdated: (undo) => {
-        const verb = undo.replacedBytes ? "replaced" : "updated";
-        this.deps.notifyEdit(
-          `${this.clientName} ${verb} ${undo.role} image on ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoUpdatedImage?.(undo),
-          },
-        );
-      },
-      onDetached: (undo) => {
-        this.deps.notifyEdit(
-          `${this.clientName} removed ${undo.role} image link from ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoDetachedImage?.(undo),
-          },
-        );
-      },
-    });
+    // One for each save, as another chat app can connect while it saves.
+    const imageWriter = (client = this.clientName) =>
+      this.deps.writeEntityImage({
+        onAdded: (undo) => {
+          this.deps.notifyEdit(
+            `${client} added ${undo.role} image to ${undo.entityTitle}.`,
+            {
+              label: "Undo",
+              run: () => void this.deps.undoEntityImage(undo),
+            },
+          );
+        },
+        onUpdated: (undo) => {
+          const verb = undo.replacedBytes ? "replaced" : "updated";
+          this.deps.notifyEdit(
+            `${client} ${verb} ${undo.role} image on ${undo.entityTitle}.`,
+            {
+              label: "Undo",
+              run: () => void this.deps.undoUpdatedImage?.(undo),
+            },
+          );
+        },
+        onDetached: (undo) => {
+          this.deps.notifyEdit(
+            `${client} removed ${undo.role} image link from ${undo.entityTitle}.`,
+            {
+              label: "Undo",
+              run: () => void this.deps.undoDetachedImage?.(undo),
+            },
+          );
+        },
+      });
+    const baseImageWriter = imageWriter();
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       source: this.deps.source,
@@ -572,7 +575,7 @@ export class ChatBridgeStore {
             () => this.deps.isAllowed() && current(),
           ),
         commitAdd: (snapshot, command, staged, current) =>
-          baseImageWriter.commitAdd(
+          imageWriter().commitAdd(
             snapshot,
             command,
             staged,
@@ -580,7 +583,7 @@ export class ChatBridgeStore {
           ),
         commitUpdate: baseImageWriter.commitUpdate
           ? (snapshot, command, staged, current) =>
-              baseImageWriter.commitUpdate!(
+              imageWriter().commitUpdate!(
                 snapshot,
                 command,
                 staged,
@@ -589,7 +592,7 @@ export class ChatBridgeStore {
           : undefined,
         commitDetach: baseImageWriter.commitDetach
           ? (snapshot, command, current) =>
-              baseImageWriter.commitDetach!(
+              imageWriter().commitDetach!(
                 snapshot,
                 command,
                 () => this.deps.isAllowed() && current(),
@@ -618,30 +621,30 @@ export class ChatBridgeStore {
       },
       commitNote: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
+        // Another chat app can connect while this saves.
+        const client = this.clientName;
         const result = await this.deps.write(before, edit, allowed);
         if (result === "saved")
-          this.deps.notifyEdit(
-            `${this.clientName} saved changes to ${before.title}.`,
-          );
+          this.deps.notifyEdit(`${client} saved changes to ${before.title}.`);
         return result;
       },
       commitLabels: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
+        const client = this.clientName;
         const result = await this.deps.writeLabels(before, edit, allowed);
         if (result.status === "saved")
-          this.deps.notifyEdit(
-            `${this.clientName} updated labels on ${before.title}.`,
-          );
+          this.deps.notifyEdit(`${client} updated labels on ${before.title}.`);
         return result;
       },
       commitMove: async (before, edit, current) => {
         const allowed = () => this.deps.isAllowed() && current();
+        const client = this.clientName;
         const result = await this.deps.writeMove(before, edit, allowed);
         if (
           result.status === "saved" &&
           result.oldParentId !== result.newParentId
         ) {
-          this.deps.notifyEdit(`${this.clientName} moved ${before.title}.`);
+          this.deps.notifyEdit(`${client} moved ${before.title}.`);
         }
         return result;
       },
