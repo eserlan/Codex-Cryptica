@@ -82,6 +82,7 @@ export async function previewLinks(
   writer: VaultWriter,
   drafts: RelationshipDraft[],
   items: PreviewItem[],
+  signal?: AbortSignal,
 ): Promise<PreviewRelationship[]> {
   const itemsByRef = new Map(
     items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
@@ -95,6 +96,7 @@ export async function previewLinks(
   const links: PreviewRelationship[] = [];
   for (const [index, draft] of drafts.entries()) {
     if (index > 0 && index % PREVIEW_BATCH === 0) await pause();
+    if (signal?.aborted) throw new Error("Import aborted");
     const reveals =
       draft.visibility === "visible" &&
       (await revealsLink(

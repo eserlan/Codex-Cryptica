@@ -348,6 +348,21 @@ describe("CIF 1.1 family links beside other links (#6679)", () => {
     ).toEqual(["knows", "parent_of"]);
   });
 
+  it.each([
+    ["the family type", { kind: "parent_of" }],
+    ["another label", { kind: "parent_of", label: "Mum" }],
+    ["a phrase", { kind: "related_to", label: "Mother of" }],
+  ])("adds no second family link when named by %s", async (_what, link) => {
+    const { vault, importLinks, tobin, odile } = await withoutLinks();
+    await vault.addConnection(tobin, odile, "parent_of", "Mother");
+    const report = await importLinks({ ...link, visibility: "visible" });
+    expect(vault.entities[tobin].connections).toEqual([
+      expect.objectContaining({ type: "parent_of", label: "Mother" }),
+    ]);
+    expect(report.relationshipsCreated).toBe(0);
+    expect(report.duplicatesSkipped).toHaveLength(1);
+  });
+
   it("hides the other side when it has its own label", async () => {
     const { vault, importLinks, tobin, odile } = await withoutLinks();
     await vault.addConnection(tobin, odile, "parent_of", "Mother");

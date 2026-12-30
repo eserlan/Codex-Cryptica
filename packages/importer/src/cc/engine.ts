@@ -89,7 +89,10 @@ export class ImportEngine {
     });
   }
 
-  async prepare(pkg: CCImportPackage): Promise<CCImportSession> {
+  async prepare(
+    pkg: CCImportPackage,
+    signal?: AbortSignal,
+  ): Promise<CCImportSession> {
     // Single validation call; threads acceptedVersions so per-engine version overrides work.
     const validation = this.parsePackage(pkg);
     if (!validation.ok) {
@@ -163,6 +166,7 @@ export class ImportEngine {
       this.writer,
       pkg.relationshipDrafts,
       items,
+      signal,
     );
 
     // Asset eligibility pre-check

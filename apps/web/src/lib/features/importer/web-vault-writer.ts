@@ -297,13 +297,8 @@ export class WebVaultWriter implements VaultWriter {
       throw new Error(`Entity ${id} not found`);
     }
 
-    const existing = await this.findConnection(id, connection);
-    // A visible family phrase still goes to the vault when only the stored
-    // family link matches it: the vault keeps one link and sets its label.
-    const isFamilyMatch =
-      existing?.type !== connection.type || existing.label !== connection.label;
-    if (existing && !(isFamilyMatch && !connection.hidden && !existing.hidden))
-      return { created: false };
+    // A family link the vault already has stays as it is, its label included.
+    if (await this.findConnection(id, connection)) return { created: false };
 
     const success = await this.store.addConnection(
       id,

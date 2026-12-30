@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { ImportEngine } from "./engine";
 import type {
   CCImportPackage,
@@ -396,6 +396,20 @@ describe("link visibility on import", () => {
     );
     expect(responded).toBe(true);
     expect(session.relationships.filter((r) => r.reveals)).toHaveLength(2001);
+  });
+
+  it("stops checking links once the import is cancelled", async () => {
+    const vault = new FakeVault({ connections: [link(true)] });
+    const looksUp = vi.spyOn(vault, "findConnection");
+    const cancel = new AbortController();
+    setTimeout(() => cancel.abort());
+    const links = Array.from({ length: 6000 }, () => ({
+      visibility: "visible" as const,
+    }));
+    await expect(
+      engineFor(vault).prepare(pkgOf({}, links), cancel.signal),
+    ).rejects.toThrow("Import aborted");
+    expect(looksUp).toHaveBeenCalledTimes(2000);
   });
 
   it("asks before revealing a link named by raw ids", async () => {
