@@ -1,4 +1,8 @@
-import { normalizeEntityLabels, sanitizeId } from "schema";
+import {
+  normalizeEntityAliases,
+  normalizeEntityLabels,
+  sanitizeId,
+} from "schema";
 import {
   applyLabelMutation,
   isSubdirectoryBacked,
@@ -48,6 +52,15 @@ export const sameLabels = (a?: readonly string[], b?: readonly string[]) => {
   );
 };
 
+export const sameAliases = (a?: readonly string[], b?: readonly string[]) => {
+  const left = normalizeEntityAliases(a);
+  const right = normalizeEntityAliases(b);
+  return (
+    left.length === right.length &&
+    left.every((alias, index) => alias === right[index])
+  );
+};
+
 function patchOf(
   { field, body }: Parameters<CommitNote>[1],
   live: Pick<LocalEntity, "content">,
@@ -73,6 +86,7 @@ const matchesBefore = (
   (live.content ?? "") === before.content &&
   (live.lore ?? "") === (before.gmOnlyLore ?? "") &&
   sameLabels(live.labels, before.labels) &&
+  sameAliases(live.aliases, before.aliases) &&
   normalizeParentId(live.parent) === before.parentId;
 
 async function prepareWrite(

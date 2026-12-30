@@ -536,6 +536,7 @@ describe("chat-bridge-vault-access", () => {
             content: "Belongs strictly to B.",
             gmOnlyLore: "B secret lore.",
             labels: ["beta"],
+            aliases: [],
             parentId: null,
           },
           edit: {

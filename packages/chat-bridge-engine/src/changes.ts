@@ -1,5 +1,6 @@
 import {
   IMAGE_TRANSFER_TTL_MS,
+  normalizeEntityAliases,
   normalizeEntityLabels,
   parseCreation,
   parseImageTransferRequest,
@@ -177,6 +178,7 @@ function applyEntry(
   if (byId.has(id)) return;
   const { title, type = "note", parentId: parent, hidden } = command;
   const labels = normalizeEntityLabels(command.labels);
+  const aliases = normalizeEntityAliases(command.aliases);
   const visibility = hidden ? "hidden" : "visible";
   byId.set(id, {
     id,
@@ -184,6 +186,7 @@ function applyEntry(
     type,
     parent,
     ...(labels.length > 0 ? { labels } : {}),
+    ...(aliases.length > 0 ? { aliases } : {}),
     ...(hidden === undefined ? {} : { visibility }),
   });
   const { content = "", gmOnlyLore: lore = "" } = command;
@@ -266,6 +269,7 @@ async function readBefore(
     content: note.content,
     gmOnlyLore: note.lore,
     labels: note.labels,
+    aliases: note.aliases,
     parentId: note.parentId ?? null,
   };
 }
