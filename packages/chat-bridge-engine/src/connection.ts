@@ -12,6 +12,7 @@ import {
   InMemoryTransferSessionStore,
   type TransferSessionStore,
 } from "./image-transfers";
+import { NoteAliasEdits } from "./alias-edits";
 import { NoteLabelEdits } from "./label-edits";
 import { NoteMoves } from "./move-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
@@ -125,6 +126,7 @@ interface Attempt {
   /** Set once the client may write. */
   edits?: NoteEdits;
   labelEdits?: NoteLabelEdits;
+  aliasEdits?: NoteAliasEdits;
   moves?: NoteMoves;
   creations?: Creations;
   imageTransfers?: ImageTransfers;
@@ -502,6 +504,7 @@ export class ChatBridgeConnection {
     const {
       commitNote,
       commitLabels,
+      commitAliases,
       commitMove,
       createRecord,
       commitEntityImage,
@@ -525,6 +528,11 @@ export class ChatBridgeConnection {
       canWrite && !!commitLabels,
       attempt.labelEdits,
       () => new NoteLabelEdits(commitLabels!, source),
+    );
+    attempt.aliasEdits = keep(
+      canWrite && !!commitAliases,
+      attempt.aliasEdits,
+      () => new NoteAliasEdits(commitAliases!, source),
     );
     attempt.moves = keep(
       canWrite && !!commitMove,
@@ -604,6 +612,8 @@ export class ChatBridgeConnection {
       return attempt.edits.apply(value, current, scope);
     if (name === "update_entity_labels" && attempt.labelEdits)
       return attempt.labelEdits.apply(value, current, scope);
+    if (name === "update_entity_aliases" && attempt.aliasEdits)
+      return attempt.aliasEdits.apply(value, current, scope);
     if (name === "move_entity" && attempt.moves)
       return attempt.moves.apply(value, current, scope);
     return answerCommand(command, grant, this.deps.source, this.now).catch(
@@ -915,6 +925,7 @@ export class ChatBridgeConnection {
     snapshot: {
       edits: Attempt["edits"];
       labelEdits: Attempt["labelEdits"];
+      aliasEdits: Attempt["aliasEdits"];
       moves: Attempt["moves"];
       imageMutations: Attempt["imageMutations"];
     },
@@ -926,6 +937,7 @@ export class ChatBridgeConnection {
       this.isLive(attempt, socket) &&
       attempt.edits === snapshot.edits &&
       attempt.labelEdits === snapshot.labelEdits &&
+      attempt.aliasEdits === snapshot.aliasEdits &&
       attempt.moves === snapshot.moves &&
       attempt.imageMutations === snapshot.imageMutations &&
       this.current.status === "paired" &&
@@ -953,7 +965,13 @@ export class ChatBridgeConnection {
     capturedVaultId: string,
   ): Promise<string | null> {
     if (name !== "get_entity" || !text) return text;
-    if (!attempt.edits && !attempt.labelEdits && !attempt.moves) return text;
+    if (
+      !attempt.edits &&
+      !attempt.labelEdits &&
+      !attempt.aliasEdits &&
+      !attempt.moves
+    )
+      return text;
     return addRevision(
       text,
       envelope?.contractVersion === 2 ? capturedVaultId : undefined,
@@ -971,6 +989,7 @@ export class ChatBridgeConnection {
     const snapshot = {
       edits: attempt.edits,
       labelEdits: attempt.labelEdits,
+      aliasEdits: attempt.aliasEdits,
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
     };
@@ -1052,6 +1071,7 @@ export class ChatBridgeConnection {
     snapshot: {
       edits: Attempt["edits"];
       labelEdits: Attempt["labelEdits"];
+      aliasEdits: Attempt["aliasEdits"];
       moves: Attempt["moves"];
       imageMutations: Attempt["imageMutations"];
     },
@@ -1059,6 +1079,7 @@ export class ChatBridgeConnection {
     return (
       attempt.edits === snapshot.edits &&
       attempt.labelEdits === snapshot.labelEdits &&
+      attempt.aliasEdits === snapshot.aliasEdits &&
       attempt.moves === snapshot.moves &&
       attempt.imageMutations === snapshot.imageMutations
     );
@@ -1084,11 +1105,15 @@ export class ChatBridgeConnection {
     const snapshot = {
       edits: attempt.edits,
       labelEdits: attempt.labelEdits,
+      aliasEdits: attempt.aliasEdits,
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
     };
     const hasWriter = Boolean(
-      snapshot.edits || snapshot.labelEdits || snapshot.moves,
+      snapshot.edits ||
+      snapshot.labelEdits ||
+      snapshot.aliasEdits ||
+      snapshot.moves,
     );
     const activeCurrent = () =>
       this.isLive(attempt, socket) &&
@@ -1144,6 +1169,14 @@ export class ChatBridgeConnection {
         update_entity_labels: scoped.commitLabels
           ? () =>
               new NoteLabelEdits(scoped.commitLabels!, scoped.source).apply(
+                value,
+                scopedCurrent,
+                scope,
+              )
+          : undefined,
+        update_entity_aliases: scoped.commitAliases
+          ? () =>
+              new NoteAliasEdits(scoped.commitAliases!, scoped.source).apply(
                 value,
                 scopedCurrent,
                 scope,
@@ -1225,7 +1258,10 @@ export class ChatBridgeConnection {
       );
       const hasScopedWriter = Boolean(
         attempt.canWrite &&
-        (scoped.commitNote || scoped.commitLabels || scoped.commitMove),
+        (scoped.commitNote ||
+          scoped.commitLabels ||
+          scoped.commitAliases ||
+          scoped.commitMove),
       );
       const text = await this.maybeAttachScopedRevision(
         command.name,

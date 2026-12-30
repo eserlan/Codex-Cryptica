@@ -24,6 +24,14 @@ import {
   formatStoredTransferRequestReply,
 } from "./image-transfers";
 import {
+  applyAliasMutation,
+  canonicalAliasEditPayload,
+  hasAliasBoundOverflow,
+  parseAliasEdit,
+  type AliasEdit,
+} from "./alias-edits";
+import { MAX_ENTITY_ALIASES } from "./aliases";
+import {
   applyLabelMutation,
   canonicalLabelEditPayload,
   parseLabelEdit,
@@ -69,6 +77,12 @@ export type StoredChange = {
 } & (
   | { kind: "edit"; before: Snapshot; edit: Edit }
   | { kind: "labels"; before: Snapshot; edit: LabelEdit; afterLabels: string[] }
+  | {
+      kind: "aliases";
+      before: Snapshot;
+      edit: AliasEdit;
+      afterAliases: string[];
+    }
   | {
       kind: "move";
       before: Snapshot;
@@ -160,6 +174,15 @@ function applyLabels({ edit }: Kind<"labels">, byId: Entries) {
   });
 }
 
+function applyAliases({ edit }: Kind<"aliases">, byId: Entries) {
+  const entry = byId.get(edit.id);
+  if (!entry) return;
+  byId.set(edit.id, {
+    ...entry,
+    aliases: applyAliasMutation(entry.aliases, edit),
+  });
+}
+
 function applyMove({ edit }: Kind<"move">, byId: Entries) {
   const entry = byId.get(edit.id);
   if (!entry) return;
@@ -210,6 +233,7 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
     if (change.problem) continue;
     if (change.kind === "edit") applyEdit(change, byId, newTexts);
     else if (change.kind === "labels") applyLabels(change, byId);
+    else if (change.kind === "aliases") applyAliases(change, byId);
     else if (change.kind === "move") applyMove(change, byId);
     else if (change.kind === "entry") applyEntry(change, byId, newTexts);
     else if (change.kind === "link") applyLink(change, byId);
@@ -313,6 +337,34 @@ async function planLabels(
     before,
     edit,
     afterLabels: applyLabelMutation(before.labels, edit),
+  };
+}
+
+async function planAliases(
+  value: string,
+  view: View,
+  revisionOptions?: { vaultId?: string; isScoped?: boolean },
+): Promise<StoredChange | Refusal> {
+  const edit = parseAliasEdit(value);
+  if (!edit) return invalid("The alias change is not valid.");
+  const before = await readBefore(
+    edit.id,
+    edit.revision,
+    view,
+    revisionOptions,
+  );
+  if ("status" in before) return before;
+  if (hasAliasBoundOverflow(before.aliases, edit)) {
+    return invalid(`An entry may have at most ${MAX_ENTITY_ALIASES} aliases.`);
+  }
+  return {
+    kind: "aliases",
+    requestId: edit.requestId,
+    payload: canonicalAliasEditPayload(edit),
+    title: before.title,
+    before,
+    edit,
+    afterAliases: applyAliasMutation(before.aliases, edit),
   };
 }
 
@@ -451,6 +503,7 @@ const idOf = (change: StoredChange) => {
   if (
     change.kind === "edit" ||
     change.kind === "labels" ||
+    change.kind === "aliases" ||
     change.kind === "move"
   )
     return change.edit.id;
@@ -469,6 +522,7 @@ const stored = (change: StoredChange) =>
         status: "stored",
         id: idOf(change),
         ...(change.kind === "labels" ? { labels: change.afterLabels } : {}),
+        ...(change.kind === "aliases" ? { aliases: change.afterAliases } : {}),
         ...(change.kind === "move"
           ? {
               oldParentId: change.oldParentId,
@@ -495,6 +549,8 @@ function planCommand(
     return planEdit(command.value, view, revisionOptions);
   if (command.name === "update_entity_labels")
     return planLabels(command.value, view, revisionOptions);
+  if (command.name === "update_entity_aliases")
+    return planAliases(command.value, view, revisionOptions);
   if (command.name === "move_entity")
     return planMove(command.value, view, revisionOptions);
   if (command.name === "request_image_transfer")
@@ -803,6 +859,10 @@ const CANONICAL_PAYLOADS: Record<string, (value: string) => string | null> = {
   update_entity_labels: (value) => {
     const edit = parseLabelEdit(value);
     return edit ? canonicalLabelEditPayload(edit) : null;
+  },
+  update_entity_aliases: (value) => {
+    const edit = parseAliasEdit(value);
+    return edit ? canonicalAliasEditPayload(edit) : null;
   },
   move_entity: (value) => {
     const edit = parseMoveEdit(value);

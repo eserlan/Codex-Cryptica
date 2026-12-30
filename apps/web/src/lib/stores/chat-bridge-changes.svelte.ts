@@ -1,5 +1,6 @@
 import { normalizeEntityAliases, normalizeEntityLabels } from "schema";
 import {
+  applyAliasMutation,
   applyLabelMutation,
   normalizeParentId,
   normalTitle,
@@ -25,6 +26,7 @@ import { vaultCreator } from "./chat-bridge-create";
 import {
   sameAliases,
   sameLabels,
+  vaultAliasWriter,
   vaultLabelWriter,
   vaultMover,
   vaultWriter,
@@ -71,6 +73,7 @@ export interface ChatBridgeChangesDependencies {
   >;
   write: ReturnType<typeof vaultWriter>;
   writeLabels: ReturnType<typeof vaultLabelWriter>;
+  writeAliases: ReturnType<typeof vaultAliasWriter>;
   writeMove: ReturnType<typeof vaultMover>;
   create: ReturnType<typeof vaultCreator>;
   settings: typeof entityDb.appSettings;
@@ -93,6 +96,7 @@ const defaults = (): ChatBridgeChangesDependencies => ({
   notes: vault,
   write: vaultWriter(vault, isEditing),
   writeLabels: vaultLabelWriter(vault, isEditing),
+  writeAliases: vaultAliasWriter(vault, isEditing),
   writeMove: vaultMover(vault, isEditing),
   create: vaultCreator(vault, isEditing),
   settings: entityDb.appSettings,
@@ -258,6 +262,7 @@ export class ChatBridgeChanges {
       isForOtherVault(change, vaultId) ||
       (change.kind !== "edit" &&
         change.kind !== "labels" &&
+        change.kind !== "aliases" &&
         change.kind !== "move")
     )
       return;
@@ -268,7 +273,7 @@ export class ChatBridgeChanges {
   }
 
   private async applyLoaded(
-    change: Kind<"edit"> | Kind<"labels"> | Kind<"move">,
+    change: Kind<"edit"> | Kind<"labels"> | Kind<"aliases"> | Kind<"move">,
     vaultId: string,
     current: () => boolean,
   ): Promise<void> {
@@ -296,7 +301,7 @@ export class ChatBridgeChanges {
   }
 
   private async applyTheirs(
-    change: Kind<"edit"> | Kind<"labels"> | Kind<"move">,
+    change: Kind<"edit"> | Kind<"labels"> | Kind<"aliases"> | Kind<"move">,
     live: NonNullable<
       ChatBridgeChangesDependencies["notes"]["entities"][string]
     >,
@@ -316,6 +321,9 @@ export class ChatBridgeChanges {
     }
     if (change.kind === "labels") {
       return this.deps.writeLabels(before, change.edit, current);
+    }
+    if (change.kind === "aliases") {
+      return this.deps.writeAliases(before, change.edit, current);
     }
     return this.deps.writeMove(before, change.edit, current);
   }
@@ -520,6 +528,7 @@ export class ChatBridgeChanges {
     const current = this.guard(vaultId, change.requestId);
     if (change.kind === "edit") return this.saveEdit(change, current);
     if (change.kind === "labels") return this.saveLabels(change, current);
+    if (change.kind === "aliases") return this.saveAliases(change, current);
     if (change.kind === "move") return this.saveMove(change, current);
     if (change.kind === "entry") return this.saveEntry(change, current);
     if (change.kind === "image-transfer")
@@ -574,6 +583,23 @@ export class ChatBridgeChanges {
     const live = notes.entities[edit.id];
     const expected = applyLabelMutation(before.labels, edit);
     return live && sameLabels(live.labels, expected)
+      ? this.doneOnDisk(edit.id)
+      : "conflict";
+  }
+
+  private async saveAliases(
+    { before, edit }: Kind<"aliases">,
+    current: () => boolean,
+  ): Promise<Outcome> {
+    const { notes, writeAliases } = this.deps;
+    if (!Object.hasOwn(notes.entities, edit.id)) return "missing";
+    const result = await writeAliases(before, edit, current);
+    if (result.status === "saved") return "done";
+    if (result.status !== "conflict") return "later";
+    // It may have been saved just before the page was closed.
+    const live = notes.entities[edit.id];
+    const expected = applyAliasMutation(before.aliases, edit);
+    return live && sameAliases(live.aliases, expected)
       ? this.doneOnDisk(edit.id)
       : "conflict";
   }

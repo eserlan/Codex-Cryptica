@@ -11,7 +11,12 @@ import { cacheService } from "../services/cache.svelte";
 import { entityDb } from "../utils/entity-db";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
-import { vaultLabelWriter, vaultMover, vaultWriter } from "./chat-bridge-write";
+import {
+  vaultAliasWriter,
+  vaultLabelWriter,
+  vaultMover,
+  vaultWriter,
+} from "./chat-bridge-write";
 import { createEntity } from "./vault/entities";
 
 // The real worker stores the changes, and the page's own code saves them. Only
@@ -108,11 +113,13 @@ function openPage() {
   const isEditing = (id: string) => editing.has(id);
   const write = vi.fn(vaultWriter(notes, isEditing));
   const writeLabels = vi.fn(vaultLabelWriter(notes, isEditing));
+  const writeAliases = vi.fn(vaultAliasWriter(notes, isEditing));
   const writeMove = vi.fn(vaultMover(notes, isEditing));
   const page = new ChatBridgeChanges({
     notes,
     write,
     writeLabels,
+    writeAliases,
     writeMove,
     create: vaultCreator(notes, isEditing),
     alone: (run) => run(),
@@ -130,6 +137,7 @@ function openPage() {
     notify,
     write,
     writeLabels,
+    writeAliases,
     stopped,
     tell: () => tell(),
   };
@@ -636,11 +644,12 @@ describe("changes from ChatGPT that waited for the page", () => {
 
     let ready = false;
     const adopted: string[] = [];
-    const { notes, write, writeLabels } = openPage();
+    const { notes, write, writeLabels, writeAliases } = openPage();
     const page = new ChatBridgeChanges({
       notes,
       write,
       writeLabels,
+      writeAliases,
       writeMove: vi.fn(vaultMover(notes, () => false)),
       create: vaultCreator(notes, () => false),
       alone: (run) => run(),
