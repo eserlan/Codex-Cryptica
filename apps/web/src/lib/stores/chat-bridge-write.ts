@@ -199,14 +199,16 @@ export function vaultAliasWriter(
       return { status: "invalid" };
     }
     if (sameAliases(liveAliases, nextAliases)) {
-      return { status: "saved", id: before.id, aliases: liveAliases };
+      return (await isOnDisk(notes, before.id))
+        ? { status: "saved", id: before.id, aliases: liveAliases }
+        : { status: "unknown" };
     }
     // Include verified content so the ordinary update path saves immediately.
-    const ok = await notes.updateEntity(before.id, {
+    const status = await updateDurably(notes, before.id, {
       aliases: nextAliases,
       content: prep.live.content ?? "",
     });
-    if (!ok) return { status: "unavailable" };
+    if (status !== "saved") return { status };
     const persisted = notes.entities[before.id];
     return {
       status: "saved",

@@ -530,7 +530,9 @@ export class ChatBridgeChanges {
     // It may have been saved just before the page was closed.
     const live = notes.entities[edit.id];
     const expected = applyAliasMutation(before.aliases, edit);
-    return live && sameAliases(live.aliases, expected) ? "done" : "conflict";
+    return live && sameAliases(live.aliases, expected)
+      ? this.doneOnDisk(edit.id)
+      : "conflict";
   }
 
   private async saveMove(
