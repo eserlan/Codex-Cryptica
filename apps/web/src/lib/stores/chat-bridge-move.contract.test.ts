@@ -214,6 +214,7 @@ async function seedIndexedDbVault() {
       relayUrl: "https://relay.test",
       grant: { vaultId: VAULT_ID, expiresAt: Date.now() + 60_000 },
       defaultVisibility: "visible",
+      canWrite: true,
     },
     updatedAt: 1,
   });

@@ -7,6 +7,7 @@ import {
   showRequest,
 } from "./consent.js";
 import { clientFor, hasValidCallback, isClientOrigin } from "./clients.js";
+import { isMultiVaultEnabled } from "./grants.js";
 import { hasLimiters, overLimit, refuseNewConnection } from "./limits.js";
 import { apiHandler } from "./mcp.js";
 import {
@@ -386,6 +387,13 @@ function openaiChallenge(_r, env) {
       })
     : new Response(null, { status: 404 });
 }
+const syncGrants = (r, env) => {
+  if (!isMultiVaultEnabled(env)) {
+    return shareWithApp(r, env, new Response(null, { status: 404 }));
+  }
+  return fromWorker("/grants/sync")(r, env);
+};
+
 const routes = new Map([
   ["/.well-known/openai-apps-challenge", openaiChallenge],
   ["/connect", connect],
@@ -400,6 +408,7 @@ const routes = new Map([
   ["/subscribe", fromWorker("/subscribe")],
   ["/take", fromWorker("/take")],
   ["/answer", fromWorker("/answer")],
+  ["/grants/sync", syncGrants],
 ]);
 const defaultHandler = {
   async fetch(r, env) {

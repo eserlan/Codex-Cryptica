@@ -169,6 +169,7 @@ export async function seedBackgroundVault() {
         expiresAt: Date.now() + 60_000,
       },
       defaultVisibility: publishingFixture.defaultVisibility,
+      canWrite: true,
     },
     updatedAt: 1,
   });

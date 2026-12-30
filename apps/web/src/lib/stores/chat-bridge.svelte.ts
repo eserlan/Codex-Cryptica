@@ -1,4 +1,8 @@
 import {
+  chatBridgeGrantsStore,
+  type ChatBridgeGrantsStore,
+} from "./chat-bridge-grants.svelte";
+import {
   chatBridgeChanges,
   registerChatBridgeImageTransferHandler,
 } from "./chat-bridge-changes.svelte";
@@ -56,6 +60,7 @@ import {
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   normalizeEntityLabels,
   type Entity,
+  type VaultGrantScope,
 } from "schema";
 import { untrack } from "svelte";
 import { searchService as defaultSearch } from "@codex/search-orchestrator";
@@ -185,6 +190,17 @@ export interface ChatBridgeStoreDependencies {
   tabStorage: StorageLike;
   /** Lasts on this device. Holds the user's choices. */
   deviceStorage: StorageLike;
+  /** Device-trusted per-vault grant registry. */
+  grantsStore?: Pick<
+    ChatBridgeGrantsStore,
+    | "ensureInitialized"
+    | "recordPairedConnection"
+    | "renewConnectionExpiry"
+    | "handleVaultDeleted"
+    | "disconnectConnection"
+    | "flushPendingSyncs"
+    | "allowsSessionVault"
+  >;
   /** Shows the relay that this is a real browser on our site. */
   prove: () => Promise<RelayProof>;
 }
@@ -361,6 +377,7 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   encodePreviewImage: encodeOutboundPreviewImage,
   tabStorage: browserSessionStorage,
   deviceStorage: browserStorage,
+  grantsStore: chatBridgeGrantsStore,
 });
 
 function defaultAppUrl(): string | undefined {
@@ -556,6 +573,13 @@ export class ChatBridgeStore {
       source: this.deps.source,
       transfers: this.transfers,
       appOrigin: this.deps.appOrigin,
+      isGrantAllowed: (share, write) =>
+        !featureFlags.isEnabled("chatBridgeMultiVault") ||
+        !!this.deps.grantsStore?.allowsSessionVault(
+          share.key,
+          share.grant.vaultId,
+          write,
+        ),
       isForeground: () =>
         this.deps.isTabVisible
           ? this.deps.isTabVisible()
@@ -672,11 +696,30 @@ export class ChatBridgeStore {
    * Called after Allow, which covers everything that its window lists. Kept for
    * this share only, as another tab can hold one that was allowed less.
    */
-  acceptAll(): void {
+  acceptAll(consent?: {
+    clientName?: string;
+    clientId?: string | null;
+    scope?: VaultGrantScope;
+    consentVersion?: number;
+    acceptedAt?: number;
+  }): void {
     if (!this.share) return;
-    const { key } = this.share;
+    const { key, grant } = this.share;
     this.saveAccepted([...this.accepted().filter((k) => k !== key), key]);
     this.isAccepted = true;
+    void this.deps.grantsStore
+      ?.recordPairedConnection({
+        sessionKey: key,
+        clientId: consent?.clientId ?? null,
+        clientName: consent?.clientName ?? this.state.client ?? "ChatGPT",
+        oauthScopeCeiling: "read_write",
+        expiresAt: grant.expiresAt,
+        vaultId: grant.vaultId,
+        scope: consent?.scope ?? "read_write",
+        consentVersion: consent?.consentVersion ?? 1,
+        imagesConsented: true,
+      })
+      .catch(() => undefined);
   }
 
   /** The shares of this browser for which Allow covered everything. */
@@ -703,6 +746,7 @@ export class ChatBridgeStore {
   async start(): Promise<void> {
     // First, while the click still counts. Refusing only costs the background.
     this.asked = this.deps.background.askPermission().catch(() => undefined);
+    void this.deps.grantsStore?.ensureInitialized().catch(() => undefined);
     this.listen();
     this.isStarting = true;
     await this.bridge.start(this.deps.prove);
@@ -714,6 +758,7 @@ export class ChatBridgeStore {
    */
   resume(): () => void {
     this.watchDeletions();
+    void this.deps.grantsStore?.ensureInitialized().catch(() => undefined);
     const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
     const share = parseShare(saved);
     let cancelled = false;
@@ -809,8 +854,16 @@ export class ChatBridgeStore {
   }
 
   /** The share, and whether it is paused right now. */
-  private shareNow(share: SavedShare): SavedShare & { paused?: boolean } {
-    return this.state.paused ? { ...share, paused: true } : share;
+  private shareNow(
+    share: SavedShare,
+  ): SavedShare & { paused?: boolean; canWrite?: boolean } {
+    return {
+      ...share,
+      ...(this.state.paused ? { paused: true } : {}),
+      ...(typeof this.state.canWrite === "boolean"
+        ? { canWrite: this.state.canWrite }
+        : {}),
+    };
   }
 
   /** The service worker reads this copy, so keep it as the page last was. */
@@ -832,7 +885,13 @@ export class ChatBridgeStore {
     );
   }
 
-  disconnect(): void {
+  disconnect(connectionId?: string): void {
+    if (
+      connectionId !== undefined &&
+      (!this.isActive || this.share?.key.split(".")[0] !== connectionId)
+    ) {
+      return;
+    }
     this.purgeActiveTransfers("cancelled");
     this.bridge.revokeOutboundImageExport();
     this.bridge.disconnect();
@@ -1034,6 +1093,9 @@ export class ChatBridgeStore {
     this.stopWatching ??= this.deps.onVaultDeleted((vaultId) => {
       this.bridge.vaultDeleted(vaultId);
       void this.deps.background.vaultDeleted(vaultId).catch(() => undefined);
+      void this.deps.grantsStore
+        ?.handleVaultDeleted(vaultId)
+        .catch(() => undefined);
     });
   }
 
@@ -1054,6 +1116,7 @@ export class ChatBridgeStore {
         this.syncPendingTransfers();
         this.bridge.reconnect();
         void this.refreshAddress();
+        void this.deps.grantsStore?.flushPendingSyncs().catch(() => undefined);
       }),
       this.deps.onHide(() => this.refreshBackground()),
       this.deps.onConnectedElsewhere(() => this.giveWay()),
@@ -1071,7 +1134,12 @@ export class ChatBridgeStore {
     if (share.client) this.clientName = share.client;
     this.isAccepted = this.accepted().includes(share.key);
     if (!isRenewed) void this.deps.changes.save?.();
-    if (isRenewed) return this.refreshBackground();
+    if (isRenewed) {
+      void this.deps.grantsStore
+        ?.renewConnectionExpiry(share.key, share.grant.expiresAt)
+        .catch(() => undefined);
+      return this.refreshBackground();
+    }
     this.backgroundState = { isOn: false, isBusy: false, failure: null };
     void this.restoreBackground(share, this.isStarting);
     this.isStarting = false;
@@ -1123,6 +1191,13 @@ export class ChatBridgeStore {
     if (ended && next.endReason !== "opened-elsewhere") {
       this.saveAccepted(this.accepted().filter((key) => key !== ended.key));
       void this.deps.background.forget(ended.key).catch(() => undefined);
+      if (next.endReason !== "vault-deleted") {
+        const reason =
+          next.endReason === "expired" ? "expired" : "connection_disconnected";
+        void this.deps.grantsStore
+          ?.disconnectConnection(ended.key.split(".")[0], reason)
+          .catch(() => undefined);
+      }
     }
     // Ending it yourself, or failing to start, is already on screen.
     if (

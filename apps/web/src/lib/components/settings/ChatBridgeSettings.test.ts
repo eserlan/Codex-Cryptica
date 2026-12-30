@@ -24,12 +24,16 @@ function setup(
     flagOn = true,
     background = {} as object,
     includesImages = true,
+    activeConnectionId = "conn-active" as string | null,
+    grantsStore = undefined as Record<string, unknown> | undefined,
   } = {},
 ) {
   const status = state.status ?? "off";
   const bridge = {
     state: { ...OFF, ...state },
     isActive: status !== "off" && status !== "ended",
+    activeConnectionId:
+      status !== "off" && status !== "ended" ? activeConnectionId : null,
     disconnect: vi.fn(),
     background: {
       isSupported: true,
@@ -47,6 +51,7 @@ function setup(
   const writeText = vi.fn(async (_: string) => {});
   const props = {
     bridge,
+    ...(grantsStore ? { grantsStore: grantsStore as never } : {}),
     vault: { vaultName: "Dalespire", isGuest },
     policy: { aiDisabled, aiDisabledSyncError },
     clipboard: { writeText },
@@ -297,5 +302,64 @@ describe("ChatBridgeSettings", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Could not save AI Disabled to background storage.",
     );
+  });
+
+  it("only disconnects the active tab bridge when the disconnected connectionId matches", async () => {
+    const now = Date.now();
+    const connections = [
+      {
+        connectionId: "conn-active",
+        sessionKey: `conn-active.${"a".repeat(64)}`,
+        clientId: "client-1",
+        clientName: "ChatGPT",
+        oauthScopeCeiling: "read_write",
+        createdAt: now - 10_000,
+        expiresAt: now + 60_000,
+        version: 1,
+      },
+      {
+        connectionId: "conn-other",
+        sessionKey: `conn-other.${"b".repeat(64)}`,
+        clientId: "client-2",
+        clientName: "Claude",
+        oauthScopeCeiling: "read",
+        createdAt: now - 5_000,
+        expiresAt: now + 60_000,
+        version: 1,
+      },
+    ];
+    const grantsStore = {
+      activeConnections: connections,
+      corrupt: false,
+      syncError: null,
+      grantsForConnection: () => [],
+      addGrant: vi.fn(async () => null),
+      updateGrantScope: vi.fn(async () => null),
+      revokeGrant: vi.fn(async () => null),
+      disconnectConnection: vi.fn(async () => null),
+      resetCorruptRegistry: vi.fn(async () => {}),
+    };
+    const { bridge } = setup(
+      { status: "paired", grant, client: "ChatGPT" },
+      { grantsStore },
+    );
+
+    const disconnectButtons = screen.getAllByRole("button", {
+      name: "Disconnect",
+    });
+    // Button 0 is ChatBridgeLive's Disconnect; buttons 1 and 2 belong to conn-active and conn-other.
+    await fireEvent.click(disconnectButtons[2]);
+    expect(grantsStore.disconnectConnection).toHaveBeenCalledWith(
+      "conn-other",
+      "connection_disconnected",
+    );
+    expect(bridge.disconnect).toHaveBeenCalledWith("conn-other");
+
+    await fireEvent.click(disconnectButtons[1]);
+    expect(grantsStore.disconnectConnection).toHaveBeenCalledWith(
+      "conn-active",
+      "connection_disconnected",
+    );
+    expect(bridge.disconnect).toHaveBeenCalledWith("conn-active");
   });
 });

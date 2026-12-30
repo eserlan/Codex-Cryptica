@@ -5,6 +5,8 @@ import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
+  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
 } from "../config/chat-bridge";
@@ -31,6 +33,7 @@ const share: StoredBackgroundShare = {
   relayUrl: "https://relay",
   grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
   defaultVisibility: "visible",
+  canWrite: true,
 };
 const entity = (id: string, extra: object) =>
   ({
@@ -1425,5 +1428,267 @@ describe("ChatGPT answers from the service worker", () => {
     expect(sw.fetch).not.toHaveBeenCalled();
     expect(sw.sent).toEqual([]);
     expect(sw.showNotification.mock.calls[0][0]).toMatch(/paused/);
+  });
+
+  it("fails closed when CHAT_BRIDGE_GRANTS_KEY is corrupt, grant is revoked/expired, or scope is read-only (#6700)", async () => {
+    await allow();
+
+    // 1. Corrupt grant registry JSON/structure fails closed
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: { corrupt: true },
+      updatedAt: 1,
+    });
+    const corruptSw = setup([{ name: "get_entity", value: "duke" }]);
+    await corruptSw.push();
+    expect(corruptSw.fetch).not.toHaveBeenCalled();
+    expect(corruptSw.sent).toEqual([]);
+
+    // 2. Revoked grant fails closed
+    const now = Date.now();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: {
+        schemaVersion: 1,
+        migratedFromLegacy: true,
+        syncVersion: 1,
+        connections: {
+          k1: {
+            connectionId: "k1",
+            sessionKey: "k1",
+            clientId: "c1",
+            clientName: "ChatGPT",
+            oauthScopeCeiling: "read_write",
+            createdAt: now - 1000,
+            expiresAt: now + 60_000,
+            version: 1,
+          },
+        },
+        grants: {
+          g1: {
+            grantId: "g1",
+            connectionId: "k1",
+            vaultId: "vault-a",
+            scope: "read_write",
+            createdAt: now - 1000,
+            updatedAt: now,
+            expiresAt: now + 60_000,
+            consentVersion: 1,
+            imagesConsented: true,
+            revokedAt: now - 10,
+            revokedReason: "user_revoked",
+            version: 2,
+          },
+        },
+      },
+      updatedAt: now,
+    });
+    const revokedSw = setup([{ name: "get_entity", value: "duke" }]);
+    await revokedSw.push();
+    expect(revokedSw.fetch).not.toHaveBeenCalled();
+    expect(revokedSw.sent).toEqual([]);
+
+    // 3. Expired grant fails closed
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: {
+        schemaVersion: 1,
+        migratedFromLegacy: true,
+        syncVersion: 1,
+        connections: {
+          k1: {
+            connectionId: "k1",
+            sessionKey: "k1",
+            clientId: "c1",
+            clientName: "ChatGPT",
+            oauthScopeCeiling: "read_write",
+            createdAt: now - 10_000,
+            expiresAt: now + 60_000,
+            version: 1,
+          },
+        },
+        grants: {
+          g1: {
+            grantId: "g1",
+            connectionId: "k1",
+            vaultId: "vault-a",
+            scope: "read_write",
+            createdAt: now - 10_000,
+            updatedAt: now - 10_000,
+            expiresAt: now - 1,
+            consentVersion: 1,
+            imagesConsented: true,
+            version: 1,
+          },
+        },
+      },
+      updatedAt: now,
+    });
+    const expiredSw = setup([{ name: "get_entity", value: "duke" }]);
+    await expiredSw.push();
+    expect(expiredSw.fetch).not.toHaveBeenCalled();
+    expect(expiredSw.sent).toEqual([]);
+
+    // 4. Read-only grant allows reads but refuses background writes
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: {
+        schemaVersion: 1,
+        migratedFromLegacy: true,
+        syncVersion: 1,
+        connections: {
+          k1: {
+            connectionId: "k1",
+            sessionKey: "k1",
+            clientId: "c1",
+            clientName: "ChatGPT",
+            oauthScopeCeiling: "read_write",
+            createdAt: now - 1000,
+            expiresAt: now + 60_000,
+            version: 1,
+          },
+        },
+        grants: {
+          g1: {
+            grantId: "g1",
+            connectionId: "k1",
+            vaultId: "vault-a",
+            scope: "read",
+            createdAt: now - 1000,
+            updatedAt: now - 1000,
+            expiresAt: now + 60_000,
+            consentVersion: 1,
+            imagesConsented: true,
+            version: 1,
+          },
+        },
+      },
+      updatedAt: now,
+    });
+    const roSw = setup([{ name: "get_entity", value: "duke" }], 200, [
+      {
+        name: "create_entity",
+        value: JSON.stringify({ requestId: "ro-write", title: "Blocked" }),
+      },
+    ]);
+    await roSw.push();
+    expect(roSw.sent.find((m) => m.id === "0")?.text).toContain("Loyal.");
+    expect(roSw.sent.find((m) => m.id === "w0")).toMatchObject({
+      refused: "true",
+    });
+    expect(await waiting()).toBeUndefined();
+
+    // 5. syncAiDisabledToIndexedDb(true) revokes active grants in the same transaction
+    await syncAiDisabledToIndexedDb(true);
+    const afterAiDisabled = (
+      await entityDb.appSettings.get(CHAT_BRIDGE_GRANTS_KEY)
+    )?.value;
+    expect(afterAiDisabled.connections.k1.revokedReason).toBe("ai_disabled");
+    expect(afterAiDisabled.grants.g1.revokedReason).toBe("ai_disabled");
+  });
+
+  it("denies writes when CHAT_BRIDGE_GRANTS_KEY is missing and share omits canWrite, and rejects expired legacy shares", async () => {
+    const legacyReadOnlyShare: StoredBackgroundShare = {
+      key: "k1",
+      relayUrl: "https://relay",
+      grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
+      defaultVisibility: "visible",
+    };
+    await allow(legacyReadOnlyShare);
+
+    const readAndWrite = setup([{ name: "get_entity", value: "duke" }], 200, [
+      {
+        name: "create_entity",
+        value: JSON.stringify({ requestId: "legacy-w1", title: "Blocked" }),
+      },
+    ]);
+    await readAndWrite.push();
+    expect(readAndWrite.sent.find((m) => m.id === "0")?.text).toContain(
+      "Loyal.",
+    );
+    expect(readAndWrite.sent.find((m) => m.id === "w0")).toMatchObject({
+      refused: "true",
+    });
+    expect(await waiting()).toBeUndefined();
+
+    // Expired legacy share without registry row fails closed for reads as well.
+    await allow({
+      ...legacyReadOnlyShare,
+      canWrite: true,
+      grant: { vaultId: "vault-a", expiresAt: Date.now() - 1 },
+    });
+    const expiredLegacy = setup([{ name: "get_entity", value: "duke" }]);
+    await expiredLegacy.push();
+    expect(expiredLegacy.fetch).not.toHaveBeenCalled();
+    expect(expiredLegacy.sent).toEqual([]);
+  });
+
+  it("notifies CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL when renewShare updates the grant registry", async () => {
+    const now = Date.now();
+    await allow();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: {
+        schemaVersion: 1,
+        migratedFromLegacy: true,
+        syncVersion: 1,
+        connections: {
+          k1: {
+            connectionId: "k1",
+            sessionKey: "k1",
+            clientId: "c1",
+            clientName: "ChatGPT",
+            oauthScopeCeiling: "read_write",
+            createdAt: now - 1000,
+            expiresAt: now + 60_000,
+            version: 1,
+          },
+        },
+        grants: {
+          g1: {
+            grantId: "g1",
+            connectionId: "k1",
+            vaultId: "vault-a",
+            scope: "read_write",
+            createdAt: now - 1000,
+            updatedAt: now - 1000,
+            expiresAt: now + 60_000,
+            consentVersion: 1,
+            imagesConsented: true,
+            version: 1,
+          },
+        },
+      },
+      updatedAt: now,
+    });
+
+    const posted: Array<{ name: string; data: unknown }> = [];
+    class FakeBroadcastChannel {
+      name: string;
+      constructor(name: string) {
+        this.name = name;
+      }
+      postMessage(data: unknown) {
+        posted.push({ name: this.name, data });
+      }
+      close() {}
+    }
+    const originalBC = globalThis.BroadcastChannel;
+    globalThis.BroadcastChannel =
+      FakeBroadcastChannel as unknown as typeof BroadcastChannel;
+    try {
+      const nextExpiry = now + 120_000;
+      await setup([], 200, [], nextExpiry).push();
+      const updated = (await entityDb.appSettings.get(CHAT_BRIDGE_GRANTS_KEY))
+        ?.value;
+      expect(updated.connections.k1.expiresAt).toBe(nextExpiry);
+      expect(updated.grants.g1.expiresAt).toBe(nextExpiry);
+      expect(posted).toContainEqual({
+        name: CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
+        data: null,
+      });
+    } finally {
+      globalThis.BroadcastChannel = originalBC;
+    }
   });
 });

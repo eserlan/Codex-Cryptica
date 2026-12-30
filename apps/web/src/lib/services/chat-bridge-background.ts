@@ -1,8 +1,15 @@
-import type { SavedShare } from "chat-bridge-engine";
+import {
+  buildRelayGrantSyncPayload,
+  isGrantActive,
+  revokeVaultAcrossConnections,
+  type SavedShare,
+} from "chat-bridge-engine";
+import { parseGrantRegistryState } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_RELAY_URL,
 } from "#lib/config/chat-bridge.js";
 import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js";
@@ -14,7 +21,10 @@ const WORKER_MS = 5000;
 
 export type BackgroundFailure = "blocked" | "unavailable";
 type Visibility = StoredBackgroundShare["defaultVisibility"];
-type Key = Pick<SavedShare, "key" | "grant" | "client"> & { paused?: boolean };
+type Key = Pick<SavedShare, "key" | "grant" | "client"> & {
+  paused?: boolean;
+  canWrite?: boolean;
+};
 
 export interface ChatBridgeBackgroundDependencies {
   table: Pick<typeof entityDb.appSettings, "get" | "put" | "delete"> & {
@@ -192,12 +202,98 @@ export class ChatBridgeBackground {
     });
   }
 
+  private async revokeDeletedVaultGrants(
+    vaultId: string,
+    now: number,
+    saved: StoredBackgroundShare | null,
+    pendingSyncs: Array<{ key: string; payload: string }>,
+    keysToRevoke: Set<string>,
+  ): Promise<string | null> {
+    const grantsRow = await this.deps.table.get(CHAT_BRIDGE_GRANTS_KEY);
+    if (grantsRow?.value === undefined) return null;
+    const registry = parseGrantRegistryState(grantsRow.value);
+    if (!registry) return null;
+
+    const { state: nextRegistry, affectedConnectionIds } =
+      revokeVaultAcrossConnections(registry, vaultId, "vault_deleted", now);
+    if (affectedConnectionIds.length === 0) return null;
+    await this.deps.table.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: nextRegistry,
+      updatedAt: now,
+    });
+
+    let savedMatchKey: string | null = null;
+    for (const connectionId of affectedConnectionIds) {
+      const connection = nextRegistry.connections[connectionId];
+      if (!connection) continue;
+      const payload = buildRelayGrantSyncPayload(
+        nextRegistry,
+        connectionId,
+        now,
+      );
+      if (payload.grants.length > 0) {
+        pendingSyncs.push({
+          key: connection.sessionKey,
+          payload: JSON.stringify(payload),
+        });
+        continue;
+      }
+      keysToRevoke.add(connection.sessionKey);
+      if (saved?.key === connection.sessionKey) {
+        savedMatchKey = saved.key;
+      }
+    }
+    return savedMatchKey;
+  }
+
   /** Ends a share of this vault, also when another tab or no tab holds it. */
   async vaultDeleted(vaultId: string): Promise<void> {
-    const saved = await this.load();
-    if (saved?.grant.vaultId !== vaultId) return;
-    await this.forget(saved.key);
-    this.revoke(saved.key);
+    const pendingSyncs: Array<{ key: string; payload: string }> = [];
+    const keysToRevoke = new Set<string>();
+    let savedMatchKey: string | null = null;
+
+    await this.inTransaction(async () => {
+      const now = this.deps.now();
+      const savedRow = await this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY);
+      const saved =
+        (savedRow?.value as StoredBackgroundShare | undefined) ?? null;
+      savedMatchKey = await this.revokeDeletedVaultGrants(
+        vaultId,
+        now,
+        saved,
+        pendingSyncs,
+        keysToRevoke,
+      );
+
+      if (saved?.grant.vaultId === vaultId) {
+        const hasRemainingGrants = pendingSyncs.some(
+          ({ key }) => key === saved.key,
+        );
+        if (!hasRemainingGrants) {
+          savedMatchKey = saved.key;
+          keysToRevoke.add(saved.key);
+        }
+      }
+
+      if (savedMatchKey) {
+        await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      }
+    });
+
+    for (const sync of pendingSyncs) {
+      void this.deps
+        .fetch(CHAT_BRIDGE_RELAY_URL + "/grants/sync", {
+          method: "POST",
+          body: new URLSearchParams(sync),
+          credentials: "omit",
+          keepalive: true,
+        })
+        .catch(() => undefined);
+    }
+    for (const key of keysToRevoke) {
+      this.revoke(key);
+    }
   }
 
   private async isAiDisabled(): Promise<boolean> {
@@ -227,9 +323,30 @@ export class ChatBridgeBackground {
       await this.forget(saved.key);
       return null;
     }
+    const now = this.deps.now();
+    const grantsRow = await this.deps.table.get(CHAT_BRIDGE_GRANTS_KEY);
+    if (grantsRow !== undefined) {
+      const registry = parseGrantRegistryState(grantsRow.value);
+      if (!registry) return null;
+      const connId = saved.key.split(".")[0];
+      const connection =
+        Object.values(registry.connections).find(
+          (c) => c.sessionKey === saved.key || c.connectionId === connId,
+        ) ?? undefined;
+      const grant = Object.values(registry.grants).find(
+        (g) =>
+          g.connectionId === connection?.connectionId &&
+          g.vaultId === saved.grant.vaultId &&
+          g.revokedAt === undefined,
+      );
+      if (!grant || !isGrantActive(grant, connection, now)) {
+        await this.forget(saved.key);
+        return null;
+      }
+    }
     // Its pairing code is long used up.
     const { key, grant, client } = saved;
-    if (this.deps.now() >= grant.expiresAt) {
+    if (now >= grant.expiresAt) {
       await this.forget(key);
       return null;
     }
@@ -311,7 +428,7 @@ export class ChatBridgeBackground {
   }
 
   private row(
-    { key, grant, paused, client }: Key,
+    { key, grant, paused, client, canWrite }: Key,
     defaultVisibility: Visibility,
   ): AppSettingRecord {
     const value: StoredBackgroundShare = {
@@ -321,6 +438,7 @@ export class ChatBridgeBackground {
       defaultVisibility,
       ...(paused ? { paused } : {}),
       ...(client ? { client } : {}),
+      ...(typeof canWrite === "boolean" ? { canWrite } : {}),
     };
     return {
       key: CHAT_BRIDGE_BACKGROUND_KEY,

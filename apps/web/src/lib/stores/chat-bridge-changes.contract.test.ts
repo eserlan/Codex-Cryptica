@@ -155,6 +155,7 @@ describe("changes from ChatGPT that waited for the page", () => {
         relayUrl: "https://relay",
         grant: { vaultId: "a", expiresAt: Date.now() + 60_000 },
         defaultVisibility: "visible",
+        canWrite: true,
       },
       updatedAt: 1,
     });

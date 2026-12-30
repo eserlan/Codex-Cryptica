@@ -313,4 +313,64 @@ describe("ChatBridgeConnect", () => {
     await opening;
     expect(late.connect.step.name).toBe("loading");
   });
+
+  it("sends initialGrant with chosen scope to /approve when multiVaultEnabled is true", async () => {
+    const bridge = {
+      state: off,
+      get isActive() {
+        return this.state.status !== "off" && this.state.status !== "ended";
+      },
+      acceptAll: vi.fn(),
+      start: vi.fn(async () => {
+        bridge.state = {
+          ...sharing,
+          grant: { vaultId: "a", expiresAt: 12345 },
+        };
+      }),
+      disconnect: vi.fn(),
+    };
+    const approve = vi.fn<Requests["approve"]>(async () => ({
+      ok: true,
+      value: address,
+    }));
+    const connect = new ChatBridgeConnect({
+      requests: {
+        show: async () => ({
+          ok: true,
+          value: { client: "ChatGPT", expiresAt: 9 },
+        }),
+        approve,
+        decline: async () => ({ ok: true, value: address }),
+      },
+      bridge,
+      isMultiVaultEnabled: () => true,
+      obstacle: () => null,
+      vault: () => ({ id: "a", name: "Dalespire", isEmpty: false }),
+      sendToSignInPage: vi.fn(),
+      setOpen: vi.fn(),
+      enterApp: vi.fn(),
+      announce: vi.fn(),
+    });
+
+    await connect.open("t");
+    connect.setScope("read");
+    await connect.allow();
+
+    expect(approve).toHaveBeenCalledOnce();
+    const [ticket, code, initialGrant] = approve.mock.calls[0];
+    expect(ticket).toBe("t");
+    expect(code).toBe("code");
+    expect(initialGrant).toMatchObject({
+      vaultId: "a",
+      scope: "read",
+      expiresAt: 12345,
+    });
+    expect(bridge.acceptAll).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientName: "ChatGPT",
+        scope: "read",
+        consentVersion: 1,
+      }),
+    );
+  });
 });

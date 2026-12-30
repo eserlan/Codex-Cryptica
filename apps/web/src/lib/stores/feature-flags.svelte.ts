@@ -6,6 +6,7 @@ export const DEFAULT_FEATURE_FLAGS = {
   artworkDemandTelemetry: false,
   artworkCueInspector: false,
   chatBridge: false,
+  chatBridgeMultiVault: false,
 } as const;
 
 export type FeatureFlagName = keyof typeof DEFAULT_FEATURE_FLAGS;
@@ -18,6 +19,7 @@ const BUILD_ENV_MAP: Record<FeatureFlagName, string> = {
   artworkDemandTelemetry: "VITE_ARTWORK_DEMAND_TELEMETRY",
   artworkCueInspector: "VITE_ARTWORK_CUE_INSPECTOR",
   chatBridge: "VITE_CHAT_BRIDGE",
+  chatBridgeMultiVault: "VITE_CHAT_BRIDGE_MULTI_VAULT",
 };
 
 const CACHE_KEY_PREFIX = "codex-feature-flags-cache:";

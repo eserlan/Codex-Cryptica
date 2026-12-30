@@ -429,6 +429,11 @@ export class ChatBridgeConnection {
   /** Whether the shared vault may be used now. Notices a switch by itself. */
   private canUseVault(attempt: Attempt): boolean {
     if (this.hasExpired(attempt)) return false;
+    if (
+      this.deps.isGrantAllowed &&
+      !this.deps.isGrantAllowed(attempt.share, false)
+    )
+      return false;
     if (!this.isSharedVaultOpen(attempt)) this.pause(attempt);
     return !attempt.paused;
   }
@@ -756,6 +761,8 @@ export class ChatBridgeConnection {
       attempt.moves === moves &&
       attempt.imageMutations === imageMutations &&
       this.current.status === "paired" &&
+      (!this.deps.isGrantAllowed ||
+        this.deps.isGrantAllowed(attempt.share, !READS.has(command.name))) &&
       neverPaused();
     let text = await this.dispatch(attempt, command, current);
     if (name === "get_entity" && text && (edits || labelEdits || moves))

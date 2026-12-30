@@ -260,4 +260,27 @@ describe("FeatureFlagsStore", () => {
       }),
     );
   });
+
+  it("defaults chatBridgeMultiVault to false and respects VITE_CHAT_BRIDGE_MULTI_VAULT", () => {
+    expect(DEFAULT_FEATURE_FLAGS.chatBridgeMultiVault).toBe(false);
+
+    let buildEnv: Record<string, string | undefined> = {};
+    const store = new FeatureFlagsStore({
+      fetchFn: vi.fn(),
+      storage: createMemoryStorage(),
+      resolveProxyUrl: () => "https://proxy.test",
+      isStaging: () => true,
+      isOnline: () => true,
+      readBuildEnv: (key) => buildEnv[key],
+    });
+
+    expect(store.isEnabled("chatBridgeMultiVault")).toBe(false);
+
+    buildEnv = { VITE_CHAT_BRIDGE_MULTI_VAULT: "true" };
+    expect(store.isEnabled("chatBridgeMultiVault")).toBe(true);
+
+    buildEnv = { VITE_CHAT_BRIDGE_MULTI_VAULT: "false" };
+    store.setOverride("chatBridgeMultiVault", true);
+    expect(store.isEnabled("chatBridgeMultiVault")).toBe(false);
+  });
 });

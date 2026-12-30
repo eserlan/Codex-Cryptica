@@ -1,4 +1,5 @@
 import { ConnectRequest } from "./connect-request.js";
+import { GrantMetadataStore, isMultiVaultEnabled } from "./grants.js";
 import { fetchBoundedImage } from "./image-fetch.js";
 import { countToday } from "./limits.js";
 import {
@@ -151,11 +152,15 @@ export async function openSession(env) {
 }
 
 /** Uses up a pairing code. Returns its session, or null when refused. */
-export async function claimSession(env, value, client) {
+export async function claimSession(env, value, client, initialGrant = null) {
   const credential = parseCredential(value);
   if (!credential) return null;
   const { session, secret } = credential;
-  const response = await ask(env, session, "/claim", { secret, client });
+  const response = await ask(env, session, "/claim", {
+    secret,
+    client,
+    ...(initialGrant ? { initialGrant } : {}),
+  });
   return response.ok ? session : null;
 }
 
@@ -251,14 +256,22 @@ const sendRead = (env, props, command) =>
 const empty = (status) => new Response(null, { status });
 
 /** Why this client may not run this command now, as a status, or null. */
-function refusal(session, { client, command }) {
+function refusal(session, { client, command, vaultId }, grants = null) {
   if (!session) return 410;
   if (!session.client || session.client.id !== client) return 403;
-  return session.client.canWrite ||
-    READS.has(command.name) ||
-    FOREGROUND_READS.has(command.name)
-    ? null
-    : 403;
+  if (
+    !(
+      session.client.canWrite ||
+      READS.has(command.name) ||
+      FOREGROUND_READS.has(command.name)
+    )
+  ) {
+    return 403;
+  }
+  if (grants && !grants.allowsSync(command, vaultId)) {
+    return 403;
+  }
+  return null;
 }
 
 function abortedDirectResponse(signal, failJson, hasSocket) {
@@ -306,6 +319,24 @@ export class Relay {
     );
     this.waker = new Waker(ctx.storage, env);
     this.connectRequest = new ConnectRequest(ctx.storage);
+    this.grants = new GrantMetadataStore(ctx.storage);
+  }
+
+  activeGrants() {
+    return isMultiVaultEnabled(this.env) ? this.grants : null;
+  }
+
+  async ensureGrantsLoaded() {
+    if (isMultiVaultEnabled(this.env)) {
+      await this.grants.ensureLoaded();
+    }
+    return this.activeGrants();
+  }
+
+  broadcastState(session) {
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws.readyState === 1) this.announce(ws, session);
+    }
   }
 
   fetchHttpBinaryRoute(request, path) {
@@ -352,7 +383,12 @@ export class Relay {
     if (path === "/request/open") return this.connectRequest.open(body);
     if (path === "/request/show") return this.connectRequest.show(body);
     if (path === "/request/take") return this.connectRequest.take(body);
-    if (path === "/subscribe" || path === "/take" || path === "/answer")
+    if (
+      path === "/subscribe" ||
+      path === "/take" ||
+      path === "/answer" ||
+      path === "/grants/sync"
+    )
       return this.serve(path, body);
     if (path === "/direct-transfer") return this.directTransfer(body);
     if (path === "/outbound-preview") return this.outboundPreview(body);
@@ -383,20 +419,32 @@ export class Relay {
     return session && session.until > Date.now() ? session : null;
   }
 
-  async claim({ secret, client }) {
+  async claim({ secret, client, initialGrant }) {
     const offered = await hash(secret);
     const session = await this.live();
     if (!session || session.code !== offered || session.codeUntil < Date.now())
       return empty(403);
+    if (isMultiVaultEnabled(this.env) && initialGrant !== undefined) {
+      const result = await this.grants.setInitialGrant(
+        initialGrant,
+        Date.now() + IDLE_MS,
+        client?.canWrite === true,
+      );
+      if (!result.ok) return empty(result.status);
+    }
     await this.renew({ ...session, code: null, client });
     return empty(204);
   }
 
   /** Moves the end of a session, and tells the browser. */
   async renew(session) {
-    const renewed = { ...session, until: Date.now() + IDLE_MS };
+    const now = Date.now();
+    const renewed = { ...session, until: now + IDLE_MS };
     await this.ctx.storage.put("session", renewed);
     await this.ctx.storage.setAlarm(renewed.until);
+    if (isMultiVaultEnabled(this.env)) {
+      await this.grants.renewActiveGrants(renewed.until, now);
+    }
     for (const ws of this.ctx.getWebSockets())
       if (ws.readyState === 1) this.announce(ws, renewed);
   }
@@ -405,6 +453,7 @@ export class Relay {
     const offered = await hash(secret ?? "");
     const session = await this.live();
     if (session && session.browser !== offered) return empty(403);
+    if (session) await this.ensureGrantsLoaded();
     const [client, server] = Object.values(new WebSocketPair());
     // A browser cannot see why a WebSocket was refused, so an ended session
     // says so in a message. Otherwise the tab would keep trying.
@@ -429,7 +478,7 @@ export class Relay {
     this.ctx.acceptWebSocket(server);
     this.announce(server, session);
     for (const item of [...this.pending.values()]) {
-      const status = refusal(session, item);
+      const status = refusal(session, item, this.activeGrants());
       // It asks the new socket by itself.
       if (item.waitsForFront) continue;
       // The service worker is storing this one, and will answer for it.
@@ -464,6 +513,7 @@ export class Relay {
   async end(reason) {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.grants.reset();
     for (const controller of [...this.activeDirectTransfers.keys()]) {
       controller.abort("gone");
     }
@@ -480,6 +530,12 @@ export class Relay {
     const session = await this.live();
     if (!session) return empty(410);
     if (session.browser !== offered) return empty(403);
+    if (path === "/grants/sync") {
+      if (!isMultiVaultEnabled(this.env)) return empty(404);
+      return this.grants.sync(body.payload, session, {
+        onBroadcast: () => this.broadcastState(session),
+      });
+    }
     if (path === "/take") return this.take(body);
     if (path === "/answer") return this.accept(session, body);
     return empty((await this.waker.subscribe(body.address)) ? 204 : 400);
@@ -496,7 +552,10 @@ export class Relay {
     if (waited) await this.waker.listen();
     const session = await this.live();
     if (!session) return empty(410);
-    const items = this.asleep().filter((item) => !refusal(session, item));
+    const grants = await this.ensureGrantsLoaded();
+    const items = this.asleep().filter(
+      (item) => !refusal(session, item, grants),
+    );
     const { reads, workerWrites, pageWrites, pictures } = partitionTakeItems(
       items,
       wantsChanges,
@@ -542,11 +601,12 @@ export class Relay {
   }
 
   /** An answer from the service worker, for something it was handed. */
-  accept(session, { id, text, refused, paused }) {
+  async accept(session, { id, text, refused, paused }) {
     const item = this.pending.get(id);
     const isTheirs = item?.taken || READS.has(item?.command.name);
     if (!item?.asleep || !isTheirs) return empty(404);
-    const status = refusal(session, item);
+    const grants = await this.ensureGrantsLoaded();
+    const status = refusal(session, item, grants);
     const usable = typeof text === "string" && text.length <= MAX_MESSAGE_CHARS;
     if (!status && !refused && !usable) return empty(400);
     // For the log. A worker that was already waiting did not arrive since.
@@ -575,14 +635,18 @@ export class Relay {
         pings: true,
         client: client?.name ?? null,
         ...(client?.canWrite ? { canWrite: true } : {}),
+        ...(isMultiVaultEnabled(this.env)
+          ? { grantVersion: this.grants.version }
+          : {}),
         expiresAt: until,
       }),
     );
   }
 
-  async read({ client, command }) {
+  async read({ client, command, vaultId }) {
     const session = await this.live();
-    const status = refusal(session, { client, command });
+    const grants = await this.ensureGrantsLoaded();
+    const status = refusal(session, { client, command, vaultId }, grants);
     if (status) return empty(status);
     // Only the paired client's own requests keep a session alive.
     if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS)
@@ -864,7 +928,7 @@ export class Relay {
     });
   }
 
-  async prepareOutboundCall({ client, command }, kind) {
+  async prepareOutboundCall({ client, command, vaultId }, kind) {
     const askedAt = Date.now();
     const requestId = crypto.randomUUID();
     const logTelemetry = (status, hadPage, byteLength = 0, mode) => {
@@ -887,7 +951,8 @@ export class Relay {
     };
 
     const session = await this.live();
-    const authErr = refusal(session, { client, command });
+    const grants = await this.ensureGrantsLoaded();
+    const authErr = refusal(session, { client, command, vaultId }, grants);
     if (authErr) {
       logTelemetry(authErr, false);
       return { ok: false, response: empty(authErr) };
@@ -998,9 +1063,9 @@ export class Relay {
     };
   }
 
-  async outboundPreview({ client, command }) {
+  async outboundPreview({ client, command, vaultId }) {
     const prep = await this.prepareOutboundCall(
-      { client, command },
+      { client, command, vaultId },
       "outbound_preview",
     );
     if (!prep.ok) return prep.response;
@@ -1145,9 +1210,9 @@ export class Relay {
     }
   }
 
-  async verifyReadyForExport(client, command, mode) {
+  async verifyReadyForExport(client, command, mode, vaultId) {
     const prep = await this.prepareOutboundCall(
-      { client, command },
+      { client, command, vaultId },
       "outbound_export",
     );
     if (!prep.ok) return prep;
@@ -1199,11 +1264,16 @@ export class Relay {
     return { ...prep, liveWs };
   }
 
-  async outboundExport({ client, session: reqSession, command }) {
+  async outboundExport({ client, session: reqSession, command, vaultId }) {
     const parsedCmd = this.parseStagedReply(command.value);
     if (!parsedCmd) return empty(400);
     const mode = parsedCmd.mode === "resource" ? "resource" : "url";
-    const ready = await this.verifyReadyForExport(client, command, mode);
+    const ready = await this.verifyReadyForExport(
+      client,
+      command,
+      mode,
+      vaultId,
+    );
     if (!ready.ok) return ready.response;
 
     const { session, liveWs, logTelemetry, failJson } = ready;
@@ -1546,7 +1616,7 @@ export class Relay {
     }
   }
 
-  async directTransfer({ client, command, downloadUrl, fileName }) {
+  async directTransfer({ client, command, downloadUrl, fileName, vaultId }) {
     const askedAt = Date.now();
     const requestId = crypto.randomUUID();
     const logTelemetry = (status, hadPage, byteLength = 0) => {
@@ -1568,7 +1638,8 @@ export class Relay {
     };
 
     const session = await this.live();
-    const authErr = refusal(session, { client, command });
+    const grants = await this.ensureGrantsLoaded();
+    const authErr = refusal(session, { client, command, vaultId }, grants);
     if (authErr) {
       logTelemetry(authErr, false);
       return empty(authErr);
@@ -1611,7 +1682,8 @@ export class Relay {
   async sendWrite(item) {
     // Set before waiting, so that nothing can send it a second time.
     item.sent = true;
-    const status = refusal(await this.live(), item);
+    const grants = await this.ensureGrantsLoaded();
+    const status = refusal(await this.live(), item, grants);
     if (!this.pending.has(item.id)) return;
     if (status) return item.done(status);
     try {

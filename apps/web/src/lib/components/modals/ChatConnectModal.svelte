@@ -26,7 +26,13 @@
       | "allow"
       | "decline"
       | "close"
-    >;
+    > &
+      Partial<
+        Pick<
+          ChatBridgeConnect,
+          "multiVaultEnabled" | "selectedScope" | "setScope"
+        >
+      >;
     bridge?: Pick<ChatBridgeStore, "state">;
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
@@ -56,6 +62,11 @@
   const replaced = $derived(
     bridge.state.status === "paired" ? bridge.state.client : null,
   );
+  const waitingMessage = $derived.by(() => {
+    if (step.name === "loading") return "Checking the request…";
+    if (isPreparing) return "Making a sample world…";
+    return "Opening your vault…";
+  });
 
   // The buttons change with each step. The focus goes to the heading, so that it
   // is never lost and a stray Enter never allows anything.
@@ -99,6 +110,9 @@
         {replaced}
         {error}
         {isWorking}
+        multiVaultEnabled={connect.multiVaultEnabled ?? false}
+        selectedScope={connect.selectedScope ?? "read_write"}
+        onChangeScope={(scope) => connect.setScope?.(scope)}
         onUseSample={connect.offersSample
           ? () => void connect.useSample()
           : null}
@@ -106,13 +120,7 @@
         onDecline={() => void connect.decline()}
       />
     {:else}
-      <p>
-        {step.name === "loading"
-          ? "Checking the request…"
-          : isPreparing
-            ? "Making a sample world…"
-            : "Opening your vault…"}
-      </p>
+      <p>{waitingMessage}</p>
     {/if}
   </div>
 
