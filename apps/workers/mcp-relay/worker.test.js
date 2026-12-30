@@ -420,6 +420,16 @@ describe("/mcp", () => {
       for (const hint of ["readOnlyHint", "destructiveHint", "openWorldHint"])
         expect(annotations?.[hint], `${name} ${hint}`).toBeTypeOf("boolean");
     }
+    // The review also asks why a tool wants each value, so each has to say it.
+    for (const name of [
+      "update_entity",
+      "update_entity_labels",
+      "move_entity",
+    ]) {
+      const { inputSchema } = result.tools.find((tool) => tool.name === name);
+      for (const [input, schema] of Object.entries(inputSchema.properties))
+        expect(schema.description, `${name} ${input}`).toBeTruthy();
+    }
     const namesWith = (hint) =>
       result.tools.filter((t) => t.annotations[hint]).map((t) => t.name);
     expect(namesWith("destructiveHint")).toEqual([
