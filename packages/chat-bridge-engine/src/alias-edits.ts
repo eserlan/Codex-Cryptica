@@ -142,10 +142,7 @@ export function hasAliasBoundOverflow(
   return applyAliasMutation(existing, edit).length > MAX_ENTITY_ALIASES;
 }
 
-export {
-  planTitleRenameAliases,
-  type TitleRenameAliasesResult,
-} from "./edits";
+export { planTitleRenameAliases, type TitleRenameAliasesResult } from "./edits";
 
 const byAliasKey = (a: string, b: string) =>
   (normalizeEntityAliasKey(a) ?? "").localeCompare(
