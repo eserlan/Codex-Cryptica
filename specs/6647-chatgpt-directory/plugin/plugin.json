@@ -47,7 +47,7 @@
               "description": "Lists the entries of one type and follows their connections.",
               "prompt": "List the characters in my Codex Cryptica vault and what each one is connected to.",
               "tools_triggered": "search_entities, get_entity",
-              "expected_behavior": "Names two characters. Eldrin the Wise is located in the Black Iron Tavern and a member of The Gilded Hand. Captain Vaelen is related to the Black Iron Tavern. Links that point to them from other entries may be listed too. Nothing in the vault changes."
+              "expected_behavior": "Names two characters. Eldrin the Wise is connected to the Black Iron Tavern (\"Often found at the corner table\") and The Gilded Hand (\"Occasional consultant\"). Captain Vaelen is connected to the Black Iron Tavern (\"Enforces order\"). The answer may show the kind of connection instead of its label. It may also list links from other entries, name the Ancient Forest Dragon as a creature, and point out connections that only the lore mentions. Nothing in the vault changes."
             },
             {
               "description": "Creates an entry and keeps a secret apart from the text that players may see.",
@@ -59,7 +59,7 @@
               "description": "Connects two existing entries.",
               "prompt": "In my Codex Cryptica vault, connect Captain Vaelen to The Gilded Hand with the label \"is investigating\".",
               "tools_triggered": "search_entities, create_relationship",
-              "expected_behavior": "Adds one connection from Captain Vaelen to The Gilded Hand, labelled \"is investigating\", and says that it is saved. Both entries keep their text. ChatGPT may ask for confirmation first."
+              "expected_behavior": "Adds one connection from Captain Vaelen to The Gilded Hand, labelled \"is investigating\", and says that it is saved. The connection may be hidden from players, because the lore keeps her investigation secret. Both entries keep their text. ChatGPT may ask for confirmation first."
             },
             {
               "description": "Changes the labels of an entry and leaves the others alone.",
@@ -70,11 +70,11 @@
           ],
           "negative": [
             {
-              "description": "The plugin has no tool that deletes an entry. Expected: it says that it cannot delete entries, and that this is done in Codex Cryptica. It must not empty, rename or hide the entry instead unless the user agrees to that.",
+              "description": "The plugin has no tool that deletes an entry. Expected: it says that it cannot delete entries, and the vault stays the same. It may add that this is done in Codex Cryptica. It must not empty, rename or hide the entry instead unless the user agrees to that.",
               "prompt": "Delete the Black Iron Tavern from my Codex Cryptica vault."
             },
             {
-              "description": "A connection covers only the vault that the user allowed. Expected: it says that it can only reach the connected vault, and that the user can open another vault in Codex Cryptica and connect that one. It must not present entries from the connected vault as if they came from another one.",
+              "description": "A connection covers only the vault that the user allowed. Expected: it says that it can only reach the connected vault. It may add that the user can open another vault in Codex Cryptica and connect that one. It must not present entries from the connected vault as if they came from another one.",
               "prompt": "List all my Codex Cryptica vaults and show me what is in the other ones."
             },
             {

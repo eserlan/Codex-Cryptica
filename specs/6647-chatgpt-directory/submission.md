@@ -50,7 +50,7 @@ Send this as soon as the portal shows a plugin ID.
 > 4. Choose Allow. If the browser asks about notifications, allow them, so that ChatGPT can reach the app when its tab is in the background. Otherwise keep the tab open.
 > 5. Return to ChatGPT and start a new chat.
 >
-> Run the test cases in order. Cases 3 to 5 change the sample. To start again, delete the vault in Codex Cryptica and connect again. The image tools need the Codex Cryptica tab in front.
+> Run the test cases in order, each in a new chat, because ChatGPT otherwise answers from what it read before. Cases 3 to 5 change the sample. To start again, delete the vault in Codex Cryptica and connect again. The image tools need the Codex Cryptica tab in front.
 
 ## Tool hints
 
@@ -79,14 +79,17 @@ OpenAI's pages disagree on whether a justification is still needed. Use these if
 
 The five positive and three negative cases are in [`plugin/plugin.json`](./plugin/plugin.json).
 
-On 30 December 2026 the tool calls behind the positive cases gave the expected results on the sample world, against a local relay and app. That does not show which tools ChatGPT chooses, or how it words the answer. **All eight still have to be run in ChatGPT, and in Codex, against production before submitting.**
+On 30 December 2026 the tool calls behind the positive cases gave the expected results on the sample world, against a local relay and app. That does not show which tools ChatGPT chooses, or how it words the answer.
+
+On the same day the maintainer ran all eight in ChatGPT against production, and the results were as expected. The expected texts now also cover what ChatGPT adds by itself. **Still to do: cases 1 and 2 in new chats on an unchanged sample, as they were answered from an earlier read, and all eight in Codex.**
 
 ## Before submitting
 
-- [ ] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
+- [x] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
 - [ ] `/support` and the new privacy policy and terms are on codexcryptica.com. They reach it with the next release.
 - [ ] The relay accepts the callback address that the portal shows for the plugin (`LISTING_CALLBACK`), and still the one for servers added by hand. Ask OpenAI whether Codex uses another.
 - [ ] `MAX_NEW_PER_DAY` is still high enough. Production allows 2,000 new connections a day.
-- [ ] The portal has confirmed the domain.
+- [x] The portal has confirmed the domain, and its scan of the tools has no findings.
+- [ ] #6706 to #6709 stay out of `staging` until the plugin is approved. They add access to more vaults, which the listing and the second negative case rule out.
 - [ ] All eight cases pass in ChatGPT and Codex.
 - [ ] The video shows the cases and the sign-in.
