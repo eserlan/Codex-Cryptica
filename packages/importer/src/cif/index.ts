@@ -1,7 +1,9 @@
 export {
   CIF_FORMAT,
   SUPPORTED_CIF_VERSIONS,
+  CIF_VERSIONS,
   CifManifestSchema,
+  CifManifestV1_1Schema,
   CifSourceSchema,
   CifWorldSchema,
   CifEntitySchema,
@@ -9,6 +11,8 @@ export {
   CifAssetSchema,
   CifDateSchema,
   type CifManifest,
+  type CifVersion,
+  type CifVisibility,
   type CifSource,
   type CifWorld,
   type CifEntity,

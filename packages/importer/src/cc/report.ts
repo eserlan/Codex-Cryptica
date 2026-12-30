@@ -38,6 +38,8 @@ export interface ImportReport {
   entitiesUpdated: number;
   itemsSkipped: number;
   relationshipsCreated: number;
+  /** Existing links that were hidden or revealed. */
+  relationshipsUpdated: number;
   unresolvedReferences: UnresolvedReference[];
   assetsImported: number;
   assetsSkipped: AssetSkipped[];
@@ -60,6 +62,7 @@ export function createEmptyReport(
     entitiesUpdated: 0,
     itemsSkipped: 0,
     relationshipsCreated: 0,
+    relationshipsUpdated: 0,
     unresolvedReferences: [],
     assetsImported: 0,
     assetsSkipped: [],

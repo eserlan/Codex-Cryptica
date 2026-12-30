@@ -10,3 +10,4 @@ export * from "./scabard";
 export * from "./chronica";
 export * from "./kanka";
 export * from "./oracle-discovery";
+export { findPrivacyChanges, type PrivacyChange } from "./privacy-changes";

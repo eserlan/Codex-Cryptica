@@ -1,0 +1,26 @@
+{
+  "format": "codex-world-interchange",
+  "version": "1.1",
+  "source": {
+    "system": "example-publisher",
+    "worldKey": "lantern-ferry"
+  },
+  "world": {
+    "title": "The Lantern Ferry"
+  },
+  "entities": [
+    {
+      "key": "lantern-ferry",
+      "kind": "location",
+      "title": "The Lantern Ferry",
+      "summary": "A river crossing with a warm common room.",
+      "content": {
+        "format": "markdown",
+        "body": "Travellers wait here for the last boat."
+      },
+      "visibility": "gm"
+    }
+  ],
+  "relationships": [],
+  "assets": []
+}

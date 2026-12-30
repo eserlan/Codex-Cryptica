@@ -9,6 +9,10 @@ export const ImportWarningSchema = z.object({
 });
 export type ImportWarning = z.infer<typeof ImportWarningSchema>;
 
+/** Native player visibility. Absent means the source didn't say. */
+const DraftVisibilitySchema = z.enum(["visible", "hidden"]);
+export type DraftVisibility = z.infer<typeof DraftVisibilitySchema>;
+
 const EntityDraftDateSchema = z.object({
   year: z.number().int(),
   month: z.number().int().optional(),
@@ -33,6 +37,7 @@ export const EntityDraftSchema = z
     parentRef: z.string().optional(),
     startDate: EntityDraftDateSchema.optional(),
     endDate: EntityDraftDateSchema.optional(),
+    visibility: DraftVisibilitySchema.optional(),
   })
   .refine((d) => d.sourceId !== undefined || d.sourcePath !== undefined, {
     message: "EntityDraft must have either sourceId or sourcePath",
@@ -44,6 +49,7 @@ export const RelationshipDraftSchema = z.object({
   toRef: z.string(),
   type: z.string().default("related_to"),
   label: z.string().optional(),
+  visibility: DraftVisibilitySchema.optional(),
 });
 export type RelationshipDraft = z.infer<typeof RelationshipDraftSchema>;
 

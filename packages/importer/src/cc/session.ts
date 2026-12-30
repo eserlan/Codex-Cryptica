@@ -5,6 +5,7 @@ import type {
   ImportWarning,
 } from "./package";
 import type { ExistingEntityFields } from "./ports";
+import type { PrivacyChange } from "./privacy-changes";
 
 export type ItemDecision = "include" | "ignore";
 export type MatchDecision = "skip" | "create" | "update";
@@ -19,12 +20,18 @@ export interface PreviewItem {
   matchDecision?: MatchDecision;
   /** Current vault fields for a matched entity, when the writer supports `getEntityFields` — powers the review diff (FR-015). */
   existing?: ExistingEntityFields;
+  /** What an update would do to GM-only data. Each needs its own confirmation. */
+  privacyChanges?: PrivacyChange[];
+  confirmedPrivacyChanges?: PrivacyChange[];
 }
 
 export interface PreviewRelationship {
   draft: RelationshipDraft;
   status: "resolved" | "unresolved";
   reason?: string;
+  /** The link is hidden in the vault and this package would show it. */
+  reveals?: boolean;
+  revealConfirmed?: boolean;
 }
 
 export interface PreviewAsset {
@@ -69,6 +76,42 @@ export function setMatchDecision(
       item.draft.sourceId === draftRef || item.draft.sourcePath === draftRef
         ? { ...item, matchDecision }
         : item,
+    ),
+  };
+}
+
+/** Confirms, or takes back, one privacy change on a matched entity. */
+export function setPrivacyChangeConfirmed(
+  session: CCImportSession,
+  sourceRef: string,
+  change: PrivacyChange,
+  confirmed: boolean,
+): CCImportSession {
+  return {
+    ...session,
+    items: session.items.map((item) => {
+      if (item.sourceRef !== sourceRef) return item;
+      const others = (item.confirmedPrivacyChanges ?? []).filter(
+        (other) => other !== change,
+      );
+      return {
+        ...item,
+        confirmedPrivacyChanges: confirmed ? [...others, change] : others,
+      };
+    }),
+  };
+}
+
+/** Confirms, or takes back, showing a link that is hidden in the vault. */
+export function setRelationshipRevealConfirmed(
+  session: CCImportSession,
+  index: number,
+  confirmed: boolean,
+): CCImportSession {
+  return {
+    ...session,
+    relationships: session.relationships.map((rel, i) =>
+      i === index ? { ...rel, revealConfirmed: confirmed } : rel,
     ),
   };
 }

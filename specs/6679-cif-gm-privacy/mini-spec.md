@@ -96,8 +96,8 @@ A published companion needs public text, GM secrets, hidden entries and hidden l
 Tests come first in each slice.
 
 - [x] **PR 1: Safety fixes.** Refuse private fields in 1.0; make Player View respect native hiding. Useful without the rest.
-- [ ] **PR 2: Contract and engine.** 1.1 schemas, validation, mapping, drafts, update policy and writer. 1.1 files are still refused by the app.
-- [ ] **PR 3: Review and switch on.** Markers and confirmations, then accept 1.1. Includes a cross-layer test: real file, real writer, guest export and live-session payload, searched for planted secrets.
+- [x] **PR 2: Contract and engine.** 1.1 schemas, validation, mapping, drafts, update policy and writer. 1.1 files are still refused by the app. The guards are the `cif-guarded` update policy; the app keeps using `cif` until PR 3.
+- [ ] **PR 3: Review and switch on.** Markers and confirmations, then accept 1.1. Includes a cross-layer test: real file, real writer, guest export and live-session payload, searched for planted secrets (PR 2 covers the file, writer and guest export). Switch the app to `cif-guarded`, show `privacyChanges` and `reveals`, and decide on family links: a visible link stored as a family link (from a label such as "Mother") that 1.1 later marks hidden currently gains a hidden copy while the family link stays visible. The review must also say that `visible` doesn't override a vault that hides entries by default; such entries stay hidden until revealed.
 - [ ] **PR 4: Public material.** Published schema, guide, prompt, examples and Help. Coordinate the version with #6680.
 - [ ] Each PR: `codex-review` on `git diff origin/staging...HEAD`, then `bun scripts/codex-review-stamp.mjs`.
 
