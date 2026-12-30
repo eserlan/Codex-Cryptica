@@ -102,6 +102,7 @@ function createVaultNotes(vaultId = fixture.vaultId) {
     status: "idle" as "idle" | "loading" | "saving" | "error",
     loadEntityContent: vi.fn(async () => {}),
     isContentVerified: () => true,
+    confirmSaved: vi.fn(async () => true),
     readFullEntity: vi.fn(async (id: string) => entities[id] ?? null),
     updateEntity: vi.fn(async (id: string, patch: Partial<LocalEntity>) => {
       if (!entities[id]) return false;
