@@ -15,6 +15,7 @@ const folder = fileURLToPath(new URL(".", import.meta.url));
 const output = mkdtempSync(join(tmpdir(), "cc-relay-build-"));
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const password = randomBytes(32).toString("hex");
+const challenge = "token-from-the-openai-portal";
 const asked = [];
 
 function internet(request) {
@@ -168,7 +169,10 @@ beforeAll(async () => {
     { cwd: folder, stdio: "pipe" },
   );
   const secrets = { TURNSTILE_SECRET_KEY: "t", PILOT_SECRET: password };
-  production = new Relay("production", secrets);
+  production = new Relay("production", {
+    ...secrets,
+    OPENAI_CHALLENGE: challenge,
+  });
   staging = new Relay("staging", secrets);
   connected = await production.connect();
 }, 90_000);
@@ -204,6 +208,15 @@ describe("the production relay", () => {
     expect(metadata.client_id_metadata_document_supported).not.toBe(true);
     const other = await production.register("https://evil.example/callback");
     expect(other.status).toBe(400);
+  });
+
+  it("shows OpenAI its token as it is, and nothing where none is set (#6647)", async () => {
+    const path = "/.well-known/openai-apps-challenge";
+    const shown = await production.fetch(path);
+    expect(shown.status).toBe(200);
+    expect(shown.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await shown.text()).toBe(challenge);
+    expect((await staging.fetch(path)).status).toBe(404);
   });
 
   it("ignores a password that was set by mistake", async () => {

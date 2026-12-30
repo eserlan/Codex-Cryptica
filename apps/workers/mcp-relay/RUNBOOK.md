@@ -65,6 +65,15 @@ Setting a secret takes effect at once, without a deploy.
 
 5. Run the live checks.
 
+## Prove the address to OpenAI (#6647)
+
+OpenAI's plugin portal shows a token under **Connect MCP server**. It is public.
+
+1. Add `OPENAI_CHALLENGE = "<token>"` to the environment's `vars` in
+   `wrangler.toml`, and deploy.
+2. Check that `<relay>/.well-known/openai-apps-challenge` shows only the token.
+3. Let the portal check it.
+
 ## Live checks
 
 ```sh

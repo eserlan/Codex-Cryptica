@@ -378,7 +378,16 @@ async function pullTransfer(r, env, transferId) {
   reply.headers.set("Referrer-Policy", "no-referrer");
   return shareWithApp(r, env, reply);
 }
+/** Proves to OpenAI that we own this address (#6647). The token is public. */
+function openaiChallenge(_r, env) {
+  return env.OPENAI_CHALLENGE
+    ? new Response(env.OPENAI_CHALLENGE, {
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      })
+    : new Response(null, { status: 404 });
+}
 const routes = new Map([
+  ["/.well-known/openai-apps-challenge", openaiChallenge],
   ["/connect", connect],
   ["/authorize", authorize],
   ["/request", answerRequest(showRequest)],

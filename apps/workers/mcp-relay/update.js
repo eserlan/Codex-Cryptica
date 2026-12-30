@@ -47,7 +47,8 @@ export const updateLabelsTool = {
     "Add and/or remove labels on an existing note without replacing unrelated labels. Get the full note with get_entity first, then pass its single-use revision and a unique requestId. Supply add and/or remove arrays (up to 64 labels each, normalised to lowercase, deduplicated, and non-overlapping). Adding an already-present label or removing an absent label is idempotent. Adding or removing 'hidden' or 'revealed' labels updates labels without mutating entity visibility or status: draft status, report kind, and hidden: true or visibility: 'hidden' always keep an entry hidden from players, and the 'hidden' label overrides 'revealed'. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
     readOnlyHint: false,
-    destructiveHint: false,
+    // It can remove labels.
+    destructiveHint: true,
     openWorldHint: false,
   },
   inputSchema: {
