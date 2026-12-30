@@ -495,7 +495,8 @@ describe("link visibility on import", () => {
   it.each([
     ["stays away unless confirmed", "update", false, 0],
     ["is added once confirmed", "update", true, 1],
-    ["doesn't hold back a new copy's link", "create", false, 1],
+    ["stays off a new copy unless confirmed", "create", false, 0],
+    ["is added to a new copy once confirmed", "create", true, 1],
   ] as const)(
     "a hidden link removed during the review %s",
     async (_what, decision, confirmed, added) => {

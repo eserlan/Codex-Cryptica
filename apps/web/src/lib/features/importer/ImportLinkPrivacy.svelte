@@ -29,7 +29,8 @@
       const from = itemsByRef.get(draft.fromRef);
       return (
         !from ||
-        (from.decision === "include" && from.matchDecision === "update")
+        (from.decision === "include" &&
+          (from.matchDecision ?? "skip") !== "skip")
       );
     }),
   );
@@ -95,6 +96,6 @@
         >
       </div>
     {/if}
-    <p class="text-theme-text">Links left unticked stay hidden.</p>
+    <p class="text-theme-text">Links left unticked won't be shown.</p>
   </fieldset>
 {/if}

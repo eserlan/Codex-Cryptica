@@ -125,25 +125,20 @@ export async function previewLinks(
 }
 
 /**
- * True for a hidden link that was removed while the review was open and whose
- * showing wasn't confirmed. Adding it again would show it to players.
+ * True when adding the link would show players one that the vault had hidden
+ * and nobody confirmed showing: it was removed while the review was open, or
+ * it would go on a new copy of the entry.
  */
-export async function isRemovedReveal(
+export async function wouldAddUnconfirmed(
   writer: VaultWriter,
   session: CCImportSession,
   index: number,
   sourceId: string,
   link: Connection,
 ): Promise<boolean> {
-  const { draft, reveals } = session.relationships[index];
+  const { reveals } = session.relationships[index];
   if (!reveals || session.confirmedReveals?.has(index)) return false;
-  // A new copy of an entry never had the hidden link.
-  const startsAnew = session.items.some(
-    (item) =>
-      item.matchDecision === "create" &&
-      refsOf(item).some((ref) => ref === draft.fromRef || ref === draft.toRef),
-  );
-  return !startsAnew && !(await writer.findConnection?.(sourceId, link));
+  return !(await writer.findConnection?.(sourceId, link));
 }
 
 /**

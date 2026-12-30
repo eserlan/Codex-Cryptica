@@ -353,7 +353,7 @@ describe("CCImportReview privacy (#6679)", () => {
   const [hero, town] = baseSession.items;
 
   function setup(
-    matchDecision: "skip" | "update",
+    matchDecision: "skip" | "update" | "create",
     extra: Record<string, unknown> = {},
   ) {
     const handlers = {
@@ -484,6 +484,13 @@ describe("CCImportReview privacy (#6679)", () => {
       session: { ...baseSession, items: [hero], relationships },
     });
     expect(screen.getByLabelText("t:old → Valeria (knows)")).toBeTruthy();
+  });
+
+  it("asks about hidden links when creating a second copy", async () => {
+    const handlers = setup("create");
+    const link = screen.getByLabelText("Valeria → Moon Harbor (Old debt)");
+    await fireEvent.click(link);
+    expect(handlers.onLinkRevealConfirm).toHaveBeenCalledWith(0, true);
   });
 
   it("asks nothing for an entry that is skipped", () => {

@@ -102,7 +102,7 @@ class MemoryVault {
 async function importInto(
   vault: MemoryVault,
   manifest: unknown,
-  decision: "skip" | "update" = "skip",
+  decision: "skip" | "update" | "create" = "skip",
   confirmReveals = false,
 ) {
   const text = JSON.stringify(manifest);
@@ -232,6 +232,18 @@ describe("CIF 1.1 from file to vault to players (#6679)", () => {
       report.warnings.filter((w) => w.code === "privacy-change-withheld"),
     ).toHaveLength(3);
   });
+
+  it.each([false, true])(
+    "asks before a second copy shows a hidden link (confirmed: %s)",
+    async (confirmed) => {
+      const vault = new MemoryVault();
+      await importInto(vault, example());
+      const revealing = example();
+      for (const link of revealing.relationships) link.visibility = "visible";
+      await importInto(vault, revealing, "create", confirmed);
+      expect(guestBundle(vault).includes("SECRET-LINK")).toBe(confirmed);
+    },
+  );
 
   it("keeps GM Notes when a CIF 1.0 file updates the same entries", async () => {
     const vault = new MemoryVault();

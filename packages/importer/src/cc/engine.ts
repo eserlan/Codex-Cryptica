@@ -22,7 +22,7 @@ import { buildCifUpdatePatch } from "./cif-update-policy";
 import {
   findPrivacyChanges,
   previewLinks,
-  isRemovedReveal,
+  wouldAddUnconfirmed,
   syncLinkVisibility,
 } from "./privacy-changes";
 
@@ -484,7 +484,13 @@ export class ImportEngine {
         }
         const isWithheld =
           !isSkipped &&
-          (await isRemovedReveal(this.writer, session, index, fromRef, link));
+          (await wouldAddUnconfirmed(
+            this.writer,
+            session,
+            index,
+            fromRef,
+            link,
+          ));
         const result =
           isSkipped || isWithheld
             ? { created: false }
@@ -503,7 +509,7 @@ export class ImportEngine {
         if (outcome === "withheld") {
           report.warnings.push({
             code: "privacy-change-withheld",
-            message: `A hidden "${rel.draft.label || rel.draft.type}" link would have become visible to players, so it was left hidden. The change wasn't confirmed in the review.`,
+            message: `A hidden "${rel.draft.label || rel.draft.type}" link would have become visible to players, so it wasn't shown. The change wasn't confirmed in the review.`,
             ref: rel.draft.fromRef,
           });
         }
