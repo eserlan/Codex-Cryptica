@@ -361,7 +361,7 @@ describe("First-paint theme & font contract", () => {
       .map((entry) => entry.name)
       .sort();
 
-    expect(marketingSubdirs.length).toBe(31);
+    expect(marketingSubdirs.length).toBe(32);
 
     for (const dir of marketingSubdirs) {
       const samplePaths =
