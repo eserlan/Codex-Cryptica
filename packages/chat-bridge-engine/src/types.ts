@@ -251,6 +251,8 @@ export interface BridgeDependencies {
     meta: ValidatedImageMeta,
   ) => Promise<VerifyPreparedImageResult>;
   relayUrl: string;
+  /** Finishes what is still under way in the vault. It must not take long. */
+  beforeReply?: () => Promise<void>;
   source: NoteSource;
   vaultAccess?: VaultAccessProvider;
   /** Active authorised vault IDs for the current session (used by `vault_availability` probes). */

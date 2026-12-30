@@ -89,9 +89,11 @@ const moveChange: StoredChange = {
   newParentId: "winebridge",
 };
 
-function setup(problems: StoredChange[]) {
+function setup(problems: StoredChange[], { waiting = 0, saving = "" } = {}) {
   const changes = {
     problems,
+    waiting,
+    saving: new Set([saving]),
     add: vi.fn(async () => {}),
     useTheirs: vi.fn(async () => {}),
     tryAgain: vi.fn(async () => {}),
@@ -108,6 +110,23 @@ describe("ChatBridgeChanges", () => {
   it("takes no space when nothing needs the user", () => {
     setup([]);
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("counts what still waits, also when nothing needs the user", () => {
+    setup([], { waiting: 3 });
+    expect(screen.getByText(/3 changes from your chat app are/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("offers no way to discard or add a change that is being added", () => {
+    const isDisabled = (name: string) =>
+      screen
+        .getAllByRole<HTMLButtonElement>("button", { name })
+        .map(({ disabled }) => disabled);
+    setup([edit, { ...labelsChange, problem: "conflict" }], { saving: "e" });
+    expect(isDisabled("Discard")).toEqual([true, false]);
+    expect(isDisabled("Replace mine with this")).toEqual([true]);
+    expect(isDisabled("Apply label change")).toEqual([false]);
   });
 
   it("shows a clashing edit and offers each way out", async () => {

@@ -1,7 +1,7 @@
 # MCP: Keep Stored Writes Until They Are Saved Mini-Spec
 
 **Issue**: [#6746](https://github.com/eserlan/Codex-Cryptica/issues/6746) (related: [#6559](https://github.com/eserlan/Codex-Cryptica/issues/6559), [#6563](https://github.com/eserlan/Codex-Cryptica/issues/6563), [#6566](https://github.com/eserlan/Codex-Cryptica/issues/6566), [#6622](https://github.com/eserlan/Codex-Cryptica/issues/6622))
-**Status**: Slices 1 and 2 implemented. Decisions 1 and 2 in section 5 accepted as recommended
+**Status**: Slices 1, 2 and 3a implemented (3a is reliable saving; 3b is outcome records and diagnostics). Decisions 1 and 2 in section 5 accepted as recommended
 **Code read at**: `6e9425ba4` (`origin/staging`, 30 December 2026)
 
 ---
@@ -187,6 +187,8 @@ Each slice is one PR against `staging`, starts with failing tests, and can be de
 2. `vault/entity-persistence.ts`, `vault/entity-store.svelte.ts`, `vault.svelte.ts`: add `confirmSaved`. `CommitNote` in the engine may answer `unknown`.
 3. `chat-bridge-write.ts`, `chat-bridge-create.ts`, `chat-bridge-changes.svelte.ts`: use it.
 4. Extend the contract test from PR 1 with one failing write in the batch of 22: 21 saved, 1 waiting, then saved.
+
+> **Split while building.** PR 3a has the engine's `skipped-changes.ts` (in place of `touched-ids.ts`), retry, skip, listening, saving before an answer, the count for the open vault, and a **Discard** that is off while a change is being added. PR 3b has the outcome records (steps 2 and 3) and the rest of step 5.
 
 ### PR 3: Reliable saving, count and diagnostics (about 15 files, 950 lines; UI surface: chat app settings)
 

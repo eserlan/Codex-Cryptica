@@ -254,6 +254,100 @@ describe("changes answered with stored are never lost (#6746)", () => {
     expect(await waiting()).toEqual([]);
   });
 
+  it("saves the other entries while one is being edited, then that one in order", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith");
+    await storeLabel(IDS[0], "elder");
+    await storeLabel(IDS[1]);
+    const { page, entities, editing, notes } = openPage();
+    editing.add(IDS[0]);
+    await page.save();
+    expect(smiths(entities)).toEqual([IDS[1]]);
+    expect(page.waiting).toBe(2);
+    expect(page.problems).toEqual([]);
+
+    editing.clear();
+    notes.updateEntity.mockClear();
+    await page.save();
+    expect(entities[IDS[0]].labels).toEqual([
+      "dwarf",
+      "hidden",
+      "smith",
+      "elder",
+    ]);
+    expect(notes.updateEntity).toHaveBeenCalledTimes(2);
+    expect([page.waiting, await waiting()]).toEqual([0, []]);
+  });
+
+  it("tries again when another tab was saving", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0]);
+    let isFree = false;
+    const { page, entities } = openPage(async (run) => {
+      if (isFree) await run();
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      page.start();
+      await page.save();
+      expect([smiths(entities), page.waiting]).toEqual([[], 1]);
+      isFree = true;
+      vi.advanceTimersByTime(15_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(() => expect(smiths(entities)).toEqual([IDS[0]]));
+    page.stop();
+  });
+
+  describe("before the chat app gets an answer", () => {
+    it("saves what waits, also when a run is already under way", async () => {
+      await pair(openGrants(), KEY);
+      await storeLabel(IDS[0]);
+      const { page, entities } = openPage();
+      void page.save();
+      await page.settle();
+      expect(smiths(entities)).toEqual([IDS[0]]);
+      await storeLabel(IDS[1]);
+      await page.settle();
+      expect(smiths(entities)).toEqual([IDS[0], IDS[1]]);
+    });
+
+    it("does not take the lock when nothing waits", async () => {
+      const alone = vi.fn(async (run: () => Promise<void>) => run());
+      await openPage(alone).page.settle();
+      expect(alone).not.toHaveBeenCalled();
+    });
+
+    it("gives up after a moment, and leaves the change in the queue", async () => {
+      await pair(openGrants(), KEY);
+      await storeLabel(IDS[0]);
+      const { page, entities, notes } = openPage();
+      let finish = () => {};
+      notes.loadEntityContent.mockReturnValueOnce(
+        new Promise<void>((resolve) => (finish = resolve)),
+      );
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const settled = page.settle();
+        await vi.waitFor(() =>
+          expect(notes.loadEntityContent).toHaveBeenCalled(),
+        );
+        vi.advanceTimersByTime(2_000);
+        await settled;
+      } finally {
+        vi.useRealTimers();
+      }
+      expect([smiths(entities), await waiting()]).toMatchObject([
+        [],
+        [{ requestId: `smith-${IDS[0]}` }],
+      ]);
+      finish();
+      await page.save();
+      expect(smiths(entities)).toEqual([IDS[0]]);
+    });
+  });
+
   it("holds the batch after a disconnect and a new pairing, then adds it when asked", async () => {
     const grants = openGrants();
     await pair(grants, KEY);
@@ -387,6 +481,37 @@ describe("changes answered with stored are never lost (#6746)", () => {
         expect.stringContaining("if you are editing it"),
         "error",
       );
+    });
+
+    it("adds the others past one that is being edited", async () => {
+      await hold(IDS[0], IDS[1], IDS[2]);
+      const { page, entities, editing, notify } = openPage();
+      await page.save();
+      editing.add(IDS[0]);
+      notify.mockClear();
+      await page.add(page.problems);
+      expect(smiths(entities)).toEqual([IDS[1], IDS[2]]);
+      expect(await waiting()).toMatchObject([
+        { requestId: `smith-${IDS[0]}`, problem: "ended" },
+      ]);
+      expect(notify.mock.calls).toEqual([
+        ["Added 2 changes from ChatGPT to your vault.", "info"],
+        [expect.stringContaining("Could not add a change."), "error"],
+      ]);
+    });
+
+    it("marks the one that is being added, and only while it is", async () => {
+      await hold(IDS[0], IDS[1]);
+      const { page, notes } = openPage();
+      await page.save();
+      const seen: string[][] = [];
+      notes.updateEntity.mockImplementation(async () => {
+        seen.push([...page.saving]);
+        return true;
+      });
+      await page.add(page.problems);
+      expect(seen).toEqual([[`smith-${IDS[0]}`], [`smith-${IDS[1]}`]]);
+      expect(page.saving.size).toBe(0);
     });
 
     it("stops when another vault is opened, and touches nothing there", async () => {
