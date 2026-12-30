@@ -34,6 +34,8 @@ export interface BackgroundShare {
   key: string;
   relayUrl: string;
   grant: ShareGrant;
+  /** The connected chat app. Older shares do not have it. */
+  client?: string;
   /** Another vault is open in the app, so refuse everything. */
   paused?: boolean;
 }
@@ -59,7 +61,7 @@ export interface BackgroundDependencies {
   onStored(change: StoredChange, waiting: number): Promise<void>;
   /** A change is waiting at a relay that leaves it to the page. */
   onWaitingWrite(): Promise<void>;
-  /** ChatGPT asks for a picture, which only the page in front may send. */
+  /** The chat app asks for a picture, which only the page in front may send. */
   onWaitingPicture?(): Promise<void>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;

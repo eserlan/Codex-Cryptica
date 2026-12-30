@@ -39,7 +39,7 @@ import type { BridgeCommand } from "./types";
 type NewEntry = Extract<Creation, { name: "create_entity" }>;
 type NewLink = Extract<Creation, { name: "create_relationship" }>;
 
-/** A change ChatGPT made while the page was away. The page saves it later. */
+/** A change made by the chat app while the page was away. Saved later. */
 export type StoredChange = {
   /** The client's own ID for this change. A repeat of it is not a new one. */
   requestId: string;
@@ -47,6 +47,8 @@ export type StoredChange = {
   payload: string;
   /** The entry this is about, for the user. */
   title: string;
+  /** The chat app that made it. Older changes do not have it. */
+  client?: string;
   /** Why the page could not save it. It then waits for the user's choice. */
   problem?: string;
 } & (

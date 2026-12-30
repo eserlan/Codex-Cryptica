@@ -1,24 +1,23 @@
 <script lang="ts">
   import {
-    CHAT_BRIDGE_RELAY_URL,
-    CHATGPT_PLUGINS_HELP_URL,
-    CHATGPT_PLUGINS_URL,
+    chatClientCompany,
+    CLAUDE_CAN_CONNECT,
   } from "#lib/config/chat-bridge.js";
-  import ChatSetupValue from "./ChatSetupValue.svelte";
+  import ChatGptSteps from "./ChatGptSteps.svelte";
+  import ClaudeSteps from "./ClaudeSteps.svelte";
 
   let {
     vaultName,
     clipboard,
+    offersClaude = CLAUDE_CAN_CONNECT,
   }: {
     vaultName: string;
     clipboard: Pick<Clipboard, "writeText">;
+    offersClaude?: boolean;
   } = $props();
 
-  const values = [
-    { label: "Name", value: "Codex Cryptica" },
-    { label: "Description", value: "Read and edit my Codex Cryptica vault." },
-    { label: "Server URL", value: CHAT_BRIDGE_RELAY_URL + "/mcp" },
-  ];
+  let client = $state("ChatGPT");
+
   let copied = $state("");
 
   async function copy(text: string, label: string) {
@@ -31,8 +30,26 @@
   }
 </script>
 
+{#if offersClaude}
+  <fieldset class="flex flex-wrap gap-x-6 text-sm text-chrome-text">
+    <legend class="font-semibold">Which chat app do you use?</legend>
+    {#each ["ChatGPT", "Claude"] as name (name)}
+      <label class="flex min-h-11 cursor-pointer items-center gap-2">
+        <input
+          type="radio"
+          name="chat-app"
+          value={name}
+          bind:group={client}
+          onchange={() => (copied = "")}
+          class="h-4 w-4 accent-theme-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
+        />
+        {name}
+      </label>
+    {/each}
+  </fieldset>
+{/if}
 <p class="text-sm leading-relaxed text-chrome-text">
-  ChatGPT will be able to read every entry in <strong>{vaultName}</strong>,
+  {client} will be able to read every entry in <strong>{vaultName}</strong>,
   including drafts, entries hidden from players and GM-only lore, and its
   images. Its changes are saved at once, without asking you here first.
 </p>
@@ -44,77 +61,32 @@
   </summary>
   <ul class="list-disc space-y-2 pl-5 text-sm text-chrome-text">
     <li>
-      What ChatGPT reads goes through our Cloudflare relay to OpenAI. Your vault
-      stays in this browser.
+      What {client} reads goes through our Cloudflare relay to {chatClientCompany(
+        client,
+      )}. Your vault stays in this browser.
     </li>
     <li>
-      ChatGPT can create entries and relationships, and rename, move or edit
-      entries and GM-only lore.
+      {client} can create entries and relationships, and rename, move or edit entries
+      and GM-only lore.
     </li>
     <li>
-      ChatGPT can see and download your images and add new ones, but only while
-      Codex Cryptica is open in front. They pass through the relay's memory for
-      up to 120 seconds.
+      {client} can see and download your images and add new ones, but only while Codex
+      Cryptica is open in front. They pass through the relay's memory for up to 120
+      seconds.
     </li>
     <li>
-      ChatGPT can also use the vault while Codex Cryptica is in the background
-      or closed, if you allow notifications. You get one each time.
+      {client} can also use the vault while Codex Cryptica is in the background or
+      closed, if you allow notifications. You get one each time.
     </li>
     <li>You can disconnect here at any time.</li>
   </ul>
 </details>
 
-<div class="space-y-1 text-sm text-chrome-text">
-  <h4 class="font-semibold">Before you start</h4>
-  <ul class="list-disc space-y-1 pl-5">
-    <li>Use ChatGPT on the web, in this browser.</li>
-    <li>
-      Not every ChatGPT plan can add a custom MCP server. If you see that option
-      in step 1, yours can. In a workspace, an admin may have to allow it.
-      <a
-        href={CHATGPT_PLUGINS_HELP_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
-        >Check OpenAI's current rules</a
-      >.
-    </li>
-  </ul>
-</div>
-
-<ol class="list-decimal space-y-4 pl-5 text-sm text-chrome-text">
-  <li>
-    Open ChatGPT's plugins, select the plus button, then
-    <strong>Add custom MCP server</strong>.
-    <a
-      href={CHATGPT_PLUGINS_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      class="mt-2 flex min-h-11 w-fit items-center gap-2 rounded border border-chrome-accent px-4 font-semibold text-chrome-accent hover:bg-chrome-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
-    >
-      Open ChatGPT plugins
-      <span class="icon-[lucide--external-link] h-4 w-4" aria-hidden="true"
-      ></span>
-    </a>
-  </li>
-  <li class="space-y-2">
-    <span>Copy these in, and choose <strong>OAuth</strong> to sign in.</span>
-    {#each values as { label, value } (label)}
-      <ChatSetupValue {label} {value} onCopy={copy} />
-    {/each}
-    <p class="text-xs text-chrome-muted" role="status">{copied}</p>
-  </li>
-  <li>
-    Select <strong>I understand and want to continue</strong>, then
-    <strong>Create as a plugin</strong>. Install or connect it when ChatGPT
-    offers to.
-  </li>
-  <li>
-    On the page that opens, choose
-    <strong>Open Codex Cryptica to allow this</strong>. Check the vault name,
-    then choose <strong>Allow</strong>.
-  </li>
-</ol>
+{#if client === "Claude"}
+  <ClaudeSteps {copied} onCopy={copy} />
+{:else}
+  <ChatGptSteps {copied} onCopy={copy} />
+{/if}
 
 <details>
   <summary
@@ -124,7 +96,11 @@
   </summary>
   <dl class="space-y-3 text-sm text-chrome-text">
     <div>
-      <dt class="font-semibold">ChatGPT does not show Add custom MCP server</dt>
+      <dt class="font-semibold">
+        {client} does not show {client === "Claude"
+          ? "Add custom connector"
+          : "Add custom MCP server"}
+      </dt>
       <dd>
         Your plan or workspace probably does not allow it. In a workspace, ask
         your admin.
@@ -132,7 +108,7 @@
     </div>
     <div>
       <dt class="font-semibold">The request has expired</dt>
-      <dd>It lasts ten minutes and works once. Connect again from ChatGPT.</dd>
+      <dd>It lasts ten minutes and works once. Connect again from {client}.</dd>
     </div>
     <div>
       <dt class="font-semibold">The page says 429 or too many attempts</dt>
@@ -148,12 +124,12 @@
     <div>
       <dt class="font-semibold">Codex Cryptica opens without your vault</dt>
       <dd>
-        ChatGPT is open in another browser. Vaults stay in the browser you made
-        them in, so use ChatGPT there to connect.
+        {client} is open in another browser. Vaults stay in the browser you made them
+        in, so use {client} there to connect.
       </dd>
     </div>
     <div>
-      <dt class="font-semibold">ChatGPT cannot reach the vault later</dt>
+      <dt class="font-semibold">{client} cannot reach the vault later</dt>
       <dd>
         Keep the connected tab open, or allow notifications here once you are
         connected.

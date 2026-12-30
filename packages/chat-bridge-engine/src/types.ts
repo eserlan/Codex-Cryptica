@@ -133,6 +133,8 @@ export interface SavedShare {
   grant: ShareGrant;
   pairingCode: string;
   codeExpiresAt: number;
+  /** The connected chat app, once there is one. */
+  client?: string;
 }
 
 export interface BridgeState {
@@ -142,7 +144,7 @@ export interface BridgeState {
   /** Shown to the user until a client pairs. */
   pairingCode: string | null;
   codeExpiresAt: number | null;
-  /** The client's self-declared name: a label, not proof of identity. */
+  /** The chat app's name, as the relay gives it. */
   client: string | null;
   canWrite?: boolean;
   /** Another vault is open, so every request is refused. The share stands. */

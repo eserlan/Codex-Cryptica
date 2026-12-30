@@ -5,7 +5,10 @@ import { createHash, randomBytes } from "node:crypto";
 
 const [relay, app] = process.argv.slice(2);
 assert(relay && app, "Usage: bun check-live.mjs <relay origin> <app origin>");
-const CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect";
+const CALLBACKS = {
+  ChatGPT: "https://chatgpt.com/connector_platform_oauth_redirect",
+  Claude: "https://claude.ai/api/mcp/auth_callback",
+};
 
 const call = (path, init) =>
   fetch(relay + path, {
@@ -29,12 +32,12 @@ const register = (callback) =>
       token_endpoint_auth_method: "none",
     }),
   });
-const signInPage = (client) =>
+const signInPage = (client, callback) =>
   call(
     "/authorize?" +
       new URLSearchParams({
         client_id: client,
-        redirect_uri: CALLBACK,
+        redirect_uri: callback,
         response_type: "code",
         scope: "vault:read vault:write",
         state: "live-check",
@@ -45,6 +48,26 @@ const signInPage = (client) =>
           .digest("base64url"),
       }),
   );
+
+/** Goes as far as the link to the app, and returns its ticket. */
+async function openSignIn(callback) {
+  const registered = await register(callback);
+  assert.equal(registered.status, 201);
+  const { client_id: client } = await registered.json();
+  const page = await signInPage(client, callback);
+  assert.equal(page.status, 200);
+  const ticket = (await page.text())
+    .split(app + "/#connect=")[1]
+    ?.split('"')[0];
+  assert(ticket, "no link to the app");
+  return ticket;
+}
+/** The app sees this name, whatever the client calls itself. */
+async function nameOf(ticket) {
+  const shown = await post("/request", { request: ticket });
+  assert.equal(shown.headers.get("access-control-allow-origin"), app);
+  return (await shown.json()).client;
+}
 
 let ticket;
 const checks = {
@@ -64,28 +87,27 @@ const checks = {
   },
   "starts no connection without proof": async () =>
     assert.equal((await post("/pair", { turnstile: "made-up" })).status, 403),
-  "registers no client that is not ChatGPT": async () =>
+  "registers no unknown client": async () =>
     assert.equal((await register("https://example.com/callback")).status, 400),
   "shows ChatGPT a sign-in page that opens the app": async () => {
-    const registered = await register(CALLBACK);
-    assert.equal(registered.status, 201);
-    const page = await signInPage((await registered.json()).client_id);
-    assert.equal(page.status, 200);
-    ticket = (await page.text()).split(app + "/#connect=")[1]?.split('"')[0];
-    assert(ticket, "no link to the app");
+    ticket = await openSignIn(CALLBACKS.ChatGPT);
   },
   "lets only the app answer, and only once": async () => {
     const request = { request: ticket };
     const elsewhere = await post("/request", request, "https://example.com");
     assert.equal(elsewhere.status, 403);
-    const shown = await post("/request", request);
-    assert.equal(shown.headers.get("access-control-allow-origin"), app);
-    assert.equal((await shown.json()).client, "Live check");
+    assert.equal(await nameOf(ticket), "ChatGPT");
     const { redirectTo } = await (await post("/decline", request)).json();
     const { searchParams } = new URL(redirectTo);
     assert.equal(searchParams.get("error"), "access_denied");
     assert.equal(searchParams.get("iss"), relay);
     assert.equal((await post("/decline", request)).status, 410);
+  },
+  // Fails where ALLOW_CLAUDE is off.
+  "shows Claude a sign-in page under its own name": async () => {
+    const claudeTicket = await openSignIn(CALLBACKS.Claude);
+    assert.equal(await nameOf(claudeTicket), "Claude");
+    await post("/decline", { request: claudeTicket });
   },
 };
 

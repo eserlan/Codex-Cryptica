@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { StoredChange } from "chat-bridge-engine";
+  import { chatClientName } from "#lib/config/chat-bridge.js";
   import {
     chatBridgeChanges,
     type ChatBridgeChanges,
@@ -115,7 +116,7 @@
       id="chat-bridge-changes-heading"
       class="text-sm font-semibold text-chrome-text"
     >
-      Changes from ChatGPT that need you
+      Changes from your chat app that need you
     </h4>
     <ul class="space-y-4">
       {#each changes.problems as change (change.requestId)}
@@ -127,7 +128,7 @@
           {#if text}
             <details>
               <summary class="min-h-11 cursor-pointer py-3 text-xs">
-                Show ChatGPT's version
+                Show {chatClientName(change.client)}'s version
               </summary>
               <p
                 class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded border border-chrome-border bg-chrome-bg p-3 text-xs"

@@ -229,7 +229,7 @@ describe("pairing", () => {
   });
 
   it("tells the tab which client was paired, and until when", () => {
-    expect(tab.states.map((state) => state.client)).toEqual([null, "Test <b>"]);
+    expect(tab.states.map((state) => state.client)).toEqual([null, "ChatGPT"]);
     // Pairing starts the 30 days that each use begins again.
     const days = (tab.states[1].expiresAt - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(29.9);
@@ -254,8 +254,8 @@ describe("pairing", () => {
   it("shows the client's own name safely on the consent page", async () => {
     const page = await (await fetch(base + authorizePath().path)).text();
     expect(page).toContain("wants to read and edit your vault");
-    expect(page).toContain("Test &#60;b&#62;");
-    expect(page).not.toContain("Test <b>");
+    expect(page).toContain("Connect ChatGPT");
+    expect(page).not.toContain("Test");
   });
 
   it("refuses a used code, and a code posted to the page itself", async () => {
@@ -888,7 +888,7 @@ describe("the browser tab", () => {
     )({ querySelector: () => output }, { storage }, TabSocket, key);
     await expect.poll(() => output.textContent).toBe("Connected");
     const bearer = await signIn(code);
-    await expect.poll(() => output.textContent).toBe("Paired with Test <b>");
+    await expect.poll(() => output.textContent).toBe("Paired with ChatGPT");
 
     expect(textOf({ result: await readNote(bearer) })).toMatch(/Humour/);
     const find = async (query) =>
@@ -1036,7 +1036,7 @@ describe("the browser tab", () => {
       client,
       "vault:read vault:write",
     );
-    await expect.poll(() => bridge.state.client).toBe("Test <b>");
+    await expect.poll(() => bridge.state.client).toBe("ChatGPT");
 
     const found = await call("search_entities", { query: "tone" }, bearer);
     expect(JSON.parse(textOf(found))).toMatchObject([
@@ -1506,7 +1506,7 @@ describe("the browser tab", () => {
     // A reloaded tab takes over from the socket it left behind.
     const reloaded = new ChatBridgeConnection(bridge.deps);
     reloaded.resume(saved);
-    await expect.poll(() => reloaded.state.client).toBe("Test <b>");
+    await expect.poll(() => reloaded.state.client).toBe("ChatGPT");
     await expect.poll(() => bridge.state.endReason).toBe("opened-elsewhere");
     expect(await readGuide()).toMatch(/Tone/);
 

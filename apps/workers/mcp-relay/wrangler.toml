@@ -17,6 +17,9 @@ preview_urls = false
 ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 APP_ORIGIN = "https://staging.codexcryptica.com"
+# Lets Claude connect too, see clients.js. Not in production before it is tested
+# with a real Claude account (#6649).
+ALLOW_CLAUDE = "true"
 # Allows PILOT_SECRET and /fixture. Never set this in production.
 TRIAL = "true"
 # New connections a day, for everybody together. Existing ones are not affected.
@@ -85,6 +88,10 @@ APP_ORIGIN = "https://codexcryptica.com"
 MAX_NEW_PER_DAY = "2000"
 ACCEPT_NEW = "true"
 OPENAI_EXTRA_FILE_HOSTS = "oaisdmntprdenmarkeast.blob.core.windows.net"
+# Proves to OpenAI that we own this address (#6647). Public by design.
+OPENAI_CHALLENGE = "QoglfmQfAO9cu2FROFxGfcxJkmAT5fadDw019z9bAAI"
+# Where ChatGPT returns to from our listing. CALLBACK is for servers added by hand.
+LISTING_CALLBACK = "https://chatgpt.com/connector/oauth/vZENUeCpJATq"
 
 [env.production.observability]
 enabled = false

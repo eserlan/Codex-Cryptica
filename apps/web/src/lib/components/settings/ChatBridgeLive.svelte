@@ -5,6 +5,7 @@
 
   let {
     connection,
+    client,
     vaultName,
     background,
     includesImages,
@@ -12,6 +13,7 @@
     onDisconnect,
   }: {
     connection: BridgeState;
+    client: string;
     vaultName: string;
     background: ChatBridgeStore["background"];
     includesImages: boolean;
@@ -28,13 +30,14 @@
   class="rounded-lg border border-chrome-border bg-chrome-surface p-4 text-sm text-chrome-text"
 >
   {#if connection.paused}
-    <strong>Paused.</strong> Another vault is open, and ChatGPT cannot use it.
-    Open <strong>{vaultName}</strong> to continue.
+    <strong>Paused.</strong> Another vault is open, and {client} cannot use it. Open
+    <strong>{vaultName}</strong>
+    to continue.
     <span class="block text-xs text-chrome-muted">
       You do not need to connect again.
     </span>
   {:else if connection.status === "paired"}
-    <strong>{connection.client}</strong> can read
+    <strong>{client}</strong> can read
     {connection.canWrite ? "and edit " : ""}<strong>{vaultName}</strong> until
     {dateOf(connection.grant?.expiresAt ?? 0)}. Each use moves that date
     forward.
@@ -45,7 +48,7 @@
       </span>
     {/if}
     <span class="block text-xs text-chrome-muted">
-      It chose that name itself. If you did not just connect it, disconnect.
+      If you do not recognise this connection, disconnect.
     </span>
   {:else if connection.status === "reconnecting"}
     Connection lost. Trying again…
@@ -53,23 +56,23 @@
       You do not need to connect again.
     </span>
   {:else if connection.status === "waiting-for-client"}
-    Waiting for ChatGPT. Nothing is shared yet.
+    Waiting for the chat app. Nothing is shared yet.
   {:else}
     Connecting…
   {/if}
 </div>
 
-<ChatBridgeBackground {background} onTurnOn={onTurnOnBackground} />
+<ChatBridgeBackground {client} {background} onTurnOn={onTurnOnBackground} />
 
 {#if !includesImages}
   <p class="text-sm text-chrome-text">
-    This connection was made before images were included, so ChatGPT may not see
-    or add them. To include them, disconnect and connect ChatGPT again.
+    This connection was made before images were included, so {client} may not see
+    or add them. To include them, disconnect and connect {client} again.
   </p>
 {/if}
 
 <p class="text-xs text-chrome-muted">
-  Opening another vault pauses ChatGPT until you open this one again.
+  Opening another vault pauses {client} until you open this one again.
 </p>
 <button
   type="button"

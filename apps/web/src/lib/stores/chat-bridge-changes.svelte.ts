@@ -10,6 +10,7 @@ import {
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
   CHAT_BRIDGE_NEW_CHANGES,
+  chatClientName,
 } from "#lib/config/chat-bridge.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -111,8 +112,14 @@ function listen(listener: () => void): () => void {
   };
 }
 
+/** The chat apps that made these changes. */
+const madeBy = (changes: StoredChange[]): string =>
+  [...new Set(changes.map(({ client }) => chatClientName(client)))].join(
+    " and ",
+  );
+
 /**
- * Saves the changes ChatGPT made while the app was closed or asleep. They go
+ * Saves the changes the chat app made while the app was closed or asleep. They go
  * through the ordinary save path, one by one and in order. One that clashes
  * with the user's own work stays in the list until the user decides.
  */
@@ -173,7 +180,7 @@ export class ChatBridgeChanges {
     }
   }
 
-  /** Applies ChatGPT's text, additive label delta, or move on top of the user's version. */
+  /** Applies the chat app's text, additive label delta, or move on top of the user's version. */
   async useTheirs(change: StoredChange): Promise<void> {
     const vaultId = this.openVault();
     if (
@@ -314,17 +321,17 @@ export class ChatBridgeChanges {
     );
     if (savedVaultChanges.length === 1)
       notify(
-        `Added ChatGPT's change to ${savedVaultChanges[0].title}.`,
+        `Added ${madeBy(savedVaultChanges)}'s change to ${savedVaultChanges[0].title}.`,
         "info",
       );
     else if (savedVaultChanges.length > 1)
       notify(
-        `Added ${savedVaultChanges.length} changes from ChatGPT to your vault.`,
+        `Added ${savedVaultChanges.length} changes from ${madeBy(savedVaultChanges)} to your vault.`,
         "info",
       );
     if (clashed.length > 0)
       notify(
-        `Not everything from ChatGPT could be added (${clashed.length}). Open Settings, then AI, to decide.`,
+        `Not everything from ${madeBy(clashed)} could be added (${clashed.length}). Open Settings, then AI, to decide.`,
         "error",
       );
   }
