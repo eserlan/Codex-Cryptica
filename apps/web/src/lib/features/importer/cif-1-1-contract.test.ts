@@ -203,6 +203,12 @@ describe("CIF 1.1 from file to vault to players (#6679)", () => {
     });
     await importInto(vault, manifest);
 
+    expect(
+      isEntityVisible(vault.byTitle("SECRET-DOOR"), {
+        sharedMode: true,
+        defaultVisibility: "visible",
+      }),
+    ).toBe(false);
     expect(guestBundle(vault)).not.toContain("SECRET");
     expect(
       JSON.stringify(buildSharedGraphPayload(vault.entities, "visible", "t")),

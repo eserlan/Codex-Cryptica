@@ -45,7 +45,7 @@ export function mapDraftToType(
   return { resolvedType: rules.defaultType, typeFallback: true };
 }
 
-/** The app matches labels such as "hidden" exactly, so " Hidden " would hide nothing. */
+/** Player View matches labels such as "hidden" exactly, so it would show an entry labelled " Hidden ". */
 const trimmed = (values: string[] = []): string[] => [
   ...new Set(values.map((value) => value.trim()).filter(Boolean)),
 ];

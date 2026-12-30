@@ -17,7 +17,7 @@ function wouldReveal(
   if (draft.visibility === "visible" && maybeHidden) return true;
   return (
     draft.labels.some(isRevealingLabel) &&
-    // The app ignores a stored label with spaces around it.
+    // Player View ignores a stored label with spaces around it.
     !existing?.labels?.some((l) => l === l.trim() && isRevealingLabel(l))
   );
 }
