@@ -90,8 +90,9 @@ On the same day the maintainer ran all eight in ChatGPT against production, and 
 - [x] `/support` and the new privacy policy and terms are on codexcryptica.com.
 - [ ] The relay accepts the callback address that the portal shows for the plugin (`LISTING_CALLBACK`), and still the one for servers added by hand. Ask OpenAI whether Codex uses another.
 - [ ] `MAX_NEW_PER_DAY` is still high enough. Production allows 2,000 new connections a day.
-- [x] The portal has confirmed the domain, and its scan of the tools has no findings.
+- [x] The portal has confirmed the domain.
+- [ ] The scan of the tools has no findings. It passed once, then flagged `update_entity_labels` and `move_entity` for asking for more than they need. They no longer ask for `revision` and `requestId`; scan again once that is deployed, and repeat case 5.
 - [ ] Multi-vault access stays switched off in production until the plugin is approved: `MULTI_VAULT_ENABLED` on the relay and `chatBridgeMultiVault` in the app. The listing and the second negative case rule it out. #6706 and #6707 are in `staging`, switched off. Later parts wait until then.
-- [ ] The production relay is not deployed from `staging` during the review. #6707 changes the `cursor` field of three tools, also with the switch off, so OpenAI would have to scan them again.
+- [ ] The production relay is not deployed from `staging` during the review. #6707 changes the `cursor` field of three tools and adds `expectedVaultId` to the tools that change entries, also with the switch off, so OpenAI would have to scan them again.
 - [ ] All eight cases pass in ChatGPT and Codex.
 - [x] The video shows the eight cases. OpenAI asks for the test cases and how the plugin works. We found no mention of sign-in, so the connection is explained in the reviewer instructions instead.

@@ -144,6 +144,12 @@ function createMultiVaultHarness(multiVaultEnabled = true) {
       else live.title = edit.body;
       return "saved";
     };
+    const commitLabels = async (before, edit, current) => {
+      if (!current()) return { status: "unavailable" };
+      const live = entries.get(before.id);
+      live.labels = [...live.labels, ...(edit.add ?? [])];
+      return { status: "saved", id: live.id, labels: live.labels };
+    };
     const createRecord = async (cmd, current) => {
       if (!current()) return { status: "unavailable" };
       if (cmd.name !== "create_entity") return { status: "invalid" };
@@ -210,6 +216,7 @@ function createMultiVaultHarness(multiVaultEnabled = true) {
       entries,
       source,
       commitNote,
+      commitLabels,
       createRecord,
       commitEntityImage,
     };
@@ -222,6 +229,7 @@ function createMultiVaultHarness(multiVaultEnabled = true) {
       source: vault.source,
       transfers,
       commitNote: vault.commitNote,
+      commitLabels: vault.commitLabels,
       createRecord: vault.createRecord,
       commitEntityImage: vault.commitEntityImage,
       fetch: async (url, init) => {
@@ -492,6 +500,19 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
       }),
     });
     expect(vaultB.entries.get("tavern").content).toBe("Identical prose.");
+
+    // The revision that the relay looks up itself is the right vault's (#6647)
+    const labels = { id: "tavern", add: ["inn"] };
+    const unscoped = await hB.callTool("update_entity_labels", labels, ctxB);
+    expect(unscoped.isError ?? true).toBe(true);
+    expect(vaultB.entries.get("tavern").labels ?? []).not.toContain("inn");
+    const scoped = await hB.callTool(
+      "update_entity_labels",
+      { ...labels, expectedVaultId: "vault-b" },
+      ctxB,
+    );
+    expect(scoped.body).toMatchObject({ status: "saved", vaultId: "vault-b" });
+    expect(vaultB.entries.get("tavern").labels).toContain("inn");
 
     // Vault-A's imageRevision rejected on Vault-B
     const crossImgDetach = await hB.callTool(
