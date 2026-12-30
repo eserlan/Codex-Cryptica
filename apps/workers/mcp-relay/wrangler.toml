@@ -90,6 +90,8 @@ ACCEPT_NEW = "true"
 OPENAI_EXTRA_FILE_HOSTS = "oaisdmntprdenmarkeast.blob.core.windows.net"
 # Proves to OpenAI that we own this address (#6647). Public by design.
 OPENAI_CHALLENGE = "QoglfmQfAO9cu2FROFxGfcxJkmAT5fadDw019z9bAAI"
+# Where ChatGPT returns to from our listing. CALLBACK is for servers added by hand.
+LISTING_CALLBACK = "https://chatgpt.com/connector/oauth/vZENUeCpJATq"
 
 [env.production.observability]
 enabled = false

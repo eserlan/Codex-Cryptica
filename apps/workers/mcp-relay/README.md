@@ -367,7 +367,9 @@ secrets and limits, and each relay refuses the other's keys, tickets and tokens.
 `TRIAL = "true"` marks staging. Only there do PILOT_SECRET and /fixture exist. Production ignores a PILOT_SECRET that was set by mistake.
 
 ChatGPT and Claude register themselves at /register, and only their own exact
-callbacks are accepted (`clients.js`). The callback also decides the name that the
+callbacks are accepted (`clients.js`). ChatGPT has two in production: CALLBACK for
+a server that a user adds by hand, and LISTING_CALLBACK for our entry in its
+directory (#6647). The callback also decides the name that the
 user sees, as a client can register with any name.
 OpenAI prefers that ChatGPT identifies itself with a public document instead
 (CIMD). That cannot work here: chatgpt.com answers 403 to every request from a
