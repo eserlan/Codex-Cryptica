@@ -615,9 +615,7 @@ export class ChatBridgeConnection {
     attempt: Attempt,
     rawPayload: string,
   ): Promise<string | null> {
-    const allowedVaultIds =
-      this.deps.getAuthorisedVaultIds?.() ??
-      new Set([attempt.share.grant.vaultId]);
+    const allowedVaultIds = this.authorisedVaultIdsFor(attempt);
     const provider =
       this.deps.vaultAccess ??
       createActiveOnlyVaultAccessProvider(this.deps.source);
