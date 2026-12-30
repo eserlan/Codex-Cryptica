@@ -276,15 +276,83 @@ function invalidCursorReply(vaultId: string): string {
   });
 }
 
-async function search(
-  rawValue: string,
+async function searchLegacyUnstructured(
+  query: string,
+  words: string[],
+  phrase: string,
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
 ): Promise<string | null> {
+  if (!phrase) return "[]";
+  const ids = await source.findNotes(query, MAX_CANDIDATES);
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  const scored = await readAndScoreIds(
+    [...new Set(ids)].slice(0, MAX_CANDIDATES),
+    words,
+    phrase,
+    grant,
+    source,
+    now,
+    envelope,
+  );
+  if (!scored) return null;
+  return JSON.stringify(
+    scored
+      .slice(0, DEFAULT_SEARCH_LIMIT)
+      .map(({ note }) => formatSearchResult(note, words)),
+  );
+}
+
+async function searchUnfiltered(
+  effectiveReq: ReturnType<typeof parseSearchEntitiesArgs> & {},
+  words: string[],
+  phrase: string,
+  isMultiVault: boolean,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope: RequestEnvelope | undefined,
+  pageScope: SearchPageScope | undefined,
+): Promise<string | null> {
+  if (!phrase && isMultiVault) {
+    return formatSearchPage([], 0, 0, MAX_REPLY_CHARS, pageScope);
+  }
+  const candidateLimit = Math.min(
+    MAX_UNFILTERED_CANDIDATES,
+    Math.max(MAX_CANDIDATES, (effectiveReq.offset + effectiveReq.limit) * 3),
+  );
+  const ids = await source.findNotes(effectiveReq.query, candidateLimit);
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  return scoreAndFormatPage(
+    [...new Set(ids)].slice(0, candidateLimit),
+    words,
+    phrase,
+    effectiveReq,
+    grant,
+    source,
+    now,
+    envelope,
+    pageScope,
+  );
+}
+
+async function prepareSearchContext(
+  rawValue: string,
+  grant: ShareGrant,
+  envelope?: RequestEnvelope,
+): Promise<
+  | {
+      ok: true;
+      effectiveReq: ReturnType<typeof parseSearchEntitiesArgs> & {};
+      isMultiVault: boolean;
+      pageScope?: SearchPageScope;
+    }
+  | { ok: false; reply: string | null }
+> {
   const req = parseSearchEntitiesArgs(rawValue);
-  if (!req) return null;
+  if (!req) return { ok: false, reply: null };
   const isMultiVault = envelope?.contractVersion === 2;
   const targetVaultId = envelope?.vaultId ?? grant.vaultId;
   const resolvedCursor = await resolveSearchCursor(req, {
@@ -292,38 +360,44 @@ async function search(
     scoped: isMultiVault,
   });
   if (!resolvedCursor.ok) {
-    return isMultiVault ? invalidCursorReply(targetVaultId) : null;
+    return {
+      ok: false,
+      reply: isMultiVault ? invalidCursorReply(targetVaultId) : null,
+    };
   }
-  const effectiveReq = { ...req, offset: resolvedCursor.offset };
   const pageScope: SearchPageScope | undefined = isMultiVault
-    ? {
-        vaultId: targetVaultId,
-        fp: resolvedCursor.fp!,
-        includeVaultId: true,
-      }
+    ? { vaultId: targetVaultId, fp: resolvedCursor.fp!, includeVaultId: true }
     : undefined;
+  return {
+    ok: true,
+    effectiveReq: { ...req, offset: resolvedCursor.offset },
+    isMultiVault,
+    pageScope,
+  };
+}
 
+async function search(
+  rawValue: string,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope?: RequestEnvelope,
+): Promise<string | null> {
+  const ctx = await prepareSearchContext(rawValue, grant, envelope);
+  if (!ctx.ok) return ctx.reply;
+  const { effectiveReq, isMultiVault, pageScope } = ctx;
   const words = wordsOf(effectiveReq.query);
   const phrase = effectiveReq.query.trim().toLowerCase();
 
   if (!effectiveReq.structured && !isMultiVault) {
-    if (!phrase) return "[]";
-    const ids = await source.findNotes(effectiveReq.query, MAX_CANDIDATES);
-    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-    const scored = await readAndScoreIds(
-      [...new Set(ids)].slice(0, MAX_CANDIDATES),
+    return searchLegacyUnstructured(
+      effectiveReq.query,
       words,
       phrase,
       grant,
       source,
       now,
       envelope,
-    );
-    if (!scored) return null;
-    return JSON.stringify(
-      scored
-        .slice(0, DEFAULT_SEARCH_LIMIT)
-        .map(({ note }) => formatSearchResult(note, words)),
     );
   }
 
@@ -340,21 +414,11 @@ async function search(
     );
   }
 
-  if (!phrase && isMultiVault) {
-    return formatSearchPage([], 0, 0, MAX_REPLY_CHARS, pageScope);
-  }
-
-  const candidateLimit = Math.min(
-    MAX_UNFILTERED_CANDIDATES,
-    Math.max(MAX_CANDIDATES, (effectiveReq.offset + effectiveReq.limit) * 3),
-  );
-  const ids = await source.findNotes(effectiveReq.query, candidateLimit);
-  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  return scoreAndFormatPage(
-    [...new Set(ids)].slice(0, candidateLimit),
+  return searchUnfiltered(
+    effectiveReq,
     words,
     phrase,
-    effectiveReq,
+    isMultiVault,
     grant,
     source,
     now,

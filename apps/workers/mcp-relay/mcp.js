@@ -411,51 +411,58 @@ const FOREGROUND_ONLY_WRITES = new Set([
   ...imageManageWriteTools.map((t) => t.name),
 ]);
 
+function foregroundUnconfirmedAnswer(status, vaultField) {
+  if (status === 504) {
+    return {
+      outcome: "unknown",
+      ...vaultField,
+      message:
+        "The image change may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
+    };
+  }
+  if (status === 503) {
+    return {
+      outcome: "unavailable",
+      code: "tab_offline",
+      ...vaultField,
+      message:
+        "Open Codex Cryptica in the foreground to finish this image change. Any staged transfer stays ready until it expires.",
+    };
+  }
+  return {
+    outcome: "unavailable",
+    ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
+    ...vaultField,
+    message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+  };
+}
+
+function standardUnconfirmedAnswer(status, vaultField) {
+  // Only 504 means the write may have run.
+  if (status === 504) {
+    return {
+      status: "unknown",
+      ...vaultField,
+      message:
+        "The change may have been saved. Ask the user to open the Codex Cryptica tab, then read or search again before retrying.",
+    };
+  }
+  return {
+    status: "unavailable",
+    ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
+    ...vaultField,
+    message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
+  };
+}
+
 /** What to say when the tab did not report on a write. */
 function unconfirmed(status, name, envelope = null) {
   if (status === 410) return ended(envelope);
   const vaultField =
     envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {};
-  if (FOREGROUND_ONLY_WRITES.has(name)) {
-    const answer =
-      status === 504
-        ? {
-            outcome: "unknown",
-            ...vaultField,
-            message:
-              "The image change may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
-          }
-        : status === 503
-          ? {
-              outcome: "unavailable",
-              code: "tab_offline",
-              ...vaultField,
-              message:
-                "Open Codex Cryptica in the foreground to finish this image change. Any staged transfer stays ready until it expires.",
-            }
-          : {
-              outcome: "unavailable",
-              ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
-              ...vaultField,
-              message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
-            };
-    return { isError: true, ...text(JSON.stringify(answer)) };
-  }
-  // Only 504 means the write may have run.
-  const answer =
-    status === 504
-      ? {
-          status: "unknown",
-          ...vaultField,
-          message:
-            "The change may have been saved. Ask the user to open the Codex Cryptica tab, then read or search again before retrying.",
-        }
-      : {
-          status: "unavailable",
-          ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
-          ...vaultField,
-          message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
-        };
+  const answer = FOREGROUND_ONLY_WRITES.has(name)
+    ? foregroundUnconfirmedAnswer(status, vaultField)
+    : standardUnconfirmedAnswer(status, vaultField);
   return { isError: true, ...text(JSON.stringify(answer)) };
 }
 
@@ -861,6 +868,69 @@ function scopeRejectionOutcome(name, resolved) {
   };
 }
 
+async function resolveCallEnvelope(env, props, name, params) {
+  if (!isMultiVaultEnabled(env)) return { ok: true, envelope: null };
+  const rawArgs = params?.arguments;
+  let expectedVaultId;
+  if (isPlainObject(rawArgs) && Object.hasOwn(rawArgs, "expectedVaultId")) {
+    expectedVaultId = parseExpectedVaultId(rawArgs.expectedVaultId);
+    if (expectedVaultId === null) {
+      return {
+        ok: false,
+        response: failure(-32602, "Invalid expectedVaultId"),
+      };
+    }
+  }
+  const resolved = await resolveScopeThrough(env, props, {
+    toolName: name,
+    expectedVaultId,
+    protocolContractVersion: params?._meta?.protocolContractVersion,
+  });
+  if (!resolved?.ok) {
+    return {
+      ok: false,
+      response: scopeRejectionOutcome(
+        name,
+        resolved ?? {
+          errorCode: "grant_revoked",
+          message: "Connection scope rejected.",
+        },
+      ),
+    };
+  }
+  return { ok: true, envelope: resolved.envelope ?? null };
+}
+
+async function executeWriteTool(env, props, name, args, envelope) {
+  if (name === "request_image_transfer") {
+    const parsed = parseImageTransferRequestWithFile(args);
+    if (!parsed) return failure(-32602, "Invalid edit");
+    return callDirectImageTransfer(env, props, parsed, envelope);
+  }
+  const value = encodeWrite(name, args);
+  if (!value) return failure(-32602, "Invalid edit");
+  const response = await readThrough(env, props, { name, value, envelope });
+  if (!response.ok) {
+    return { result: unconfirmed(response.status, name, envelope) };
+  }
+  const result = ensureVaultIdOnJson(await response.text(), envelope);
+  return {
+    result: { ...text(result), isError: !accepted(result, name) },
+  };
+}
+
+async function executeReadTool(env, props, readTool, args, envelope) {
+  const value = readArgument(readTool, args);
+  if (value === null) return failure(-32602, "Invalid arguments");
+  if (readTool.name === "get_entity_image_preview") {
+    return callOutboundImagePreview(env, props, value, envelope);
+  }
+  if (readTool.name === "export_entity_image") {
+    return callOutboundImageExport(env, props, value, envelope);
+  }
+  return { result: await read(env, props, readTool.name, value, envelope) };
+}
+
 async function callTool(env, props, params) {
   const name = params?.name;
   const isWrite = WRITE_TOOLS.has(name);
@@ -870,62 +940,12 @@ async function callTool(env, props, params) {
   const readTool = isWrite ? null : tools.find((t) => t.name === name);
   if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
 
-  let envelope = null;
-  if (isMultiVaultEnabled(env)) {
-    const rawArgs = params?.arguments;
-    let expectedVaultId;
-    if (isPlainObject(rawArgs) && Object.hasOwn(rawArgs, "expectedVaultId")) {
-      expectedVaultId = parseExpectedVaultId(rawArgs.expectedVaultId);
-      if (expectedVaultId === null) {
-        return failure(-32602, "Invalid expectedVaultId");
-      }
-    }
-    const resolved = await resolveScopeThrough(env, props, {
-      toolName: name,
-      expectedVaultId,
-      protocolContractVersion: params?._meta?.protocolContractVersion,
-    });
-    if (!resolved?.ok) {
-      return scopeRejectionOutcome(
-        name,
-        resolved ?? {
-          errorCode: "grant_revoked",
-          message: "Connection scope rejected.",
-        },
-      );
-    }
-    envelope = resolved.envelope ?? null;
-  }
+  const scoped = await resolveCallEnvelope(env, props, name, params);
+  if (!scoped.ok) return scoped.response;
 
-  if (isWrite) {
-    if (name === "request_image_transfer") {
-      const parsed = parseImageTransferRequestWithFile(params.arguments);
-      if (!parsed) return failure(-32602, "Invalid edit");
-      return callDirectImageTransfer(env, props, parsed, envelope);
-    }
-    const value = encodeWrite(name, params.arguments);
-    if (!value) return failure(-32602, "Invalid edit");
-    const response = await readThrough(env, props, {
-      name,
-      value,
-      envelope,
-    });
-    if (!response.ok)
-      return { result: unconfirmed(response.status, name, envelope) };
-    const result = ensureVaultIdOnJson(await response.text(), envelope);
-    return {
-      result: { ...text(result), isError: !accepted(result, name) },
-    };
-  }
-  const value = readArgument(readTool, params.arguments);
-  if (value === null) return failure(-32602, "Invalid arguments");
-  if (readTool.name === "get_entity_image_preview") {
-    return callOutboundImagePreview(env, props, value, envelope);
-  }
-  if (readTool.name === "export_entity_image") {
-    return callOutboundImageExport(env, props, value, envelope);
-  }
-  return { result: await read(env, props, readTool.name, value, envelope) };
+  return isWrite
+    ? executeWriteTool(env, props, name, params.arguments, scoped.envelope)
+    : executeReadTool(env, props, readTool, params.arguments, scoped.envelope);
 }
 
 function dispatch(env, props, method, params) {

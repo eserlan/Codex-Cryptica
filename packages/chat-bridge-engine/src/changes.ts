@@ -498,6 +498,245 @@ function planCommand(
   return planCreation(command, view);
 }
 
+function validateEnvelopeForWrite(
+  envelope: RequestEnvelope,
+  now: number,
+  responseVaultId: string | undefined,
+): StoredAnswer | null {
+  if (isEnvelopeCurrent(envelope, now, true)) return null;
+  const errorCode =
+    now >= envelope.expiresAt ? "grant_expired" : "insufficient_scope";
+  return {
+    text: JSON.stringify({
+      status: "unavailable",
+      errorCode,
+      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+      message:
+        NOTHING +
+        (errorCode === "grant_expired"
+          ? "The vault grant has expired."
+          : "The grant for this vault is read-only."),
+    }),
+  };
+}
+
+function formatScopeRefusal(
+  resolved: { errorCode: string; message: string },
+  responseVaultId: string | undefined,
+): StoredAnswer {
+  const isInvalid =
+    resolved.errorCode === "expected_vault_required" ||
+    resolved.errorCode === "vault_mismatch";
+  const status = isInvalid ? "invalid" : "unavailable";
+  return {
+    text: JSON.stringify({
+      status,
+      errorCode: resolved.errorCode,
+      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+      message: resolved.message,
+    }),
+  };
+}
+
+function validateStoreChangeScope(options: {
+  envelope?: RequestEnvelope;
+  grant?: ShareGrant;
+  isScoped: boolean;
+  responseVaultId?: string;
+  expectedVaultId: unknown;
+  now: number;
+}): StoredAnswer | null {
+  const { envelope, grant, isScoped, responseVaultId, expectedVaultId, now } =
+    options;
+  if (!envelope && !isScoped && expectedVaultId === undefined) return null;
+  if (envelope) {
+    const envelopeError = validateEnvelopeForWrite(
+      envelope,
+      now,
+      responseVaultId,
+    );
+    if (envelopeError) return envelopeError;
+  }
+  const resolved = resolveRequestScope({
+    envelope,
+    grant,
+    expectedVaultId:
+      typeof expectedVaultId === "string" ? expectedVaultId : undefined,
+    requireWrite: true,
+    requireExpectedVaultId: isScoped,
+    now,
+  });
+  return resolved.ok ? null : formatScopeRefusal(resolved, responseVaultId);
+}
+
+function findKnownChange(
+  changes: StoredChange[],
+  requestId: unknown,
+  targetVaultId?: string,
+  targetGrantId?: string,
+): StoredChange | undefined {
+  return changes.find((change) => {
+    if (change.requestId !== requestId) return false;
+    if (targetVaultId && change.vaultId && change.vaultId !== targetVaultId) {
+      return false;
+    }
+    if (targetGrantId && change.grantId && change.grantId !== targetGrantId) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function resolveEnvelopeOrGrant<
+  K extends "vaultId" | "grantId" | "connectionId" | "clientId" | "scope",
+>(
+  envelope: RequestEnvelope | undefined,
+  grant: ShareGrant | undefined,
+  key: K,
+): RequestEnvelope[K] | ShareGrant[K] | undefined {
+  if (envelope && envelope[key] !== undefined) return envelope[key];
+  if (grant && grant[key] !== undefined) return grant[key];
+  return undefined;
+}
+
+function resolveOptionalProvenance(
+  envelope: RequestEnvelope | undefined,
+  grant: ShareGrant | undefined,
+  sessionKey: string | undefined,
+) {
+  return {
+    connectionId:
+      resolveEnvelopeOrGrant(envelope, grant, "connectionId") ?? sessionKey,
+    clientId: resolveEnvelopeOrGrant(envelope, grant, "clientId"),
+    scope: resolveEnvelopeOrGrant(envelope, grant, "scope"),
+  };
+}
+
+function buildChangeProvenance(
+  envelope: RequestEnvelope | undefined,
+  grant: ShareGrant | undefined,
+  targetVaultId: string | undefined,
+  targetGrantId: string | undefined,
+  sessionKey: string | undefined,
+): Pick<
+  StoredChange,
+  "vaultId" | "grantId" | "connectionId" | "clientId" | "scope"
+> {
+  const { connectionId, clientId, scope } = resolveOptionalProvenance(
+    envelope,
+    grant,
+    sessionKey,
+  );
+  const provenance: Pick<
+    StoredChange,
+    "vaultId" | "grantId" | "connectionId" | "clientId" | "scope"
+  > = {};
+  if (targetVaultId) provenance.vaultId = targetVaultId;
+  if (targetGrantId) provenance.grantId = targetGrantId;
+  if (connectionId) provenance.connectionId = connectionId;
+  if (clientId) provenance.clientId = clientId;
+  if (scope) provenance.scope = scope;
+  return provenance;
+}
+
+function formatAddResult(
+  result: string,
+  scopedPlan: StoredChange,
+  waiting: number,
+  wrap: (raw: string) => string,
+): StoredAnswer | null | "retry" {
+  if (result === "added") {
+    return {
+      text: wrap(stored(scopedPlan)),
+      added: { change: scopedPlan, waiting },
+    };
+  }
+  if (result === "ended") return null;
+  if (result === "full") {
+    return {
+      text: wrap(
+        JSON.stringify({
+          status: "unavailable",
+          message:
+            NOTHING +
+            "Too many changes are waiting. Ask the user to open Codex Cryptica, then try again.",
+        }),
+      ),
+    };
+  }
+  return "retry";
+}
+
+function resolveStoreContext(
+  command: BridgeCommand,
+  options?: {
+    now?: () => number;
+    appOrigin?: string;
+    grant?: ShareGrant;
+    envelope?: RequestEnvelope;
+    sessionKey?: string;
+  },
+) {
+  const opts = options ?? {};
+  const now = opts.now ?? (() => Date.now());
+  const envelope = command.envelope ?? opts.envelope;
+  const grant = opts.grant;
+  const isScoped = Boolean(envelope && envelope.contractVersion === 2);
+  const targetVaultId = resolveEnvelopeOrGrant(envelope, grant, "vaultId");
+  const targetGrantId = resolveEnvelopeOrGrant(envelope, grant, "grantId");
+  const responseVaultId = isScoped ? targetVaultId : undefined;
+  return {
+    now,
+    envelope,
+    grant,
+    isScoped,
+    targetVaultId,
+    targetGrantId,
+    responseVaultId,
+  };
+}
+
+async function attemptStoreOnce(params: {
+  command: BridgeCommand;
+  store: ChangeStore;
+  requestId: unknown;
+  targetVaultId?: string;
+  targetGrantId?: string;
+  now: () => number;
+  appOrigin?: string;
+  revisionOptions?: { vaultId?: string; isScoped?: boolean };
+  provenance: Pick<
+    StoredChange,
+    "vaultId" | "grantId" | "connectionId" | "clientId" | "scope"
+  >;
+  wrap: (raw: string) => string;
+}): Promise<StoredAnswer | null | "retry"> {
+  const vault = await params.store.open();
+  const known = findKnownChange(
+    vault.changes,
+    params.requestId,
+    params.targetVaultId,
+    params.targetGrantId,
+  );
+  if (known) return { text: params.wrap(repeat(known, params.command).text) };
+  const plan = await planCommand(
+    params.command,
+    withChanges(vault),
+    params.now(),
+    params.appOrigin,
+    params.revisionOptions,
+  );
+  if ("status" in plan) return { text: params.wrap(JSON.stringify(plan)) };
+  const scopedPlan: StoredChange = { ...plan, ...params.provenance };
+  const result = await params.store.add(scopedPlan, vault.changes);
+  return formatAddResult(
+    result,
+    scopedPlan,
+    vault.changes.length + 1,
+    params.wrap,
+  );
+}
+
 /** Checks one change and stores it for the page, or says why not. */
 export async function storeChange(
   command: BridgeCommand,
@@ -510,128 +749,48 @@ export async function storeChange(
     sessionKey?: string;
   },
 ): Promise<StoredAnswer | null> {
-  const now = options?.now ?? (() => Date.now());
-  const envelope = command.envelope ?? options?.envelope;
-  const grant = options?.grant;
-  const isScoped = envelope?.contractVersion === 2;
-  const targetVaultId = envelope?.vaultId ?? grant?.vaultId;
-  const targetGrantId = envelope?.grantId ?? grant?.grantId;
-  const responseVaultId = isScoped ? targetVaultId : undefined;
-  const wrap = (raw: string) => attachVaultIdToReply(raw, responseVaultId);
-
+  const ctx = resolveStoreContext(command, options);
+  const wrap = (raw: string) => attachVaultIdToReply(raw, ctx.responseVaultId);
   const sent = parseJson(command.value) as {
     requestId?: unknown;
     expectedVaultId?: unknown;
   } | null;
-  if (envelope || isScoped || sent?.expectedVaultId !== undefined) {
-    if (envelope && !isEnvelopeCurrent(envelope, now(), true)) {
-      const errorCode =
-        now() >= envelope.expiresAt ? "grant_expired" : "insufficient_scope";
-      return {
-        text: JSON.stringify({
-          status: "unavailable",
-          errorCode,
-          ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-          message:
-            NOTHING +
-            (errorCode === "grant_expired"
-              ? "The vault grant has expired."
-              : "The grant for this vault is read-only."),
-        }),
-      };
-    }
-    const resolved = resolveRequestScope({
-      envelope,
-      grant,
-      expectedVaultId:
-        typeof sent?.expectedVaultId === "string"
-          ? sent.expectedVaultId
-          : undefined,
-      requireWrite: true,
-      requireExpectedVaultId: isScoped,
-      now: now(),
-    });
-    if (!resolved.ok) {
-      const status =
-        resolved.errorCode === "expected_vault_required" ||
-        resolved.errorCode === "vault_mismatch"
-          ? "invalid"
-          : "unavailable";
-      return {
-        text: JSON.stringify({
-          status,
-          errorCode: resolved.errorCode,
-          ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-          message: resolved.message,
-        }),
-      };
-    }
-  }
+  const scopeError = validateStoreChangeScope({
+    envelope: ctx.envelope,
+    grant: ctx.grant,
+    isScoped: ctx.isScoped,
+    responseVaultId: ctx.responseVaultId,
+    expectedVaultId: sent?.expectedVaultId,
+    now: ctx.now(),
+  });
+  if (scopeError) return scopeError;
+
+  const provenance = buildChangeProvenance(
+    ctx.envelope,
+    ctx.grant,
+    ctx.targetVaultId,
+    ctx.targetGrantId,
+    options?.sessionKey,
+  );
+  const revisionOptions =
+    ctx.targetVaultId || ctx.isScoped
+      ? { vaultId: ctx.targetVaultId, isScoped: ctx.isScoped }
+      : undefined;
 
   for (let tries = 0; tries < MAX_TRIES; tries++) {
-    const vault = await store.open();
-    const view = withChanges(vault);
-    const known = vault.changes.find((change) => {
-      if (change.requestId !== sent?.requestId) return false;
-      if (targetVaultId && change.vaultId && change.vaultId !== targetVaultId) {
-        return false;
-      }
-      if (targetGrantId && change.grantId && change.grantId !== targetGrantId) {
-        return false;
-      }
-      return true;
-    });
-    if (known) return { text: wrap(repeat(known, command).text) };
-    const plan = await planCommand(
+    const outcome = await attemptStoreOnce({
       command,
-      view,
-      now(),
-      options?.appOrigin,
-      targetVaultId || isScoped
-        ? { vaultId: targetVaultId, isScoped }
-        : undefined,
-    );
-    if ("status" in plan) return { text: wrap(JSON.stringify(plan)) };
-    const provenance: Pick<
-      StoredChange,
-      "vaultId" | "grantId" | "connectionId" | "clientId" | "scope"
-    > = {
-      ...(targetVaultId ? { vaultId: targetVaultId } : {}),
-      ...(targetGrantId ? { grantId: targetGrantId } : {}),
-      ...((envelope?.connectionId ?? grant?.connectionId ?? options?.sessionKey)
-        ? {
-            connectionId:
-              envelope?.connectionId ??
-              grant?.connectionId ??
-              options?.sessionKey,
-          }
-        : {}),
-      ...((envelope?.clientId ?? grant?.clientId)
-        ? { clientId: envelope?.clientId ?? grant?.clientId }
-        : {}),
-      ...((envelope?.scope ?? grant?.scope)
-        ? { scope: envelope?.scope ?? grant?.scope }
-        : {}),
-    };
-    const scopedPlan: StoredChange = { ...plan, ...provenance };
-    const result = await store.add(scopedPlan, vault.changes);
-    if (result === "added")
-      return {
-        text: wrap(stored(scopedPlan)),
-        added: { change: scopedPlan, waiting: vault.changes.length + 1 },
-      };
-    if (result === "ended") return null;
-    if (result === "full")
-      return {
-        text: wrap(
-          JSON.stringify({
-            status: "unavailable",
-            message:
-              NOTHING +
-              "Too many changes are waiting. Ask the user to open Codex Cryptica, then try again.",
-          }),
-        ),
-      };
+      store,
+      requestId: sent?.requestId,
+      targetVaultId: ctx.targetVaultId,
+      targetGrantId: ctx.targetGrantId,
+      now: ctx.now,
+      appOrigin: options?.appOrigin,
+      revisionOptions,
+      provenance,
+      wrap,
+    });
+    if (outcome !== "retry") return outcome;
   }
   return null;
 }

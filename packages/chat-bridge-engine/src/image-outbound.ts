@@ -281,6 +281,88 @@ async function readAndValidateOutboundAsset(
   return { ok: true, asset, validated };
 }
 
+function resolveOutboundResponseVaultId(
+  deps: OutboundImageDependencies,
+): string | undefined {
+  if (deps.envelope?.contractVersion === 2 || deps.includeVaultId) {
+    return deps.envelope?.vaultId ?? deps.getGrant().vaultId;
+  }
+  return undefined;
+}
+
+function isPreviewWithinBounds(preview: {
+  mimeType: string;
+  bytes: Uint8Array;
+  width: number;
+  height: number;
+}): boolean {
+  const validMime = (PREVIEW_IMAGE_MIME_TYPES as readonly string[]).includes(
+    preview.mimeType,
+  );
+  const validBytes =
+    preview.bytes.byteLength > 0 &&
+    preview.bytes.byteLength <= MAX_IMAGE_PREVIEW_RAW_BYTES;
+  const validDimensions =
+    preview.width >= 1 &&
+    preview.height >= 1 &&
+    Math.max(preview.width, preview.height) <= MAX_IMAGE_PREVIEW_EDGE_PX;
+  return validMime && validBytes && validDimensions;
+}
+
+function buildPreviewReply(
+  entityId: string,
+  imageId: string,
+  asset: { role: string; hiddenFromPlayers?: boolean },
+  validated: { width: number; height: number; sourceSha256: string },
+  preview: {
+    mimeType: string;
+    bytes: Uint8Array;
+    width: number;
+    height: number;
+  },
+  responseVaultId: string | undefined,
+): string {
+  if (!isPreviewWithinBounds(preview)) {
+    return errorReply(
+      "preview_too_large",
+      "Image preview exceeded the 512 px / 32 KiB safety bound.",
+      responseVaultId,
+    );
+  }
+  const previewBase64 = uint8ArrayToBase64(preview.bytes);
+  if (previewBase64.length > MAX_IMAGE_PREVIEW_BASE64_CHARS) {
+    return errorReply(
+      "preview_too_large",
+      "Encoded image preview exceeded the 44,000-character limit.",
+      responseVaultId,
+    );
+  }
+  const reply = JSON.stringify({
+    status: "ok",
+    ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+    entityId,
+    imageId,
+    role: asset.role,
+    width: preview.width,
+    height: preview.height,
+    sourceWidth: validated.width,
+    sourceHeight: validated.height,
+    mimeType: preview.mimeType,
+    byteLength: preview.bytes.byteLength,
+    sourceSha256: validated.sourceSha256,
+    ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    previewBase64,
+  });
+  if (reply.length > MAX_PREVIEW_REPLY_JSON_CHARS) {
+    return errorReply(
+      "preview_too_large",
+      "Serialized image preview payload exceeded the WebSocket safety limit.",
+      responseVaultId,
+    );
+  }
+  return reply;
+}
+
 /**
  * Reads and encodes a bounded visual preview (`<= 512 px`, `<= 32 KiB` JPEG/WebP)
  * for `get_entity_image_preview`.
@@ -289,10 +371,7 @@ export async function handleGetEntityImagePreview(
   rawValue: string,
   deps: OutboundImageDependencies,
 ): Promise<string> {
-  const responseVaultId =
-    deps.envelope?.contractVersion === 2 || deps.includeVaultId
-      ? (deps.envelope?.vaultId ?? deps.getGrant().vaultId)
-      : undefined;
+  const responseVaultId = resolveOutboundResponseVaultId(deps);
   const parsed = parseGetEntityImagePreview(parseJson(rawValue));
   if (!parsed) {
     return errorReply(
@@ -334,57 +413,14 @@ export async function handleGetEntityImagePreview(
       return errorReply(encoded.errorCode, encoded.message, responseVaultId);
     }
 
-    const { preview } = encoded;
-    if (
-      !(PREVIEW_IMAGE_MIME_TYPES as readonly string[]).includes(
-        preview.mimeType,
-      ) ||
-      preview.bytes.byteLength <= 0 ||
-      preview.bytes.byteLength > MAX_IMAGE_PREVIEW_RAW_BYTES ||
-      preview.width < 1 ||
-      preview.height < 1 ||
-      Math.max(preview.width, preview.height) > MAX_IMAGE_PREVIEW_EDGE_PX
-    ) {
-      return errorReply(
-        "preview_too_large",
-        "Image preview exceeded the 512 px / 32 KiB safety bound.",
-        responseVaultId,
-      );
-    }
-
-    const previewBase64 = uint8ArrayToBase64(preview.bytes);
-    if (previewBase64.length > MAX_IMAGE_PREVIEW_BASE64_CHARS) {
-      return errorReply(
-        "preview_too_large",
-        "Encoded image preview exceeded the 44,000-character limit.",
-        responseVaultId,
-      );
-    }
-
-    const reply = JSON.stringify({
-      status: "ok",
-      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-      entityId: parsed.entityId,
-      imageId: parsed.imageId,
-      role: asset.role,
-      width: preview.width,
-      height: preview.height,
-      sourceWidth: validated.width,
-      sourceHeight: validated.height,
-      mimeType: preview.mimeType,
-      byteLength: preview.bytes.byteLength,
-      sourceSha256: validated.sourceSha256,
-      ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
-      previewBase64,
-    });
-    if (reply.length > MAX_PREVIEW_REPLY_JSON_CHARS) {
-      return errorReply(
-        "preview_too_large",
-        "Serialized image preview payload exceeded the WebSocket safety limit.",
-        responseVaultId,
-      );
-    }
-    return reply;
+    return buildPreviewReply(
+      parsed.entityId,
+      parsed.imageId,
+      asset,
+      validated,
+      encoded.preview,
+      responseVaultId,
+    );
   } finally {
     guard.dispose();
   }
@@ -431,73 +467,43 @@ function mapUploadFailure(
   };
 }
 
-/**
- * Validates a vault-local entity image and streams its original bytes to the
- * single-use authenticated `POST /outbound/:exportId` endpoint.
- */
-export async function handleStageEntityImageExport(
-  rawValue: string,
-  deps: StageOutboundExportDependencies,
-): Promise<string> {
-  const grant = deps.getGrant();
-  const targetVaultId = deps.envelope?.vaultId ?? grant.vaultId;
-  const targetGrantId = deps.envelope?.grantId ?? grant.grantId;
-  const responseVaultId =
-    deps.envelope?.contractVersion === 2 || deps.includeVaultId
-      ? targetVaultId
-      : undefined;
-  const parsed = parseStageEntityImageExport(parseJson(rawValue));
-  if (!parsed) {
-    return errorReply(
-      "invalid_image_source",
-      "Invalid stage_entity_image_export payload.",
-      responseVaultId,
-    );
+function hasExportScopeMismatch(
+  parsed: { vaultId?: string; grantId?: string },
+  targetVaultId: string,
+  targetGrantId: string | undefined,
+): boolean {
+  if (parsed.vaultId !== undefined && parsed.vaultId !== targetVaultId) {
+    return true;
   }
-  if (
-    (parsed.vaultId !== undefined && parsed.vaultId !== targetVaultId) ||
-    (parsed.grantId !== undefined &&
-      targetGrantId !== undefined &&
-      parsed.grantId !== targetGrantId)
-  ) {
-    return errorReply(
-      "scope_mismatch",
-      "Nothing was changed. Export scope did not match the authorised vault.",
-      responseVaultId,
-    );
-  }
-  const guard = createOutboundGuard(
-    deps,
-    deps.timeoutMs ?? OUTBOUND_EXPORT_TIMEOUT_MS,
+  return (
+    parsed.grantId !== undefined &&
+    targetGrantId !== undefined &&
+    parsed.grantId !== targetGrantId
   );
-  let uploadCopy: Uint8Array<ArrayBuffer> | null = null;
+}
+
+async function uploadStagedExportBytes(
+  parsed: NonNullable<ReturnType<typeof parseStageEntityImageExport>>,
+  asset: {
+    bytes: Uint8Array;
+    role: string;
+    fileName?: string;
+    hiddenFromPlayers?: boolean;
+  },
+  validated: {
+    mimeType: string;
+    width: number;
+    height: number;
+    bytes: number;
+    sourceSha256: string;
+  },
+  deps: StageOutboundExportDependencies,
+  guard: ReturnType<typeof createOutboundGuard>,
+  responseVaultId: string | undefined,
+): Promise<string> {
+  const uploadCopy = new Uint8Array(asset.bytes.byteLength);
+  uploadCopy.set(asset.bytes);
   try {
-    if (!guard.checkAllowed()) return guard.abortReply();
-    const loaded = await readAndValidateOutboundAsset(
-      parsed.entityId,
-      parsed.imageId,
-      deps,
-      guard,
-      responseVaultId,
-    );
-    if (!loaded.ok) return loaded.reply;
-
-    const { asset, validated } = loaded;
-    if (
-      parsed.mode === "resource" &&
-      validated.bytes > MAX_RESOURCE_EXPORT_RAW_BYTES
-    ) {
-      return errorReply(
-        "too_large_for_resource",
-        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
-        responseVaultId,
-      );
-    }
-
-    if (!guard.checkAllowed()) return guard.abortReply();
-    uploadCopy = new Uint8Array(asset.bytes.byteLength);
-    uploadCopy.set(asset.bytes);
-
     const uploadStep = await raceWithAbort(
       deps.fetch(`${deps.relayUrl}/outbound/${parsed.exportId}`, {
         method: "POST",
@@ -541,6 +547,74 @@ export async function handleStageEntityImageExport(
       }),
       responseVaultId,
     );
+  } finally {
+    uploadCopy.fill(0);
+  }
+}
+
+/**
+ * Validates a vault-local entity image and streams its original bytes to the
+ * single-use authenticated `POST /outbound/:exportId` endpoint.
+ */
+export async function handleStageEntityImageExport(
+  rawValue: string,
+  deps: StageOutboundExportDependencies,
+): Promise<string> {
+  const grant = deps.getGrant();
+  const targetVaultId = deps.envelope?.vaultId ?? grant.vaultId;
+  const targetGrantId = deps.envelope?.grantId ?? grant.grantId;
+  const responseVaultId = resolveOutboundResponseVaultId(deps);
+  const parsed = parseStageEntityImageExport(parseJson(rawValue));
+  if (!parsed) {
+    return errorReply(
+      "invalid_image_source",
+      "Invalid stage_entity_image_export payload.",
+      responseVaultId,
+    );
+  }
+  if (hasExportScopeMismatch(parsed, targetVaultId, targetGrantId)) {
+    return errorReply(
+      "scope_mismatch",
+      "Nothing was changed. Export scope did not match the authorised vault.",
+      responseVaultId,
+    );
+  }
+  const guard = createOutboundGuard(
+    deps,
+    deps.timeoutMs ?? OUTBOUND_EXPORT_TIMEOUT_MS,
+  );
+  try {
+    if (!guard.checkAllowed()) return guard.abortReply();
+    const loaded = await readAndValidateOutboundAsset(
+      parsed.entityId,
+      parsed.imageId,
+      deps,
+      guard,
+      responseVaultId,
+    );
+    if (!loaded.ok) return loaded.reply;
+
+    const { asset, validated } = loaded;
+    if (
+      parsed.mode === "resource" &&
+      validated.bytes > MAX_RESOURCE_EXPORT_RAW_BYTES
+    ) {
+      return errorReply(
+        "too_large_for_resource",
+        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+        responseVaultId,
+      );
+    }
+
+    if (!guard.checkAllowed()) return guard.abortReply();
+    return await uploadStagedExportBytes(
+      parsed,
+      asset,
+      validated,
+      deps,
+      guard,
+      responseVaultId,
+    );
   } catch {
     if (guard.signal.aborted) return guard.abortReply();
     return errorReply(
@@ -549,7 +623,6 @@ export async function handleStageEntityImageExport(
       responseVaultId,
     );
   } finally {
-    uploadCopy?.fill(0);
     guard.dispose();
   }
 }

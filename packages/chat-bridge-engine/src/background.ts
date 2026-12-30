@@ -384,32 +384,44 @@ class BackgroundRun {
     );
   }
 
+  private validateStoreEnvelope(
+    envelope: Request["envelope"],
+    vaultId: string,
+  ): { ok: true } | { ok: false; text: string | null } {
+    if (!envelope) return { ok: true };
+    const now = this.now();
+    if (
+      isEnvelopeCurrent(envelope, now, true) &&
+      envelope.vaultId === vaultId
+    ) {
+      return { ok: true };
+    }
+    const errorCode =
+      now >= envelope.expiresAt
+        ? "grant_expired"
+        : envelope.vaultId !== vaultId
+          ? "vault_mismatch"
+          : "insufficient_scope";
+    const text =
+      envelope.contractVersion === 2
+        ? JSON.stringify({
+            status: errorCode === "vault_mismatch" ? "invalid" : "unavailable",
+            errorCode,
+            vaultId,
+            message: "Nothing was changed. The request scope is not valid.",
+          })
+        : null;
+    return { ok: false, text };
+  }
+
   private async store(share: BackgroundShare, { id, ...command }: Request) {
     const { openVault, addChange, onStored, appOrigin } = this.deps;
-    if (
-      command.envelope &&
-      (!isEnvelopeCurrent(command.envelope, this.now(), true) ||
-        command.envelope.vaultId !== share.grant.vaultId)
-    ) {
-      const errorCode =
-        this.now() >= command.envelope.expiresAt
-          ? "grant_expired"
-          : command.envelope.vaultId !== share.grant.vaultId
-            ? "vault_mismatch"
-            : "insufficient_scope";
-      await this.reply(
-        share,
-        id,
-        command.envelope.contractVersion === 2
-          ? JSON.stringify({
-              status:
-                errorCode === "vault_mismatch" ? "invalid" : "unavailable",
-              errorCode,
-              vaultId: share.grant.vaultId,
-              message: "Nothing was changed. The request scope is not valid.",
-            })
-          : null,
-      );
+    const envelopeCheck = this.validateStoreEnvelope(
+      command.envelope,
+      share.grant.vaultId,
+    );
+    if (!envelopeCheck.ok) {
+      await this.reply(share, id, envelopeCheck.text);
       return;
     }
     // An error means that it was not stored, which is what a refusal says.

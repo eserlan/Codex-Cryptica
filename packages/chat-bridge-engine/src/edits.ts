@@ -255,6 +255,57 @@ export class Receipts {
   }
 }
 
+function formatScopedWriteError(
+  resolved: { errorCode: string; message: string },
+  isScoped: boolean,
+  targetVaultId: string | undefined,
+): string {
+  const isInvalid =
+    resolved.errorCode === "expected_vault_required" ||
+    resolved.errorCode === "vault_mismatch";
+  return JSON.stringify({
+    status: isInvalid ? "invalid" : "unavailable",
+    errorCode: resolved.errorCode,
+    ...(isScoped && targetVaultId ? { vaultId: targetVaultId } : {}),
+    message: resolved.message,
+  });
+}
+
+function validateScopedWrite(
+  scope: ScopeContext,
+  isScoped: boolean,
+  targetVaultId: string | undefined,
+  expectedVaultId: string | undefined,
+): string | null {
+  const needsCheck = Boolean(
+    scope.envelope || scope.grant || isScoped || expectedVaultId !== undefined,
+  );
+  if (!needsCheck) return null;
+  const resolved = resolveRequestScope({
+    envelope: scope.envelope,
+    grant: scope.grant,
+    expectedVaultId,
+    requireWrite: true,
+    requireExpectedVaultId: isScoped || scope.requireExpectedVaultId,
+    now: scope.now?.(),
+  });
+  return resolved.ok
+    ? null
+    : formatScopedWriteError(resolved, isScoped, targetVaultId);
+}
+
+function resolveScopeVaultId(scope: ScopeContext): string | undefined {
+  if (scope.envelope?.vaultId) return scope.envelope.vaultId;
+  if (scope.vaultId) return scope.vaultId;
+  return scope.grant?.vaultId;
+}
+
+function resolveScopeGrantId(scope: ScopeContext): string | undefined {
+  if (scope.envelope?.grantId) return scope.envelope.grantId;
+  if (scope.grantId) return scope.grantId;
+  return scope.grant?.grantId;
+}
+
 function resolveScopeContext(
   scope: ScopeContext | undefined,
   expectedVaultId: string | undefined,
@@ -270,41 +321,15 @@ function resolveScopeContext(
   const isScoped = Boolean(
     scope.scoped || scope.envelope?.contractVersion === 2,
   );
-  const targetVaultId =
-    scope.envelope?.vaultId ?? scope.vaultId ?? scope.grant?.vaultId;
-  const grantId =
-    scope.envelope?.grantId ?? scope.grantId ?? scope.grant?.grantId;
-  if (
-    scope.envelope ||
-    scope.grant ||
-    isScoped ||
-    expectedVaultId !== undefined
-  ) {
-    const resolved = resolveRequestScope({
-      envelope: scope.envelope,
-      grant: scope.grant,
-      expectedVaultId,
-      requireWrite: true,
-      requireExpectedVaultId: isScoped || scope.requireExpectedVaultId,
-      now: scope.now?.(),
-    });
-    if (!resolved.ok) {
-      const errStatus =
-        resolved.errorCode === "expected_vault_required" ||
-        resolved.errorCode === "vault_mismatch"
-          ? "invalid"
-          : "unavailable";
-      return {
-        ok: false,
-        refusal: JSON.stringify({
-          status: errStatus,
-          errorCode: resolved.errorCode,
-          ...(isScoped && targetVaultId ? { vaultId: targetVaultId } : {}),
-          message: resolved.message,
-        }),
-      };
-    }
-  }
+  const targetVaultId = resolveScopeVaultId(scope);
+  const grantId = resolveScopeGrantId(scope);
+  const refusal = validateScopedWrite(
+    scope,
+    isScoped,
+    targetVaultId,
+    expectedVaultId,
+  );
+  if (refusal) return { ok: false, refusal };
   const receiptScope =
     isScoped && targetVaultId
       ? { vaultId: targetVaultId, grantId, scoped: true }

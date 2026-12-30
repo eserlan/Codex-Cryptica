@@ -104,46 +104,42 @@ const ENVELOPE_KEYS = new Set([
   "expiresAt",
 ]);
 
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isNonNegativeSafeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isValidEnvelopeIds(raw: Record<string, unknown>): boolean {
+  return (
+    isCleanId(raw.requestId, 300) &&
+    isCleanId(raw.connectionId, 256) &&
+    isCleanId(raw.clientId, 256) &&
+    isCleanId(raw.grantId, MAX_VAULT_ID_LENGTH) &&
+    isCleanId(raw.vaultId, MAX_VAULT_ID_LENGTH)
+  );
+}
+
+function isValidEnvelopeMeta(raw: Record<string, unknown>): boolean {
+  const { contractVersion, scope, grantVersion, admittedAt, expiresAt } = raw;
+  return (
+    (contractVersion === 1 || contractVersion === 2) &&
+    typeof scope === "string" &&
+    (VAULT_GRANT_SCOPES as readonly string[]).includes(scope) &&
+    isNonNegativeSafeInt(grantVersion) &&
+    isNonNegativeFinite(admittedAt) &&
+    isNonNegativeFinite(expiresAt)
+  );
+}
+
 /** Strictly validates a serialized `RequestEnvelope` crossing process/worker boundaries. */
 export function parseRequestEnvelope(raw: unknown): RequestEnvelope | null {
   if (!isPlainObject(raw)) return null;
-  for (const key of Object.keys(raw)) {
-    if (!ENVELOPE_KEYS.has(key)) return null;
-  }
-  const {
-    contractVersion,
-    requestId,
-    connectionId,
-    clientId,
-    grantId,
-    vaultId,
-    scope,
-    expectedVaultId,
-    grantVersion,
-    admittedAt,
-    expiresAt,
-  } = raw;
-  if (
-    (contractVersion !== 1 && contractVersion !== 2) ||
-    !isCleanId(requestId, 300) ||
-    !isCleanId(connectionId, 256) ||
-    !isCleanId(clientId, 256) ||
-    !isCleanId(grantId, MAX_VAULT_ID_LENGTH) ||
-    !isCleanId(vaultId, MAX_VAULT_ID_LENGTH) ||
-    typeof scope !== "string" ||
-    !(VAULT_GRANT_SCOPES as readonly string[]).includes(scope) ||
-    typeof grantVersion !== "number" ||
-    !Number.isSafeInteger(grantVersion) ||
-    grantVersion < 0 ||
-    typeof admittedAt !== "number" ||
-    !Number.isFinite(admittedAt) ||
-    admittedAt < 0 ||
-    typeof expiresAt !== "number" ||
-    !Number.isFinite(expiresAt) ||
-    expiresAt < 0
-  ) {
-    return null;
-  }
+  if (Object.keys(raw).some((key) => !ENVELOPE_KEYS.has(key))) return null;
+  if (!isValidEnvelopeIds(raw) || !isValidEnvelopeMeta(raw)) return null;
+  const { expectedVaultId } = raw;
   if (
     expectedVaultId !== undefined &&
     parseExpectedVaultId(expectedVaultId) === null
@@ -151,19 +147,19 @@ export function parseRequestEnvelope(raw: unknown): RequestEnvelope | null {
     return null;
   }
   return {
-    contractVersion,
-    requestId,
-    connectionId,
-    clientId,
-    grantId,
-    vaultId,
-    scope: scope as VaultGrantScope,
+    contractVersion: raw.contractVersion as 1 | 2,
+    requestId: raw.requestId as string,
+    connectionId: raw.connectionId as string,
+    clientId: raw.clientId as string,
+    grantId: raw.grantId as string,
+    vaultId: raw.vaultId as string,
+    scope: raw.scope as VaultGrantScope,
     ...(expectedVaultId !== undefined
       ? { expectedVaultId: expectedVaultId as string }
       : {}),
-    grantVersion,
-    admittedAt,
-    expiresAt,
+    grantVersion: raw.grantVersion as number,
+    admittedAt: raw.admittedAt as number,
+    expiresAt: raw.expiresAt as number,
   };
 }
 
@@ -230,6 +226,62 @@ export function encodeScopedCursor(payload: ScopedCursorPayload): string {
 
 const CURSOR_KEYS = new Set(["v", "vaultId", "tool", "offset", "fp"]);
 
+const INVALID_CURSOR = {
+  ok: false as const,
+  errorCode: "invalid_cursor" as const,
+};
+
+function parseCursorJson(raw: unknown): Record<string, unknown> | null {
+  if (typeof raw !== "string" || !raw.startsWith(SCOPED_CURSOR_PREFIX)) {
+    return null;
+  }
+  const decoded = fromBase64Url(raw.slice(SCOPED_CURSOR_PREFIX.length));
+  if (!decoded) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decoded);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(parsed)) return null;
+  const keys = Object.keys(parsed);
+  if (
+    keys.length !== CURSOR_KEYS.size ||
+    keys.some((key) => !CURSOR_KEYS.has(key))
+  ) {
+    return null;
+  }
+  return parsed;
+}
+
+function isValidCursorOffset(offset: unknown): offset is number {
+  return (
+    typeof offset === "number" &&
+    Number.isInteger(offset) &&
+    offset >= 0 &&
+    offset <= MAX_CURSOR_OFFSET
+  );
+}
+
+function isValidCursorPayload(
+  parsed: Record<string, unknown>,
+  expectedVaultId: string,
+  expectedTool: ScopedCursorTool,
+  expectedFp: string,
+): boolean {
+  const { v, vaultId, tool, fp } = parsed;
+  return (
+    v === 2 &&
+    vaultId === expectedVaultId &&
+    typeof tool === "string" &&
+    SCOPED_CURSOR_TOOLS.has(tool) &&
+    tool === expectedTool &&
+    typeof fp === "string" &&
+    HEX_16_RE.test(fp) &&
+    fp === expectedFp
+  );
+}
+
 /**
  * Decodes and verifies a `v2:` cursor against expected vaultId, tool, and filter
  * fingerprint. Rejects legacy numeric cursors, tampered payloads, and cross-vault reuse.
@@ -240,44 +292,15 @@ export function decodeScopedCursor(
   expectedTool: ScopedCursorTool,
   expectedFp: string,
 ): { ok: true; offset: number } | { ok: false; errorCode: "invalid_cursor" } {
-  if (typeof raw !== "string" || !raw.startsWith(SCOPED_CURSOR_PREFIX)) {
-    return { ok: false, errorCode: "invalid_cursor" };
-  }
-  const decoded = fromBase64Url(raw.slice(SCOPED_CURSOR_PREFIX.length));
-  if (!decoded) return { ok: false, errorCode: "invalid_cursor" };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decoded);
-  } catch {
-    return { ok: false, errorCode: "invalid_cursor" };
-  }
-  if (!isPlainObject(parsed)) return { ok: false, errorCode: "invalid_cursor" };
-  const keys = Object.keys(parsed);
+  const parsed = parseCursorJson(raw);
+  if (!parsed) return INVALID_CURSOR;
   if (
-    keys.length !== CURSOR_KEYS.size ||
-    keys.some((key) => !CURSOR_KEYS.has(key))
+    !isValidCursorPayload(parsed, expectedVaultId, expectedTool, expectedFp) ||
+    !isValidCursorOffset(parsed.offset)
   ) {
-    return { ok: false, errorCode: "invalid_cursor" };
+    return INVALID_CURSOR;
   }
-  const { v, vaultId, tool, offset, fp } = parsed;
-  if (
-    v !== 2 ||
-    typeof vaultId !== "string" ||
-    vaultId !== expectedVaultId ||
-    typeof tool !== "string" ||
-    !SCOPED_CURSOR_TOOLS.has(tool) ||
-    tool !== expectedTool ||
-    typeof fp !== "string" ||
-    !HEX_16_RE.test(fp) ||
-    fp !== expectedFp ||
-    typeof offset !== "number" ||
-    !Number.isInteger(offset) ||
-    offset < 0 ||
-    offset > MAX_CURSOR_OFFSET
-  ) {
-    return { ok: false, errorCode: "invalid_cursor" };
-  }
-  return { ok: true, offset };
+  return { ok: true, offset: parsed.offset };
 }
 
 export function isScopedRevisionFormat(value: unknown): value is string {

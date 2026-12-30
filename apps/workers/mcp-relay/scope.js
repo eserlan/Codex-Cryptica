@@ -13,25 +13,7 @@ const WRITE_TOOL_NAMES = new Set([
   "detach_entity_image",
 ]);
 
-/**
- * Resolves an immutable `RequestEnvelope` at relay admission from OAuth `props`,
- * DO `session`, DO `grantsState`, and session `activeVaultId`.
- * Tool arguments can never select or override `vaultId`; `expectedVaultId` is
- * strictly an equality assertion.
- */
-export function resolveRelayScope({
-  env,
-  session,
-  grantsState,
-  activeVaultId,
-  sessionId,
-  clientId,
-  canWrite,
-  toolName,
-  expectedVaultId,
-  protocolContractVersion,
-  now = Date.now(),
-}) {
+function validateSessionClient(session, clientId) {
   if (!session) {
     return {
       ok: false,
@@ -48,48 +30,22 @@ export function resolveRelayScope({
       message: "Client is not authorized for this connection.",
     };
   }
+  return null;
+}
 
-  const isWrite = WRITE_TOOL_NAMES.has(toolName);
-  const clientCanWrite = Boolean(canWrite && session.client.canWrite);
-
-  if (!isMultiVaultEnabled(env)) {
-    if (isWrite && !clientCanWrite) {
-      return {
-        ok: false,
-        status: 403,
-        errorCode: "insufficient_scope",
-        message: "This connection may not make changes.",
-      };
-    }
-    return { ok: true, multiVault: false, envelope: null };
+function resolveLegacyScope(isWrite, clientCanWrite) {
+  if (isWrite && !clientCanWrite) {
+    return {
+      ok: false,
+      status: 403,
+      errorCode: "insufficient_scope",
+      message: "This connection may not make changes.",
+    };
   }
+  return { ok: true, multiVault: false, envelope: null };
+}
 
-  const allGrants = Array.isArray(grantsState?.grants)
-    ? grantsState.grants
-    : [];
-  const grantVersion =
-    typeof grantsState?.version === "number" ? grantsState.version : 0;
-
-  if (grantVersion === 0 && allGrants.length === 0) {
-    if (expectedVaultId !== undefined) {
-      return {
-        ok: false,
-        status: 403,
-        errorCode: "no_active_vault",
-        message: "No active vault grant is registered for this connection.",
-      };
-    }
-    if (isWrite && !clientCanWrite) {
-      return {
-        ok: false,
-        status: 403,
-        errorCode: "insufficient_scope",
-        message: "This connection may not make changes.",
-      };
-    }
-    return { ok: true, multiVault: false, envelope: null };
-  }
-
+function selectActiveGrant(allGrants, activeVaultId, now) {
   const activeGrants = allGrants.filter((g) => g.expiresAt > now);
   const targetVaultId =
     activeVaultId ?? (activeGrants.length > 0 ? activeGrants[0].vaultId : null);
@@ -125,7 +81,85 @@ export function resolveRelayScope({
       message: "The grant for the active vault has expired.",
     };
   }
+  return { ok: true, grant, activeGrants };
+}
 
+function validateWriteGrant(
+  grant,
+  effectiveScope,
+  contractVersion,
+  expectedVaultId,
+) {
+  if (effectiveScope !== "read_write") {
+    return {
+      ok: false,
+      status: 403,
+      errorCode: "insufficient_scope",
+      vaultId: grant.vaultId,
+      contractVersion,
+      message: "Nothing was changed. The grant for this vault is read-only.",
+    };
+  }
+  if (contractVersion !== MCP_CONTRACT_VERSION) return null;
+  if (expectedVaultId === undefined) {
+    return {
+      ok: false,
+      status: 400,
+      errorCode: "expected_vault_required",
+      vaultId: grant.vaultId,
+      contractVersion,
+      message:
+        "expectedVaultId is required on all mutation tools in multi-vault mode.",
+    };
+  }
+  if (expectedVaultId !== grant.vaultId) {
+    return {
+      ok: false,
+      status: 409,
+      errorCode: "vault_mismatch",
+      vaultId: grant.vaultId,
+      contractVersion,
+      message: `Nothing was changed. Active vault is ${grant.vaultId}, not ${expectedVaultId}.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Resolves an immutable `RequestEnvelope` at relay admission from OAuth `props`,
+ * DO `session`, DO `grantsState`, and session `activeVaultId`.
+ * Tool arguments can never select or override `vaultId`; `expectedVaultId` is
+ * strictly an equality assertion.
+ */
+function resolveUnregisteredGrantsScope(
+  expectedVaultId,
+  isWrite,
+  clientCanWrite,
+) {
+  if (expectedVaultId !== undefined) {
+    return {
+      ok: false,
+      status: 403,
+      errorCode: "no_active_vault",
+      message: "No active vault grant is registered for this connection.",
+    };
+  }
+  return resolveLegacyScope(isWrite, clientCanWrite);
+}
+
+function buildAdmittedScopeResult({
+  session,
+  sessionId,
+  clientId,
+  grant,
+  activeGrants,
+  grantVersion,
+  clientCanWrite,
+  isWrite,
+  expectedVaultId,
+  protocolContractVersion,
+  now,
+}) {
   const forceMultiVault =
     activeGrants.length > 1 ||
     expectedVaultId !== undefined ||
@@ -135,39 +169,13 @@ export function resolveRelayScope({
     clientCanWrite && grant.scope === "read_write" ? "read_write" : "read";
 
   if (isWrite) {
-    if (effectiveScope !== "read_write") {
-      return {
-        ok: false,
-        status: 403,
-        errorCode: "insufficient_scope",
-        vaultId: grant.vaultId,
-        contractVersion,
-        message: "Nothing was changed. The grant for this vault is read-only.",
-      };
-    }
-    if (contractVersion === MCP_CONTRACT_VERSION) {
-      if (expectedVaultId === undefined) {
-        return {
-          ok: false,
-          status: 400,
-          errorCode: "expected_vault_required",
-          vaultId: grant.vaultId,
-          contractVersion,
-          message:
-            "expectedVaultId is required on all mutation tools in multi-vault mode.",
-        };
-      }
-      if (expectedVaultId !== grant.vaultId) {
-        return {
-          ok: false,
-          status: 409,
-          errorCode: "vault_mismatch",
-          vaultId: grant.vaultId,
-          contractVersion,
-          message: `Nothing was changed. Active vault is ${grant.vaultId}, not ${expectedVaultId}.`,
-        };
-      }
-    }
+    const writeError = validateWriteGrant(
+      grant,
+      effectiveScope,
+      contractVersion,
+      expectedVaultId,
+    );
+    if (writeError) return writeError;
   }
 
   const envelope = {
@@ -189,6 +197,61 @@ export function resolveRelayScope({
     multiVault: contractVersion === MCP_CONTRACT_VERSION,
     envelope,
   };
+}
+
+export function resolveRelayScope({
+  env,
+  session,
+  grantsState,
+  activeVaultId,
+  sessionId,
+  clientId,
+  canWrite,
+  toolName,
+  expectedVaultId,
+  protocolContractVersion,
+  now = Date.now(),
+}) {
+  const sessionError = validateSessionClient(session, clientId);
+  if (sessionError) return sessionError;
+
+  const isWrite = WRITE_TOOL_NAMES.has(toolName);
+  const clientCanWrite = Boolean(canWrite && session.client.canWrite);
+
+  if (!isMultiVaultEnabled(env)) {
+    return resolveLegacyScope(isWrite, clientCanWrite);
+  }
+
+  const allGrants = Array.isArray(grantsState?.grants)
+    ? grantsState.grants
+    : [];
+  const grantVersion =
+    typeof grantsState?.version === "number" ? grantsState.version : 0;
+
+  if (grantVersion === 0 && allGrants.length === 0) {
+    return resolveUnregisteredGrantsScope(
+      expectedVaultId,
+      isWrite,
+      clientCanWrite,
+    );
+  }
+
+  const selected = selectActiveGrant(allGrants, activeVaultId, now);
+  if (!selected.ok) return selected;
+
+  return buildAdmittedScopeResult({
+    session,
+    sessionId,
+    clientId,
+    grant: selected.grant,
+    activeGrants: selected.activeGrants,
+    grantVersion,
+    clientCanWrite,
+    isWrite,
+    expectedVaultId,
+    protocolContractVersion,
+    now,
+  });
 }
 
 /**

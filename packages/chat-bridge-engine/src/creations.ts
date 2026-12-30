@@ -12,6 +12,87 @@ export type CreateRecord = (
 
 const reply = (status: string, vaultId?: string) =>
   JSON.stringify({ status, ...(vaultId ? { vaultId } : {}) });
+
+function parseCreationInput(name: string, value: string): Creation | null {
+  try {
+    return parseCreation(name, JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
+function resolveTargetVaultId(scope: ScopeContext): string | undefined {
+  if (scope.envelope?.vaultId) return scope.envelope.vaultId;
+  if (scope.vaultId) return scope.vaultId;
+  return scope.grant?.vaultId;
+}
+
+function resolveTargetGrantId(scope: ScopeContext): string | undefined {
+  if (scope.envelope?.grantId) return scope.envelope.grantId;
+  if (scope.grantId) return scope.grantId;
+  return scope.grant?.grantId;
+}
+
+function extractCreationScope(scope?: ScopeContext): {
+  isScoped: boolean;
+  responseVaultId?: string;
+  receiptScope?: ReceiptScope;
+} {
+  if (!scope) return { isScoped: false };
+  const isScoped = Boolean(
+    scope.scoped || scope.envelope?.contractVersion === 2,
+  );
+  const targetVaultId = resolveTargetVaultId(scope);
+  const grantId = resolveTargetGrantId(scope);
+  return {
+    isScoped,
+    responseVaultId: isScoped ? targetVaultId : undefined,
+    receiptScope:
+      isScoped && targetVaultId
+        ? { vaultId: targetVaultId, grantId, scoped: true }
+        : undefined,
+  };
+}
+
+function formatCreationScopeError(
+  resolved: { errorCode: string; message: string },
+  responseVaultId: string | undefined,
+): string {
+  const isInvalid =
+    resolved.errorCode === "expected_vault_required" ||
+    resolved.errorCode === "vault_mismatch";
+  return JSON.stringify({
+    status: isInvalid ? "invalid" : "unavailable",
+    errorCode: resolved.errorCode,
+    ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+    message: resolved.message,
+  });
+}
+
+function validateCreationScope(
+  scope: ScopeContext | undefined,
+  isScoped: boolean,
+  expectedVaultId: string | undefined,
+  responseVaultId: string | undefined,
+): string | null {
+  if (!scope) return null;
+  const needsCheck = Boolean(
+    scope.envelope || scope.grant || isScoped || expectedVaultId !== undefined,
+  );
+  if (!needsCheck) return null;
+  const resolved = resolveRequestScope({
+    envelope: scope.envelope,
+    grant: scope.grant,
+    expectedVaultId,
+    requireWrite: true,
+    requireExpectedVaultId: isScoped || scope.requireExpectedVaultId,
+    now: scope.now?.(),
+  });
+  return resolved.ok
+    ? null
+    : formatCreationScopeError(resolved, responseVaultId);
+}
+
 /** One queue per share. Validate again when a queued save starts. */
 export class Creations {
   private receipts = new Receipts();
@@ -23,56 +104,18 @@ export class Creations {
     current: () => boolean,
     scope?: ScopeContext,
   ) {
-    const isScoped = Boolean(
-      scope?.scoped || scope?.envelope?.contractVersion === 2,
-    );
-    const targetVaultId =
-      scope?.envelope?.vaultId ?? scope?.vaultId ?? scope?.grant?.vaultId;
-    const responseVaultId = isScoped ? targetVaultId : undefined;
+    const { isScoped, responseVaultId, receiptScope } =
+      extractCreationScope(scope);
     if (!current()) return reply("unavailable", responseVaultId);
-    let command: Creation | null;
-    try {
-      command = parseCreation(name, JSON.parse(value));
-    } catch {
-      return reply("invalid", responseVaultId);
-    }
-    if (!command) return reply("invalid", responseVaultId);
-    const input = command;
-    if (
-      scope &&
-      (scope.envelope ||
-        scope.grant ||
-        isScoped ||
-        input.expectedVaultId !== undefined)
-    ) {
-      const resolved = resolveRequestScope({
-        envelope: scope.envelope,
-        grant: scope.grant,
-        expectedVaultId: input.expectedVaultId,
-        requireWrite: true,
-        requireExpectedVaultId: isScoped || scope.requireExpectedVaultId,
-        now: scope.now?.(),
-      });
-      if (!resolved.ok) {
-        const errStatus =
-          resolved.errorCode === "expected_vault_required" ||
-          resolved.errorCode === "vault_mismatch"
-            ? "invalid"
-            : "unavailable";
-        return JSON.stringify({
-          status: errStatus,
-          errorCode: resolved.errorCode,
-          ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-          message: resolved.message,
-        });
-      }
-    }
-    const grantId =
-      scope?.envelope?.grantId ?? scope?.grantId ?? scope?.grant?.grantId;
-    const receiptScope: ReceiptScope | undefined =
-      isScoped && targetVaultId
-        ? { vaultId: targetVaultId, grantId, scoped: true }
-        : undefined;
+    const input = parseCreationInput(name, value);
+    if (!input) return reply("invalid", responseVaultId);
+    const scopeError = validateCreationScope(
+      scope,
+      isScoped,
+      input.expectedVaultId,
+      responseVaultId,
+    );
+    if (scopeError) return scopeError;
     const key = JSON.stringify(input, Object.keys(input).sort());
     const known = this.receipts.find(input.requestId, key, receiptScope);
     if (known) return known;

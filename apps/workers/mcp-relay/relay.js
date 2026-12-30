@@ -446,29 +446,36 @@ export class Relay {
     const binary = this.fetchHttpBinaryRoute(request, path);
     if (binary) return binary;
     const body = await request.json();
-    if (path === "/count") return countToday(this.ctx.storage, body);
-    if (path === "/open") return this.open(body);
-    if (path === "/claim") return this.claim(body);
-    if (path === "/revoke") return this.revoke(body);
-    if (path === "/request/open") return this.connectRequest.open(body);
-    if (path === "/request/show") return this.connectRequest.show(body);
-    if (path === "/request/take") return this.connectRequest.take(body);
-    if (
-      path === "/subscribe" ||
-      path === "/take" ||
-      path === "/answer" ||
-      path === "/grants/sync"
-    )
-      return this.serve(path, body);
-    if (path === "/resolve-scope") return this.resolveScopeRoute(body);
-    if (path === "/active-vault") {
-      await this.setActiveVaultId(body.vaultId ?? null);
-      return Response.json({ activeVaultId: this.activeVaultId });
-    }
-    if (path === "/direct-transfer") return this.directTransfer(body);
-    if (path === "/outbound-preview") return this.outboundPreview(body);
-    if (path === "/outbound-export") return this.outboundExport(body);
-    return this.read(body);
+    return this.dispatchJsonRoute(path, body);
+  }
+
+  async dispatchJsonRoute(path, body) {
+    const servePaths = new Set([
+      "/subscribe",
+      "/take",
+      "/answer",
+      "/grants/sync",
+    ]);
+    if (servePaths.has(path)) return this.serve(path, body);
+    const routes = {
+      "/count": () => countToday(this.ctx.storage, body),
+      "/open": () => this.open(body),
+      "/claim": () => this.claim(body),
+      "/revoke": () => this.revoke(body),
+      "/request/open": () => this.connectRequest.open(body),
+      "/request/show": () => this.connectRequest.show(body),
+      "/request/take": () => this.connectRequest.take(body),
+      "/resolve-scope": () => this.resolveScopeRoute(body),
+      "/active-vault": async () => {
+        await this.setActiveVaultId(body.vaultId ?? null);
+        return Response.json({ activeVaultId: this.activeVaultId });
+      },
+      "/direct-transfer": () => this.directTransfer(body),
+      "/outbound-preview": () => this.outboundPreview(body),
+      "/outbound-export": () => this.outboundExport(body),
+    };
+    const handler = routes[path];
+    return handler ? handler() : this.read(body);
   }
 
   async resolveScopeRoute(body) {
@@ -1513,6 +1520,82 @@ export class Relay {
     return { ...prep, liveWs };
   }
 
+  async revalidateExportEnvelope(envelope, toolName, exportId, mode, failJson) {
+    if (!envelope) return null;
+    const grants = await this.ensureGrantsLoaded();
+    const check = revalidateEnvelope({
+      envelope,
+      session: await this.live(),
+      grantsState: grants?.cached,
+      toolName,
+    });
+    if (check.ok) return null;
+    this.outbound.purgeStagedExport(exportId);
+    return failJson(
+      check.status,
+      check.errorCode,
+      "Grant is no longer active.",
+      true,
+      mode,
+    );
+  }
+
+  async verifyStagedExportOutcome({
+    exportId,
+    startEpoch,
+    outcome,
+    mode,
+    envelope,
+    toolName,
+    logTelemetry,
+    failJson,
+  }) {
+    if (outcome.status !== 200 || !outcome.text) {
+      this.outbound.purgeStagedExport(exportId);
+      return {
+        ok: false,
+        response: this.finishOutboundOutcome(
+          outcome,
+          logTelemetry,
+          mode,
+          envelope,
+        ),
+      };
+    }
+    const reply = this.parseStagedReply(outcome.text);
+    if (!reply || reply.status !== "staged") {
+      this.outbound.purgeStagedExport(exportId);
+      return {
+        ok: false,
+        response: reply
+          ? this.finishOutboundOutcome(outcome, logTelemetry, mode, envelope)
+          : (logTelemetry(503, true, 0, mode), empty(503)),
+      };
+    }
+    if (this.outbound.revocationEpoch !== startEpoch) {
+      this.outbound.purgeStagedExport(exportId);
+      return {
+        ok: false,
+        response: failJson(
+          403,
+          "consent_required",
+          OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+          true,
+          mode,
+        ),
+      };
+    }
+    const envelopeError = await this.revalidateExportEnvelope(
+      envelope,
+      toolName,
+      exportId,
+      mode,
+      failJson,
+    );
+    if (envelopeError) return { ok: false, response: envelopeError };
+    return { ok: true, reply };
+  }
+
   async outboundExport({ client, session: reqSession, command, vaultId }) {
     const envelope = command?.envelope ?? null;
     const cmdPayload = { name: command.name, value: command.value };
@@ -1542,57 +1625,28 @@ export class Relay {
         mode,
         envelope,
       });
-    if (outcome.status !== 200 || !outcome.text) {
-      this.outbound.purgeStagedExport(exportId);
-      return this.finishOutboundOutcome(outcome, logTelemetry, mode, envelope);
-    }
-    const reply = this.parseStagedReply(outcome.text);
-    if (!reply || reply.status !== "staged") {
-      this.outbound.purgeStagedExport(exportId);
-      return reply
-        ? this.finishOutboundOutcome(outcome, logTelemetry, mode, envelope)
-        : (logTelemetry(503, true, 0, mode), empty(503));
-    }
-    if (this.outbound.revocationEpoch !== startEpoch) {
-      this.outbound.purgeStagedExport(exportId);
-      return failJson(
-        403,
-        "consent_required",
-        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
-        true,
-        mode,
-      );
-    }
-    if (envelope) {
-      const grants = await this.ensureGrantsLoaded();
-      const check = revalidateEnvelope({
-        envelope,
-        session: await this.live(),
-        grantsState: grants?.cached,
-        toolName: cmdPayload.name,
-      });
-      if (!check.ok) {
-        this.outbound.purgeStagedExport(exportId);
-        return failJson(
-          check.status,
-          check.errorCode,
-          "Grant is no longer active.",
-          true,
-          mode,
-        );
-      }
-    }
+    const verified = await this.verifyStagedExportOutcome({
+      exportId,
+      startEpoch,
+      outcome,
+      mode,
+      envelope,
+      toolName: cmdPayload.name,
+      logTelemetry,
+      failJson,
+    });
+    if (!verified.ok) return verified.response;
+
+    const opts = { failJson, logTelemetry, envelope };
     return mode === "resource"
-      ? this.finalizeResourceExport(exportId, parsedCmd, reply, {
-          failJson,
-          logTelemetry,
-          envelope,
-        })
-      : this.finalizeUrlExport(exportId, downloadToken, parsedCmd, reply, {
-          failJson,
-          logTelemetry,
-          envelope,
-        });
+      ? this.finalizeResourceExport(exportId, parsedCmd, verified.reply, opts)
+      : this.finalizeUrlExport(
+          exportId,
+          downloadToken,
+          parsedCmd,
+          verified.reply,
+          opts,
+        );
   }
 
   finishOutboundOutcome(outcome, logTelemetry, mode, envelope = null) {

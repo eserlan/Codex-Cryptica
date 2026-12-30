@@ -59,6 +59,26 @@ function hasOverlap(add: string[], remove: string[]): boolean {
   return add.some((label) => removeSet.has(label));
 }
 
+function parseOptionalExpectedVaultId(
+  obj: Record<string, unknown>,
+): { ok: true; value?: string } | { ok: false } {
+  if (!Object.hasOwn(obj, "expectedVaultId")) return { ok: true };
+  const parsed = parseExpectedVaultId(obj.expectedVaultId);
+  if (parsed === null) return { ok: false };
+  return { ok: true, value: parsed };
+}
+
+function parseLabelMutations(
+  obj: Record<string, unknown>,
+): { add: string[]; remove: string[] } | null {
+  const add = Object.hasOwn(obj, "add") ? parseLabelList(obj.add) : [];
+  const remove = Object.hasOwn(obj, "remove") ? parseLabelList(obj.remove) : [];
+  if (add === null || remove === null) return null;
+  if (add.length === 0 && remove.length === 0) return null;
+  if (hasOverlap(add, remove)) return null;
+  return { add, remove };
+}
+
 /** Parses and strictly validates an `update_entity_labels` payload. */
 export function parseLabelEdit(value: string): LabelEdit | null {
   const obj = parseJsonObject(value);
@@ -70,24 +90,19 @@ export function parseLabelEdit(value: string): LabelEdit | null {
     !isValidBridgeKey(requestId)
   )
     return null;
-  const expectedVaultId = Object.hasOwn(obj, "expectedVaultId")
-    ? parseExpectedVaultId(obj.expectedVaultId)
-    : undefined;
-  if (Object.hasOwn(obj, "expectedVaultId") && expectedVaultId === null) {
-    return null;
-  }
-  const add = Object.hasOwn(obj, "add") ? parseLabelList(obj.add) : [];
-  const remove = Object.hasOwn(obj, "remove") ? parseLabelList(obj.remove) : [];
-  if (add === null || remove === null) return null;
-  if (add.length === 0 && remove.length === 0) return null;
-  if (hasOverlap(add, remove)) return null;
+  const expectedVault = parseOptionalExpectedVaultId(obj);
+  if (!expectedVault.ok) return null;
+  const mutations = parseLabelMutations(obj);
+  if (!mutations) return null;
   return {
     id,
     revision,
     requestId,
-    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
-    ...(add.length > 0 ? { add } : {}),
-    ...(remove.length > 0 ? { remove } : {}),
+    ...(expectedVault.value !== undefined
+      ? { expectedVaultId: expectedVault.value }
+      : {}),
+    ...(mutations.add.length > 0 ? { add: mutations.add } : {}),
+    ...(mutations.remove.length > 0 ? { remove: mutations.remove } : {}),
   };
 }
 

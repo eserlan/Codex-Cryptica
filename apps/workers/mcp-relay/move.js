@@ -58,39 +58,47 @@ function isValidKey(value) {
   );
 }
 
+function hasValidMoveShape(args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  const keys = Object.keys(args);
+  return (
+    REQUIRED_MOVE_KEYS.every((k) => Object.hasOwn(args, k)) &&
+    keys.every((k) => ALLOWED_MOVE_KEYS.has(k))
+  );
+}
+
+function parseOptionalExpectedVaultId(args) {
+  if (!Object.hasOwn(args, "expectedVaultId")) {
+    return { ok: true, value: undefined };
+  }
+  const value = parseExpectedVaultId(args.expectedVaultId);
+  return value === null ? { ok: false, value: null } : { ok: true, value };
+}
+
+function isValidNewParentId(newParentId, id) {
+  if (newParentId === null) return true;
+  if (!isValidKey(newParentId) || sanitizeId(newParentId) !== newParentId) {
+    return false;
+  }
+  return newParentId !== sanitizeId(id);
+}
+
 /** Validates and canonicalises a `move_entity` argument object, or returns null. */
 export function encodeMove(args) {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  const keys = Object.keys(args);
-  if (
-    !REQUIRED_MOVE_KEYS.every((k) => Object.hasOwn(args, k)) ||
-    !keys.every((k) => ALLOWED_MOVE_KEYS.has(k))
-  ) {
-    return null;
-  }
+  if (!hasValidMoveShape(args)) return null;
   const { id, newParentId, revision, requestId } = args;
   if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId)) {
     return null;
   }
-  const expectedVaultId = Object.hasOwn(args, "expectedVaultId")
-    ? parseExpectedVaultId(args.expectedVaultId)
-    : undefined;
-  if (Object.hasOwn(args, "expectedVaultId") && expectedVaultId === null) {
-    return null;
-  }
-  if (newParentId !== null) {
-    if (!isValidKey(newParentId) || sanitizeId(newParentId) !== newParentId) {
-      return null;
-    }
-    if (newParentId === sanitizeId(id)) {
-      return null;
-    }
-  }
+  const vault = parseOptionalExpectedVaultId(args);
+  if (!vault.ok || !isValidNewParentId(newParentId, id)) return null;
   return JSON.stringify({
     id,
     newParentId,
     revision,
     requestId,
-    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
+    ...(typeof vault.value === "string"
+      ? { expectedVaultId: vault.value }
+      : {}),
   });
 }

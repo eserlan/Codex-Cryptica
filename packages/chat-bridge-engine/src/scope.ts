@@ -115,81 +115,54 @@ export function isEnvelopeCurrent(
   return true;
 }
 
-/** Resolves and validates an immutable request scope from an envelope or legacy grant. */
-export function resolveRequestScope(options: {
-  envelope?: RequestEnvelope;
-  grant?: ShareGrant;
-  expectedVaultId?: string;
-  requireWrite?: boolean;
-  requireExpectedVaultId?: boolean;
-  now?: number;
-}):
+type ResolvedScopeResult =
   | { ok: true; scope: ImmutableRequestScope }
-  | { ok: false; errorCode: VaultScopeErrorCode; message: string } {
-  const now = options.now ?? Date.now();
-  const requireWrite = options.requireWrite === true;
+  | { ok: false; errorCode: VaultScopeErrorCode; message: string };
 
-  if (options.envelope) {
-    const { envelope } = options;
-    if (now >= envelope.expiresAt) {
-      return {
-        ok: false,
-        errorCode: "grant_expired",
-        message: "Nothing was changed. The vault grant has expired.",
-      };
-    }
-    if (requireWrite && envelope.scope !== "read_write") {
-      return {
-        ok: false,
-        errorCode: "insufficient_scope",
-        message: "Nothing was changed. The grant for this vault is read-only.",
-      };
-    }
-    const isMultiVault = envelope.contractVersion === 2;
-    const expectedCheck = assertExpectedVaultId({
-      actualVaultId: envelope.vaultId,
-      expectedVaultId: options.expectedVaultId ?? envelope.expectedVaultId,
-      requireExpectedVaultId:
-        requireWrite && (isMultiVault || options.requireExpectedVaultId),
-    });
-    if (!expectedCheck.ok) return expectedCheck;
-    return {
-      ok: true,
-      scope: { envelope, isMultiVault },
-    };
-  }
-
-  const grant = options.grant;
-  if (!grant) {
-    return {
-      ok: false,
-      errorCode: "no_active_vault",
-      message: "Nothing was changed. No vault grant is active.",
-    };
-  }
-  if (now >= grant.expiresAt) {
+function resolveEnvelopeScope(
+  envelope: RequestEnvelope,
+  options: {
+    expectedVaultId?: string;
+    requireWrite: boolean;
+    requireExpectedVaultId?: boolean;
+    now: number;
+  },
+): ResolvedScopeResult {
+  if (options.now >= envelope.expiresAt) {
     return {
       ok: false,
       errorCode: "grant_expired",
       message: "Nothing was changed. The vault grant has expired.",
     };
   }
-  const effectiveScope: VaultGrantScope = grant.scope ?? "read_write";
-  if (requireWrite && effectiveScope !== "read_write") {
+  if (options.requireWrite && envelope.scope !== "read_write") {
     return {
       ok: false,
       errorCode: "insufficient_scope",
       message: "Nothing was changed. The grant for this vault is read-only.",
     };
   }
+  const isMultiVault = envelope.contractVersion === 2;
   const expectedCheck = assertExpectedVaultId({
-    actualVaultId: grant.vaultId,
-    expectedVaultId: options.expectedVaultId,
-    requireExpectedVaultId: requireWrite && options.requireExpectedVaultId,
+    actualVaultId: envelope.vaultId,
+    expectedVaultId: options.expectedVaultId ?? envelope.expectedVaultId,
+    requireExpectedVaultId:
+      options.requireWrite && (isMultiVault || options.requireExpectedVaultId),
   });
   if (!expectedCheck.ok) return expectedCheck;
+  return { ok: true, scope: { envelope, isMultiVault } };
+}
 
-  const syntheticEnvelope: RequestEnvelope = {
+function buildSyntheticEnvelope(
+  grant: ShareGrant,
+  effectiveScope: VaultGrantScope,
+  options: {
+    expectedVaultId?: string;
+    requireExpectedVaultId?: boolean;
+    now: number;
+  },
+): RequestEnvelope {
+  return {
     contractVersion: options.requireExpectedVaultId ? 2 : 1,
     requestId: "",
     connectionId: grant.connectionId ?? "",
@@ -201,9 +174,48 @@ export function resolveRequestScope(options: {
       ? { expectedVaultId: options.expectedVaultId }
       : {}),
     grantVersion: 0,
-    admittedAt: now,
+    admittedAt: options.now,
     expiresAt: grant.expiresAt,
   };
+}
+
+function resolveGrantScope(
+  grant: ShareGrant,
+  options: {
+    expectedVaultId?: string;
+    requireWrite: boolean;
+    requireExpectedVaultId?: boolean;
+    now: number;
+  },
+): ResolvedScopeResult {
+  if (options.now >= grant.expiresAt) {
+    return {
+      ok: false,
+      errorCode: "grant_expired",
+      message: "Nothing was changed. The vault grant has expired.",
+    };
+  }
+  const effectiveScope: VaultGrantScope = grant.scope ?? "read_write";
+  if (options.requireWrite && effectiveScope !== "read_write") {
+    return {
+      ok: false,
+      errorCode: "insufficient_scope",
+      message: "Nothing was changed. The grant for this vault is read-only.",
+    };
+  }
+  const expectedCheck = assertExpectedVaultId({
+    actualVaultId: grant.vaultId,
+    expectedVaultId: options.expectedVaultId,
+    requireExpectedVaultId:
+      options.requireWrite && options.requireExpectedVaultId,
+  });
+  if (!expectedCheck.ok) return expectedCheck;
+
+  const syntheticEnvelope = buildSyntheticEnvelope(
+    grant,
+    effectiveScope,
+    options,
+  );
   return {
     ok: true,
     scope: {
@@ -211,6 +223,32 @@ export function resolveRequestScope(options: {
       isMultiVault: syntheticEnvelope.contractVersion === 2,
     },
   };
+}
+
+/** Resolves and validates an immutable request scope from an envelope or legacy grant. */
+export function resolveRequestScope(options: {
+  envelope?: RequestEnvelope;
+  grant?: ShareGrant;
+  expectedVaultId?: string;
+  requireWrite?: boolean;
+  requireExpectedVaultId?: boolean;
+  now?: number;
+}): ResolvedScopeResult {
+  const ctx = {
+    expectedVaultId: options.expectedVaultId,
+    requireWrite: options.requireWrite === true,
+    requireExpectedVaultId: options.requireExpectedVaultId,
+    now: options.now ?? Date.now(),
+  };
+  if (options.envelope) return resolveEnvelopeScope(options.envelope, ctx);
+  if (!options.grant) {
+    return {
+      ok: false,
+      errorCode: "no_active_vault",
+      message: "Nothing was changed. No vault grant is active.",
+    };
+  }
+  return resolveGrantScope(options.grant, ctx);
 }
 
 /**
@@ -275,53 +313,34 @@ export async function verifyScopedRevision(options: {
   return false;
 }
 
-/**
- * Validates that a queued/stored change's originating grant and connection remain
- * active, unexpired, and authorized for the target `vaultId` and `scope`.
- */
-export function verifyStoredChangeGrant(options: {
-  registry: GrantRegistryState | null;
-  sessionKey?: string;
-  vaultId: string;
-  grantId?: string;
-  now: number;
-  requireWrite?: boolean;
-}): ScopeValidationResult {
-  const {
-    registry,
-    sessionKey,
-    vaultId,
-    grantId,
-    now,
-    requireWrite = true,
-  } = options;
-  if (!registry) {
-    if (grantId !== undefined) {
-      return {
-        ok: false,
-        errorCode: "grant_revoked",
-        message:
-          "Queued change grant cannot be verified without a grant registry.",
-      };
-    }
-    return { ok: true };
-  }
+function findConnectionBySessionKey(
+  registry: GrantRegistryState,
+  sessionKey: string | undefined,
+) {
+  if (!sessionKey) return undefined;
+  const prefix = sessionKey.split(".")[0];
+  return Object.values(registry.connections).find(
+    (conn) => conn.sessionKey === sessionKey || conn.connectionId === prefix,
+  );
+}
 
+function findStoredGrantAndConnection(
+  registry: GrantRegistryState,
+  vaultId: string,
+  now: number,
+  grantId?: string,
+  sessionKey?: string,
+) {
   let grant = grantId ? registry.grants[grantId] : undefined;
   let connection = grant
     ? registry.connections[grant.connectionId]
-    : sessionKey
-      ? Object.values(registry.connections).find(
-          (conn) =>
-            conn.sessionKey === sessionKey ||
-            conn.connectionId === sessionKey.split(".")[0],
-        )
-      : undefined;
+    : findConnectionBySessionKey(registry, sessionKey);
 
   if (!grant && connection) {
+    const connId = connection.connectionId;
     grant = Object.values(registry.grants).find(
       (g) =>
-        g.connectionId === connection!.connectionId &&
+        g.connectionId === connId &&
         g.vaultId === vaultId &&
         g.revokedAt === undefined,
     );
@@ -336,6 +355,13 @@ export function verifyStoredChangeGrant(options: {
     if (grant) connection = registry.connections[grant.connectionId];
   }
 
+  return { grant, connection };
+}
+
+function validateConnectionForGrant(
+  connection: GrantRegistryState["connections"][string] | undefined,
+  now: number,
+): ScopeValidationResult | null {
   if (!connection) {
     return {
       ok: false,
@@ -357,6 +383,16 @@ export function verifyStoredChangeGrant(options: {
       message: "The connection for this queued change has expired.",
     };
   }
+  return null;
+}
+
+function validateGrantRecord(
+  grant: GrantRegistryState["grants"][string] | undefined,
+  connection: GrantRegistryState["connections"][string],
+  vaultId: string,
+  now: number,
+  requireWrite: boolean,
+): ScopeValidationResult {
   if (!grant || grant.vaultId !== vaultId) {
     return {
       ok: false,
@@ -394,4 +430,47 @@ export function verifyStoredChangeGrant(options: {
     };
   }
   return { ok: true };
+}
+
+/**
+ * Validates that a queued/stored change's originating grant and connection remain
+ * active, unexpired, and authorized for the target `vaultId` and `scope`.
+ */
+export function verifyStoredChangeGrant(options: {
+  registry: GrantRegistryState | null;
+  sessionKey?: string;
+  vaultId: string;
+  grantId?: string;
+  now: number;
+  requireWrite?: boolean;
+}): ScopeValidationResult {
+  const {
+    registry,
+    sessionKey,
+    vaultId,
+    grantId,
+    now,
+    requireWrite = true,
+  } = options;
+  if (!registry) {
+    return grantId !== undefined
+      ? {
+          ok: false,
+          errorCode: "grant_revoked",
+          message:
+            "Queued change grant cannot be verified without a grant registry.",
+        }
+      : { ok: true };
+  }
+
+  const { grant, connection } = findStoredGrantAndConnection(
+    registry,
+    vaultId,
+    now,
+    grantId,
+    sessionKey,
+  );
+  const connError = validateConnectionForGrant(connection, now);
+  if (connError) return connError;
+  return validateGrantRecord(grant, connection!, vaultId, now, requireWrite);
 }

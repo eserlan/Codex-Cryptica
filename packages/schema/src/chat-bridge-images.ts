@@ -586,6 +586,81 @@ export function parseImageTransferRequestWithFile(
   return { kind: "direct_file", request, file };
 }
 
+function isValidRelayByteLength(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= MAX_IMAGE_TRANSFER_INPUT_BYTES
+  );
+}
+
+function isAcceptedImageMimeType(
+  value: unknown,
+): value is AcceptedImageTransferMimeType {
+  return (
+    typeof value === "string" &&
+    (ACCEPTED_IMAGE_TRANSFER_MIME_TYPES as readonly string[]).includes(value)
+  );
+}
+
+function parseRelayTransferMetadata(args: Record<string, unknown>): {
+  transferId: string;
+  relayTransferToken: string;
+  byteLength: number;
+  mimeType: AcceptedImageTransferMimeType;
+} | null {
+  const { transferId, relayTransferToken, byteLength, mimeType } = args;
+  if (
+    typeof transferId !== "string" ||
+    !RELAY_TRANSFER_ID_RE.test(transferId)
+  ) {
+    return null;
+  }
+  if (
+    typeof relayTransferToken !== "string" ||
+    !RELAY_TRANSFER_TOKEN_RE.test(relayTransferToken)
+  ) {
+    return null;
+  }
+  if (
+    !isValidRelayByteLength(byteLength) ||
+    !isAcceptedImageMimeType(mimeType)
+  ) {
+    return null;
+  }
+  return { transferId, relayTransferToken, byteLength, mimeType };
+}
+
+function parseOptionalRelayVaultField(
+  value: unknown,
+): string | undefined | null {
+  return value !== undefined ? parseExpectedVaultId(value) : undefined;
+}
+
+function parseOptionalRelayFields(args: Record<string, unknown>): {
+  fileName?: string;
+  vaultId?: string;
+  grantId?: string;
+} | null {
+  const { fileName } = args;
+  if (
+    fileName !== undefined &&
+    (!isCleanString(fileName, 1, 120) || /[\\/]/.test(fileName))
+  ) {
+    return null;
+  }
+  const vaultId = parseOptionalRelayVaultField(args.vaultId);
+  if (vaultId === null) return null;
+  const grantId = parseOptionalRelayVaultField(args.grantId);
+  if (grantId === null) return null;
+  return {
+    ...(typeof fileName === "string" ? { fileName } : {}),
+    ...(typeof vaultId === "string" ? { vaultId } : {}),
+    ...(typeof grantId === "string" ? { grantId } : {}),
+  };
+}
+
 /** Strictly validates the internal relay-to-browser direct image transfer command payload. */
 export function parseRelayImageTransferPayload(
   args: unknown,
@@ -602,47 +677,15 @@ export function parseRelayImageTransferPayload(
   }
   const baseRequest = parseImageTransferRequest(baseArgs);
   if (!baseRequest) return null;
-
-  const { transferId, relayTransferToken, byteLength, mimeType, fileName } =
-    args;
-  if (
-    typeof transferId !== "string" ||
-    !RELAY_TRANSFER_ID_RE.test(transferId) ||
-    typeof relayTransferToken !== "string" ||
-    !RELAY_TRANSFER_TOKEN_RE.test(relayTransferToken) ||
-    typeof byteLength !== "number" ||
-    !Number.isInteger(byteLength) ||
-    byteLength <= 0 ||
-    byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES ||
-    typeof mimeType !== "string" ||
-    !(ACCEPTED_IMAGE_TRANSFER_MIME_TYPES as readonly string[]).includes(
-      mimeType,
-    )
-  ) {
-    return null;
-  }
-  if (
-    fileName !== undefined &&
-    (!isCleanString(fileName, 1, 120) || /[\\/]/.test(fileName))
-  ) {
-    return null;
-  }
-  const vaultId =
-    args.vaultId !== undefined ? parseExpectedVaultId(args.vaultId) : undefined;
-  if (args.vaultId !== undefined && vaultId === null) return null;
-  const grantId =
-    args.grantId !== undefined ? parseExpectedVaultId(args.grantId) : undefined;
-  if (args.grantId !== undefined && grantId === null) return null;
+  const meta = parseRelayTransferMetadata(args);
+  if (!meta) return null;
+  const optional = parseOptionalRelayFields(args);
+  if (!optional) return null;
 
   return {
     ...baseRequest,
-    transferId,
-    relayTransferToken,
-    byteLength,
-    mimeType: mimeType as AcceptedImageTransferMimeType,
-    ...(typeof fileName === "string" ? { fileName } : {}),
-    ...(typeof vaultId === "string" ? { vaultId } : {}),
-    ...(typeof grantId === "string" ? { grantId } : {}),
+    ...meta,
+    ...optional,
   };
 }
 
