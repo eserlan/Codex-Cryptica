@@ -405,6 +405,7 @@ describe("/mcp", () => {
       "export_entity_image",
       "update_entity",
       "update_entity_labels",
+      "update_entity_aliases",
       "move_entity",
       "create_entity",
       "create_relationship",
@@ -424,6 +425,7 @@ describe("/mcp", () => {
     for (const name of [
       "update_entity",
       "update_entity_labels",
+      "update_entity_aliases",
       "move_entity",
     ]) {
       const { inputSchema } = result.tools.find((tool) => tool.name === name);
@@ -435,6 +437,7 @@ describe("/mcp", () => {
     expect(namesWith("destructiveHint")).toEqual([
       "update_entity",
       "update_entity_labels",
+      "update_entity_aliases",
       "move_entity",
       "add_entity_image",
       "update_entity_image",
@@ -483,6 +486,21 @@ describe("/mcp", () => {
       "type",
       "limit",
       "cursor",
+    ]);
+    const aliasesTool = result.tools.find(
+      (tool) => tool.name === "update_entity_aliases",
+    );
+    expect(aliasesTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      openWorldHint: false,
+    });
+    expect(aliasesTool.inputSchema.additionalProperties).toBe(false);
+    expect(aliasesTool.inputSchema.required).toEqual(["id"]);
+    expect(Object.keys(aliasesTool.inputSchema.properties)).toEqual([
+      "id",
+      "add",
+      "remove",
     ]);
     const labelsTool = result.tools.find(
       (tool) => tool.name === "update_entity_labels",
@@ -2694,7 +2712,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(16);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(17);
   });
 
   it("limits the password and pairing pages as well", async () => {

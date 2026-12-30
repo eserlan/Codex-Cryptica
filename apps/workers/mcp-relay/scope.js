@@ -4,6 +4,7 @@ import { isMultiVaultEnabled } from "./grants.js";
 const WRITE_TOOL_NAMES = new Set([
   "update_entity",
   "update_entity_labels",
+  "update_entity_aliases",
   "move_entity",
   "create_entity",
   "create_relationship",

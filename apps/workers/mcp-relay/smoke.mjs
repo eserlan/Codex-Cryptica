@@ -112,6 +112,7 @@ try {
       "export_entity_image",
       "update_entity",
       "update_entity_labels",
+      "update_entity_aliases",
       "move_entity",
       "create_entity",
       "create_relationship",
@@ -148,6 +149,18 @@ try {
         requestId: "q",
         add: ["Publishing"],
         remove: [" publishing "],
+      })
+    ).error,
+  );
+  assert((await call("update_entity_aliases", { id: "voice" })).error);
+  assert(
+    (
+      await call("update_entity_aliases", {
+        id: "voice",
+        revision: "r",
+        requestId: "q",
+        add: ["The Shadow"],
+        remove: ["  the  shadow "],
       })
     ).error,
   );
