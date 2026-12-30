@@ -265,6 +265,12 @@ export class VaultStore {
     return this.syncStore.loadFiles(skipSyncIfWarm, options);
   }
 
+  /** Ensures warm-cached vaults have reconciled with OPFS and pending visibility journals before public export. */
+  async ensureDiskReconciled() {
+    if (this.isGuest) return;
+    return this.syncStore.ensureDiskReconciled();
+  }
+
   async loadFromFolder() {
     return this.syncStore.loadFromFolder();
   }

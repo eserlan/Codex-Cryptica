@@ -20,6 +20,13 @@ export { wouldCreateCycle } from "./cycle-detection";
 export { resolveFamilyAlias, type FamilyAliasMatch } from "./family-aliases";
 
 export {
+  HiddenInverseFamilyLinkIndex,
+  collectHiddenInverseFamilyLinks,
+  hasHiddenInverseFamilyLink,
+  isHiddenByInverseFamilyLink,
+} from "./hidden-family-links";
+
+export {
   buildLineage,
   type Lineage,
   type LineageMember,

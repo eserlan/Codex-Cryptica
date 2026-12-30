@@ -116,4 +116,29 @@ describe("VaultHandler", () => {
 
     expect(mockContext.vault.saveTranscript).toHaveBeenCalledWith(payload);
   });
+
+  it("awaits disk reconciliation before sending initial guest state on GUEST_JOIN", async () => {
+    mockContext.vault.ensureDiskReconciled = vi.fn(async () => {
+      mockContext.vault.entities.e1.connections = [
+        {
+          target: "e2",
+          type: "parent_of",
+          label: "Mother",
+          strength: 1,
+          hidden: true,
+        },
+      ];
+    });
+    await handler.handle(
+      { type: "GUEST_JOIN", payload: { displayName: "Player 1" } } as any,
+      mockConn,
+      mockContext,
+    );
+
+    expect(mockContext.vault.ensureDiskReconciled).toHaveBeenCalledOnce();
+    const syncMsg = mockConn.send.mock.calls
+      .map(([m]: any[]) => m)
+      .find((m: any) => m.type === "GRAPH_SYNC");
+    expect(syncMsg?.payload.entities.e1.connections).toEqual([]);
+  });
 });

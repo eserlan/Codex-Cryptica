@@ -4,6 +4,7 @@ import {
   buildSharedGraphPayload,
   deriveGuestPresenceStatus,
   normalizeGuestName,
+  projectEntityForGuest,
   removeGuestFromRoster,
   sanitizeSessionForGuestTransport,
   sanitizeVttMessageForGuestTransport,
@@ -120,6 +121,31 @@ describe("p2p helpers", () => {
     );
 
     expect(Object.keys(payload.entities)).toEqual(["town"]);
+  });
+
+  it("hides the visible inverse side of a hidden family link in single-entity guest projection", () => {
+    const tobin = {
+      id: "tobin",
+      type: "character",
+      title: "Tobin",
+      connections: [
+        { target: "odile", type: "parent_of", label: "Mother", hidden: true },
+      ],
+    } as any;
+    const odile = {
+      id: "odile",
+      type: "character",
+      title: "Odile",
+      connections: [
+        { target: "tobin", type: "child_of", label: "Daughter" },
+        { target: "tobin", type: "knows", label: "Crew" },
+      ],
+    } as any;
+
+    const projected = projectEntityForGuest(odile, { tobin, odile }, "visible");
+    expect(projected?.connections).toEqual([
+      { target: "tobin", type: "knows", label: "Crew" },
+    ]);
   });
 
   it("should prefer zen mode presence when selection is cleared", () => {

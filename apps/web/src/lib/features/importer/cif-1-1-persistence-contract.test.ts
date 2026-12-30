@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GuestExporter, KeyedTaskQueue } from "@codex/vault-engine";
+import { buildSharedGraphPayload } from "#lib/cloud-bridge/p2p/p2p-helpers.js";
+import {
+  recoverVisibilityJournal,
+  type VisibilityJournalEntry,
+} from "../../stores/vault/connection-visibility-journal";
 import {
   CIF_MAPPING_RULES,
   ImportEngine,
@@ -49,13 +54,25 @@ vi.mock("../../stores/vault/events.svelte", () => ({
 function buildPersistedVaultStore(
   initial: Record<string, LocalEntity>,
   failDiskIds: Set<string>,
-  beforeWrite: () => Promise<unknown> = async () => {},
+  options: {
+    failRollbackIds?: Set<string>;
+    beforeWrite?: (entity: LocalEntity) => Promise<unknown>;
+    onDiskWrite?: (entity: LocalEntity) => void;
+  } = {},
 ) {
   const disk: Record<string, Entity> = structuredClone(initial);
+  const changedConnections = new Set<string>();
+  let journalEntries: VisibilityJournalEntry[] = [];
   const onBatchUpdate = vi.fn();
   const onEntityUpdate = vi.fn();
 
   const queue = new KeyedTaskQueue();
+  const visibilityJournal = {
+    read: vi.fn(async () => structuredClone(journalEntries)),
+    write: vi.fn(async (_vaultId: string, next: VisibilityJournalEntry[]) => {
+      journalEntries = structuredClone(next);
+    }),
+  };
   const repository: any = {
     entities: structuredClone(initial),
     pendingSaveCount: 0,
@@ -64,12 +81,26 @@ function buildPersistedVaultStore(
     waitForAllSaves: async () => {},
     saveToDisk: vi.fn(
       async (_handle: unknown, _vaultId: string, entity: LocalEntity) => {
-        if (failDiskIds.has(entity.id)) {
+        const previousHidden = Boolean(
+          disk[entity.id]?.connections?.[0]?.hidden,
+        );
+        const nextHidden = Boolean(entity.connections?.[0]?.hidden);
+        const isVisibilityWrite = previousHidden !== nextHidden;
+        if (
+          failDiskIds.has(entity.id) ||
+          (isVisibilityWrite &&
+            changedConnections.has(entity.id) &&
+            options.failRollbackIds?.has(entity.id))
+        ) {
           throw new Error(`OPFS write failed for ${entity.id}`);
         }
         const saved = structuredClone(entity);
-        await beforeWrite();
+        await options.beforeWrite?.(entity);
+        if (isVisibilityWrite) {
+          changedConnections.add(entity.id);
+        }
         disk[entity.id] = saved;
+        options.onDiskWrite?.(entity);
       },
     ),
   };
@@ -97,6 +128,7 @@ function buildPersistedVaultStore(
     isContentLoaded: (id) => loader.isContentLoaded(id),
     loadContent: (id) => loader.internalLoadContent(id),
     markContentLoaded: (id) => loader.markContentLoaded(id),
+    visibilityJournal,
   });
 
   const mutations = new EntityMutationService({
@@ -113,7 +145,14 @@ function buildPersistedVaultStore(
   });
 
   const store = new EntityStore(repository, loader, persistence, mutations);
-  return { store, disk, onBatchUpdate, onEntityUpdate };
+  return {
+    store,
+    disk,
+    onBatchUpdate,
+    onEntityUpdate,
+    visibilityJournal,
+    getJournalEntries: () => journalEntries,
+  };
 }
 
 function makeCharacter(
@@ -314,7 +353,7 @@ describe("CIF 1.1 connection visibility persistence contract", () => {
           odile: makeCharacter("odile", "Odile Marsh", "", []),
         },
         new Set(),
-        () => new Promise((done) => setTimeout(done, 50)),
+        { beforeWrite: () => new Promise((done) => setTimeout(done, 50)) },
       );
       const added = store.addConnection("tobin", "odile", "knows");
       // The edit's own save comes due while the hidden link is being written.
@@ -470,4 +509,221 @@ describe("CIF 1.1 connection visibility persistence contract", () => {
     expect(disk.tobin.connections?.[0].hidden).toBeUndefined();
     expect(exportGuestJson(Object.values(disk))).toContain("Mother");
   });
+
+  it.each([
+    ["hide", "hidden" as const, false, undefined],
+    ["reveal", "visible" as const, true, true],
+  ])(
+    "never leaks a family link through GuestExporter, live payloads, or reload recovery when both write and rollback fail during %s",
+    async (_mode, targetVisibility, confirmReveals, initialHidden) => {
+      const connExtra = initialHidden ? { hidden: true as const } : {};
+      const initial = {
+        tobin: makeCharacter(
+          "tobin",
+          "Tobin Reed",
+          "cif:entity:codex-cryptica:world:tobin-reed",
+          [
+            {
+              target: "odile",
+              type: "parent_of",
+              label: "Mother",
+              strength: 1,
+              ...connExtra,
+            },
+          ],
+        ),
+        odile: makeCharacter(
+          "odile",
+          "Odile Marsh",
+          "cif:entity:codex-cryptica:world:odile-marsh",
+          [
+            {
+              target: "tobin",
+              type: "child_of",
+              label: "Daughter",
+              strength: 1,
+              ...connExtra,
+            },
+          ],
+        ),
+      };
+
+      const { store, disk, visibilityJournal, getJournalEntries } =
+        buildPersistedVaultStore(initial, new Set(["odile"]), {
+          failRollbackIds: new Set(["tobin"]),
+        });
+
+      const report = await runCifLinkImport(
+        store,
+        targetVisibility,
+        confirmReveals,
+      );
+
+      expect(report.failures).toHaveLength(1);
+      expect(report.relationshipsUpdated).toBe(0);
+      expect(getJournalEntries()).toHaveLength(1);
+
+      // Disk genuinely ended up asymmetric because rollback failed on `tobin`.
+      expect(disk.tobin.connections?.[0].hidden).toBe(
+        targetVisibility === "hidden" ? true : undefined,
+      );
+      expect(disk.odile.connections?.[0].hidden).toBe(
+        initialHidden ? true : undefined,
+      );
+
+      // Guest export and live P2P payload both stay fail-closed.
+      const diskMap = structuredClone(disk);
+      expect(exportGuestJson(Object.values(disk))).not.toMatch(
+        /Mother|Daughter/,
+      );
+      expect(
+        JSON.stringify(buildSharedGraphPayload(diskMap, "visible", "t")),
+      ).not.toMatch(/Mother|Daughter/);
+      expect(exportGuestJson(Object.values(store.entities))).not.toMatch(
+        /Mother|Daughter/,
+      );
+      expect(
+        JSON.stringify(buildSharedGraphPayload(store.entities, "visible", "t")),
+      ).not.toMatch(/Mother|Daughter/);
+
+      // Reloading from disk replays the journal fail-closed and heals both files.
+      const reloaded = structuredClone(disk) as Record<string, LocalEntity>;
+      const recovery = await recoverVisibilityJournal({
+        vaultId: "vault-1",
+        adapter: visibilityJournal,
+        entities: reloaded,
+        persistEntity: async (entity) => {
+          disk[entity.id] = structuredClone(entity);
+        },
+      });
+      expect(recovery.recoveredCount).toBe(1);
+      expect(recovery.remainingCount).toBe(0);
+      expect(getJournalEntries()).toHaveLength(0);
+      expect(disk.tobin.connections?.[0].hidden).toBe(true);
+      expect(disk.odile.connections?.[0].hidden).toBe(true);
+      expect(exportGuestJson(Object.values(disk))).not.toMatch(
+        /Mother|Daughter/,
+      );
+    },
+  );
+
+  it.each([
+    ["hide", true, undefined],
+    ["reveal", false, true],
+  ] as const)(
+    "recovers fail-closed after reload when the page closes between the two saves during %s",
+    async (_mode, nextHidden, initialHidden) => {
+      const connExtra = initialHidden ? { hidden: true as const } : {};
+      const initial = {
+        tobin: makeCharacter(
+          "tobin",
+          "Tobin Reed",
+          "cif:entity:codex-cryptica:world:tobin-reed",
+          [
+            {
+              target: "odile",
+              type: "parent_of",
+              label: "Mother",
+              strength: 1,
+              ...connExtra,
+            },
+          ],
+        ),
+        odile: makeCharacter(
+          "odile",
+          "Odile Marsh",
+          "cif:entity:codex-cryptica:world:odile-marsh",
+          [
+            {
+              target: "tobin",
+              type: "child_of",
+              label: "Daughter",
+              strength: 1,
+              ...connExtra,
+            },
+          ],
+        ),
+      };
+
+      let markTobinWritten!: () => void;
+      const tobinWritten = new Promise<void>((resolve) => {
+        markTobinWritten = resolve;
+      });
+      let markOdileStarted!: () => void;
+      const odileStarted = new Promise<void>((resolve) => {
+        markOdileStarted = resolve;
+      });
+      let releaseOdile!: () => void;
+      const odileBlocked = new Promise<void>((resolve) => {
+        releaseOdile = resolve;
+      });
+
+      const { store, disk, visibilityJournal, getJournalEntries } =
+        buildPersistedVaultStore(initial, new Set(), {
+          beforeWrite: async (entity) => {
+            if (entity.id === "odile") {
+              markOdileStarted();
+              await odileBlocked;
+            }
+          },
+          onDiskWrite: (entity) => {
+            if (entity.id === "tobin") markTobinWritten();
+          },
+        });
+
+      const inFlight = store.setConnectionsHidden([
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          label: "Mother",
+          hidden: nextHidden,
+        },
+        {
+          sourceId: "odile",
+          targetId: "tobin",
+          type: "child_of",
+          label: "Daughter",
+          hidden: nextHidden,
+        },
+      ]);
+
+      try {
+        await Promise.all([tobinWritten, odileStarted]);
+        // Simulate tab close right after `tobin` persisted and before `odile` writes.
+        expect(getJournalEntries()).toHaveLength(1);
+        expect(disk.tobin.connections?.[0].hidden).toBe(
+          nextHidden ? true : undefined,
+        );
+        expect(disk.odile.connections?.[0].hidden).toBe(
+          initialHidden ? true : undefined,
+        );
+        expect(exportGuestJson(Object.values(disk))).not.toMatch(
+          /Mother|Daughter/,
+        );
+
+        const reloaded = structuredClone(disk) as Record<string, LocalEntity>;
+        const recovery = await recoverVisibilityJournal({
+          vaultId: "vault-1",
+          adapter: visibilityJournal,
+          entities: reloaded,
+          persistEntity: async (entity) => {
+            disk[entity.id] = structuredClone(entity);
+          },
+        });
+
+        expect(recovery.recoveredCount).toBe(1);
+        expect(recovery.remainingCount).toBe(0);
+        expect(getJournalEntries()).toHaveLength(0);
+        expect(disk.tobin.connections?.[0].hidden).toBe(true);
+        expect(disk.odile.connections?.[0].hidden).toBe(true);
+        expect(exportGuestJson(Object.values(disk))).not.toMatch(
+          /Mother|Daughter/,
+        );
+      } finally {
+        releaseOdile();
+        await inFlight;
+      }
+    },
+  );
 });

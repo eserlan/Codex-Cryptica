@@ -224,6 +224,7 @@ export class VaultHandler extends BaseHandler {
     context: P2PHandlerContext,
   ) {
     const { vault, themeStore, mapStore, mapSession } = context;
+    await vault.ensureDiskReconciled?.();
 
     const rawEntities = snapshotForTransport(vault.entities ?? {});
     const graph = buildSharedGraphPayload(

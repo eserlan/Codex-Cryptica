@@ -25,9 +25,45 @@ type LocalSyncPermission = Awaited<
   ReturnType<VaultFolderSync["queryAutoSyncPermission"]>
 >;
 
+function buildWarmSnapshot(
+  cachedMap: LoadRun["cachedMap"],
+  liveEntities: Record<string, LocalEntity>,
+  isSameVault: boolean,
+): Record<string, LocalEntity> {
+  const snapshot: Record<string, LocalEntity> = {};
+  for (const { entity } of cachedMap.values()) {
+    snapshot[entity.id] = { ...entity };
+  }
+  if (!isSameVault) return snapshot;
+  for (const [id, live] of Object.entries(liveEntities)) {
+    if (live) snapshot[id] = { ...live };
+  }
+  return snapshot;
+}
+
+function applyUpdatedEntitiesToWarmState(
+  cachedMap: LoadRun["cachedMap"],
+  liveEntities: Record<string, LocalEntity>,
+  updatedEntities: Record<string, LocalEntity>,
+  isSameVault: boolean,
+): void {
+  const updatedIds = Object.keys(updatedEntities);
+  if (updatedIds.length === 0) return;
+  for (const [path, entry] of cachedMap) {
+    const updated = updatedEntities[entry.entity.id];
+    if (updated) cachedMap.set(path, { ...entry, entity: updated });
+  }
+  if (!isSameVault) return;
+  for (const id of updatedIds) {
+    if (liveEntities[id]) liveEntities[id] = updatedEntities[id];
+  }
+}
+
 /** Orchestrates cache paint, disk parsing and the lifecycle of a cancellable load. */
 export class VaultFileLoader {
   private abortController: AbortController | null = null;
+  private inFlightLoad: Promise<void> | null = null;
+  private reconcilePromises = new Map<string, Promise<void>>();
 
   constructor(
     private context: VaultSyncContext,
@@ -56,6 +92,16 @@ export class VaultFileLoader {
       isDemo: false,
       cachedMap: new Map(),
     };
+    const loadPromise = this.executeLoad(run).finally(() => {
+      if (this.inFlightLoad === loadPromise) {
+        this.inFlightLoad = null;
+      }
+    });
+    this.inFlightLoad = loadPromise;
+    return loadPromise;
+  }
+
+  private async executeLoad(run: LoadRun): Promise<void> {
     try {
       await this.loadVault(run);
     } catch (err) {
@@ -65,11 +111,65 @@ export class VaultFileLoader {
     }
   }
 
+  ensureDiskReconciled(): Promise<void> {
+    const vaultId = this.deps.activeVaultId();
+    if (
+      !vaultId ||
+      sessionModeStore.isDemoMode ||
+      vaultId.startsWith("demo-") ||
+      this.state.diskReconciledVaultId === vaultId
+    ) {
+      return Promise.resolve();
+    }
+    const existing = this.reconcilePromises.get(vaultId);
+    if (existing) {
+      return existing;
+    }
+    const promise = this.runEnsureDiskReconciled(vaultId).finally(() => {
+      if (this.reconcilePromises.get(vaultId) === promise) {
+        this.reconcilePromises.delete(vaultId);
+      }
+    });
+    this.reconcilePromises.set(vaultId, promise);
+    return promise;
+  }
+
+  invalidateDiskReconciliation(vaultId?: string): void {
+    if (!vaultId || this.state.diskReconciledVaultId === vaultId) {
+      this.state.diskReconciledVaultId = null;
+    }
+  }
+
+  private async runEnsureDiskReconciled(vaultId: string): Promise<void> {
+    this.cache.cancelReconcile();
+    while (this.inFlightLoad && this.state.diskReconciledVaultId !== vaultId) {
+      await this.inFlightLoad;
+      if (this.deps.activeVaultId() !== vaultId) {
+        throw new VaultSyncError(
+          "vault_load_failed",
+          "Active vault changed before disk reconciliation completed",
+        );
+      }
+    }
+    if (this.state.diskReconciledVaultId === vaultId) {
+      return;
+    }
+
+    await this.loadFiles(false, { reuseCache: true, throwOnError: true });
+    if (this.state.diskReconciledVaultId !== vaultId) {
+      throw new VaultSyncError(
+        "vault_load_failed",
+        "Vault disk state could not be verified before sharing",
+      );
+    }
+  }
+
   private beginLoad(): AbortSignal {
     // A new load supersedes both a pending reconcile and an earlier load.
     this.cache.cancelReconcile();
     this.abortController?.abort();
     this.abortController = new AbortController();
+    this.state.diskReconciledVaultId = null;
     this.state.currentStatus = "loading";
     this.state.loadPhase = "scanning";
     this.state.errorMessage = null;
@@ -102,6 +202,8 @@ export class VaultFileLoader {
     const cacheState = cachedMap.size > 0 ? "warm" : "cold";
     measurement.start(cachedMap.size > 0);
     if (this.stopStale(run)) return;
+    await this.applyWarmVisibility(run, cachedMap, isSameVault);
+    if (this.stopStale(run)) return;
     options.onCacheReady?.({
       cacheState,
       count: cachedMap.size,
@@ -124,6 +226,7 @@ export class VaultFileLoader {
       debugStore.log(
         "[SyncStore] Cache is warm. Painting from cache, reconciling after.",
       );
+      this.state.diskReconciledVaultId = null;
       await this.auxiliary.loadWarm(vaultId, cachedMap.size, signal, options);
       measurement.complete();
       // OPFS remains authoritative even if an earlier cache write failed (#2619).
@@ -131,6 +234,41 @@ export class VaultFileLoader {
       return;
     }
     await this.loadFromDisk(run, permission);
+  }
+
+  private async applyWarmVisibility(
+    run: LoadRun,
+    cachedMap: LoadRun["cachedMap"],
+    isSameVault: boolean,
+  ): Promise<void> {
+    if (
+      cachedMap.size === 0 ||
+      run.isDemo ||
+      !this.deps.applyPendingVisibilityToSnapshot
+    ) {
+      return;
+    }
+    const vaultDir = await this.deps.getActiveVaultHandle();
+    if (!vaultDir || this.stopStale(run)) return;
+
+    const snapshot = buildWarmSnapshot(
+      cachedMap,
+      this.deps.repository.entities,
+      isSameVault,
+    );
+    const applied = await this.deps.applyPendingVisibilityToSnapshot(
+      run.vaultId,
+      vaultDir,
+      snapshot,
+    );
+    if (this.stopStale(run)) return;
+
+    applyUpdatedEntitiesToWarmState(
+      cachedMap,
+      this.deps.repository.entities,
+      applied.updatedEntities,
+      isSameVault,
+    );
   }
 
   private async loadFromDisk(run: LoadRun, permission: LocalSyncPermission) {
@@ -145,11 +283,41 @@ export class VaultFileLoader {
     this.state.loadPhase = "parsing";
     await this.parseFiles(run, vaultDir);
     if (this.stopStale(run)) return;
+    const journalChecked = await this.recoverPendingVisibility(run, vaultDir);
+    if (this.stopStale(run)) return;
+    if (journalChecked) {
+      this.state.diskReconciledVaultId = run.vaultId;
+    }
     await this.loadAuxiliary(run, vaultDir);
     if (this.stopStale(run)) return;
     if (this.state.currentStatus === "loading") this.state.setStatus("idle");
     vaultEventBus.emit({ type: "SYNC_COMPLETE", vaultId: run.vaultId });
     run.measurement.complete();
+  }
+
+  private async recoverPendingVisibility(
+    run: LoadRun,
+    vaultDir: FileSystemDirectoryHandle,
+  ): Promise<boolean> {
+    if (!this.deps.recoverVisibilityJournal) return true;
+    const result = await this.deps.recoverVisibilityJournal(
+      run.vaultId,
+      vaultDir,
+    );
+    if (this.stopStale(run)) return false;
+    const hasEnvelope =
+      typeof result.checked === "boolean" &&
+      typeof result.updatedEntities === "object" &&
+      result.updatedEntities !== null;
+    const recovered = hasEnvelope
+      ? (result.updatedEntities as Record<string, LocalEntity>)
+      : (result as Record<string, LocalEntity>);
+    const checked = hasEnvelope ? (result.checked as boolean) : true;
+    if (Object.keys(recovered).length > 0) {
+      const total = Object.keys(this.deps.repository.entities).length;
+      this.onChunkReady(run, total, total, recovered);
+    }
+    return checked;
   }
 
   private async syncBeforeParsing(

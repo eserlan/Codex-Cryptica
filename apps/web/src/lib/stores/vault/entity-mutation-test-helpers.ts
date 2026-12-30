@@ -78,6 +78,7 @@ export function mutationTestContext() {
     getServices: vi.fn(() => null),
     onEntityDelete: vi.fn(),
     onBatchUpdate: vi.fn(),
+    invalidateDiskReconciliation: vi.fn(),
     onEntitiesUpdated: vi.fn(),
   };
   const context: EntityMutationContext = {

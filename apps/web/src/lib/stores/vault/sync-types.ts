@@ -1,5 +1,6 @@
 import type { SyncCoordinator, VaultRepository } from "@codex/vault-engine";
 import type { VaultRecord } from "../../utils/idb";
+import type { LocalEntity } from "./types";
 
 export interface LoadFilesOptions {
   reuseCache?: boolean;
@@ -41,4 +42,19 @@ export interface SyncStoreDependencies {
     vaultId: string,
     signal: AbortSignal,
   ) => Promise<boolean>;
+  recoverVisibilityJournal?: (
+    vaultId: string,
+    vaultHandle: FileSystemDirectoryHandle,
+  ) => Promise<
+    | Record<string, LocalEntity>
+    | { updatedEntities: Record<string, LocalEntity>; checked: boolean }
+  >;
+  applyPendingVisibilityToSnapshot?: (
+    vaultId: string,
+    vaultHandle: FileSystemDirectoryHandle,
+    entities: Record<string, LocalEntity>,
+  ) => Promise<{
+    updatedEntities: Record<string, LocalEntity>;
+    checked: boolean;
+  }>;
 }
