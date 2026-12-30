@@ -7,10 +7,6 @@ import {
 } from "chat-bridge-engine";
 import { rankNotes } from "chat-bridge-engine/src/answer";
 import { withChanges } from "chat-bridge-engine/src/changes";
-import {
-  matchesNoteFilters,
-  type SearchEntitiesRequest,
-} from "chat-bridge-engine/src/search";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { entityDb, type EntityDb } from "#lib/utils/entity-db.js";
 
@@ -23,10 +19,6 @@ export interface InactiveVaultSearchOptions {
   limit: number;
   defaultVisibility?: "visible" | "hidden";
   db?: EntityDb;
-}
-
-export interface InactiveVaultFilteredSearchOptions extends InactiveVaultSearchOptions {
-  filters?: Pick<SearchEntitiesRequest, "labels" | "labelMatch" | "type">;
 }
 
 async function loadScopedSharedNotes(
@@ -112,46 +104,4 @@ export async function searchInactiveVaultNoteIds(
 
   const notes = await loadScopedSharedNotes(options.vaultId, visibility, db);
   return rankNotes(notes, trimmed, boundedLimit);
-}
-
-/**
- * Bounded vault-scoped search with optional label/type filters, reusing
- * `matchesNoteFilters` and `rankNotes` from `chat-bridge-engine`.
- */
-export async function searchFilteredInactiveVaultNoteIds(
-  options: InactiveVaultFilteredSearchOptions,
-): Promise<string[]> {
-  if (options.limit <= 0) return [];
-  const db = options.db ?? entityDb;
-  const visibility = options.defaultVisibility ?? "hidden";
-  const boundedLimit = Math.min(options.limit, MAX_INACTIVE_SEARCH_LIMIT);
-
-  const notes = await loadScopedSharedNotes(options.vaultId, visibility, db);
-  const req: SearchEntitiesRequest = {
-    query: options.query,
-    labels: options.filters?.labels,
-    labelMatch: options.filters?.labelMatch ?? "all",
-    type: options.filters?.type,
-    limit: boundedLimit,
-    offset: 0,
-    structured: true,
-  };
-
-  const filtered = notes.filter((note) =>
-    matchesNoteFilters(
-      {
-        id: note.id,
-        title: note.title,
-        type: note.type,
-        labels: note.labels,
-        hidden: note.hidden,
-      },
-      req,
-    ),
-  );
-
-  if (!options.query.trim()) {
-    return filtered.slice(0, boundedLimit).map((note) => note.id);
-  }
-  return rankNotes(filtered, options.query.trim(), boundedLimit);
 }

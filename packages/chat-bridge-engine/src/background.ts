@@ -274,6 +274,51 @@ class BackgroundRun {
     return count > 0 || work.again ? work : null;
   }
 
+  private groupReadsByVault(
+    reads: Request[],
+    defaultVaultId: string,
+  ): Map<string, Request[]> {
+    const groups = new Map<string, Request[]>();
+    for (const read of reads) {
+      const vaultId = read.envelope?.vaultId ?? defaultVaultId;
+      const group = groups.get(vaultId);
+      if (group) group.push(read);
+      else groups.set(vaultId, [read]);
+    }
+    return groups;
+  }
+
+  private async answerVaultReads(
+    share: BackgroundShare,
+    targetVaultId: string,
+    reads: Request[],
+  ): Promise<void> {
+    const vault = await this.deps.openVault(share, reads[0]?.envelope);
+    if (vault.aiDisabled || (await this.isDisabled())) return;
+    const { byId, texts } = withChanges(vault);
+    const source = storedVault(
+      targetVaultId,
+      [...byId.values()],
+      texts,
+      vault.isSecret,
+      vault.aiDisabled,
+    );
+    await Promise.all(
+      reads.map((read) => this.answer(share, source, vault.changes, read)),
+    );
+  }
+
+  private async handleMultiVaultReads(
+    share: BackgroundShare,
+    reads: Request[],
+  ): Promise<void> {
+    const groups = this.groupReadsByVault(reads, share.grant.vaultId);
+    for (const [targetVaultId, groupReads] of groups) {
+      if (await this.isDisabled()) return;
+      await this.answerVaultReads(share, targetVaultId, groupReads);
+    }
+  }
+
   private async handle(
     share: BackgroundShare,
     { reads, writes, pictures = 0 }: Work,
@@ -283,46 +328,10 @@ class BackgroundRun {
     if (writes > 0) await this.deps.onWaitingWrite();
     if (reads.length === 0) return;
     if (this.multiVaultEnabled) {
-      const groups = new Map<string, Request[]>();
-      for (const read of reads) {
-        const vaultId = read.envelope?.vaultId ?? share.grant.vaultId;
-        const group = groups.get(vaultId);
-        if (group) group.push(read);
-        else groups.set(vaultId, [read]);
-      }
-      for (const [targetVaultId, groupReads] of groups) {
-        if (await this.isDisabled()) return;
-        const vault = await this.deps.openVault(share, groupReads[0]?.envelope);
-        if (vault.aiDisabled || (await this.isDisabled())) continue;
-        const { byId, texts } = withChanges(vault);
-        const source = storedVault(
-          targetVaultId,
-          [...byId.values()],
-          texts,
-          vault.isSecret,
-          vault.aiDisabled,
-        );
-        await Promise.all(
-          groupReads.map((read) =>
-            this.answer(share, source, vault.changes, read),
-          ),
-        );
-      }
+      await this.handleMultiVaultReads(share, reads);
       return;
     }
-    const vault = await this.deps.openVault(share, reads[0]?.envelope);
-    if (vault.aiDisabled || (await this.isDisabled())) return;
-    const { byId, texts } = withChanges(vault);
-    const source = storedVault(
-      share.grant.vaultId,
-      [...byId.values()],
-      texts,
-      vault.isSecret,
-      vault.aiDisabled,
-    );
-    await Promise.all(
-      reads.map((read) => this.answer(share, source, vault.changes, read)),
-    );
+    await this.answerVaultReads(share, share.grant.vaultId, reads);
   }
 
   private async answer(

@@ -224,6 +224,32 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     return this.deps.getOpfsRoot ?? getOpfsRoot;
   }
 
+  private resolveGrantMatch(
+    registry: GrantRegistryState,
+    grant: GrantRegistryState["grants"][string] | undefined,
+    vaultId: string,
+    connectionId: string | undefined,
+    now: number,
+  ): {
+    effectiveScope: VaultGrantScope;
+    grantId: string;
+    connectionId: string;
+    clientId: string | null;
+  } | null {
+    if (!grant || grant.vaultId !== vaultId) return null;
+    if (connectionId && grant.connectionId !== connectionId) return null;
+    const conn = registry.connections[grant.connectionId];
+    if (!conn) return null;
+    const effectiveScope = effectiveGrantScope(grant, conn, now);
+    if (!effectiveScope) return null;
+    return {
+      effectiveScope,
+      grantId: grant.grantId,
+      connectionId: conn.connectionId,
+      clientId: conn.clientId,
+    };
+  }
+
   private findActiveGrantForVault(
     registry: GrantRegistryState | null,
     vaultId: string,
@@ -239,42 +265,29 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const now = this.now();
 
     if (grantId) {
-      const grant = registry.grants[grantId];
-      if (!grant || grant.vaultId !== vaultId) return null;
-      if (connectionId && grant.connectionId !== connectionId) return null;
-      const conn = registry.connections[grant.connectionId];
-      if (!conn) return null;
-      const effectiveScope = effectiveGrantScope(grant, conn, now);
-      if (!effectiveScope) return null;
-      return {
-        effectiveScope,
-        grantId: grant.grantId,
-        connectionId: conn.connectionId,
-        clientId: conn.clientId,
-      };
+      return this.resolveGrantMatch(
+        registry,
+        registry.grants[grantId],
+        vaultId,
+        connectionId,
+        now,
+      );
     }
 
-    let best: {
-      effectiveScope: VaultGrantScope;
-      grantId: string;
-      connectionId: string;
-      clientId: string | null;
-    } | null = null;
+    let best: ReturnType<InactiveVaultAccessProvider["resolveGrantMatch"]> =
+      null;
     for (const grant of Object.values(registry.grants)) {
-      if (grant.vaultId !== vaultId) continue;
-      if (connectionId && grant.connectionId !== connectionId) continue;
-      const conn = registry.connections[grant.connectionId];
-      if (!conn) continue;
-      const effectiveScope = effectiveGrantScope(grant, conn, now);
-      if (!effectiveScope) continue;
-      if (!best || effectiveScope === "read_write") {
-        best = {
-          effectiveScope,
-          grantId: grant.grantId,
-          connectionId: conn.connectionId,
-          clientId: conn.clientId,
-        };
-        if (effectiveScope === "read_write") break;
+      const match = this.resolveGrantMatch(
+        registry,
+        grant,
+        vaultId,
+        connectionId,
+        now,
+      );
+      if (!match) continue;
+      if (!best || match.effectiveScope === "read_write") {
+        best = match;
+        if (match.effectiveScope === "read_write") break;
       }
     }
     return best;
@@ -360,6 +373,59 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     };
   }
 
+  private async queryFolderPermission(
+    folderHandle: FileSystemDirectoryHandle | undefined,
+  ): Promise<PermissionState | "missing"> {
+    if (!folderHandle || typeof folderHandle.queryPermission !== "function") {
+      return "missing";
+    }
+    try {
+      return await folderHandle.queryPermission({ mode: "readwrite" });
+    } catch {
+      return "prompt";
+    }
+  }
+
+  private mapOpfsFailureToStatus(
+    vaultId: string,
+    displayName: string | null,
+    errorCode: string,
+    message: string,
+    folderPerm: PermissionState | "missing",
+  ): VaultAccessStatus {
+    if (errorCode === "permission_required") {
+      return {
+        vaultId,
+        displayName,
+        availability: "permission_required",
+        reason: message,
+      };
+    }
+    if (errorCode === "vault_handle_unavailable") {
+      if (folderPerm === "prompt" || folderPerm === "denied") {
+        return {
+          vaultId,
+          displayName,
+          availability: "permission_required",
+          reason:
+            "Linked local folder permission is required because OPFS backing is unavailable.",
+        };
+      }
+      return {
+        vaultId,
+        displayName: null,
+        availability: "deleted",
+        reason: message,
+      };
+    }
+    return {
+      vaultId,
+      displayName,
+      availability: "unavailable",
+      reason: message,
+    };
+  }
+
   async getAvailability(vaultId: string): Promise<VaultAccessStatus> {
     if (!this.isMultiVaultEnabled()) {
       return {
@@ -407,48 +473,16 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       vaultId,
     );
     const folderHandle = await this.resolveFolderHandle(vaultId);
-
-    let folderPerm: PermissionState | "missing" = "missing";
-    if (folderHandle && typeof folderHandle.queryPermission === "function") {
-      try {
-        folderPerm = await folderHandle.queryPermission({ mode: "readwrite" });
-      } catch {
-        folderPerm = "prompt";
-      }
-    }
+    const folderPerm = await this.queryFolderPermission(folderHandle);
 
     if (!opfsResult.ok) {
-      if (opfsResult.errorCode === "permission_required") {
-        return {
-          vaultId,
-          displayName,
-          availability: "permission_required",
-          reason: opfsResult.message,
-        };
-      }
-      if (opfsResult.errorCode === "vault_handle_unavailable") {
-        if (folderPerm === "prompt" || folderPerm === "denied") {
-          return {
-            vaultId,
-            displayName,
-            availability: "permission_required",
-            reason:
-              "Linked local folder permission is required because OPFS backing is unavailable.",
-          };
-        }
-        return {
-          vaultId,
-          displayName: null,
-          availability: "deleted",
-          reason: opfsResult.message,
-        };
-      }
-      return {
+      return this.mapOpfsFailureToStatus(
         vaultId,
         displayName,
-        availability: "unavailable",
-        reason: opfsResult.message,
-      };
+        opfsResult.errorCode,
+        opfsResult.message,
+        folderPerm,
+      );
     }
 
     if (folderHandle && folderPerm !== "granted") {

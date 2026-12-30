@@ -110,7 +110,7 @@ export type InactiveVaultResult<T> =
 
 export { resolveVaultLocalImageSegments };
 
-export function isPermissionError(err: unknown): boolean {
+function isPermissionError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const name = (err as { name?: unknown }).name;
   return name === "NotAllowedError" || name === "SecurityError";
@@ -168,7 +168,49 @@ export async function resolveInactiveVaultHandle(
   }
 }
 
-export function parseVaultEntityMarkdown(
+function deriveParentId(
+  metadataParent: string | undefined,
+  path: string[],
+  id: string,
+): string | undefined {
+  if (metadataParent) {
+    const sanitized = sanitizeId(metadataParent);
+    if (sanitized) return sanitized;
+  }
+  for (let i = path.length - 2; i >= 0; i--) {
+    const dirId = sanitizeId(path[i]);
+    if (dirId && dirId !== id) return dirId;
+  }
+  return undefined;
+}
+
+function extractEntityLabels(rawMeta: Record<string, unknown>): string[] {
+  const parsedLabels = Array.isArray(rawMeta.labels)
+    ? rawMeta.labels.filter((l): l is string => typeof l === "string")
+    : [];
+  if (parsedLabels.length > 0) return parsedLabels;
+  return Array.isArray(rawMeta.tags)
+    ? rawMeta.tags.filter((t): t is string => typeof t === "string")
+    : [];
+}
+
+function syncPastLabel(
+  labels: string[],
+  endDate: LocalEntity["end_date"],
+): string[] {
+  const hasEndDate =
+    Boolean(endDate) &&
+    typeof endDate?.year === "number" &&
+    Number.isFinite(endDate.year);
+  const hasPastLabel = labels.includes("past");
+  if (hasEndDate && !hasPastLabel) return [...labels, "past"];
+  if (!hasEndDate && hasPastLabel) {
+    return labels.filter((l: string) => l !== "past");
+  }
+  return labels;
+}
+
+function parseVaultEntityMarkdown(
   rawText: string,
   path: string[],
 ): LocalEntity | null {
@@ -177,65 +219,35 @@ export function parseVaultEntityMarkdown(
   const id = sanitizeId(rawId);
   if (!id) return null;
 
-  const connections = Array.isArray(parsed.metadata.connections)
-    ? parsed.metadata.connections
-    : [];
-
-  let parent = parsed.metadata.parent
-    ? sanitizeId(parsed.metadata.parent)
-    : undefined;
-  if (!parent && path.length > 1) {
-    for (let i = path.length - 2; i >= 0; i--) {
-      const dirId = sanitizeId(path[i]);
-      if (dirId && dirId !== id) {
-        parent = dirId;
-        break;
-      }
-    }
-  }
-
-  const rawMeta = parsed.metadata as Record<string, unknown>;
-  const parsedLabels = Array.isArray(rawMeta.labels)
-    ? rawMeta.labels.filter((l): l is string => typeof l === "string")
-    : [];
-  const parsedTags = Array.isArray(rawMeta.tags)
-    ? rawMeta.tags.filter((t): t is string => typeof t === "string")
-    : [];
-  const labels = parsedLabels.length > 0 ? parsedLabels : parsedTags;
+  const fallbackTitle =
+    path.length > 0
+      ? path[path.length - 1].replace(/\.(md|markdown)$/i, "")
+      : rawId;
+  const labels = extractEntityLabels(
+    parsed.metadata as Record<string, unknown>,
+  );
 
   const entity: LocalEntity = {
     ...parsed.metadata,
     id,
     type: parsed.metadata.type || DEFAULT_ENTITY_TYPE,
-    title:
-      parsed.metadata.title ||
-      (path.length > 0
-        ? path[path.length - 1].replace(/\.(md|markdown)$/i, "")
-        : rawId),
+    title: parsed.metadata.title || fallbackTitle,
     status: parsed.metadata.status || "active",
     labels,
     aliases: Array.isArray(parsed.metadata.aliases)
       ? parsed.metadata.aliases
       : [],
-    connections,
+    connections: Array.isArray(parsed.metadata.connections)
+      ? parsed.metadata.connections
+      : [],
     content: parsed.content,
     lore: typeof parsed.metadata.lore === "string" ? parsed.metadata.lore : "",
-    parent,
+    parent: deriveParentId(parsed.metadata.parent, path, id),
     _path: path,
     contentLoaded: true,
   };
   delete (entity as { tags?: unknown }).tags;
-
-  const hasEndDate =
-    entity.end_date &&
-    typeof entity.end_date.year === "number" &&
-    Number.isFinite(entity.end_date.year);
-  const hasPastLabel = entity.labels.includes("past");
-  if (hasEndDate && !hasPastLabel) {
-    entity.labels = [...entity.labels, "past"];
-  } else if (!hasEndDate && hasPastLabel) {
-    entity.labels = entity.labels.filter((l: string) => l !== "past");
-  }
+  entity.labels = syncPastLabel(entity.labels, entity.end_date);
 
   return entity;
 }
@@ -262,18 +274,31 @@ function toVaultEntry(entity: LocalEntity): VaultEntry {
   };
 }
 
+function resolveViewPath(
+  entry: VaultEntry,
+  existing?: LocalEntity,
+): string[] | undefined {
+  if (Array.isArray(entry._path)) return entry._path;
+  if (typeof entry._path === "string") return entry._path.split("/");
+  if (typeof entry.filePath === "string") return entry.filePath.split("/");
+  return existing?._path;
+}
+
+function resolveViewVisibility(
+  entry: VaultEntry,
+  existing?: LocalEntity,
+): LocalEntity["visibility"] {
+  if (entry.visibility === "visible" || entry.visibility === "hidden") {
+    return entry.visibility;
+  }
+  return existing?.visibility;
+}
+
 function toLocalEntityFromView(
   entry: VaultEntry,
   text: { content: string; lore: string } | undefined,
   existing?: LocalEntity,
 ): LocalEntity {
-  const path = Array.isArray(entry._path)
-    ? entry._path
-    : typeof entry._path === "string"
-      ? entry._path.split("/")
-      : typeof entry.filePath === "string"
-        ? entry.filePath.split("/")
-        : existing?._path;
   return {
     ...(existing ?? {}),
     id: entry.id,
@@ -282,14 +307,11 @@ function toLocalEntityFromView(
     aliases: entry.aliases ?? existing?.aliases ?? [],
     labels: entry.labels ?? [],
     parent: entry.parent ?? undefined,
-    visibility:
-      entry.visibility === "visible" || entry.visibility === "hidden"
-        ? entry.visibility
-        : existing?.visibility,
+    visibility: resolveViewVisibility(entry, existing),
     connections: (entry.connections ?? []) as LocalEntity["connections"],
     content: text?.content ?? existing?.content ?? "",
     lore: text?.lore ?? existing?.lore ?? "",
-    _path: path,
+    _path: resolveViewPath(entry, existing),
     contentLoaded: text !== undefined || existing?.contentLoaded === true,
   } as LocalEntity;
 }
@@ -345,6 +367,45 @@ async function resolveCodexDb(
   }
 }
 
+function isVisibilityPolicy(value: unknown): value is "visible" | "hidden" {
+  return value === "visible" || value === "hidden";
+}
+
+async function readOpfsConfigVisibility(
+  vaultDir: FileSystemDirectoryHandle,
+): Promise<"visible" | "hidden" | undefined> {
+  try {
+    const cfgHandle = await getOpfsFileHandle(vaultDir, CONFIG_PATH);
+    if (!cfgHandle) return undefined;
+    const file = await cfgHandle.getFile();
+    const parsed = JSON.parse(await file.text()) as {
+      defaultVisibility?: unknown;
+    };
+    return isVisibilityPolicy(parsed?.defaultVisibility)
+      ? parsed.defaultVisibility
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readCodexDbVisibility(
+  deps: InactiveVaultAccessDeps,
+  vaultId: string,
+): Promise<"visible" | "hidden" | undefined> {
+  const codexDb = await resolveCodexDb(deps);
+  if (!codexDb) return undefined;
+  try {
+    const perVault = await codexDb.get(
+      "settings",
+      `defaultVisibility_${vaultId}`,
+    );
+    return isVisibilityPolicy(perVault) ? perVault : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Resolves the vault's own player visibility policy, failing closed to `"hidden"`
  * whenever metadata is absent or unreadable.
@@ -357,46 +418,18 @@ export async function resolveInactiveVaultVisibility(
   if (deps.getDefaultVisibility) {
     try {
       const explicit = await deps.getDefaultVisibility(vaultId);
-      if (explicit === "visible" || explicit === "hidden") return explicit;
+      if (isVisibilityPolicy(explicit)) return explicit;
     } catch {
       return "hidden";
     }
   }
 
   if (vaultDir) {
-    try {
-      const cfgHandle = await getOpfsFileHandle(vaultDir, CONFIG_PATH);
-      if (cfgHandle) {
-        const file = await cfgHandle.getFile();
-        const parsed = JSON.parse(await file.text()) as {
-          defaultVisibility?: unknown;
-        };
-        if (
-          parsed?.defaultVisibility === "visible" ||
-          parsed?.defaultVisibility === "hidden"
-        ) {
-          return parsed.defaultVisibility;
-        }
-      }
-    } catch {
-      // Fall through to per-vault setting or fail closed.
-    }
+    const fromConfig = await readOpfsConfigVisibility(vaultDir);
+    if (fromConfig) return fromConfig;
   }
 
-  const codexDb = await resolveCodexDb(deps);
-  if (codexDb) {
-    try {
-      const perVault = await codexDb.get(
-        "settings",
-        `defaultVisibility_${vaultId}`,
-      );
-      if (perVault === "visible" || perVault === "hidden") return perVault;
-    } catch {
-      // Fail closed.
-    }
-  }
-
-  return "hidden";
+  return (await readCodexDbVisibility(deps, vaultId)) ?? "hidden";
 }
 
 async function readEntityFromOpfsFile(
@@ -435,6 +468,26 @@ async function readEntityFromOpfsFile(
   return null;
 }
 
+async function tryReadEntityAtPath(
+  vaultDir: FileSystemDirectoryHandle,
+  segments: string[],
+  vaultId: string,
+  entityId: string,
+  db: EntityDb,
+  graphRecord?: GraphEntityRecord,
+): Promise<LocalEntity | null> {
+  const handle = await getOpfsFileHandle(vaultDir, segments);
+  if (!handle) return null;
+  const parsed = await readEntityFromOpfsFile(
+    handle,
+    segments,
+    vaultId,
+    db,
+    graphRecord,
+  );
+  return parsed && parsed.id === entityId ? parsed : null;
+}
+
 async function locateAndReadOpfsEntity(
   vaultDir: FileSystemDirectoryHandle,
   vaultId: string,
@@ -444,30 +497,25 @@ async function locateAndReadOpfsEntity(
   const graphRecord = await db.graphEntities.get([vaultId, entityId]);
   if (graphRecord?.filePath) {
     const segments = graphRecord.filePath.split("/").filter(Boolean);
-    const handle = await getOpfsFileHandle(vaultDir, segments);
-    if (handle) {
-      const parsed = await readEntityFromOpfsFile(
-        handle,
-        segments,
-        vaultId,
-        db,
-        graphRecord,
-      );
-      if (parsed && parsed.id === entityId) return parsed;
-    }
+    const fromRecord = await tryReadEntityAtPath(
+      vaultDir,
+      segments,
+      vaultId,
+      entityId,
+      db,
+      graphRecord,
+    );
+    if (fromRecord) return fromRecord;
   }
 
-  const defaultSegments = [`${entityId}.md`];
-  const defaultHandle = await getOpfsFileHandle(vaultDir, defaultSegments);
-  if (defaultHandle) {
-    const parsed = await readEntityFromOpfsFile(
-      defaultHandle,
-      defaultSegments,
-      vaultId,
-      db,
-    );
-    if (parsed && parsed.id === entityId) return parsed;
-  }
+  const fromDefault = await tryReadEntityAtPath(
+    vaultDir,
+    [`${entityId}.md`],
+    vaultId,
+    entityId,
+    db,
+  );
+  if (fromDefault) return fromDefault;
 
   const entries = await walkOpfsDirectory(vaultDir);
   for (const entry of entries) {
@@ -639,6 +687,55 @@ export async function listInactiveVaultEntities(
   return { ok: true, value: result };
 }
 
+async function checkAutoMirrorEnabled(
+  codexDb: IDBPDatabase<any>,
+  vaultId: string,
+  deps: InactiveVaultAccessDeps,
+): Promise<boolean> {
+  if (deps.isAutoMirrorEnabled) {
+    return await deps.isAutoMirrorEnabled(vaultId);
+  }
+  try {
+    return Boolean(
+      await codexDb.get("settings", `autoMirrorToFolder_${vaultId}`),
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function resolveFolderHandleForMirror(
+  codexDb: IDBPDatabase<any>,
+  vaultId: string,
+  deps: InactiveVaultAccessDeps,
+): Promise<FileSystemDirectoryHandle | undefined> {
+  const provided = deps.getFolderHandle
+    ? await deps.getFolderHandle(vaultId)
+    : undefined;
+  if (provided) return provided;
+  try {
+    return (
+      (await codexDb.get("settings", `folderHandle_${vaultId}`)) ??
+      (await codexDb.get("settings", `syncHandle_${vaultId}`))
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+async function queryMirrorFolderPermission(
+  folderHandle: FileSystemDirectoryHandle | undefined,
+): Promise<PermissionState | "missing"> {
+  if (!folderHandle || typeof folderHandle.queryPermission !== "function") {
+    return "missing";
+  }
+  try {
+    return await folderHandle.queryPermission({ mode: "readwrite" });
+  } catch {
+    return "prompt";
+  }
+}
+
 async function resolveFolderMirrorPending(
   vaultId: string,
   filePath: string,
@@ -647,66 +744,41 @@ async function resolveFolderMirrorPending(
 ): Promise<void> {
   const codexDb = await resolveCodexDb(deps);
   if (!codexDb) return;
+  if (!(await checkAutoMirrorEnabled(codexDb, vaultId, deps))) return;
 
-  let autoMirror: boolean;
-  if (deps.isAutoMirrorEnabled) {
-    autoMirror = await deps.isAutoMirrorEnabled(vaultId);
-  } else {
-    try {
-      autoMirror = Boolean(
-        await codexDb.get("settings", `autoMirrorToFolder_${vaultId}`),
-      );
-    } catch {
-      autoMirror = false;
-    }
-  }
-  if (!autoMirror) return;
-
-  let folderHandle = deps.getFolderHandle
-    ? await deps.getFolderHandle(vaultId)
-    : undefined;
-  if (!folderHandle) {
-    try {
-      folderHandle =
-        (await codexDb.get("settings", `folderHandle_${vaultId}`)) ??
-        (await codexDb.get("settings", `syncHandle_${vaultId}`));
-    } catch {
-      folderHandle = undefined;
-    }
-  }
-
+  const folderHandle = await resolveFolderHandleForMirror(
+    codexDb,
+    vaultId,
+    deps,
+  );
   // Record mirror_pending whenever auto-mirror is active on an inactive vault
   // (or when folder permission is not granted) so the linked folder drains on reopen.
-  let permission: PermissionState | "missing" = "missing";
-  if (folderHandle && typeof folderHandle.queryPermission === "function") {
-    try {
-      permission = await folderHandle.queryPermission({ mode: "readwrite" });
-    } catch {
-      permission = "prompt";
-    }
-  }
-
-  if (
+  const permission = await queryMirrorFolderPermission(folderHandle);
+  const shouldEnqueue =
     permission !== "granted" ||
     !folderHandle ||
-    typeof codexDb.put === "function"
+    typeof codexDb.put === "function";
+  if (
+    !shouldEnqueue ||
+    !codexDb.objectStoreNames?.contains?.("mirror_pending")
   ) {
-    if (!codexDb.objectStoreNames?.contains?.("mirror_pending")) return;
-    const existing = await codexDb
-      .get("mirror_pending", [vaultId, filePath])
-      .catch(() => undefined);
-    const idGen = deps.idGenerator ?? systemIdGenerator;
-    await codexDb.put("mirror_pending", {
-      vaultId,
-      filePath,
-      op: "put",
-      status: "pending",
-      version: idGen.uuid(),
-      enqueuedAt: existing?.status === "pending" ? existing.enqueuedAt : now,
-      updatedAt: now,
-      attempts: 0,
-    });
+    return;
   }
+
+  const existing = await codexDb
+    .get("mirror_pending", [vaultId, filePath])
+    .catch(() => undefined);
+  const idGen = deps.idGenerator ?? systemIdGenerator;
+  await codexDb.put("mirror_pending", {
+    vaultId,
+    filePath,
+    op: "put",
+    status: "pending",
+    version: idGen.uuid(),
+    enqueuedAt: existing?.status === "pending" ? existing.enqueuedAt : now,
+    updatedAt: now,
+    attempts: 0,
+  });
 }
 
 async function persistInactiveEntityWrite(
@@ -934,6 +1006,42 @@ export function createInactiveVaultCommitLabels(
   };
 }
 
+async function validateMoveTarget(
+  vaultId: string,
+  live: LocalEntity,
+  newParentId: string | null,
+  deps: InactiveVaultAccessDeps,
+  envelope: RequestEnvelope,
+): Promise<MoveEditResult | null> {
+  if (newParentId === null) {
+    return isSubdirectoryBacked(live)
+      ? { status: "invalid", reason: "subdirectory_root" }
+      : null;
+  }
+  if (sanitizeId(newParentId) !== newParentId) {
+    return { status: "invalid", reason: "missing_parent" };
+  }
+  if (newParentId === sanitizeId(live.id)) {
+    return { status: "invalid", reason: "self_parent" };
+  }
+  const listed = await listInactiveVaultEntities(vaultId, deps, envelope);
+  if (!listed.ok) return { status: "unavailable" };
+  const allEntries = listed.value;
+  if (!allEntries.has(newParentId)) {
+    return { status: "invalid", reason: "missing_parent" };
+  }
+  const parentMap = new Map(
+    [...allEntries.entries()].map(([id, e]) => [
+      id,
+      { parent: e.parent ?? null },
+    ]),
+  );
+  if (wouldCreateCycle(live.id, newParentId, parentMap)) {
+    return { status: "invalid", reason: "cycle" };
+  }
+  return null;
+}
+
 export function createInactiveVaultCommitMove(
   envelope: RequestEnvelope,
   deps: InactiveVaultAccessDeps,
@@ -975,37 +1083,14 @@ export function createInactiveVaultCommitMove(
           return { status: "conflict", reason: "stale_revision" };
         }
 
-        if (edit.newParentId === null) {
-          if (isSubdirectoryBacked(live)) {
-            return { status: "invalid", reason: "subdirectory_root" };
-          }
-        } else {
-          if (sanitizeId(edit.newParentId) !== edit.newParentId) {
-            return { status: "invalid", reason: "missing_parent" };
-          }
-          if (edit.newParentId === sanitizeId(live.id)) {
-            return { status: "invalid", reason: "self_parent" };
-          }
-          const listed = await listInactiveVaultEntities(
-            vaultId,
-            deps,
-            envelope,
-          );
-          if (!listed.ok) return { status: "unavailable" };
-          const allEntries = listed.value;
-          if (!allEntries.has(edit.newParentId)) {
-            return { status: "invalid", reason: "missing_parent" };
-          }
-          const parentMap = new Map(
-            [...allEntries.entries()].map(([id, e]) => [
-              id,
-              { parent: e.parent ?? null },
-            ]),
-          );
-          if (wouldCreateCycle(live.id, edit.newParentId, parentMap)) {
-            return { status: "invalid", reason: "cycle" };
-          }
-        }
+        const validationError = await validateMoveTarget(
+          vaultId,
+          live,
+          edit.newParentId,
+          deps,
+          envelope,
+        );
+        if (validationError) return validationError;
 
         const oldParentId = normalizeParentId(live.parent);
         if (oldParentId === edit.newParentId) {
@@ -1048,6 +1133,104 @@ function allocateUniqueEntityId(
   return id;
 }
 
+function hasDuplicateTitle(
+  existing: ReadonlyMap<string, LocalEntity>,
+  title: string,
+): boolean {
+  const targetTitle = normalTitle(title);
+  for (const entry of existing.values()) {
+    if (normalTitle(entry.title) === targetTitle) return true;
+  }
+  return false;
+}
+
+async function executeCreateEntity(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  command: Extract<Creation, { name: "create_entity" }>,
+  envelope: RequestEnvelope,
+  deps: InactiveVaultAccessDeps,
+): Promise<Awaited<ReturnType<CreateRecord>>> {
+  const listed = await listInactiveVaultEntities(vaultId, deps, envelope);
+  if (!listed.ok) return { status: "unavailable" };
+  const existing = listed.value;
+
+  if (
+    command.parentId &&
+    (sanitizeId(command.parentId) !== command.parentId ||
+      !existing.has(command.parentId))
+  ) {
+    return { status: "invalid" };
+  }
+  if (hasDuplicateTitle(existing, command.title)) {
+    return { status: "conflict" };
+  }
+
+  const id = allocateUniqueEntityId(command.title, existing);
+  const now = (deps.now ?? systemClock.now)();
+  const entity: LocalEntity = {
+    id,
+    title: command.title,
+    type: command.type ?? "note",
+    labels: normalizeEntityLabels(command.labels),
+    aliases: [],
+    connections: [],
+    content: command.content ?? "",
+    lore: command.gmOnlyLore ?? "",
+    metadata: {},
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+    modifiedAt: now,
+    contentLoaded: true,
+    _path: [`${id}.md`],
+    ...(command.parentId ? { parent: command.parentId } : {}),
+    ...(command.hidden === undefined
+      ? {}
+      : { visibility: command.hidden ? "hidden" : "visible" }),
+  };
+
+  await persistInactiveEntityWrite(vaultDir, vaultId, entity, deps);
+  return { status: "saved", id };
+}
+
+async function executeCreateLink(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  command: Exclude<Creation, { name: "create_entity" }>,
+  db: EntityDb,
+  deps: InactiveVaultAccessDeps,
+): Promise<Awaited<ReturnType<CreateRecord>>> {
+  const { sourceId, targetId, relation, label, hidden } = command;
+  if (sourceId === targetId) return { status: "invalid" };
+  if (deps.isEntityEditing?.(vaultId, sourceId)) {
+    return { status: "editing" };
+  }
+
+  const [source, target] = await Promise.all([
+    locateAndReadOpfsEntity(vaultDir, vaultId, sourceId, db),
+    locateAndReadOpfsEntity(vaultDir, vaultId, targetId, db),
+  ]);
+  if (!source || !target) return { status: "invalid" };
+  if (hasLink(source.connections, command)) return { status: "conflict" };
+
+  const next: LocalEntity = {
+    ...source,
+    connections: [
+      ...(source.connections ?? []),
+      {
+        target: targetId,
+        type: relation,
+        strength: 1,
+        ...(label ? { label } : {}),
+        ...(hidden !== undefined ? { hidden } : {}),
+      },
+    ],
+  };
+  await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
+  return { status: "saved", id: source.id };
+}
+
 export function createInactiveVaultCreateRecord(
   envelope: RequestEnvelope,
   deps: InactiveVaultAccessDeps,
@@ -1069,90 +1252,22 @@ export function createInactiveVaultCreateRecord(
       () => ({ status: "unavailable" as const }),
       async (vaultDir) => {
         if (!current()) return { status: "unavailable" };
-        const db = resolveDb(deps);
-
         if (command.name === "create_entity") {
-          const listed = await listInactiveVaultEntities(
+          return await executeCreateEntity(
+            vaultDir,
             vaultId,
-            deps,
+            command,
             envelope,
+            deps,
           );
-          if (!listed.ok) return { status: "unavailable" };
-          const existing = listed.value;
-
-          if (command.parentId) {
-            if (
-              sanitizeId(command.parentId) !== command.parentId ||
-              !existing.has(command.parentId)
-            ) {
-              return { status: "invalid" };
-            }
-          }
-
-          const targetTitle = normalTitle(command.title);
-          for (const entry of existing.values()) {
-            if (normalTitle(entry.title) === targetTitle) {
-              return { status: "conflict" };
-            }
-          }
-
-          const id = allocateUniqueEntityId(command.title, existing);
-          const now = (deps.now ?? systemClock.now)();
-          const labels = normalizeEntityLabels(command.labels);
-          const entity: LocalEntity = {
-            id,
-            title: command.title,
-            type: command.type ?? "note",
-            labels,
-            aliases: [],
-            connections: [],
-            content: command.content ?? "",
-            lore: command.gmOnlyLore ?? "",
-            metadata: {},
-            status: "active",
-            createdAt: now,
-            updatedAt: now,
-            modifiedAt: now,
-            contentLoaded: true,
-            _path: [`${id}.md`],
-            ...(command.parentId ? { parent: command.parentId } : {}),
-            ...(command.hidden === undefined
-              ? {}
-              : { visibility: command.hidden ? "hidden" : "visible" }),
-          };
-
-          await persistInactiveEntityWrite(vaultDir, vaultId, entity, deps);
-          return { status: "saved", id };
         }
-
-        const { sourceId, targetId, relation, label, hidden } = command;
-        if (sourceId === targetId) return { status: "invalid" };
-        if (deps.isEntityEditing?.(vaultId, sourceId)) {
-          return { status: "editing" };
-        }
-
-        const [source, target] = await Promise.all([
-          locateAndReadOpfsEntity(vaultDir, vaultId, sourceId, db),
-          locateAndReadOpfsEntity(vaultDir, vaultId, targetId, db),
-        ]);
-        if (!source || !target) return { status: "invalid" };
-        if (hasLink(source.connections, command)) return { status: "conflict" };
-
-        const next: LocalEntity = {
-          ...source,
-          connections: [
-            ...(source.connections ?? []),
-            {
-              target: targetId,
-              type: relation,
-              strength: 1,
-              ...(label ? { label } : {}),
-              ...(hidden !== undefined ? { hidden } : {}),
-            },
-          ],
-        };
-        await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
-        return { status: "saved", id: source.id };
+        return await executeCreateLink(
+          vaultDir,
+          vaultId,
+          command,
+          resolveDb(deps),
+          deps,
+        );
       },
     );
   };

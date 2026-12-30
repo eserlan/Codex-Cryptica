@@ -138,6 +138,55 @@ async function defaultGetVaultVisibility(
   return vis ?? undefined;
 }
 
+function hasValidLegacyShareGrant(
+  share: StoredBackgroundShare,
+  now: number,
+  requireWrite: boolean,
+  envelope: RequestEnvelope | undefined,
+  multiVaultEnabled: boolean,
+): boolean {
+  if (envelope?.grantId !== undefined) return false;
+  if (
+    multiVaultEnabled &&
+    envelope &&
+    envelope.vaultId !== share.grant.vaultId
+  ) {
+    return false;
+  }
+  if (!(share.grant?.expiresAt > now)) return false;
+  return requireWrite ? share.canWrite === true : true;
+}
+
+function hasValidRegistryGrant(
+  grantsRow: AppSettingRecord,
+  share: StoredBackgroundShare,
+  now: number,
+  requireWrite: boolean,
+  envelope: RequestEnvelope | undefined,
+  multiVaultEnabled: boolean,
+): boolean {
+  const registry = parseGrantRegistryState(grantsRow.value);
+  if (!registry) return false;
+  const targetVaultId =
+    multiVaultEnabled && envelope
+      ? envelope.vaultId
+      : (envelope?.vaultId ?? share.grant.vaultId);
+  const check = verifyStoredChangeGrant({
+    registry,
+    sessionKey: share.key,
+    vaultId: targetVaultId,
+    grantId: envelope?.grantId,
+    now,
+    requireWrite,
+  });
+  if (!check.ok) return false;
+  if (envelope?.connectionId && envelope.grantId) {
+    const grant = registry.grants[envelope.grantId];
+    if (grant && grant.connectionId !== envelope.connectionId) return false;
+  }
+  return true;
+}
+
 function hasValidActiveGrant(
   grantsRow: AppSettingRecord | undefined,
   share: StoredBackgroundShare | null,
@@ -154,39 +203,22 @@ function hasValidActiveGrant(
     }
   }
   if (grantsRow === undefined) {
-    if (envelope?.grantId !== undefined) return false;
-    if (
-      multiVaultEnabled &&
-      envelope &&
-      envelope.vaultId !== share.grant.vaultId
-    ) {
-      return false;
-    }
-    if (!(share.grant?.expiresAt > now)) return false;
-    return requireWrite ? share.canWrite === true : true;
+    return hasValidLegacyShareGrant(
+      share,
+      now,
+      requireWrite,
+      envelope,
+      multiVaultEnabled,
+    );
   }
-  const registry = parseGrantRegistryState(grantsRow.value);
-  if (!registry) return false;
-  const targetVaultId =
-    multiVaultEnabled && envelope
-      ? envelope.vaultId
-      : (envelope?.vaultId ?? share.grant.vaultId);
-  const check = verifyStoredChangeGrant({
-    registry,
-    sessionKey: share.key,
-    vaultId: targetVaultId,
-    grantId: envelope?.grantId,
+  return hasValidRegistryGrant(
+    grantsRow,
+    share,
     now,
     requireWrite,
-  });
-  if (!check.ok) return false;
-  if (envelope?.connectionId) {
-    const grant = envelope.grantId
-      ? registry.grants[envelope.grantId]
-      : undefined;
-    if (grant && grant.connectionId !== envelope.connectionId) return false;
-  }
-  return true;
+    envelope,
+    multiVaultEnabled,
+  );
 }
 
 const loadState = () =>
@@ -441,7 +473,12 @@ export function createChatAnswerVaultHandlers(
       if (waiting.length >= MAX_STORED_CHANGES) return "full";
       await store.put({
         key: row,
-        value: [...waiting, change],
+        value: [
+          ...waiting,
+          share.value.client
+            ? { ...change, client: share.value.client }
+            : change,
+        ],
         updatedAt: Date.now(),
       });
       await done;

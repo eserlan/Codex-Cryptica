@@ -1,4 +1,4 @@
-export const VAULT_WRITE_LOCK_PREFIX = "codex-vault-write:";
+const VAULT_WRITE_LOCK_PREFIX = "codex-vault-write:";
 export const DEFAULT_VAULT_WRITE_LOCK_TIMEOUT_MS = 5000;
 
 export class VaultWriteLockTimeoutError extends Error {
