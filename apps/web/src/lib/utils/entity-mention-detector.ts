@@ -318,6 +318,21 @@ function isWordCharBefore(text: string, start: number): boolean {
   return UNICODE_WORD_CHAR_RE.test(text[prevIdx]);
 }
 
+function followFailureLinks(
+  root: TrieNode,
+  asciiRoot: (TrieNode | undefined)[] | undefined,
+  node: TrieNode,
+  code: number,
+): TrieNode {
+  let fallback = node.fail!;
+  while (fallback !== root) {
+    const next = getChild(fallback, code);
+    if (next !== undefined) return next;
+    fallback = fallback.fail!;
+  }
+  return lookupRootChild(root, asciiRoot, code) ?? root;
+}
+
 function collectBoundaryMatches(
   node: TrieNode,
   text: string,
@@ -342,6 +357,27 @@ function collectBoundaryMatches(
     }
     current = current.dictFail;
   }
+}
+
+function collectMatchesAtEnd(
+  node: TrieNode,
+  text: string,
+  lowerToOrig: Int32Array | null,
+  lEnd: number,
+  currentEntityId: string,
+  candidates: CandidateMatch[],
+): void {
+  const origEnd = lowerToOrig !== null ? lowerToOrig[lEnd] : lEnd;
+  if (origEnd === -1 || isWordCharAt(text, origEnd)) return;
+  collectBoundaryMatches(
+    node,
+    text,
+    lowerToOrig,
+    lEnd,
+    origEnd,
+    currentEntityId,
+    candidates,
+  );
 }
 
 function selectNonOverlappingMatches(
@@ -391,37 +427,23 @@ export function detectEntityMentionsWithIndex(
   let node = root;
 
   for (let i = 0; i < lower.length; i++) {
-    // Keep the transition path inline: this executes once per UTF-16 code unit,
-    // and the helper-call chain is measurable in coverage-instrumented runs.
     const code = lower.charCodeAt(i);
     let next =
       node === root
-        ? code < 128 && asciiRoot !== undefined
-          ? asciiRoot[code]
-          : getChild(root, code)
+        ? lookupRootChild(root, asciiRoot, code)
         : getChild(node, code);
-    while (next === undefined && node !== root) {
-      node = node.fail!;
-      next =
-        node === root
-          ? code < 128 && asciiRoot !== undefined
-            ? asciiRoot[code]
-            : getChild(root, code)
-          : getChild(node, code);
+    if (next === undefined && node !== root) {
+      next = followFailureLinks(root, asciiRoot, node, code);
     }
     node = next ?? root;
     if (node.length === 0 && node.dictFail === null) continue;
 
     const lEnd = i + 1;
-    const origEnd = lowerToOrig !== null ? lowerToOrig[lEnd] : lEnd;
-    if (origEnd === -1 || isWordCharAt(text, origEnd)) continue;
-
-    collectBoundaryMatches(
+    collectMatchesAtEnd(
       node,
       text,
       lowerToOrig,
       lEnd,
-      origEnd,
       currentEntityId,
       candidates,
     );
