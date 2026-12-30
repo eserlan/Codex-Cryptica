@@ -25,7 +25,9 @@ Run everything in `apps/workers/mcp-relay`. The examples use staging.
    hostnames `codexcryptica.com` and `staging.codexcryptica.com`.
 4. Connect two different ChatGPT accounts to two vaults on staging. Each must
    only ever reach its own vault, also after both have refreshed their tokens.
-   Do not go live without this test.
+   Do not go live without this test. On 30 December 2026 a script did the same on
+   a local relay, with two browsers and one shared client: they stayed apart. That
+   does not replace the test in ChatGPT.
 5. Deploy, then set both secrets. Until they are there, nobody can connect.
    Make a new `PUSH_KEY` as the README describes. Never reuse the staging one.
 6. Wrangler creates the KV namespace on the first deploy. Commit its ID if
