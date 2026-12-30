@@ -123,9 +123,9 @@ test("Personality editorial page preserves cues and GM reference as one new Char
     .getByTestId("entity-table-row")
     .filter({ hasText: title });
   await expect(importedRow).toContainText("Character");
-  await expect(importedRow).toContainText("PERSONALITY");
-  await expect(importedRow).toContainText("PERSONALITY-GENERATOR");
-  await expect(importedRow).toContainText("IMPORTED-DRAFT");
+  await expect(importedRow).toContainText("personality");
+  await expect(importedRow).toContainText("personality-generator");
+  await expect(importedRow).toContainText("imported-draft");
 
   const second = await generatePersonality(page);
   await page.getByRole("button", { name: "Add to my Codex" }).focus();
