@@ -16,7 +16,6 @@ echo "$out/codex-cryptica-plugin.zip"
 
 Still to add before submitting:
 
-- `review.demo_recording_url`: the video, on R2.
 - `publication.countries`, if the listing should not be available everywhere.
 - `developerName` is replaced by the name OpenAI verified.
 
@@ -46,11 +45,13 @@ Send this as soon as the portal shows a plugin ID.
 >
 > 1. Choose Connect in ChatGPT. Our sign-in page opens.
 > 2. Choose "Open Codex Cryptica to allow this".
-> 3. Choose "Use a sample world". This creates a vault called Sample World with seven entries.
+> 3. Choose "Use a sample world". This creates a vault called Sample World with seven entries. The button appears when the open vault is empty. If you do not see it, close the window, create a new vault in Codex Cryptica, and connect again.
 > 4. Choose Allow. If the browser asks about notifications, allow them, so that ChatGPT can reach the app when its tab is in the background. Otherwise keep the tab open.
 > 5. Return to ChatGPT and start a new chat.
 >
-> Run the test cases in order. Cases 3 to 5 change the sample. To start again, delete the vault in Codex Cryptica and connect again. The image tools need the Codex Cryptica tab in front.
+> The video shows the eight test cases on a connected Sample World. ChatGPT is on the left and Codex Cryptica on the right. It does not show these connection steps.
+>
+> Run the test cases in order, each in a new chat, because ChatGPT otherwise answers from what it read before. Cases 3 to 5 change the sample. To start again, delete the vault in Codex Cryptica and connect again. The image tools need the Codex Cryptica tab in front.
 
 ## Tool hints
 
@@ -79,14 +80,18 @@ OpenAI's pages disagree on whether a justification is still needed. Use these if
 
 The five positive and three negative cases are in [`plugin/plugin.json`](./plugin/plugin.json).
 
-On 30 December 2026 the tool calls behind the positive cases gave the expected results on the sample world, against a local relay and app. That does not show which tools ChatGPT chooses, or how it words the answer. **All eight still have to be run in ChatGPT, and in Codex, against production before submitting.**
+On 30 December 2026 the tool calls behind the positive cases gave the expected results on the sample world, against a local relay and app. That does not show which tools ChatGPT chooses, or how it words the answer.
+
+On the same day the maintainer ran all eight in ChatGPT against production, and the results were as expected. The expected texts now also cover what ChatGPT adds by itself. Later that day all eight passed again in ChatGPT for the video, each in a new chat, starting from an unchanged sample. Every change showed in the open app without a reload. **Still to do: all eight in Codex.**
 
 ## Before submitting
 
-- [ ] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
-- [ ] `/support` and the new privacy policy and terms are on codexcryptica.com. They reach it with the next release.
+- [x] Production relay and `chatBridge` are live (`apps/workers/mcp-relay/RUNBOOK.md`).
+- [x] `/support` and the new privacy policy and terms are on codexcryptica.com.
 - [ ] The relay accepts the callback address that the portal shows for the plugin (`LISTING_CALLBACK`), and still the one for servers added by hand. Ask OpenAI whether Codex uses another.
 - [ ] `MAX_NEW_PER_DAY` is still high enough. Production allows 2,000 new connections a day.
-- [ ] The portal has confirmed the domain.
+- [x] The portal has confirmed the domain, and its scan of the tools has no findings.
+- [ ] Multi-vault access stays switched off in production until the plugin is approved: `MULTI_VAULT_ENABLED` on the relay and `chatBridgeMultiVault` in the app. The listing and the second negative case rule it out. #6706 and #6707 are in `staging`, switched off. Later parts wait until then.
+- [ ] The production relay is not deployed from `staging` during the review. #6707 changes the `cursor` field of three tools, also with the switch off, so OpenAI would have to scan them again.
 - [ ] All eight cases pass in ChatGPT and Codex.
-- [ ] The video shows the cases and the sign-in.
+- [x] The video shows the eight cases. OpenAI asks for the test cases and how the plugin works. We found no mention of sign-in, so the connection is explained in the reviewer instructions instead.
