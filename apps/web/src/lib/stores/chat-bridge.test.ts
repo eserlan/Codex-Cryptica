@@ -72,7 +72,7 @@ function setup({
     answers instanceof ChatBridgeBackground
       ? (answers as unknown as typeof fake)
       : fake;
-  const changes = { start: vi.fn() };
+  const changes = { start: vi.fn(), settle: vi.fn(async () => {}) };
   let remember = (_: SavedShare | null) => {};
   let wake = () => {};
   let ready = () => {};
@@ -202,6 +202,13 @@ describe("ChatBridgeStore", () => {
       "info",
     );
     expect(store.isActive).toBe(true);
+  });
+
+  it("saves what waits before the chat app gets an answer", async () => {
+    const { commits, changes } = setup();
+    expect(changes.settle).not.toHaveBeenCalled();
+    await commits.beforeReply!();
+    expect(changes.settle).toHaveBeenCalledOnce();
   });
 
   it("reports saved edits apart from notices that must always show", async () => {

@@ -851,16 +851,29 @@ export class ChatBridgeConnection {
       return;
     }
     // What is known at once goes out at once, as a probe does not wait long.
+    const command = { name, value, envelope: parsed.envelope };
     const reply =
       this.replyAtOnce(attempt, name, value, parsed.envelope) ??
-      (await this.replyTo(attempt, socket, {
-        name,
-        value,
-        envelope: parsed.envelope,
-      }));
+      (await this.replyWhenReady(attempt, socket, command));
     // The share may have ended, or the socket changed, while the note loaded.
     if (reply && this.isLive(attempt, socket))
       socket.send(JSON.stringify({ id, ...reply }));
+  }
+
+  private async replyWhenReady(
+    attempt: Attempt,
+    socket: BridgeSocket,
+    command: BridgeCommand,
+  ): Promise<object | null> {
+    const { name, value, envelope } = command;
+    if (name === "awake") return this.replyTo(attempt, socket, command);
+    await this.deps.beforeReply?.();
+    if (!this.isLive(attempt, socket)) return null;
+    // Another vault may have been opened meanwhile.
+    return (
+      this.replyAtOnce(attempt, name, value, envelope) ??
+      this.replyTo(attempt, socket, command)
+    );
   }
 
   private replyAtOnce(

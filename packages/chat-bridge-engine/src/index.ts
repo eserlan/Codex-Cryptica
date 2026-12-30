@@ -28,6 +28,7 @@ export {
   type StoredChange,
   type StoredVault,
 } from "./changes";
+export { SkippedChanges, touchedKeys } from "./skipped-changes";
 export {
   ConnectRequests,
   type ConnectRequest,

@@ -236,6 +236,18 @@ describe("app-init", () => {
       );
     });
 
+    it("listens for later changes where sharing was used, though none wait", async () => {
+      waitingChanges.start.mockClear();
+      localStorage.setItem(CHAT_BRIDGE_ACCEPTED_KEY, "[]");
+      listenersCleanup.push(() =>
+        localStorage.removeItem(CHAT_BRIDGE_ACCEPTED_KEY),
+      );
+      listenersCleanup.push(initializeGlobalListeners(null));
+      await vi.waitFor(() =>
+        expect(waitingChanges.start).toHaveBeenCalledOnce(),
+      );
+    });
+
     it("should lazy-load calendar handling for vault-switched event", async () => {
       const mockCalendarStore = { init: vi.fn() };
       const cleanup = initializeGlobalListeners(mockCalendarStore);

@@ -12,7 +12,13 @@
   }: {
     changes?: Pick<
       ChatBridgeChanges,
-      "problems" | "add" | "useTheirs" | "tryAgain" | "discard"
+      | "problems"
+      | "waiting"
+      | "saving"
+      | "add"
+      | "useTheirs"
+      | "tryAgain"
+      | "discard"
     >;
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
@@ -20,7 +26,7 @@
   const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
   let copied = $state("");
   const button =
-    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent";
+    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed";
 
   const MOVE_EXPLAIN: Record<string, string> = {
     missing: "This entry or the destination it moves into no longer exists.",
@@ -37,6 +43,13 @@
   const ended = $derived(
     changes.problems.filter(({ problem }) => problem === "ended"),
   );
+
+  const waitingText = $derived.by(() => {
+    if (changes.waiting === 0) return "";
+    return changes.waiting === 1
+      ? "1 change from your chat app is waiting to be saved."
+      : `${changes.waiting} changes from your chat app are waiting to be saved.`;
+  });
 
   const MISSING_EXPLAIN: Record<string, string> = {
     edit: "This entry no longer exists.",
@@ -157,6 +170,12 @@
   }
 </script>
 
+{#if waitingText}
+  <p class="text-sm text-chrome-muted">
+    {waitingText} Codex Cryptica keeps trying. If you are editing an entry, close
+    it so that its changes can be saved.
+  </p>
+{/if}
 {#if changes.problems.length > 0}
   <section
     aria-labelledby="chat-bridge-changes-heading"
@@ -172,6 +191,7 @@
       <button
         type="button"
         class={button}
+        disabled={changes.saving.size > 0}
         onclick={() => void changes.add(ended)}
         >Add all {ended.length} to vault</button
       >
@@ -180,6 +200,7 @@
       {#each changes.problems as change (change.requestId)}
         {@const text = textOf(change)}
         {@const action = actionFor(change)}
+        {@const isSaving = changes.saving.has(change.requestId)}
         <li class="space-y-2 text-sm text-chrome-text">
           <strong class="block break-words">{headingOf(change)}</strong>
           <span class="block text-xs text-chrome-muted">{explain(change)}</span>
@@ -200,6 +221,7 @@
               <button
                 type="button"
                 class={button}
+                disabled={isSaving}
                 onclick={() => void action.run()}>{action.label}</button
               >
             {/if}
@@ -213,6 +235,7 @@
             <button
               type="button"
               class={button}
+              disabled={isSaving}
               onclick={() => void changes.discard(change)}>Discard</button
             >
           </div>

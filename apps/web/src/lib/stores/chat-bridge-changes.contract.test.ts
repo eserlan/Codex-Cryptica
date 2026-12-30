@@ -340,23 +340,27 @@ describe("changes from ChatGPT that waited for the page", () => {
 
   it("waits while the entry is being edited, and tries again", async () => {
     await changeKing("New.");
-    await fromChatGPT([queen]);
+    await fromChatGPT([queen, link]);
     const { page, entities, editing, tell, stopped } = openPage();
     page.start();
     editing.add("king");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await page.save();
     expect(entities).toMatchObject({ king: { content: "Old." } });
-    expect(entities.queen).toBeUndefined();
-    expect(await waiting()).toHaveLength(2);
+    // The new entry is saved, but its link to the edited one has to wait.
+    expect(entities.queen).toMatchObject({ connections: [] });
+    expect(await waiting()).toMatchObject([{ kind: "edit" }, { kind: "link" }]);
     editing.clear();
     vi.advanceTimersByTime(15_000);
     vi.useRealTimers();
     await vi.waitFor(async () => expect(await waiting()).toEqual([]));
     expect(entities.king.content).toBe("New.");
+    expect(entities.queen.connections).toHaveLength(1);
 
     // The worker says when there is more.
-    await fromChatGPT([link]);
+    await fromChatGPT([
+      send("create_entity", { title: "Jack", requestId: "c2" }),
+    ]);
     tell();
     await vi.waitFor(async () => expect(await waiting()).toEqual([]));
     page.stop();

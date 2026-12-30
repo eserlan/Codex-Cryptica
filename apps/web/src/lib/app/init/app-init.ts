@@ -76,11 +76,12 @@ export function initializeGlobalListeners(_calendarStore?: any) {
   // kept running in the background after the page was closed. Allow leaves the
   // first device key behind. The second is from before Allow covered that.
   let cancelChatBridge: (() => void) | null = null;
-  if (
+  const hasShared = !!(
     browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY) ||
     browserStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY) ||
     browserStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY)
-  )
+  );
+  if (hasShared)
     void import("#lib/stores/chat-bridge.svelte.js")
       .then(({ chatBridgeStore }) => {
         if (!disposed) cancelChatBridge = chatBridgeStore.resume();
@@ -89,13 +90,14 @@ export function initializeGlobalListeners(_calendarStore?: any) {
         console.warn("[ChatBridge] Failed to resume sharing", error);
       });
   // Changes from ChatGPT can wait for any vault, long after sharing has ended.
+  // Where sharing was used, more can arrive while this tab is open.
   let stopChatChanges: (() => void) | null = null;
   void entityDb.appSettings
     .where("key")
     .startsWith(CHAT_BRIDGE_CHANGES_PREFIX)
     .count()
     .then(async (count) => {
-      if (count === 0) return;
+      if (count === 0 && !hasShared) return;
       const { chatBridgeChanges } =
         await import("#lib/stores/chat-bridge-changes.svelte.js");
       if (disposed) return;

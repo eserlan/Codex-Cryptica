@@ -65,6 +65,29 @@ const labelsChange: StoredChange = {
   },
   afterLabels: ["publishing"],
 };
+const aliasesChange: StoredChange = {
+  kind: "aliases",
+  requestId: "a",
+  payload: "",
+  title: "King",
+  problem: "conflict",
+  before: {
+    id: "king",
+    title: "King",
+    content: "Old",
+    labels: [],
+    aliases: ["Monarch"],
+    parentId: null,
+  },
+  edit: {
+    id: "king",
+    revision: "r",
+    requestId: "a",
+    add: ["Sovereign"],
+    remove: ["Monarch"],
+  },
+  afterAliases: ["Sovereign"],
+};
 const moveChange: StoredChange = {
   kind: "move",
   requestId: "m",
@@ -89,9 +112,11 @@ const moveChange: StoredChange = {
   newParentId: "winebridge",
 };
 
-function setup(problems: StoredChange[]) {
+function setup(problems: StoredChange[], { waiting = 0, saving = "" } = {}) {
   const changes = {
     problems,
+    waiting,
+    saving: new Set([saving]),
     add: vi.fn(async () => {}),
     useTheirs: vi.fn(async () => {}),
     tryAgain: vi.fn(async () => {}),
@@ -108,6 +133,23 @@ describe("ChatBridgeChanges", () => {
   it("takes no space when nothing needs the user", () => {
     setup([]);
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+
+  it("counts what still waits, also when nothing needs the user", () => {
+    setup([], { waiting: 3 });
+    expect(screen.getByText(/3 changes from your chat app are/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("offers no way to discard or add a change that is being added", () => {
+    const isDisabled = (name: string) =>
+      screen
+        .getAllByRole<HTMLButtonElement>("button", { name })
+        .map(({ disabled }) => disabled);
+    setup([edit, { ...labelsChange, problem: "conflict" }], { saving: "e" });
+    expect(isDisabled("Discard")).toEqual([true, false]);
+    expect(isDisabled("Replace mine with this")).toEqual([true]);
+    expect(isDisabled("Apply label change")).toEqual([false]);
   });
 
   it("shows a clashing edit and offers each way out", async () => {
@@ -218,6 +260,18 @@ describe("ChatBridgeChanges", () => {
     expect(
       screen.queryByRole("button", { name: "Apply label change" }),
     ).toBeNull();
+  });
+
+  it("shows a clashing alias change with Apply alias change and Copy text", async () => {
+    const { changes, writeText, click } = setup([aliasesChange]);
+    expect(screen.getByText("King (aliases)")).toBeTruthy();
+    expect(screen.getByText(/your aliases were kept/)).toBeTruthy();
+    expect(screen.getByText(/\+Sovereign/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await click("Apply alias change");
+    expect(changes.useTheirs).toHaveBeenCalledWith(aliasesChange);
+    await click("Copy text");
+    expect(writeText).toHaveBeenCalledWith("+Sovereign\n-Monarch");
   });
 
   it("renders image-transfer problems without text-copy or edit actions", async () => {

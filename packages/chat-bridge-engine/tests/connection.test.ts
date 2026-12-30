@@ -134,6 +134,34 @@ describe("ChatBridgeConnection", () => {
     ]);
   });
 
+  it("finishes waiting work before it reads, but not for a probe", async () => {
+    let finish = () => {};
+    const beforeReply = vi.fn(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const { pair, receive, readNote, sockets } = setup(undefined, {
+      beforeReply,
+    });
+    await pair();
+    await receive({ ...read, id: "0", name: "awake", value: "" });
+    expect(beforeReply).not.toHaveBeenCalled();
+    await receive(read);
+    expect(readNote).not.toHaveBeenCalled();
+    finish();
+    await until(() => sentTo(sockets[0]).some(({ id }) => id === "1"));
+    expect(readNote).toHaveBeenCalledOnce();
+  });
+
+  it("answers paused when another vault opened while it waited", async () => {
+    const test = setup(undefined, {
+      beforeReply: async () => test.openVault("vault-b"),
+    });
+    await test.pair();
+    await test.receive(read);
+    expect(test.readNote).not.toHaveBeenCalled();
+    expect(sentTo(test.sockets[0])).toEqual([paused]);
+  });
+
   it("rechecks a downgraded local grant before foreground writes", async () => {
     let writeAllowed = true;
     const commitNote = vi.fn(async () => "saved");

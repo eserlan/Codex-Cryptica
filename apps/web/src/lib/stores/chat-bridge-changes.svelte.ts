@@ -4,6 +4,7 @@ import {
   applyLabelMutation,
   normalizeParentId,
   normalTitle,
+  SkippedChanges,
   planTitleRenameAliases,
   type MoveRefusalReason,
   type StoredChange,
@@ -36,6 +37,8 @@ import { entityEditingRegistry } from "./entity-editing-registry";
 const LOCK = "codex-chat-bridge-changes";
 // For an entry that is being edited, or a file that could not be read.
 const RETRY_MS = 15_000;
+// The chat app is waiting for an answer meanwhile.
+const SETTLE_MS = 2_000;
 
 /** "done", "later" to try again, or what the user has to decide about. */
 type Outcome =
@@ -46,6 +49,17 @@ type Outcome =
   | "cycle"
   | "subdirectory"
   | "invalid";
+/** What became of the changes in one run. */
+interface Tally {
+  saved: StoredChange[];
+  clashed: StoredChange[];
+  skipped: SkippedChanges;
+}
+const newTally = (): Tally => ({
+  saved: [],
+  clashed: [],
+  skipped: new SkippedChanges(),
+});
 type Kind<K extends StoredChange["kind"]> = Extract<StoredChange, { kind: K }>;
 
 export interface ChatBridgeChangesDependencies {
@@ -151,14 +165,22 @@ export function registerChatBridgeImageTransferHandler(
 /** Names no entry, as a title can be private and a notice shows anywhere. */
 const COULD_NOT_ADD =
   "Could not add a change. Close its entry if you are editing it, then try again.";
+const couldNotAdd = (count: number): string =>
+  count === 1
+    ? COULD_NOT_ADD
+    : `Could not add ${count} changes. Close their entries if you are editing them, then try again.`;
 
 export class ChatBridgeChanges {
   /** Changes of the open vault that need the user. */
   problems = $state.raw<StoredChange[]>([]);
+  /** How many changes of the open vault are still to be saved by themselves. */
+  waiting = $state(0);
+  /** The request IDs of those in the list that are being added right now. */
+  saving = $state.raw<ReadonlySet<string>>(new Set());
   private readonly deps: ChatBridgeChangesDependencies;
   private stopListening: (() => void) | null = null;
   private retry: ReturnType<typeof setTimeout> | undefined;
-  private isBusy = false;
+  private running: Promise<void> | null = null;
   private isAdding = false;
   private again = false;
   private runs = 0;
@@ -181,12 +203,41 @@ export class ChatBridgeChanges {
   }
 
   /** Saves everything that waits for the open vault. */
-  async save(): Promise<void> {
-    if (this.isBusy) {
-      this.again = true;
-      return;
+  save(): Promise<void> {
+    if (this.running) this.again = true;
+    else
+      this.running = this.saveAll().finally(() => {
+        this.running = null;
+      });
+    return this.running!;
+  }
+
+  /**
+   * Saves what waits before the chat app gets an answer, so that it reads its
+   * own changes. Gives up after a moment, as the answer matters more.
+   */
+  async settle(): Promise<void> {
+    const vaultId = this.openVault();
+    if (!vaultId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SETTLE_MS);
+    });
+    try {
+      await Promise.race([this.saveWaiting(vaultId), timeout]);
+    } catch (error) {
+      console.warn("[ChatBridge] Could not look for stored changes", error);
+    } finally {
+      clearTimeout(timer);
     }
-    this.isBusy = true;
+  }
+
+  private async saveWaiting(vaultId: string): Promise<void> {
+    if (this.running || (await this.load(vaultId)).some((c) => !c.problem))
+      await this.save();
+  }
+
+  private async saveAll(): Promise<void> {
     clearTimeout(this.retry);
     try {
       do {
@@ -196,14 +247,14 @@ export class ChatBridgeChanges {
     } catch (error) {
       console.warn("[ChatBridge] Could not save the stored changes", error);
       this.retryLater();
-    } finally {
-      this.isBusy = false;
     }
   }
 
   /** Applies the chat app's text, additive label delta, or move on top of the user's version. */
   useTheirs(change: StoredChange): Promise<void> {
-    return this.run(() => this.applyChosen(change));
+    return this.run(() =>
+      this.whileSaving(change, () => this.applyChosen(change)),
+    );
   }
 
   private async applyChosen(change: StoredChange): Promise<void> {
@@ -323,8 +374,7 @@ export class ChatBridgeChanges {
   }
 
   private async addWanted(wanted: Set<string>, vaultId: string): Promise<void> {
-    const saved: StoredChange[] = [];
-    const clashed: StoredChange[] = [];
+    const tally = newTally();
     // In the order they were made, as one can build on another.
     const next = async () =>
       (await this.load(vaultId)).find(
@@ -337,22 +387,45 @@ export class ChatBridgeChanges {
     for (let change = await next(); change; change = await next()) {
       if (this.openVault() !== vaultId) break;
       wanted.delete(change.requestId);
-      const outcome = await this.saveChange(change, vaultId);
-      if (outcome !== "done" && this.discarded.has(change.requestId)) continue;
-      if (outcome === "later") {
-        if (this.openVault() === vaultId)
-          this.deps.notify(COULD_NOT_ADD, "error");
-        break;
-      }
-      if (outcome === "done") {
-        saved.push(change);
-        await this.remove(vaultId, change.requestId);
-      } else {
-        clashed.push(change);
-        await this.setProblem(vaultId, change.requestId, outcome);
-      }
+      await this.process(change, vaultId, tally);
     }
-    this.report(saved, clashed, false);
+    this.report(tally, false);
+    if (tally.skipped.size > 0 && this.openVault() === vaultId)
+      this.deps.notify(couldNotAdd(tally.skipped.size), "error");
+  }
+
+  /** Saves one change, and takes it off the list or notes why it stays. */
+  private async process(
+    change: StoredChange,
+    vaultId: string,
+    { saved, clashed, skipped }: Tally,
+  ): Promise<void> {
+    const { requestId } = change;
+    // One that may build on a skipped change has to wait as well.
+    const outcome = skipped.blocks(change)
+      ? "later"
+      : await this.whileSaving(change, () => this.saveChange(change, vaultId));
+    if (outcome === "done") {
+      saved.push(change);
+      return this.remove(vaultId, requestId);
+    }
+    if (this.discarded.has(requestId)) return;
+    if (outcome === "later") return skipped.add(change);
+    clashed.push(change);
+    await this.setProblem(vaultId, requestId, outcome);
+  }
+
+  /** Marks it in the list, as a write that has begun cannot be stopped. */
+  private async whileSaving<T>(
+    { requestId }: StoredChange,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    this.saving = new Set([...this.saving, requestId]);
+    try {
+      return await task();
+    } finally {
+      this.saving = new Set([...this.saving].filter((id) => id !== requestId));
+    }
   }
 
   /** For after the user has cleared the way, such as by renaming an entry. */
@@ -392,40 +465,40 @@ export class ChatBridgeChanges {
   private async saveOnce(): Promise<void> {
     const vaultId = this.openVault();
     if (!vaultId) return;
-    const saved: StoredChange[] = [];
-    const clashed: StoredChange[] = [];
+    const tally = newTally();
     const held: StoredChange[] = [];
+    let started = false;
     await this.deps.alone(async () => {
+      started = true;
       for (;;) {
         // Read again each time, as the worker can add more meanwhile.
-        const next = (await this.load(vaultId)).find((c) => !c.problem);
+        const next = (await this.load(vaultId)).find(
+          (change) => !change.problem && !tally.skipped.has(change),
+        );
         if (!next || this.openVault() !== vaultId) return;
         const reason = await whyHeld(next, vaultId, this.deps.settings);
-        if (reason) {
-          // An image request has no content, and ends with its connection.
-          if (next.kind === "image-transfer") {
-            await this.remove(vaultId, next.requestId);
-          } else {
-            held.push(next);
-            await this.setProblem(vaultId, next.requestId, reason);
-          }
-          continue;
-        }
-        const outcome = await this.saveChange(next, vaultId);
-        // The rest may build on this one, so it has to wait as well.
-        if (outcome === "later") return this.retryLater();
-        if (outcome === "done") {
-          saved.push(next);
-          await this.remove(vaultId, next.requestId);
-        } else {
-          clashed.push(next);
-          await this.setProblem(vaultId, next.requestId, outcome);
-        }
+        if (reason) await this.hold(next, vaultId, reason, held);
+        else await this.process(next, vaultId, tally);
       }
     });
+    // Another tab that is saving may close before it has finished.
+    if (!started || tally.skipped.size > 0) this.retryLater();
     if (this.openVault() === vaultId) await this.show(vaultId);
-    this.report(saved, clashed);
+    this.report(tally);
     this.reportHeld(held);
+  }
+
+  private hold(
+    change: StoredChange,
+    vaultId: string,
+    reason: HeldReason,
+    held: StoredChange[],
+  ): Promise<void> {
+    // An image request has no content, and ends with its connection.
+    if (change.kind === "image-transfer")
+      return this.remove(vaultId, change.requestId);
+    held.push(change);
+    return this.setProblem(vaultId, change.requestId, reason);
   }
 
   private reportHeld(held: StoredChange[]): void {
@@ -438,11 +511,7 @@ export class ChatBridgeChanges {
   }
 
   /** Without `named`, no entry title goes into a notice. */
-  private report(
-    saved: StoredChange[],
-    clashed: StoredChange[],
-    named = true,
-  ): void {
+  private report({ saved, clashed }: Tally, named = true): void {
     const { notify } = this.deps;
     const savedVaultChanges = saved.filter(
       (change) => change.kind !== "image-transfer",
@@ -619,7 +688,9 @@ export class ChatBridgeChanges {
   }
 
   private async show(vaultId: string): Promise<void> {
-    this.problems = (await this.load(vaultId)).filter((c) => c.problem);
+    const changes = await this.load(vaultId);
+    this.problems = changes.filter((c) => c.problem);
+    this.waiting = changes.length - this.problems.length;
   }
 
   private setProblem(
