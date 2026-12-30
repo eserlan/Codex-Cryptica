@@ -58,7 +58,7 @@ To bring in a newer version later, ask the assistant to keep the same `source` d
 
 CIF 1.1 files can hold GM-only text, which goes to your GM Notes, and can hide entries and links from players. When you choose Update, tick each change that would reveal something or replace your GM Notes. Unticked changes are left out.
 
-The file isn't encrypted: anyone who has it can read the hidden parts. The guide's prompt still writes CIF 1.0, which has no private content.
+The guide's prompt sorts your notes this way, so check its choices in the review. The file isn't encrypted: anyone who has it can read the hidden parts.
 
 To convert a published adventure you own into something you can play, use the [Adventure JSON guide](/adventure-import) instead.
 

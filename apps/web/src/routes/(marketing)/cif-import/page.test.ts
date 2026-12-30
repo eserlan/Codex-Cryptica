@@ -45,6 +45,8 @@ test.each(["", "/codex"])("local links respect base %s", (base) => {
     base + "/migrations",
     base + "/adventure-import",
     base + "/cif-import/prompt.txt",
+    base + "/schemas/cif/1.1/manifest.schema.json",
+    base + "/schemas/cif/1.1/examples/companion.cif.json",
     base + "/schemas/cif/1.0/manifest.schema.json",
   ]);
 });

@@ -25,7 +25,7 @@ export const migrationEntries: DiscoveryEntryInput[] = [
     intentAliases: ["cif json generation guide", "ai prompt for cif import"],
     userJob: "migrate",
     uniqueValue:
-      "A tested world manifest and agent instructions for building linked vault entries from campaign notes in CIF 1.0.",
+      "A tested world manifest and agent instructions for building linked vault entries from campaign notes, with GM secrets kept apart from player text.",
     parentCluster: "migration",
     indexable: true,
     status: "live",

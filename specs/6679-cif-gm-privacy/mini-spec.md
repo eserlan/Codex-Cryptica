@@ -103,7 +103,9 @@ Tests come first in each slice.
   - A family link (from a label such as "Mother of") is matched as the same link, and both sides are hidden together.
   - `visible` doesn't override a vault that hides entries by default; the review says so.
   - Skip leaves the entry's links and parent alone, for every importer. Before, a skipped entry could gain links and be moved under another parent.
-- [ ] **PR 4: Public material.** Published schema, guide, prompt, examples and Help. Coordinate the version with #6680.
+- [x] **PR 4: Public material.** Published schema, guide, prompt, examples and Help.
+  - The guide's prompt now writes 1.1. It treats unclear GM knowledge as secret.
+  - 1.1 is fixed once published, because the app refuses fields it doesn't know. The artwork work (#6680) needs its own version number.
 - [ ] Each PR: `codex-review` on `git diff origin/staging...HEAD`, then `bun scripts/codex-review-stamp.mjs`.
 
 ---
