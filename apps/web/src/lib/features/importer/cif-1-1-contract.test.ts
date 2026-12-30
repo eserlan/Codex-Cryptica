@@ -191,6 +191,25 @@ describe("CIF 1.1 from file to vault to players (#6679)", () => {
     ]);
   });
 
+  it("hides an entry whose hidden label has spaces around it", async () => {
+    const vault = new MemoryVault();
+    const manifest = example();
+    manifest.entities.push({
+      key: "vault-door",
+      kind: "location",
+      title: "SECRET-DOOR",
+      content: { format: "markdown", body: "A door." },
+      labels: [" Hidden ", " old ", "old"],
+    });
+    await importInto(vault, manifest);
+
+    expect(guestBundle(vault)).not.toContain("SECRET");
+    expect(
+      JSON.stringify(buildSharedGraphPayload(vault.entities, "visible", "t")),
+    ).not.toContain("SECRET");
+    expect(vault.byTitle("SECRET-DOOR").labels).toEqual(["Hidden", "old"]);
+  });
+
   it("neither duplicates nor reveals on a repeat import that says visible", async () => {
     const vault = new MemoryVault();
     await importInto(vault, example());

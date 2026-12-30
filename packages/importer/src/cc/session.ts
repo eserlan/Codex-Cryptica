@@ -33,6 +33,8 @@ export interface PreviewRelationship {
   reveals?: boolean;
   /** An end is neither in the package nor in the vault, so the link can't be added. */
   missingEntry?: boolean;
+  /** The vault has this link already, with the same visibility or another one. */
+  stored?: "same" | "differs";
 }
 
 export interface PreviewAsset {
@@ -75,22 +77,38 @@ const isLeftAlone = (item: PreviewItem) =>
   isUnticked(item) ||
   (item.match !== null && (item.matchDecision ?? "skip") === "skip");
 
+/** The link as the vault has it. An unticked entry has no links to compare, nor has a new copy. */
+function storedLinks(session: ItemsAndLinks) {
+  const notMatched = refsWhere(
+    session,
+    (item) => isUnticked(item) || item.matchDecision === "create",
+  );
+  return ({ draft, stored }: PreviewRelationship) =>
+    notMatched.has(draft.fromRef) || notMatched.has(draft.toRef)
+      ? undefined
+      : stored;
+}
+
 /** A new link is stored on the entry it starts from, so skipping that entry leaves the link out. */
 export function countLeftOutLinks(session: ItemsAndLinks): number {
   const leftOut = refsWhere(session, isLeftAlone);
-  return session.relationships.filter(({ draft }) => leftOut.has(draft.fromRef))
-    .length;
+  const storedLink = storedLinks(session);
+  return session.relationships.filter(
+    (link) => leftOut.has(link.draft.fromRef) && !storedLink(link),
+  ).length;
 }
 
 /** Whether importing could add or change at least one link. */
 export function hasLinksToImport(session: ItemsAndLinks): boolean {
   const leftOut = refsWhere(session, isLeftAlone);
   const unticked = refsWhere(session, isUnticked);
+  const storedLink = storedLinks(session);
   return session.relationships.some(
-    ({ draft, missingEntry }) =>
-      !missingEntry &&
-      !leftOut.has(draft.fromRef) &&
-      !unticked.has(draft.toRef),
+    (link) =>
+      !link.missingEntry &&
+      !leftOut.has(link.draft.fromRef) &&
+      !unticked.has(link.draft.toRef) &&
+      storedLink(link) !== "same",
   );
 }
 

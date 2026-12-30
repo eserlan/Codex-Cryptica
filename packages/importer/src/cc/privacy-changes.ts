@@ -17,7 +17,8 @@ function wouldReveal(
   if (draft.visibility === "visible" && maybeHidden) return true;
   return (
     draft.labels.some(isRevealingLabel) &&
-    !existing?.labels?.some(isRevealingLabel)
+    // The app ignores a stored label with spaces around it.
+    !existing?.labels?.some((l) => l === l.trim() && isRevealingLabel(l))
   );
 }
 
@@ -60,24 +61,30 @@ export function privacyChangeWithheldWarning(
   };
 }
 
-/** True when the vault holds this link hidden and the draft would show it. */
-async function revealsLink(
+/** How the draft compares with the link the vault already has, if it has one. */
+async function compareWithStored(
   writer: VaultWriter,
   draft: RelationshipDraft,
   sourceId: string | undefined,
   target: string | undefined,
-): Promise<boolean> {
-  if (draft.visibility !== "visible" || !sourceId || !target) return false;
+): Promise<Pick<PreviewRelationship, "stored" | "reveals">> {
+  if (!sourceId || !target) return {};
   const link = { target, type: draft.type, label: draft.label };
   const existing = await writer.findConnection?.(sourceId, link);
-  return Boolean(existing?.hidden);
+  if (!existing) return {};
+  const current = existing.hidden ? "hidden" : "visible";
+  if ((draft.visibility ?? current) === current) return { stored: "same" };
+  return {
+    stored: "differs",
+    ...(current === "hidden" ? { reveals: true } : {}),
+  };
 }
 
 /** Links checked before giving the page a moment to respond. */
 const PREVIEW_BATCH = 2000;
 const pause = () => new Promise<void>((done) => setTimeout(done));
 
-/** Marks the links that would become visible to players, and those that can't be added. */
+/** Marks what importing each link would do, as far as can be known before the review. */
 export async function previewLinks(
   writer: VaultWriter,
   drafts: RelationshipDraft[],
@@ -102,11 +109,10 @@ export async function previewLinks(
     if (signal?.aborted) throw new Error("Import aborted");
     const from = await lookUp(draft.fromRef);
     const to = await lookUp(draft.toRef);
-    const reveals = await revealsLink(writer, draft, from.id, to.id);
     links.push({
       draft,
       status: "unresolved",
-      ...(reveals ? { reveals } : {}),
+      ...(await compareWithStored(writer, draft, from.id, to.id)),
       ...(from.missing || to.missing ? { missingEntry: true } : {}),
     });
   }

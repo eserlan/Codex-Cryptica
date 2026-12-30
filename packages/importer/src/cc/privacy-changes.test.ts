@@ -13,6 +13,7 @@ import type {
 } from "./ports";
 import { findPrivacyChanges } from "./privacy-changes";
 import {
+  countLeftOutLinks,
   hasLinksToImport,
   setItemDecision,
   setMatchDecision,
@@ -128,6 +129,12 @@ describe("findPrivacyChanges", () => {
       { lore: "x" },
       entry({ lore: SECRET }),
       ["replace-gm-notes"],
+    ],
+    [
+      "a reveal the stored label doesn't give",
+      { labels: ["revealed"] },
+      entry({ labels: [" revealed "] }),
+      ["reveal"],
     ],
     ["empty notes", { lore: " " }, entry({ lore: SECRET }), ["clear-gm-notes"]],
     [
@@ -467,6 +474,33 @@ describe("link visibility on import", () => {
     const report = await engine.commit(session);
     expect(report.relationshipsCreated).toBe(0);
     expect(report.unresolvedReferences).toHaveLength(1);
+  });
+
+  it("counts a stored link as neither left out nor new", async () => {
+    const vault = new FakeVault({ connections: [link(false)] });
+    const engine = engineFor(vault);
+    const session = await engine.prepare(pkgOf({}, [{}]));
+    expect(countLeftOutLinks(session)).toBe(0);
+    expect(hasLinksToImport(setMatchDecision(session, "a", "update"))).toBe(
+      false,
+    );
+    expect(hasLinksToImport(setMatchDecision(session, "a", "create"))).toBe(
+      true,
+    );
+    const report = await engine.commit(session);
+    expect(report.relationshipsSkipped).toBe(0);
+    expect(report.duplicatesSkipped).toHaveLength(1);
+  });
+
+  it("offers to hide a stored link", async () => {
+    const vault = new FakeVault({ connections: [link(false)] });
+    const { engine, session } = await prepareUpdate(
+      vault,
+      pkgOf({}, [{ visibility: "hidden" }]),
+    );
+    expect(hasLinksToImport(session)).toBe(true);
+    const report = await engine.commit(session);
+    expect(report.relationshipsUpdated).toBe(1);
   });
 
   it("offers no import for a link to an unticked entry", async () => {
