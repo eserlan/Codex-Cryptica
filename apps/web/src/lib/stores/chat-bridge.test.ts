@@ -6,6 +6,7 @@ import {
 } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import {
+  CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY as CHOICE,
   CHAT_BRIDGE_DIRECT_IMAGE_CHOICE_KEY as DIRECT_IMAGE_CHOICE,
   CHAT_BRIDGE_OLD_PASSWORD_KEY as OLD_PASSWORD,
@@ -693,6 +694,18 @@ describe("background answers", () => {
       // Removes its own share only, so a newer one stays.
       expect(background.forget).toHaveBeenCalledExactlyOnceWith("k");
     });
+  });
+
+  it("leaves the key that a new tab starts from, until the share ends", async () => {
+    const deviceStorage = memory();
+    const { store, remember, become } = setup({ deviceStorage });
+    remember(share);
+    expect(deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY)).toBeNull();
+    store.acceptAll();
+    // initializeGlobalListeners() resumes only when it finds this one.
+    expect(deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY)).toBe(share.key);
+    become({ status: "ended", endReason: "disconnected" });
+    expect(deviceStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY)).toBeNull();
   });
 
   it("picks up a share that outlived its page", async () => {
