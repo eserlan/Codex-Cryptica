@@ -140,6 +140,10 @@ export function registerChatBridgeImageTransferHandler(
   registeredImageTransferHandler = handler;
 }
 
+/** Names no entry, as a title can be private and a notice shows anywhere. */
+const COULD_NOT_ADD =
+  "Could not add a change. Close its entry if you are editing it, then try again.";
+
 export class ChatBridgeChanges {
   /** Changes of the open vault that need the user. */
   problems = $state.raw<StoredChange[]>([]);
@@ -221,10 +225,7 @@ export class ChatBridgeChanges {
       if (change.kind === "move") {
         await this.setProblem(vaultId, change.requestId, "missing");
       }
-      notify(
-        `Could not change ${change.title}. Close it if you are editing it, then try again.`,
-        "error",
-      );
+      notify(COULD_NOT_ADD, "error");
       return;
     }
     const result = await this.applyTheirs(change, live, current);
@@ -238,10 +239,7 @@ export class ChatBridgeChanges {
         this.moveProblemFor(result.reason),
       );
     }
-    notify(
-      `Could not change ${change.title}. Close it if you are editing it, then try again.`,
-      "error",
-    );
+    notify(COULD_NOT_ADD, "error");
   }
 
   private async applyTheirs(
@@ -323,10 +321,7 @@ export class ChatBridgeChanges {
       if (outcome !== "done" && this.discarded.has(change.requestId)) continue;
       if (outcome === "later") {
         if (this.openVault() === vaultId)
-          this.deps.notify(
-            "Could not add a change. Close its entry if you are editing it, then try again.",
-            "error",
-          );
+          this.deps.notify(COULD_NOT_ADD, "error");
         break;
       }
       if (outcome === "done") {
