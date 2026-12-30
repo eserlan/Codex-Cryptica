@@ -23,6 +23,25 @@ function pairKey(
   return `${sourceId}\0${targetId}\0${family}`;
 }
 
+function extractInverseOwnerId(key: string): string {
+  const sep = key.indexOf("\0");
+  return sep === -1 ? key : key.slice(0, sep);
+}
+
+function collectSymmetricDiffOwners(
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): string[] {
+  const affected = new Set<string>();
+  for (const key of left) {
+    if (!right.has(key)) affected.add(extractInverseOwnerId(key));
+  }
+  for (const key of right) {
+    if (!left.has(key)) affected.add(extractInverseOwnerId(key));
+  }
+  return [...affected];
+}
+
 /**
  * Collects inverse family-link keys that must stay hidden because the opposite
  * direction between two characters is marked `hidden: true`. Keeps player-safe
@@ -96,57 +115,83 @@ export class HiddenInverseFamilyLinkIndex {
       string,
       Pick<Entity, "id" | "type" | "connections"> | undefined
     >,
-  ): void {
+  ): string[] {
     const isCharacter = entity.type === "character";
-    const wasCharacter = this.characterIds.has(entity.id);
-    if (isCharacter !== wasCharacter) {
-      const merged: Pick<Entity, "id" | "type" | "connections">[] = [entity];
-      for (const id in allEntities) {
-        if (id === entity.id) continue;
-        const candidate = allEntities[id];
-        if (candidate) merged.push(candidate);
-      }
-      this.rebuild(merged);
-      return;
+    if (isCharacter !== this.characterIds.has(entity.id)) {
+      return this.rebuildWithEntity(entity, allEntities);
     }
 
-    this.removeSourceKeys(entity.id);
-    if (isCharacter) {
-      this.addSourceKeys(entity, (targetId) => allEntities[targetId]?.type);
-    }
+    const removed = new Set(this.removeSourceKeys(entity.id));
+    const added = isCharacter
+      ? new Set(
+          this.addSourceKeys(entity, (targetId) => allEntities[targetId]?.type),
+        )
+      : new Set<string>();
+    return collectSymmetricDiffOwners(removed, added);
   }
 
-  removeEntity(entityId: string): void {
-    this.removeSourceKeys(entityId);
+  private rebuildWithEntity(
+    entity: Pick<Entity, "id" | "type" | "connections">,
+    allEntities: Record<
+      string,
+      Pick<Entity, "id" | "type" | "connections"> | undefined
+    >,
+  ): string[] {
+    const prevKeys = new Set(this.keys);
+    const merged: Pick<Entity, "id" | "type" | "connections">[] = [entity];
+    for (const id in allEntities) {
+      if (id !== entity.id && allEntities[id]) merged.push(allEntities[id]);
+    }
+    this.rebuild(merged);
+    return collectSymmetricDiffOwners(prevKeys, this.keys);
+  }
+
+  removeEntity(entityId: string): string[] {
+    const removed = this.removeSourceKeys(entityId);
     this.characterIds.delete(entityId);
+    const affected = new Set<string>();
+    for (const key of removed) {
+      const ownerId = extractInverseOwnerId(key);
+      if (ownerId !== entityId) affected.add(ownerId);
+    }
+    return [...affected];
   }
 
-  private removeSourceKeys(sourceId: string): void {
+  private removeSourceKeys(sourceId: string): string[] {
     const prev = this.keysBySource.get(sourceId);
-    if (!prev) return;
+    if (!prev) return [];
     this.keysBySource.delete(sourceId);
+    const cleared: string[] = [];
     for (const key of prev) {
       const nextCount = (this.keyCounts.get(key) ?? 0) - 1;
       if (nextCount <= 0) {
         this.keyCounts.delete(key);
         this.keys.delete(key);
+        cleared.push(key);
       } else {
         this.keyCounts.set(key, nextCount);
       }
     }
+    return cleared;
   }
 
   private addSourceKeys(
     entity: Pick<Entity, "id" | "type" | "connections">,
     getTargetType: (targetId: string) => Entity["type"] | undefined,
-  ): void {
+  ): string[] {
     const emitted = collectInverseKeysForEntity(entity, getTargetType);
-    if (emitted.length === 0) return;
+    if (emitted.length === 0) return [];
     this.keysBySource.set(entity.id, emitted);
+    const added: string[] = [];
     for (const key of emitted) {
-      this.keyCounts.set(key, (this.keyCounts.get(key) ?? 0) + 1);
-      this.keys.add(key);
+      const prevCount = this.keyCounts.get(key) ?? 0;
+      this.keyCounts.set(key, prevCount + 1);
+      if (prevCount === 0) {
+        this.keys.add(key);
+        added.push(key);
+      }
     }
+    return added;
   }
 }
 

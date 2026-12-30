@@ -428,15 +428,49 @@ export class P2PHostService {
     }
   }
 
-  private async broadcastEntityUpdate(entity: any) {
-    if (this.hiddenInverseLinksReady) {
-      this.hiddenInverseLinks.updateEntity(entity, this.vault.entities ?? {});
+  private async broadcastAffectedInverseOwners(
+    ownerIds: Iterable<string>,
+    alreadyBroadcastIds: ReadonlySet<string>,
+  ) {
+    const currentEntities = this.vault.entities ?? {};
+    const targets: any[] = [];
+    for (const ownerId of ownerIds) {
+      if (alreadyBroadcastIds.has(ownerId)) continue;
+      const owner = currentEntities[ownerId];
+      if (owner && isPlayerSafeEntity(owner, this.vault.defaultVisibility)) {
+        targets.push(owner);
+      }
     }
+    if (targets.length === 0) return;
+    const { projectEntityForGuest } = await import("./p2p-helpers");
+    const hiddenKeys = this.ensureHiddenInverseLinksIndex();
+    for (const owner of targets) {
+      const projected = projectEntityForGuest(
+        owner,
+        currentEntities,
+        this.vault.defaultVisibility,
+        this.catalogueOptions(),
+        hiddenKeys,
+      );
+      if (projected) {
+        this.transport.broadcast({ type: "ENTITY_UPDATE", payload: projected });
+      }
+    }
+  }
+
+  private async broadcastEntityUpdate(entity: any) {
+    const affectedInverseOwners = this.hiddenInverseLinksReady
+      ? this.hiddenInverseLinks.updateEntity(entity, this.vault.entities ?? {})
+      : [];
     if (this.changesGuestVisibility(entity)) {
       await this.broadcastGraphSync();
       return;
     }
     await this.broadcastGuestEntityState(entity);
+    await this.broadcastAffectedInverseOwners(
+      affectedInverseOwners,
+      new Set([entity.id]),
+    );
   }
 
   private broadcastEntityDelete(id: string) {
@@ -446,10 +480,16 @@ export class P2PHostService {
   private handleEntityDeleted(id: string) {
     this.guestShare.known.delete(id);
     this.guestShare.shared.delete(id);
-    if (this.hiddenInverseLinksReady) {
-      this.hiddenInverseLinks.removeEntity(id);
-    }
+    const affectedInverseOwners = this.hiddenInverseLinksReady
+      ? this.hiddenInverseLinks.removeEntity(id)
+      : [];
     this.broadcastEntityDelete(id);
+    if (affectedInverseOwners.length > 0) {
+      void this.broadcastAffectedInverseOwners(
+        affectedInverseOwners,
+        new Set([id]),
+      );
+    }
   }
 
   /**
@@ -462,9 +502,15 @@ export class P2PHostService {
     const entities = Object.keys(updates)
       .map((id) => allEntities[id])
       .filter((entity) => !!entity);
+    const affectedInverseOwners = new Set<string>();
     if (this.hiddenInverseLinksReady) {
       for (const entity of entities) {
-        this.hiddenInverseLinks.updateEntity(entity, allEntities);
+        for (const ownerId of this.hiddenInverseLinks.updateEntity(
+          entity,
+          allEntities,
+        )) {
+          affectedInverseOwners.add(ownerId);
+        }
       }
     }
     // Check every entity, so new ones are recorded even when a resync follows.
@@ -475,9 +521,12 @@ export class P2PHostService {
       await this.broadcastGraphSync();
       return;
     }
+    const sentIds = new Set<string>();
     for (const entity of entities) {
+      sentIds.add(entity.id);
       await this.broadcastGuestEntityState(entity);
     }
+    await this.broadcastAffectedInverseOwners(affectedInverseOwners, sentIds);
   }
 
   /** Re-sends the whole shared graph, e.g. after the default visibility changes. */

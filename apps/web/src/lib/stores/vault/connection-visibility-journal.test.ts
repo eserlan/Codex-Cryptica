@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   appendVisibilityJournalEntry,
+  applyFailClosedTargets,
   createOpfsVisibilityJournalAdapter,
   recoverVisibilityJournal,
   removeVisibilityJournalEntry,
+  retireVisibilityJournalEntries,
   type ConnectionVisibilityJournalAdapter,
   type VisibilityJournalEntry,
 } from "./connection-visibility-journal";
@@ -255,5 +257,186 @@ describe("connection-visibility-journal", () => {
       persistEntity: async () => {},
     });
     expect(recovery.readFailed).toBe(true);
+  });
+
+  it("retires removed entries and prunes superseded targets from older journal entries", async () => {
+    const adapter = makeMemoryJournalAdapter();
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "older-partial",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          hidden: true,
+          label: "Mother",
+        },
+        {
+          sourceId: "tobin",
+          targetId: "mira",
+          type: "parent_of",
+          hidden: true,
+          label: "Mother",
+        },
+      ],
+    });
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "older-full",
+      failClosedTargets: [
+        {
+          sourceId: "odile",
+          targetId: "tobin",
+          type: "child_of",
+          hidden: true,
+          label: "Daughter",
+        },
+      ],
+    });
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "current",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          hidden: true,
+          label: "Mother",
+        },
+      ],
+    });
+
+    await retireVisibilityJournalEntries(adapter, "vault-1", {
+      removeEntryId: "current",
+      supersededTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          label: "Mother",
+          hidden: false,
+        },
+        {
+          sourceId: "odile",
+          targetId: "tobin",
+          type: "child_of",
+          label: "Daughter",
+          hidden: false,
+        },
+      ],
+    });
+
+    expect(adapter.getEntries()).toEqual([
+      {
+        id: "older-partial",
+        failClosedTargets: [
+          {
+            sourceId: "tobin",
+            targetId: "mira",
+            type: "parent_of",
+            hidden: true,
+            label: "Mother",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("reports remaining entries when writing the updated journal fails during recovery", async () => {
+    const adapter = makeMemoryJournalAdapter();
+    await appendVisibilityJournalEntry(adapter, "vault-1", {
+      id: "op-1",
+      failClosedTargets: [
+        {
+          sourceId: "tobin",
+          targetId: "odile",
+          type: "parent_of",
+          hidden: true,
+          label: "Mother",
+        },
+      ],
+    });
+    const failingWriteAdapter: ConnectionVisibilityJournalAdapter = {
+      read: (vId) => adapter.read(vId),
+      write: async () => {
+        throw new Error("journal write failed");
+      },
+    };
+    const entities: Record<string, LocalEntity> = {
+      tobin: makeEntity("tobin", [
+        { target: "odile", type: "parent_of", label: "Mother", strength: 1 },
+      ]),
+    };
+
+    const result = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter: failingWriteAdapter,
+      entities,
+      persistEntity: async () => {},
+    });
+
+    expect(entities.tobin.connections[0].hidden).toBe(true);
+    expect(result.recoveredCount).toBe(0);
+    expect(result.remainingCount).toBe(1);
+  });
+
+  it("batches fail-closed target updates per owner while skipping missing entities and connections", () => {
+    const entities: Record<string, LocalEntity> = {
+      tobin: makeEntity("tobin", [
+        { target: "odile", type: "parent_of", label: "Mother", strength: 1 },
+        { target: "mira", type: "parent_of", label: "Mother", strength: 1 },
+        { target: "other", type: "knows", label: "Friend", strength: 1 },
+      ]),
+      odile: makeEntity("odile", [
+        { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
+      ]),
+      untouched: makeEntity("untouched", []),
+    };
+
+    const applied = applyFailClosedTargets(entities, [
+      {
+        sourceId: "missing-entity",
+        targetId: "tobin",
+        type: "knows",
+        hidden: true,
+      },
+      {
+        sourceId: "tobin",
+        targetId: "missing-conn",
+        type: "knows",
+        hidden: true,
+      },
+      {
+        sourceId: "tobin",
+        targetId: "odile",
+        type: "parent_of",
+        label: "Mother",
+        hidden: true,
+      },
+      {
+        sourceId: "tobin",
+        targetId: "mira",
+        type: "parent_of",
+        label: "Mother",
+        hidden: true,
+      },
+      {
+        sourceId: "odile",
+        targetId: "tobin",
+        type: "child_of",
+        label: "Daughter",
+        hidden: true,
+      },
+    ]);
+
+    expect(applied.updatedSources.map((s) => s.id).sort()).toEqual([
+      "odile",
+      "tobin",
+    ]);
+    expect(applied.entities.tobin.connections[0].hidden).toBe(true);
+    expect(applied.entities.tobin.connections[1].hidden).toBe(true);
+    expect(applied.entities.tobin.connections[2].hidden).toBeUndefined();
+    expect(applied.entities.odile.connections[0].hidden).toBe(true);
+    expect(applied.entities.untouched).toBe(entities.untouched);
+    expect(Object.keys(applied.patches).sort()).toEqual(["odile", "tobin"]);
   });
 });

@@ -1250,5 +1250,126 @@ describe("P2P Services", () => {
         (vault as any).ensureDiskReconciled = originalEnsure;
       }
     });
+
+    it("re-projects affected inverse family owners on single-entity hide and unhide without leaking GM-only owners", async () => {
+      const originalEntities = vault.entities;
+      const originalVisibility = vault.defaultVisibility;
+      try {
+        (vault as any).defaultVisibility = "visible";
+        const tobin = {
+          id: "tobin",
+          type: "character",
+          title: "Tobin",
+          connections: [
+            {
+              target: "odile",
+              type: "parent_of",
+              label: "Mother",
+              strength: 1,
+              hidden: false,
+            },
+            {
+              target: "secret-sibling",
+              type: "sibling_of",
+              label: "Brother",
+              strength: 1,
+              hidden: false,
+            },
+          ],
+        };
+        const odile = {
+          id: "odile",
+          type: "character",
+          title: "Odile",
+          connections: [
+            {
+              target: "tobin",
+              type: "child_of",
+              label: "Daughter",
+              strength: 1,
+              hidden: false,
+            },
+          ],
+        };
+        const secretSibling = {
+          id: "secret-sibling",
+          type: "character",
+          title: "Secret Sibling",
+          labels: ["hidden"],
+          connections: [
+            {
+              target: "tobin",
+              type: "sibling_of",
+              label: "Brother",
+              strength: 1,
+              hidden: false,
+            },
+          ],
+        };
+        vault.entities = {
+          tobin,
+          odile,
+          "secret-sibling": secretSibling,
+        } as any;
+
+        await startHostingHelper(hostService);
+        const transport = (hostService as any).transport;
+        const mockConn = new MockConnection("guest-1");
+        (transport as any)._connections.push(mockConn as any);
+
+        // Single-entity update hiding Tobin's links must also re-broadcast Odile with her inverse link stripped,
+        // while never broadcasting or leaking the GM-only sibling.
+        vault.entities.tobin = {
+          ...tobin,
+          connections: tobin.connections.map((c) => ({ ...c, hidden: true })),
+        } as any;
+        await vault.onEntityUpdate?.(vault.entities.tobin as any);
+
+        const hideMessages = mockConn.send.mock.calls.map(([m]: any[]) => m);
+        expect(hideMessages).toEqual([
+          expect.objectContaining({
+            type: "ENTITY_UPDATE",
+            payload: expect.objectContaining({ id: "tobin", connections: [] }),
+          }),
+          expect.objectContaining({
+            type: "ENTITY_UPDATE",
+            payload: expect.objectContaining({ id: "odile", connections: [] }),
+          }),
+        ]);
+        expect(JSON.stringify(hideMessages)).not.toContain("secret-sibling");
+
+        // Single-entity update unhiding Tobin's links must also re-broadcast Odile with her inverse link restored.
+        mockConn.send.mockClear();
+        vault.entities.tobin = {
+          ...tobin,
+          connections: tobin.connections.map((c) => ({ ...c, hidden: false })),
+        } as any;
+        await vault.onEntityUpdate?.(vault.entities.tobin as any);
+
+        const unhideMessages = mockConn.send.mock.calls.map(([m]: any[]) => m);
+        expect(unhideMessages).toEqual([
+          expect.objectContaining({
+            type: "ENTITY_UPDATE",
+            payload: expect.objectContaining({
+              id: "tobin",
+              connections: [expect.objectContaining({ target: "odile" })],
+            }),
+          }),
+          expect.objectContaining({
+            type: "ENTITY_UPDATE",
+            payload: expect.objectContaining({
+              id: "odile",
+              connections: [
+                expect.objectContaining({ target: "tobin", type: "child_of" }),
+              ],
+            }),
+          }),
+        ]);
+        expect(JSON.stringify(unhideMessages)).not.toContain("secret-sibling");
+      } finally {
+        vault.entities = originalEntities;
+        (vault as any).defaultVisibility = originalVisibility;
+      }
+    });
   });
 });

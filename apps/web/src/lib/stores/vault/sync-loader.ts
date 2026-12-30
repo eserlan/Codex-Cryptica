@@ -124,6 +124,12 @@ export class VaultFileLoader {
     return promise;
   }
 
+  invalidateDiskReconciliation(vaultId?: string): void {
+    if (!vaultId || this.state.diskReconciledVaultId === vaultId) {
+      this.state.diskReconciledVaultId = null;
+    }
+  }
+
   private async runEnsureDiskReconciled(): Promise<void> {
     const vaultId = this.deps.activeVaultId();
     if (

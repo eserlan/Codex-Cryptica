@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { debugStore } from "../debug.svelte";
-import * as vaultEntities from "./entities";
+import { systemClock } from "#lib/utils/runtime-deps.js";
 import type {
   ConnectionVisibilityChange,
   ConnectionVisibilityTarget,
@@ -99,18 +99,187 @@ export function removeVisibilityJournalEntry(
   vaultId: string,
   entryId: string,
 ): Promise<void> {
-  return serializeForVault(vaultId, async () => {
-    const entries = await adapter.read(vaultId);
-    const next = entries.filter((entry) => entry.id !== entryId);
-    if (next.length === entries.length) return;
-    await adapter.write(vaultId, next);
+  return retireVisibilityJournalEntries(adapter, vaultId, {
+    removeEntryId: entryId,
   });
 }
 
+function buildSupersededMatchers(
+  changes: readonly ConnectionVisibilityChange[],
+): { exact: Set<string>; wildcard: Set<string> } {
+  const exact = new Set<string>();
+  const wildcard = new Set<string>();
+  for (const change of changes) {
+    exact.add(
+      `${change.sourceId}\0${change.targetId}\0${change.type}\0${normalizeLabel(change.label)}`,
+    );
+    wildcard.add(`${change.sourceId}\0${change.targetId}\0${change.type}`);
+  }
+  return { exact, wildcard };
+}
+
+function isTargetSuperseded(
+  target: ConnectionVisibilityTarget,
+  matchers: { exact: Set<string>; wildcard: Set<string> },
+): boolean {
+  if (target.label === undefined) {
+    return matchers.wildcard.has(
+      `${target.sourceId}\0${target.targetId}\0${target.type}`,
+    );
+  }
+  return matchers.exact.has(
+    `${target.sourceId}\0${target.targetId}\0${target.type}\0${normalizeLabel(target.label)}`,
+  );
+}
+
+function pruneEntryTargets(
+  entry: VisibilityJournalEntry,
+  matchers: { exact: Set<string>; wildcard: Set<string> },
+): { entry: VisibilityJournalEntry | null; changed: boolean } {
+  const remainingTargets = entry.failClosedTargets.filter(
+    (target) => !isTargetSuperseded(target, matchers),
+  );
+  if (remainingTargets.length === entry.failClosedTargets.length) {
+    return { entry, changed: false };
+  }
+  if (remainingTargets.length === 0) {
+    return { entry: null, changed: true };
+  }
+  return {
+    entry: { ...entry, failClosedTargets: remainingTargets },
+    changed: true,
+  };
+}
+
 /**
- * Applies `hidden: true` for each target that currently exists in `entities`.
- * Skips missing entities/connections so one deleted target cannot block hiding
- * the remaining links in a journal entry.
+ * Atomically removes the current batch's journal entry (if any) and prunes any
+ * targets superseded by a committed visibility mutation from older entries so
+ * a subsequent reload cannot silently revert a committed reveal.
+ */
+export function retireVisibilityJournalEntries(
+  adapter: ConnectionVisibilityJournalAdapter,
+  vaultId: string,
+  options: {
+    removeEntryId?: string;
+    supersededTargets?: readonly ConnectionVisibilityChange[];
+  },
+): Promise<void> {
+  const { removeEntryId, supersededTargets = [] } = options;
+  return serializeForVault(vaultId, async () => {
+    const entries = await adapter.read(vaultId);
+    if (entries.length === 0) return;
+
+    const matchers =
+      supersededTargets.length > 0
+        ? buildSupersededMatchers(supersededTargets)
+        : null;
+    let changed = false;
+    const next: VisibilityJournalEntry[] = [];
+
+    for (const entry of entries) {
+      if (removeEntryId && entry.id === removeEntryId) {
+        changed = true;
+        continue;
+      }
+      if (!matchers) {
+        next.push(entry);
+        continue;
+      }
+      const pruned = pruneEntryTargets(entry, matchers);
+      changed = changed || pruned.changed;
+      if (pruned.entry) next.push(pruned.entry);
+    }
+
+    if (changed) await adapter.write(vaultId, next);
+  });
+}
+
+interface SourceFailClosedRules {
+  exact: Set<string>;
+  wildcard: Set<string>;
+}
+
+function groupFailClosedTargetsBySource(
+  entities: Record<string, LocalEntity>,
+  targets: ConnectionVisibilityTarget[],
+): Map<string, SourceFailClosedRules> {
+  const bySource = new Map<string, SourceFailClosedRules>();
+  for (const target of targets) {
+    const source = entities[target.sourceId];
+    if (!source?.connections?.length) continue;
+    let rules = bySource.get(target.sourceId);
+    if (!rules) {
+      rules = { exact: new Set(), wildcard: new Set() };
+      bySource.set(target.sourceId, rules);
+    }
+    if (target.label === undefined) {
+      rules.wildcard.add(`${target.targetId}\0${target.type}`);
+    } else {
+      rules.exact.add(
+        `${target.targetId}\0${target.type}\0${normalizeLabel(target.label)}`,
+      );
+    }
+  }
+  return bySource;
+}
+
+function applyFailClosedRulesToSource(
+  source: LocalEntity,
+  rules: SourceFailClosedRules,
+  now: number,
+): LocalEntity | null {
+  let matched = false;
+  const nextConnections = (source.connections ?? []).map((conn) => {
+    const exactKey = `${conn.target}\0${conn.type}\0${normalizeLabel(conn.label)}`;
+    const wildcardKey = `${conn.target}\0${conn.type}`;
+    if (!rules.exact.has(exactKey) && !rules.wildcard.has(wildcardKey)) {
+      return conn;
+    }
+    matched = true;
+    return conn.hidden === true ? conn : { ...conn, hidden: true };
+  });
+  if (!matched) return null;
+  return {
+    ...source,
+    connections: nextConnections,
+    updatedAt: now,
+    modifiedAt: now,
+  } as LocalEntity;
+}
+
+function applyFailClosedTargetsToSources(
+  entities: Record<string, LocalEntity>,
+  targets: ConnectionVisibilityTarget[],
+): {
+  updatedSources: LocalEntity[];
+  patches: Record<string, Partial<LocalEntity>>;
+} {
+  if (targets.length === 0) return { updatedSources: [], patches: {} };
+  const bySource = groupFailClosedTargetsBySource(entities, targets);
+  if (bySource.size === 0) return { updatedSources: [], patches: {} };
+
+  const now = systemClock.now();
+  const updatedSources: LocalEntity[] = [];
+  const patches: Record<string, Partial<LocalEntity>> = {};
+
+  for (const [sourceId, rules] of bySource) {
+    const updated = applyFailClosedRulesToSource(
+      entities[sourceId],
+      rules,
+      now,
+    );
+    if (!updated) continue;
+    updatedSources.push(updated);
+    patches[sourceId] = { connections: updated.connections };
+  }
+
+  return { updatedSources, patches };
+}
+
+/**
+ * Applies `hidden: true` for each target that currently exists in `entities` in
+ * a single batched pass (at most one entity-map clone). Skips missing entities
+ * and connections so one deleted target cannot block hiding remaining links.
  */
 export function applyFailClosedTargets(
   entities: Record<string, LocalEntity>,
@@ -120,30 +289,18 @@ export function applyFailClosedTargets(
   updatedSources: LocalEntity[];
   patches: Record<string, Partial<LocalEntity>>;
 } {
-  let nextEntities = entities;
-  const updatedById = new Map<string, LocalEntity>();
-
-  for (const target of targets) {
-    const forceHidden: ConnectionVisibilityTarget = { ...target, hidden: true };
-    const applied = vaultEntities.setConnectionsHidden(nextEntities, [
-      forceHidden,
-    ]);
-    if (!applied.ok || applied.updatedSources.length === 0) continue;
-    nextEntities = applied.entities;
-    for (const source of applied.updatedSources) {
-      updatedById.set(source.id, source);
-    }
+  const { updatedSources, patches } = applyFailClosedTargetsToSources(
+    entities,
+    targets,
+  );
+  if (updatedSources.length === 0) {
+    return { entities, updatedSources: [], patches: {} };
   }
-
-  const patches: Record<string, Partial<LocalEntity>> = {};
-  for (const [id, source] of updatedById) {
-    patches[id] = { connections: source.connections };
+  const nextEntities = { ...entities };
+  for (const source of updatedSources) {
+    nextEntities[source.id] = source;
   }
-  return {
-    entities: nextEntities,
-    updatedSources: [...updatedById.values()],
-    patches,
-  };
+  return { entities: nextEntities, updatedSources, patches };
 }
 
 export interface RecoverVisibilityJournalResult {
@@ -191,14 +348,16 @@ async function writeJournalRemainingSafely(
   adapter: ConnectionVisibilityJournalAdapter,
   vaultId: string,
   remaining: VisibilityJournalEntry[],
-): Promise<void> {
+): Promise<boolean> {
   try {
     await adapter.write(vaultId, remaining);
+    return true;
   } catch (error) {
     debugStore.warn(
       "[VisibilityJournal] Failed to update journal after recovery.",
       error,
     );
+    return false;
   }
 }
 
@@ -239,14 +398,15 @@ export function recoverVisibilityJournal(params: {
       return { recoveredCount: 0, remainingCount: 0, updatedEntities: {} };
     }
 
-    let working = entities;
     const updatedEntities: Record<string, LocalEntity> = {};
     const remaining: VisibilityJournalEntry[] = [];
     let recoveredCount = 0;
 
     for (const entry of entries) {
-      const applied = applyFailClosedTargets(working, entry.failClosedTargets);
-      working = applied.entities;
+      const applied = applyFailClosedTargetsToSources(
+        entities,
+        entry.failClosedTargets,
+      );
       for (const source of applied.updatedSources) {
         entities[source.id] = source;
         updatedEntities[source.id] = source;
@@ -265,13 +425,22 @@ export function recoverVisibilityJournal(params: {
       }
     }
 
+    let remainingCount = remaining.length;
     if (!readOnly && remaining.length !== entries.length) {
-      await writeJournalRemainingSafely(adapter, vaultId, remaining);
+      const wrote = await writeJournalRemainingSafely(
+        adapter,
+        vaultId,
+        remaining,
+      );
+      if (!wrote) {
+        recoveredCount = 0;
+        remainingCount = entries.length;
+      }
     }
 
     return {
       recoveredCount,
-      remainingCount: remaining.length,
+      remainingCount,
       updatedEntities,
     };
   });

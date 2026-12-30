@@ -164,12 +164,14 @@ describe("hidden-family-links", () => {
       ),
     ).toBe(true);
 
-    // Unhiding on source removes the inverse key without a full rebuild.
+    // Unhiding on source removes the inverse key without a full rebuild and reports the affected inverse owner.
     allEntities.tobin = {
       ...tobin,
       connections: [{ ...tobin.connections[0], hidden: false }],
     };
-    index.updateEntity(allEntities.tobin, allEntities);
+    expect(index.updateEntity(allEntities.tobin, allEntities)).toEqual([
+      "odile",
+    ]);
     expect(
       isHiddenByInverseFamilyLink(
         odile,
@@ -179,9 +181,12 @@ describe("hidden-family-links", () => {
       ),
     ).toBe(false);
 
-    // Re-hiding on source restores it.
+    // Repeating an update that does not change hidden keys reports no affected owners.
+    expect(index.updateEntity(allEntities.tobin, allEntities)).toEqual([]);
+
+    // Re-hiding on source restores it and reports the affected inverse owner.
     allEntities.tobin = tobin;
-    index.updateEntity(tobin, allEntities);
+    expect(index.updateEntity(tobin, allEntities)).toEqual(["odile"]);
     expect(
       isHiddenByInverseFamilyLink(
         odile,
@@ -212,9 +217,9 @@ describe("hidden-family-links", () => {
         },
       ],
     };
-    index.updateEntity(allEntities.tobin, allEntities);
+    expect(index.updateEntity(allEntities.tobin, allEntities)).toEqual([]);
     allEntities.mira = orphan;
-    index.updateEntity(orphan, allEntities);
+    expect(index.updateEntity(orphan, allEntities)).toEqual(["mira"]);
     expect(
       isHiddenByInverseFamilyLink(
         orphan,
@@ -224,9 +229,9 @@ describe("hidden-family-links", () => {
       ),
     ).toBe(true);
 
-    // Deleting source removes its contributed hidden inverse keys.
+    // Deleting source removes its contributed hidden inverse keys and reports affected owners.
     delete allEntities.tobin;
-    index.removeEntity("tobin");
+    expect(index.removeEntity("tobin").sort()).toEqual(["mira", "odile"]);
     expect(index.hiddenKeys.size).toBe(0);
   });
 });

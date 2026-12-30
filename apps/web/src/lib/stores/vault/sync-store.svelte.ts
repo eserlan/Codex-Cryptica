@@ -135,6 +135,11 @@ export class SyncStore {
     return this.loader.ensureDiskReconciled();
   }
 
+  // fallow-ignore-next-line unused-class-member -- called via CompositionVault in composition.ts
+  invalidateDiskReconciliation(vaultId?: string) {
+    this.loader.invalidateDiskReconciliation(vaultId);
+  }
+
   saveToFolder() {
     return this.folder.saveToFolder();
   }

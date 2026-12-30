@@ -254,6 +254,15 @@ describe("VaultFileLoader", () => {
     // A second call after reconciliation completes is a no-op.
     await loader.ensureDiskReconciled();
     expect(repository.loadFiles).toHaveBeenCalledOnce();
+
+    // Invalidating disk reconciliation forces the next ensureDiskReconciled to re-verify disk.
+    loader.invalidateDiskReconciliation("vault-1");
+    repository.loadFiles.mockImplementationOnce(async () => {
+      repository.entities = { tobin: recoveredTobin };
+      return repository.entities;
+    });
+    await loader.ensureDiskReconciled();
+    expect(repository.loadFiles).toHaveBeenCalledTimes(2);
   });
 
   it("fails closed in ensureDiskReconciled when the visibility journal cannot be verified", async () => {

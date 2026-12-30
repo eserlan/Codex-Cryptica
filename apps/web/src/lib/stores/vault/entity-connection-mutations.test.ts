@@ -1,6 +1,7 @@
 import { mutationTestContext } from "./entity-mutation-test-helpers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EntityConnectionMutations } from "./entity-connection-mutations";
+import { recoverVisibilityJournal } from "./connection-visibility-journal";
 import { vaultEventBus } from "./events.svelte";
 import { sessionModeStore } from "../ui/session-mode.svelte";
 
@@ -423,5 +424,146 @@ describe("EntityConnectionMutations", () => {
     expect(persistence.persistImmediately).not.toHaveBeenCalled();
     expect(deps.onBatchUpdate).not.toHaveBeenCalled();
     expect(vaultEventBus.emit).not.toHaveBeenCalled();
+  });
+
+  it("fails closed in memory and invalidates disk reconciliation when journal removal fails after rollback", async () => {
+    const { context, deps, persistence } = mutationTestContext();
+    context.entities.hero.connections = [
+      { target: "place", type: "parent_of", label: "Mother", strength: 1 },
+    ];
+    context.entities.place.connections = [
+      { target: "hero", type: "child_of", label: "Daughter", strength: 1 },
+    ];
+    let writeCount = 0;
+    let entries: any[] = [];
+    (persistence as any).visibilityJournal = {
+      read: vi.fn(async () => structuredClone(entries)),
+      write: vi.fn(async (_v: string, next: any[]) => {
+        writeCount++;
+        if (writeCount === 2) throw new Error("journal remove failed");
+        entries = structuredClone(next);
+      }),
+    };
+
+    persistence.persistImmediately
+      .mockResolvedValueOnce([
+        { id: "hero", ok: true },
+        { id: "place", ok: false, error: new Error("disk full") },
+      ] as never)
+      .mockResolvedValueOnce([{ id: "hero", ok: true }] as never);
+
+    const ok = await new EntityConnectionMutations(
+      context,
+    ).setConnectionsHidden([
+      {
+        sourceId: "hero",
+        targetId: "place",
+        type: "parent_of",
+        label: "Mother",
+        hidden: true,
+      },
+      {
+        sourceId: "place",
+        targetId: "hero",
+        type: "child_of",
+        label: "Daughter",
+        hidden: true,
+      },
+    ]);
+
+    expect(ok).toBe(false);
+    expect(entries).toHaveLength(1);
+    expect(context.entities.hero.connections[0].hidden).toBe(true);
+    expect(context.entities.place.connections[0].hidden).toBe(true);
+    expect(deps.invalidateDiskReconciliation).toHaveBeenCalledWith("vault");
+    expect(deps.onBatchUpdate).toHaveBeenCalledOnce();
+    expect(vaultEventBus.emit).not.toHaveBeenCalled();
+  });
+
+  it("retires older pending fail-closed journal entries on a subsequent reveal so reload does not silently re-hide", async () => {
+    const { context, persistence } = mutationTestContext();
+    context.entities.hero.connections = [
+      {
+        target: "place",
+        type: "parent_of",
+        label: "Mother",
+        strength: 1,
+        hidden: true,
+      },
+    ];
+    context.entities.place.connections = [
+      {
+        target: "hero",
+        type: "child_of",
+        label: "Daughter",
+        strength: 1,
+        hidden: true,
+      },
+    ];
+
+    let entries: any[] = [
+      {
+        id: "stale-failed-cleanup",
+        failClosedTargets: [
+          {
+            sourceId: "hero",
+            targetId: "place",
+            type: "parent_of",
+            label: "Mother",
+            hidden: true,
+          },
+          {
+            sourceId: "place",
+            targetId: "hero",
+            type: "child_of",
+            label: "Daughter",
+            hidden: true,
+          },
+        ],
+      },
+    ];
+    const journal = {
+      read: vi.fn(async () => structuredClone(entries)),
+      write: vi.fn(async (_v: string, next: any[]) => {
+        entries = structuredClone(next);
+      }),
+    };
+    (persistence as any).visibilityJournal = journal;
+
+    const ok = await new EntityConnectionMutations(
+      context,
+    ).setConnectionsHidden([
+      {
+        sourceId: "hero",
+        targetId: "place",
+        type: "parent_of",
+        label: "Mother",
+        hidden: false,
+      },
+      {
+        sourceId: "place",
+        targetId: "hero",
+        type: "child_of",
+        label: "Daughter",
+        hidden: false,
+      },
+    ]);
+
+    expect(ok).toBe(true);
+    expect(entries).toHaveLength(0);
+    expect(context.entities.hero.connections[0].hidden).toBeUndefined();
+    expect(context.entities.place.connections[0].hidden).toBeUndefined();
+
+    // Simulated reload recovery must not re-hide the revealed links.
+    const recovery = await recoverVisibilityJournal({
+      vaultId: "vault",
+      adapter: journal,
+      entities: context.entities,
+      persistEntity: async () => {},
+    });
+    expect(recovery.recoveredCount).toBe(0);
+    expect(recovery.remainingCount).toBe(0);
+    expect(context.entities.hero.connections[0].hidden).toBeUndefined();
+    expect(context.entities.place.connections[0].hidden).toBeUndefined();
   });
 });

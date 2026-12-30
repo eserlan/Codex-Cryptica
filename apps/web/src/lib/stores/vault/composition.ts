@@ -117,7 +117,8 @@ export function createVaultSyncStore(
       });
       return {
         updatedEntities: result.updatedEntities,
-        checked: !result.readFailed,
+        checked:
+          !result.readFailed && (vault.isGuest || result.remainingCount === 0),
       };
     },
     applyPendingVisibilityToSnapshot: async (vId, vaultHandle, entities) => {
@@ -179,6 +180,8 @@ export function createVaultEntityStore(vault: CompositionVault): EntityStore {
     invalidateUrlCache: (path) => vault.releaseImageUrl(path),
     onEntityDelete: (id) => vault.onEntityDelete?.(id),
     onBatchUpdate: (updates) => vault.onBatchUpdate?.(updates),
+    invalidateDiskReconciliation: (vId) =>
+      vault.syncStore.invalidateDiskReconciliation(vId),
     updateEntityCount: (vId, count) =>
       vaultRegistry.updateEntityCount(vId, count),
   });
