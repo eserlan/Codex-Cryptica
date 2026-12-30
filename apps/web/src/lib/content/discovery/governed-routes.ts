@@ -63,6 +63,7 @@ const STANDALONE_PATHS = [
   "/portraits",
   "/biomes",
   "/shares",
+  "/publications",
   "/resources/castle-floorplans",
   "/resources/magic-system-evaluation-worksheet",
 ] as const;
