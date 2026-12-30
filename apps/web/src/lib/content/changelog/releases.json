@@ -1,5 +1,21 @@
 [
   {
+    "version": "0.40.0",
+    "title": "The Galleries, Solo Play & Phone Update",
+    "date": "2026-12-30",
+    "type": "minor",
+    "highlights": [
+      "Several Images per Entry: Give an entry a whole gallery, such as a portrait, a floor plan and a handout. Choose the main image, add captions and credits, and hide images from your players.",
+      "Better Image Prompts: Image prompts now draw on what the entry says, encounters are drawn as scenes, and a notice tells you when a prompt needs your attention.",
+      "Solo Adventure Controls: Undo the latest turn, edit and run it again, or ask for a new version. A clock and a map that only shows what you have discovered keep you oriented.",
+      "Pick Your Character First: Choose a ready-made character that suits the genre, or write your own, before a ready-made adventure begins. You can also play an adventure straight from its shared page.",
+      "Spoiler Protection for Shared Adventures: A shared adventure shows its opening and hooks first, and keeps the GM material hidden until somebody chooses to reveal it.",
+      "More Room on Phones: Bars fold away as you scroll, the Table is a compact list you can sort, Settings uses the whole screen, and reading an entry puts the text first.",
+      "A Redrawn Graph: The main graph has a new way of drawing on devices that support it, and every world can zoom out to its full size.",
+      "Safer Cloud Backup: Images upload one at a time, and an image in the cloud is never deleted just because this device cannot read it."
+    ]
+  },
+  {
     "version": "0.39.0",
     "title": "The Adventure Canvas & Alien Worlds Update",
     "date": "2026-12-18",
