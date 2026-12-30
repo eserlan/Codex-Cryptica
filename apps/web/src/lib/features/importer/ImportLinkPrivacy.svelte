@@ -27,6 +27,8 @@
       // Links of an entry that is skipped or left out aren't changed. An entry
       // outside the file has no decision: its links are always added.
       const from = itemsByRef.get(draft.fromRef);
+      // A link to an entry that is left out isn't imported.
+      if (itemsByRef.get(draft.toRef)?.decision === "ignore") return false;
       return (
         !from ||
         (from.decision === "include" &&

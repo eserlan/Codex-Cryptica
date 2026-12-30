@@ -493,6 +493,29 @@ describe("CCImportReview privacy (#6679)", () => {
     expect(handlers.onLinkRevealConfirm).toHaveBeenCalledWith(0, true);
   });
 
+  it.each(["include", "ignore"] as const)(
+    "only offers a link when its other entry is imported (%s)",
+    (decision) => {
+      const relationships = [
+        {
+          draft: { fromRef: ref, toRef: town.sourceRef, type: "knows" },
+          status: "unresolved" as const,
+          reveals: true,
+        },
+      ];
+      const items = [
+        { ...hero, matchDecision: "update" as const },
+        { ...town, decision },
+      ];
+      render(ImportLinkPrivacy, {
+        session: { ...baseSession, items, relationships },
+      });
+      expect(screen.queryAllByRole("checkbox")).toHaveLength(
+        decision === "include" ? 1 : 0,
+      );
+    },
+  );
+
   it("asks nothing for an entry that is skipped", () => {
     setup("skip");
     expect(screen.queryByText(/Confirm changes/)).toBeNull();

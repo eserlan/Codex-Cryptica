@@ -111,7 +111,7 @@ export async function previewLinks(
   const links: PreviewRelationship[] = [];
   for (const [index, draft] of drafts.entries()) {
     if (index > 0 && index % PREVIEW_BATCH === 0) await pause();
-    if (signal?.aborted) throw new Error("Import aborted");
+    throwIfAborted(signal);
     const from = await lookUp(draft.fromRef);
     const to = await lookUp(draft.toRef);
     links.push({
@@ -141,6 +141,10 @@ export async function wouldAddUnconfirmed(
   return !(await writer.findConnection?.(sourceId, link));
 }
 
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error("Import aborted");
+}
+
 /**
  * Brings an existing link in line with the package. Hiding needs no
  * confirmation; revealing does. Looks the link up again, because it may have
@@ -152,6 +156,7 @@ export async function syncLinkVisibility(
   link: Connection,
   visibility: RelationshipDraft["visibility"],
   revealConfirmed: boolean,
+  signal?: AbortSignal,
 ): Promise<"unchanged" | "updated" | "withheld"> {
   if (!visibility) return "unchanged";
   const hidden = visibility === "hidden";
@@ -161,6 +166,7 @@ export async function syncLinkVisibility(
   if (!writer.setConnectionHidden) {
     throw new Error("This vault can't change whether a link is hidden");
   }
+  throwIfAborted(signal);
   await writer.setConnectionHidden(sourceId, existing ?? link, hidden);
   return "updated";
 }

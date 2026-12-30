@@ -419,6 +419,35 @@ describe("link visibility on import", () => {
     expect(looksUp).toHaveBeenCalledTimes(2000);
   });
 
+  it.each(["getEntityFields", "findConnection"] as const)(
+    "changes nothing more when cancelled during %s",
+    async (lookup) => {
+      const vault = new FakeVault({ connections: [link(true)] });
+      const { engine, session } = await prepareUpdate(
+        vault,
+        pkgOf({}, [{ visibility: "visible" }]),
+      );
+      const cancel = new AbortController();
+      const original = vault[lookup].bind(vault) as (...args: any[]) => any;
+      vi.spyOn(vault, lookup).mockImplementation(async (...args: any[]) => {
+        cancel.abort();
+        return original(...args);
+      });
+      const updates = vi.spyOn(vault, "updateEntity");
+      await expect(
+        engine.commit(
+          setRelationshipRevealConfirmed(session, 0, true),
+          undefined,
+          cancel.signal,
+        ),
+      ).rejects.toThrow("Import aborted");
+      expect(updates).toHaveBeenCalledTimes(
+        lookup === "getEntityFields" ? 0 : 1,
+      );
+      expect(vault.entities.a.connections).toEqual([link(true)]);
+    },
+  );
+
   it("asks before revealing a link named by raw ids", async () => {
     const vault = new FakeVault({ connections: [link(true)] });
     const { session } = await prepareUpdate(

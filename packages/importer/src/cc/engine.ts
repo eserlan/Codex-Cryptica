@@ -24,6 +24,7 @@ import {
   previewLinks,
   wouldAddUnconfirmed,
   syncLinkVisibility,
+  throwIfAborted,
 } from "./privacy-changes";
 
 export type SourceRefBuilder = (system: string, draft: EntityDraft) => string;
@@ -278,13 +279,13 @@ export class ImportEngine {
               item.resolvedType,
               item.sourceRef,
             );
+            const current = this._guardsPrivacy
+              ? await this._currentFields(item)
+              : undefined;
+            // Reading the entry takes time, and Cancel may come meanwhile.
+            throwIfAborted(signal);
             const patch = this._guardsPrivacy
-              ? buildCifUpdatePatch(
-                  item,
-                  fields,
-                  await this._currentFields(item),
-                  report,
-                )
+              ? buildCifUpdatePatch(item, fields, current, report)
               : {
                   type: fields.type,
                   title: fields.title,
@@ -305,6 +306,7 @@ export class ImportEngine {
             entityProgress++;
             onProgress?.("entity", entityProgress, totalEntities);
           } catch (err) {
+            if (signal?.aborted) throw err;
             failures.push({ ref, stage: "entity", message: String(err) });
             entityProgress++;
             onProgress?.("entity", entityProgress, totalEntities);
@@ -491,6 +493,7 @@ export class ImportEngine {
             fromRef,
             link,
           ));
+        throwIfAborted(signal);
         const result =
           isSkipped || isWithheld
             ? { created: false }
@@ -505,6 +508,7 @@ export class ImportEngine {
                 link,
                 rel.draft.visibility,
                 session.confirmedReveals?.has(index) ?? false,
+                signal,
               );
         if (outcome === "withheld") {
           report.warnings.push({
@@ -525,6 +529,7 @@ export class ImportEngine {
           report.relationshipsCreated++;
         }
       } catch (err) {
+        if (signal?.aborted) throw err;
         failures.push({
           ref: rel.draft.fromRef,
           stage: "connection",
