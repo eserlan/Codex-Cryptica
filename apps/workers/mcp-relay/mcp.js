@@ -24,9 +24,14 @@ import {
   normalizeEntityLabel,
 } from "schema/src/labels";
 import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
+import {
+  VAULT_CONTEXT_TOOL_NAMES,
+  vaultContextTools,
+} from "schema/src/chat-bridge-vaults";
 import { isMultiVaultEnabled } from "./grants.js";
 import { overToolLimit } from "./limits.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
+import { dispatchVaultContextTool } from "./vaults.js";
 import {
   updateTool,
   encodeEdit,
@@ -933,6 +938,12 @@ async function executeReadTool(env, props, readTool, args, envelope) {
 
 async function callTool(env, props, params) {
   const name = params?.name;
+  if (VAULT_CONTEXT_TOOL_NAMES.has(name)) {
+    if (!isMultiVaultEnabled(env)) {
+      return failure(-32602, "Unknown tool");
+    }
+    return dispatchVaultContextTool(env, props, name, params?.arguments);
+  }
   const isWrite = WRITE_TOOLS.has(name);
   if (isWrite && !props.canWrite) {
     return failure(-32602, "Unknown tool");
@@ -954,12 +965,14 @@ function dispatch(env, props, method, params) {
       return { result: initialize(params) };
     case "ping":
       return { result: {} };
-    case "tools/list":
+    case "tools/list": {
+      const contextTools = isMultiVaultEnabled(env) ? vaultContextTools : [];
       return {
         result: {
           tools: props.canWrite
             ? [
                 ...tools,
+                ...contextTools,
                 updateTool,
                 updateLabelsTool,
                 moveEntityTool,
@@ -968,9 +981,10 @@ function dispatch(env, props, method, params) {
                 ...addImageWriteTools,
                 ...imageManageWriteTools,
               ]
-            : tools,
+            : [...tools, ...contextTools],
         },
       };
+    }
     case "tools/call":
       return callTool(env, props, params);
     default:

@@ -13,6 +13,10 @@
   import ChatBridgeConnectionCard from "./ChatBridgeConnectionCard.svelte";
   import type { VaultAvailability } from "./ChatBridgeGrantRow.svelte";
 
+  type ConnectionWithSelection = ClientConnectionRecord & {
+    selectedVaultId?: string | null;
+  };
+
   type GrantsStoreLike = Pick<
     ChatBridgeGrantsStore,
     | "activeConnections"
@@ -30,11 +34,18 @@
     grantsStore = chatBridgeGrantsStore,
     vaults = vaultRegistry,
     multiVaultEnabled = false,
+    selectedVaultByConnection,
+    vaultAvailability,
     onDisconnectConnection,
   }: {
     grantsStore?: GrantsStoreLike;
     vaults?: Pick<typeof vaultRegistry, "availableVaults">;
     multiVaultEnabled?: boolean;
+    selectedVaultByConnection?: Record<string, string | null>;
+    vaultAvailability?: Record<
+      string,
+      { availability: VaultAvailability; reason?: string }
+    >;
     onDisconnectConnection?: (connectionId: string) => Promise<void> | void;
   } = $props();
 
@@ -50,12 +61,34 @@
   function vaultDetailsFor(grant: VaultGrantRecord): {
     name: string;
     availability: VaultAvailability;
+    reason?: string;
   } {
     const record = vaultMap.get(grant.vaultId);
     if (!record) {
-      return { name: grant.vaultId, availability: "deleted" };
+      return {
+        name: grant.vaultId,
+        availability: "deleted",
+        reason: vaultAvailability?.[grant.vaultId]?.reason,
+      };
     }
-    return { name: record.name, availability: "ready" };
+    const override = vaultAvailability?.[grant.vaultId];
+    return {
+      name: record.name,
+      availability: override?.availability ?? "ready",
+      reason: override?.reason,
+    };
+  }
+
+  function selectedVaultIdFor(
+    conn: ClientConnectionRecord,
+  ): string | null | undefined {
+    if (
+      selectedVaultByConnection &&
+      Object.hasOwn(selectedVaultByConnection, conn.connectionId)
+    ) {
+      return selectedVaultByConnection[conn.connectionId];
+    }
+    return (conn as ConnectionWithSelection).selectedVaultId;
   }
 
   function ungrantedVaultsFor(connectionId: string) {
@@ -164,6 +197,7 @@
         {grants}
         busy={isBusy}
         {multiVaultEnabled}
+        selectedVaultId={selectedVaultIdFor(conn)}
         detailsFor={vaultDetailsFor}
         onAddVault={() => {
           dialogError = null;

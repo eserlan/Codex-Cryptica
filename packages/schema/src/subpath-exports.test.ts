@@ -23,6 +23,8 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       "./chat-bridge-grants": "./src/chat-bridge-grants.ts",
       "./src/chat-bridge-scope": "./src/chat-bridge-scope.ts",
       "./chat-bridge-scope": "./src/chat-bridge-scope.ts",
+      "./src/chat-bridge-vaults": "./src/chat-bridge-vaults.ts",
+      "./chat-bridge-vaults": "./src/chat-bridge-vaults.ts",
       "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
       "./chat-bridge-images": "./src/chat-bridge-images.ts",
       "./src/chat-bridge-outbound-images":
@@ -54,6 +56,8 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     const bridgeGrantsMod = await import("schema/chat-bridge-grants");
     const bridgeScopeSrcMod = await import("schema/src/chat-bridge-scope");
     const bridgeScopeMod = await import("schema/chat-bridge-scope");
+    const bridgeVaultsSrcMod = await import("schema/src/chat-bridge-vaults");
+    const bridgeVaultsMod = await import("schema/chat-bridge-vaults");
     const bridgeImagesSrcMod = await import("schema/src/chat-bridge-images");
     const bridgeImagesMod = await import("schema/chat-bridge-images");
     const bridgeOutboundSrcMod =
@@ -81,6 +85,11 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     expect(bridgeScopeMod.encodeScopedCursor).toBe(
       bridgeScopeSrcMod.encodeScopedCursor,
     );
+    expect(typeof bridgeVaultsMod.parseSwitchVaultArgs).toBe("function");
+    expect(bridgeVaultsMod.parseSwitchVaultArgs).toBe(
+      bridgeVaultsSrcMod.parseSwitchVaultArgs,
+    );
+    expect(Array.isArray(bridgeVaultsMod.vaultContextTools)).toBe(true);
     expect(typeof bridgeImagesSrcMod.parseImageTransferCommand).toBe(
       "function",
     );

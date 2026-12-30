@@ -50,6 +50,7 @@ export * from "./adventure-artwork";
 export * from "./entity-evidence";
 export * from "./chat-bridge-grants";
 export * from "./chat-bridge-scope";
+export * from "./chat-bridge-vaults";
 export {
   isEntryTitle,
   parseCreation,

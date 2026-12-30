@@ -1,10 +1,12 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import type { BridgeState } from "chat-bridge-engine";
 import type { ClientConnectionRecord, VaultGrantRecord } from "schema";
 import { describe, expect, it, vi } from "vitest";
 import ChatBridgeAddVaultDialog from "./ChatBridgeAddVaultDialog.svelte";
 import ChatBridgeConnections from "./ChatBridgeConnections.svelte";
+import ChatBridgeLive from "./ChatBridgeLive.svelte";
 
 const CONN_ID = "conn-1";
 const NOW = Date.now();
@@ -58,7 +60,17 @@ function makeConnections(): {
 function setup({
   multiVaultEnabled = true,
   corrupt = false,
-}: { multiVaultEnabled?: boolean; corrupt?: boolean } = {}) {
+  selectedVaultByConnection,
+  vaultAvailability,
+}: {
+  multiVaultEnabled?: boolean;
+  corrupt?: boolean;
+  selectedVaultByConnection?: Record<string, string | null>;
+  vaultAvailability?: Record<
+    string,
+    { availability: "ready" | "unavailable" | "deleted"; reason?: string }
+  >;
+} = {}) {
   const { connections, grants } = makeConnections();
   const grantsStore = {
     activeConnections: corrupt ? [] : connections,
@@ -85,6 +97,8 @@ function setup({
       grantsStore,
       vaults,
       multiVaultEnabled,
+      selectedVaultByConnection,
+      vaultAvailability,
       onDisconnectConnection,
     },
   });
@@ -202,5 +216,124 @@ describe("ChatBridgeConnections", () => {
       screen.getByRole("button", { name: "Reset & disconnect all" }),
     );
     expect(grantsStore.resetCorruptRegistry).toHaveBeenCalledOnce();
+  });
+
+  it("shows shared vault count, selected vault badge, and unavailable reasons", () => {
+    setup({
+      multiVaultEnabled: true,
+      selectedVaultByConnection: { [CONN_ID]: "vault-b" },
+      vaultAvailability: {
+        "vault-b": {
+          availability: "unavailable",
+          reason: "inactive_vault_access_disabled",
+        },
+      },
+    });
+
+    expect(
+      screen.getByTestId(`chat-bridge-shared-count-${CONN_ID}`).textContent,
+    ).toContain("2 vaults shared");
+    expect(
+      screen.getByTestId("chat-bridge-selected-badge-vault-b").textContent,
+    ).toContain("Selected");
+    expect(
+      screen.getByTestId(`chat-bridge-selected-vault-${CONN_ID}`).textContent,
+    ).toContain("Saltmarsh");
+    expect(
+      screen.getByTestId("chat-bridge-unavailable-reason-vault-b").textContent,
+    ).toContain("inactive_vault_access_disabled");
+  });
+
+  it("renders ChatBridgeLive multi-vault states without misleading paused banner and preserves legacy copy", () => {
+    const baseState: BridgeState = {
+      status: "paired",
+      grant: { vaultId: "vault-a", expiresAt: NOW + 86_400_000 },
+      pairingCode: null,
+      codeExpiresAt: null,
+      client: "ChatGPT",
+      canWrite: true,
+      paused: true,
+      endReason: null,
+    };
+    const background = {
+      isSupported: true,
+      isOn: false,
+      isBusy: false,
+      failure: null,
+    };
+
+    // Multi-vault mode with another granted vault selected & ready -> no "Paused. Another vault is open"
+    const view1 = render(ChatBridgeLive, {
+      props: {
+        connection: { ...baseState, selectedVaultId: "vault-b" },
+        vaultName: "Dalespire",
+        background,
+        includesImages: true,
+        multiVaultEnabled: true,
+        selectedVaultName: "Saltmarsh",
+        selectedVaultAvailability: "ready",
+        onTurnOnBackground: vi.fn(),
+        onDisconnect: vi.fn(),
+      },
+    });
+    const status1 = screen.getAllByRole("status")[0].textContent ?? "";
+    expect(status1).toContain("Selected: Saltmarsh — ready");
+    expect(status1).not.toContain("Paused.");
+    expect(status1).not.toContain("Another vault is open");
+    view1.unmount();
+
+    // Multi-vault mode with unavailable selected vault shows reason
+    const view2 = render(ChatBridgeLive, {
+      props: {
+        connection: { ...baseState, selectedVaultId: "vault-b" },
+        vaultName: "Dalespire",
+        background,
+        includesImages: true,
+        multiVaultEnabled: true,
+        selectedVaultName: "Saltmarsh",
+        selectedVaultAvailability: "unavailable",
+        selectedVaultReason: "Folder permission needed",
+        onTurnOnBackground: vi.fn(),
+        onDisconnect: vi.fn(),
+      },
+    });
+    const status2 = screen.getAllByRole("status")[0].textContent ?? "";
+    expect(status2).toContain("Selected: Saltmarsh — unavailable");
+    expect(status2).toContain("Folder permission needed");
+    expect(status2).not.toContain("Another vault is open");
+    view2.unmount();
+
+    // Multi-vault mode with no vault selected
+    const view3 = render(ChatBridgeLive, {
+      props: {
+        connection: { ...baseState, selectedVaultId: null },
+        vaultName: "Dalespire",
+        background,
+        includesImages: true,
+        multiVaultEnabled: true,
+        onTurnOnBackground: vi.fn(),
+        onDisconnect: vi.fn(),
+      },
+    });
+    expect(screen.getAllByRole("status")[0].textContent).toContain(
+      "Selected: no vault selected",
+    );
+    view3.unmount();
+
+    // Legacy / flag-off mode keeps exact #6645 paused copy
+    render(ChatBridgeLive, {
+      props: {
+        connection: baseState,
+        vaultName: "Dalespire",
+        background,
+        includesImages: true,
+        multiVaultEnabled: false,
+        onTurnOnBackground: vi.fn(),
+        onDisconnect: vi.fn(),
+      },
+    });
+    expect(screen.getAllByRole("status")[0].textContent).toContain(
+      "Paused. Another vault is open",
+    );
   });
 });
