@@ -1,0 +1,468 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_GRANTS_KEY,
+} from "../config/chat-bridge";
+import { handleChatPush } from "../service-worker/chat-answers";
+import { cacheService } from "../services/cache.svelte";
+import { entityDb } from "../utils/entity-db";
+import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
+import { vaultCreator } from "./chat-bridge-create";
+import { ChatBridgeGrantsStore } from "./chat-bridge-grants.svelte";
+import { vaultLabelWriter, vaultMover, vaultWriter } from "./chat-bridge-write";
+import { createEntity } from "./vault/entities";
+
+// #6746: the real worker, database, grant store, page and writers. Only the
+// relay and the vault's files are made up.
+type Entry = ReturnType<typeof createEntity>;
+
+const BATCH = 22;
+const STORED = 20;
+const KEY = "conn-1.secret";
+const TITLES = Array.from({ length: BATCH }, (_, i) => `Person ${i + 1}`);
+const memory = (values: Record<string, string> = {}) => ({
+  getItem: (key: string) => values[key] ?? null,
+  setItem: (key: string, value: string) => void (values[key] = value),
+  removeItem: (key: string) => void delete values[key],
+});
+
+const people = () => {
+  const entities: Record<string, Entry> = {};
+  for (const title of TITLES) {
+    const entry = createEntity(
+      title,
+      "character",
+      { content: "Old.", lore: "Secret.", labels: ["dwarf", "hidden"] },
+      entities,
+    );
+    entities[entry.id] = entry;
+  }
+  return entities;
+};
+const IDS = Object.keys(people());
+
+const put = (key: string, value: unknown) =>
+  entityDb.appSettings.put({ key, value, updatedAt: 1 });
+const waiting = async (vaultId = "a") =>
+  (await entityDb.appSettings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId))
+    ?.value ?? [];
+
+/** What the service worker answers while the page is asleep. */
+async function inBackground(
+  changes: { name: string; value: string }[],
+  reads: { name: string; value: string }[] = [],
+): Promise<any[]> {
+  const answers: any[] = [];
+  let given = false;
+  const id = (command: object, i: number) => ({ id: `${i}`, ...command });
+  await handleChatPush({
+    showNotification: async () => {},
+    fetch: async (url, init) => {
+      if (url.endsWith("/take")) {
+        const work = given
+          ? { reads: [], changes: [] }
+          : { reads: reads.map(id), changes: changes.map(id) };
+        given = true;
+        return Response.json({ ...work, writes: 0 });
+      }
+      const { text } = Object.fromEntries(init.body as URLSearchParams) as any;
+      answers.push(text && JSON.parse(text));
+      return new Response(null, { status: 204 });
+    },
+  });
+  return answers;
+}
+
+async function storeLabel(id: string, label = "smith") {
+  const [{ revision }] = await inBackground(
+    [],
+    [{ name: "get_entity", value: id }],
+  );
+  const value = JSON.stringify({
+    id,
+    revision,
+    requestId: `${label}-${id}`,
+    add: [label],
+  });
+  const [answer] = await inBackground([
+    { name: "update_entity_labels", value },
+  ]);
+  expect(answer).toMatchObject({ status: "stored" });
+}
+const storeBatch = async () => {
+  for (const id of IDS.slice(0, STORED)) await storeLabel(id);
+};
+
+function openPage(alone = (run: () => Promise<void>) => run()) {
+  const entities = people();
+  const editing = new Set<string>();
+  const notes = {
+    entities,
+    activeVaultId: "a" as string | null,
+    isInitialized: true,
+    isGuest: false,
+    status: "idle" as const,
+    loadEntityContent: vi.fn(async () => {}),
+    isContentVerified: () => true,
+    updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
+      Object.assign(entities[id], patch);
+      return true;
+    }),
+    entityStore: { entities, createEntity: vi.fn() },
+  };
+  const notify = vi.fn();
+  const isEditing = (id: string) => editing.has(id);
+  const writeLabels = vaultLabelWriter(notes, isEditing);
+  const page = new ChatBridgeChanges({
+    notes,
+    write: vaultWriter(notes, isEditing),
+    writeLabels,
+    writeMove: vaultMover(notes, isEditing),
+    create: vaultCreator(notes, isEditing),
+    alone,
+    listen: () => () => {},
+    notify,
+  });
+  return { page, notes, entities, editing, notify, writeLabels };
+}
+
+const smiths = (entities: Record<string, Entry>) =>
+  IDS.filter((id) => entities[id].labels?.includes("smith"));
+
+const grantStores: ChatBridgeGrantsStore[] = [];
+function openGrants() {
+  const store = new ChatBridgeGrantsStore({
+    tabStorage: memory(),
+    deviceStorage: memory(),
+    isMultiVaultEnabled: () => false,
+    fetch: vi.fn(async () => new Response(null, { status: 204 })),
+    subscribeToRegistryChanges: () => () => {},
+    notifyRegistryChanged: () => {},
+  });
+  grantStores.push(store);
+  return store;
+}
+const pair = (
+  store: ChatBridgeGrantsStore,
+  sessionKey: string,
+  scope: "read" | "read_write" = "read_write",
+  expiresAt = Date.now() + 60_000,
+) =>
+  store.recordPairedConnection({
+    sessionKey,
+    clientId: null,
+    clientName: "ChatGPT",
+    oauthScopeCeiling: scope,
+    expiresAt,
+    vaultId: "a",
+    scope,
+    consentVersion: 1,
+    imagesConsented: true,
+  });
+
+const share = (canWrite?: boolean) => ({
+  key: KEY,
+  relayUrl: "https://relay",
+  grant: { vaultId: "a", expiresAt: Date.now() + 60_000 },
+  defaultVisibility: "visible",
+  ...(canWrite === undefined ? {} : { canWrite }),
+});
+
+describe("changes answered with stored are never lost (#6746)", () => {
+  beforeEach(async () => {
+    for (const entry of Object.values(people()))
+      await cacheService.set(`a:${entry.id}.md`, 1, entry);
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+    await put(CHAT_BRIDGE_BACKGROUND_KEY, share(true));
+  });
+  afterEach(async () => {
+    for (const store of grantStores.splice(0)) store.dispose();
+    await Promise.all(entityDb.tables.map((table) => table.clear()));
+  });
+
+  it("saves a batch of 22, of which 20 waited and 2 were live", async () => {
+    await pair(openGrants(), KEY);
+    await storeBatch();
+    const { page, entities, writeLabels, notify } = openPage();
+    await page.save();
+    for (const id of IDS.slice(STORED)) {
+      const { title, content, lore, labels } = entities[id];
+      const result = await writeLabels(
+        {
+          id,
+          title,
+          content: content ?? "",
+          gmOnlyLore: lore ?? "",
+          labels: labels ?? [],
+          parentId: null,
+        },
+        { id, revision: "live", requestId: `live-${id}`, add: ["smith"] },
+        () => true,
+      );
+      expect(result.status).toBe("saved");
+    }
+    expect(smiths(entities)).toEqual(IDS);
+    for (const id of IDS) {
+      expect(entities[id].labels).toEqual(["dwarf", "hidden", "smith"]);
+      expect(entities[id]).toMatchObject({ content: "Old.", lore: "Secret." });
+    }
+    expect(await waiting()).toEqual([]);
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
+  it("holds the batch after a disconnect and a new pairing, then adds it when asked", async () => {
+    const grants = openGrants();
+    await pair(grants, KEY);
+    await storeBatch();
+    await grants.disconnectConnection("conn-1");
+    await pair(grants, "conn-2.secret");
+
+    const { page, entities, notify } = openPage();
+    await page.save();
+    await page.save();
+    expect(smiths(entities)).toEqual([]);
+    expect(await waiting()).toHaveLength(STORED);
+    expect(page.problems.map(({ problem }) => problem)).toEqual(
+      Array(STORED).fill("ended"),
+    );
+    // Once, and without anything from the vault in it.
+    expect(notify).toHaveBeenCalledOnce();
+    expect(notify.mock.calls[0][0]).toContain("20 changes from ChatGPT");
+    expect(notify.mock.calls[0][0]).not.toMatch(/Person|smith|Secret/);
+
+    await page.add(page.problems);
+    expect(smiths(entities)).toEqual(IDS.slice(0, STORED));
+    expect([page.problems, await waiting()]).toEqual([[], []]);
+  });
+
+  it("saves the batch of a writable share from before the grant registry", async () => {
+    await storeBatch();
+    await openGrants().ensureInitialized();
+    const { page, entities } = openPage();
+    await page.save();
+    expect(smiths(entities)).toHaveLength(STORED);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      "the old share did not say that it could write",
+      async () => {
+        await put(CHAT_BRIDGE_BACKGROUND_KEY, share());
+        await openGrants().ensureInitialized();
+      },
+    ],
+    ["AI is off", () => put(CHAT_BRIDGE_AI_DISABLED_KEY, true)],
+    ["the registry is damaged", () => put(CHAT_BRIDGE_GRANTS_KEY, "broken")],
+    ["the grant is read-only", () => pair(openGrants(), KEY, "read")],
+    [
+      "the grant has expired",
+      async () => {
+        await pair(openGrants(), KEY);
+        const row = await entityDb.appSettings.get(CHAT_BRIDGE_GRANTS_KEY);
+        const value = structuredClone(row!.value);
+        for (const grant of Object.values<any>(value.grants))
+          grant.expiresAt = grant.createdAt + 1;
+        await put(CHAT_BRIDGE_GRANTS_KEY, value);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+    ],
+  ])("holds everything when %s", async (_, endPermission) => {
+    await storeLabel(IDS[0]);
+    await storeLabel(IDS[1]);
+    await endPermission();
+    const { page, entities } = openPage();
+    await page.save();
+    expect(smiths(entities)).toEqual([]);
+    expect(await waiting()).toMatchObject([
+      { problem: "ended" },
+      { problem: "ended" },
+    ]);
+    expect(page.problems).toHaveLength(2);
+  });
+
+  describe("adding a held change", () => {
+    const hold = async (...ids: string[]) => {
+      for (const id of ids) await storeLabel(id);
+      await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+    };
+
+    it("keeps a newer edit of the user, and asks", async () => {
+      await hold(IDS[0]);
+      const { page, entities } = openPage();
+      entities[IDS[0]].content = "Mine.";
+      await page.save();
+      await page.add(page.problems);
+      expect(entities[IDS[0]]).toMatchObject({
+        content: "Mine.",
+        labels: ["dwarf", "hidden"],
+      });
+      expect(page.problems).toMatchObject([{ problem: "conflict" }]);
+      // The user decides again, still without a connection.
+      await page.useTheirs(page.problems[0]);
+      expect(entities[IDS[0]]).toMatchObject({ content: "Mine." });
+      expect(smiths(entities)).toEqual([IDS[0]]);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("ticks off a change that was repaired by hand", async () => {
+      await hold(IDS[0]);
+      const { page, entities, notes } = openPage();
+      entities[IDS[0]].labels = ["dwarf", "hidden", "smith"];
+      await page.save();
+      await page.add(page.problems);
+      expect(notes.updateEntity).not.toHaveBeenCalled();
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("adds changes that build on each other in their own order", async () => {
+      await storeLabel(IDS[0], "smith");
+      await storeLabel(IDS[0], "elder");
+      await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+      const { page, entities } = openPage();
+      await page.save();
+      await page.add([...page.problems].reverse());
+      expect(entities[IDS[0]].labels).toEqual([
+        "dwarf",
+        "hidden",
+        "smith",
+        "elder",
+      ]);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("stays held while the entry is being edited", async () => {
+      await hold(IDS[0]);
+      const { page, entities, editing, notify } = openPage();
+      await page.save();
+      editing.add(IDS[0]);
+      await page.add(page.problems);
+      expect(smiths(entities)).toEqual([]);
+      expect(await waiting()).toMatchObject([{ problem: "ended" }]);
+      expect(notify).toHaveBeenLastCalledWith(
+        expect.stringContaining("if you are editing it"),
+        "error",
+      );
+    });
+
+    it("stops when another vault is opened, and touches nothing there", async () => {
+      await hold(IDS[0], IDS[1]);
+      const { page, notes, entities } = openPage();
+      await page.save();
+      const held = page.problems;
+      notes.loadEntityContent.mockImplementationOnce(async () => {
+        notes.activeVaultId = "b";
+      });
+      await page.add(held);
+      await page.add(held);
+      expect(smiths(entities)).toEqual([]);
+      expect(await waiting()).toMatchObject([
+        { problem: "ended" },
+        { problem: "ended" },
+      ]);
+      expect(await waiting("b")).toEqual([]);
+    });
+
+    it("does not add one that the user discards meanwhile", async () => {
+      await hold(IDS[0], IDS[1]);
+      const { page, notes, entities } = openPage();
+      await page.save();
+      const [, second] = page.problems;
+      notes.loadEntityContent.mockImplementationOnce(() =>
+        page.discard(second),
+      );
+      await page.add(page.problems);
+      expect(smiths(entities)).toEqual([IDS[0]]);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("does not write the one that is discarded while it is being added", async () => {
+      await hold(IDS[0], IDS[1], IDS[2]);
+      const { page, notes, entities, notify } = openPage();
+      await page.save();
+      const [first] = page.problems;
+      notify.mockClear();
+      notes.loadEntityContent.mockImplementationOnce(() => page.discard(first));
+      await page.add(page.problems);
+      expect(smiths(entities)).toEqual([IDS[1], IDS[2]]);
+      expect(await waiting()).toEqual([]);
+      expect(notify.mock.calls).toEqual([
+        ["Added 2 changes from ChatGPT to your vault.", "info"],
+      ]);
+    });
+
+    it("does not write one discarded while the user's choice is applied", async () => {
+      await hold(IDS[0]);
+      const { page, notes, entities, notify } = openPage();
+      entities[IDS[0]].content = "Mine.";
+      await page.save();
+      await page.add(page.problems);
+      const [clash] = page.problems;
+      notify.mockClear();
+      notes.loadEntityContent
+        .mockImplementationOnce(async () => {})
+        .mockImplementationOnce(() => page.discard(clash));
+      await page.useTheirs(clash);
+      expect(smiths(entities)).toEqual([]);
+      expect(await waiting()).toEqual([]);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("counts what it added, and names no entry", async () => {
+      await hold(IDS[0]);
+      const { page, notify } = openPage();
+      await page.save();
+      await page.add(page.problems);
+      expect(notify).toHaveBeenLastCalledWith(
+        "Added 1 change from ChatGPT to your vault.",
+        "info",
+      );
+    });
+
+    it("says so when another tab is saving", async () => {
+      await hold(IDS[0]);
+      const { page: first } = openPage();
+      await first.save();
+      const { page, entities, notify } = openPage(async () => {});
+      await page.add(first.problems);
+      expect(smiths(entities)).toEqual([]);
+      expect(await waiting()).toHaveLength(1);
+      expect(notify).toHaveBeenCalledWith(
+        expect.stringContaining("Try again"),
+        "error",
+      );
+    });
+  });
+
+  it("leaves everything in place while another vault is open", async () => {
+    await storeLabel(IDS[0]);
+    const { page, notes, entities } = openPage();
+    notes.activeVaultId = "b";
+    await page.save();
+    expect(smiths(entities)).toEqual([]);
+    expect(await waiting()).toHaveLength(1);
+    expect((await waiting())[0].problem).toBeUndefined();
+  });
+
+  it("lets go of an image request, which cannot outlive its connection", async () => {
+    const [answer] = await inBackground([
+      {
+        name: "request_image_transfer",
+        value: JSON.stringify({
+          requestId: "img",
+          entityId: IDS[0],
+          intent: "add",
+        }),
+      },
+    ]);
+    expect(answer.status).toBe("stored");
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+    const { page, notify } = openPage();
+    await page.save();
+    expect([page.problems, await waiting()]).toEqual([[], []]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+});

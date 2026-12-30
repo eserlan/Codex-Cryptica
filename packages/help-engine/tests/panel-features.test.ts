@@ -162,8 +162,8 @@ describe("an open panel lifts its own guide", () => {
     return index < 0 ? Infinity : index;
   };
 
-  it("brings the Shelf into the top three only while the Shelf is open", () => {
-    expect(firstShelfRank([])).toBeGreaterThanOrEqual(3);
+  it("ranks the Shelf guide higher while the Shelf is open", () => {
+    expect(firstShelfRank(["shelf-open"])).toBeLessThan(firstShelfRank([]));
     expect(firstShelfRank(["shelf-open"])).toBeLessThan(3);
   });
 

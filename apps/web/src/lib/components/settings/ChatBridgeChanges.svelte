@@ -12,7 +12,7 @@
   }: {
     changes?: Pick<
       ChatBridgeChanges,
-      "problems" | "useTheirs" | "tryAgain" | "discard"
+      "problems" | "add" | "useTheirs" | "tryAgain" | "discard"
     >;
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
@@ -29,7 +29,18 @@
       "Entries stored in a subfolder cannot be moved to the vault root.",
   };
 
+  const HELD_EXPLAIN: Record<string, string> = {
+    ended:
+      "The connection that made this change may no longer change this vault, so it was not added.",
+    "other-vault": "This change was meant for another vault.",
+  };
+  const ended = $derived(
+    changes.problems.filter(({ problem }) => problem === "ended"),
+  );
+
   function explain(change: StoredChange): string {
+    const held = HELD_EXPLAIN[change.problem ?? ""];
+    if (held) return held;
     const isMissing = change.problem === "missing";
     if (change.kind === "edit")
       return isMissing
@@ -97,6 +108,18 @@
     return null;
   }
 
+  /** What the user can do with a change, other than copy or discard it. */
+  function actionFor(change: StoredChange) {
+    if (change.problem === "other-vault") return null;
+    if (change.problem === "ended")
+      return { label: "Add to vault", run: () => changes.add([change]) };
+    const label = applyLabelFor(change);
+    if (label) return { label, run: () => changes.useTheirs(change) };
+    return canRetry(change)
+      ? { label: "Try again", run: () => changes.tryAgain(change) }
+      : null;
+  }
+
   async function copy(text: string) {
     try {
       await clipboard.writeText(text);
@@ -118,10 +141,18 @@
     >
       Changes from your chat app that need you
     </h4>
+    {#if ended.length > 1}
+      <button
+        type="button"
+        class={button}
+        onclick={() => void changes.add(ended)}
+        >Add all {ended.length} to vault</button
+      >
+    {/if}
     <ul class="space-y-4">
       {#each changes.problems as change (change.requestId)}
         {@const text = textOf(change)}
-        {@const applyLabel = applyLabelFor(change)}
+        {@const action = actionFor(change)}
         <li class="space-y-2 text-sm text-chrome-text">
           <strong class="block break-words">{headingOf(change)}</strong>
           <span class="block text-xs text-chrome-muted">{explain(change)}</span>
@@ -138,18 +169,11 @@
             </details>
           {/if}
           <div class="flex flex-wrap gap-2">
-            {#if applyLabel}
+            {#if action}
               <button
                 type="button"
                 class={button}
-                onclick={() => void changes.useTheirs(change)}
-                >{applyLabel}</button
-              >
-            {:else if canRetry(change)}
-              <button
-                type="button"
-                class={button}
-                onclick={() => void changes.tryAgain(change)}>Try again</button
+                onclick={() => void action.run()}>{action.label}</button
               >
             {/if}
             {#if text}

@@ -89,6 +89,7 @@ const moveChange: StoredChange = {
 function setup(problems: StoredChange[]) {
   const changes = {
     problems,
+    add: vi.fn(async () => {}),
     useTheirs: vi.fn(async () => {}),
     tryAgain: vi.fn(async () => {}),
     discard: vi.fn(async () => {}),
@@ -117,6 +118,42 @@ describe("ChatBridgeChanges", () => {
     expect(changes.discard).toHaveBeenCalledWith(edit);
     await click("Copy text");
     expect(writeText).toHaveBeenCalledWith("Their lore");
+  });
+
+  it("lets the user add, copy or discard what an ended connection made", async () => {
+    const heldEdit = { ...edit, problem: "ended" };
+    const { changes, writeText, click } = setup([heldEdit]);
+    expect(screen.getByText(/may no longer change this vault/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Replace|Add all/ }),
+    ).toBeNull();
+    await click("Add to vault");
+    expect(changes.add).toHaveBeenCalledWith([heldEdit]);
+    await click("Copy text");
+    expect(writeText).toHaveBeenCalledWith("Their lore");
+    await click("Discard");
+    expect(changes.discard).toHaveBeenCalledWith(heldEdit);
+  });
+
+  it("adds all held changes at once, but not the ones that clash", async () => {
+    const held = [edit, entry].map((c) => ({ ...c, problem: "ended" }));
+    const { changes, click } = setup([...held, labelsChange]);
+    await click("Add all 2 to vault");
+    expect(changes.add).toHaveBeenCalledWith(held);
+  });
+
+  it("never offers to add what was meant for another vault", () => {
+    setup(
+      [edit, entry, labelsChange, moveChange].map((c) => ({
+        ...c,
+        problem: "other-vault",
+      })),
+    );
+    expect(screen.getAllByText(/meant for another vault/)).toHaveLength(4);
+    expect(
+      screen.queryByRole("button", { name: /Add|Apply|Replace|Try again/ }),
+    ).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(4);
   });
 
   it("never offers to replace text that is gone", () => {

@@ -2,7 +2,8 @@
 
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import type { BridgeState } from "chat-bridge-engine";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatBridgeChanges } from "#lib/stores/chat-bridge-changes.svelte.js";
 import ChatBridgeSettings from "./ChatBridgeSettings.svelte";
 import ChatBridgeStart from "./ChatBridgeStart.svelte";
 
@@ -276,6 +277,40 @@ describe("ChatBridgeSettings", () => {
   it("is hidden while its flag is off", () => {
     setup({}, { flagOn: false });
     expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+  });
+
+  describe("with changes that wait for the user", () => {
+    afterEach(() => {
+      chatBridgeChanges.problems = [];
+    });
+    const wait = () => {
+      chatBridgeChanges.problems = [
+        {
+          kind: "entry",
+          requestId: "c",
+          payload: "",
+          title: "Queen",
+          problem: "ended",
+          id: "queen",
+          command: { name: "create_entity", requestId: "c", title: "Queen" },
+        },
+      ];
+    };
+
+    it.each([{ aiDisabled: true }, { flagOn: false }, {}])(
+      "lists them with %o",
+      (options) => {
+        wait();
+        setup({}, options);
+        expect(screen.getAllByText("New entry: Queen")).toHaveLength(1);
+      },
+    );
+
+    it("never shows them to a guest", () => {
+      wait();
+      setup({}, { isGuest: true, aiDisabled: true });
+      expect(screen.queryByText("New entry: Queen")).toBeNull();
+    });
   });
 
   it("is hidden for guests, and turning AI off ends a live share", () => {

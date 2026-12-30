@@ -136,6 +136,7 @@ function toLegacyShareFromBackground(raw: unknown): LegacyShareInput | null {
   return {
     key: bg.key,
     grant: { vaultId: bg.grant.vaultId, expiresAt: bg.grant.expiresAt },
+    ...(typeof bg.canWrite === "boolean" ? { canWrite: bg.canWrite } : {}),
   };
 }
 

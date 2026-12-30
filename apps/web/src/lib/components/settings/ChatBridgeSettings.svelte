@@ -255,12 +255,16 @@
       />
     {/if}
   </section>
-{:else if showSyncError}
-  <p
-    role="alert"
-    data-testid="ai-disabled-sync-error"
-    class="border-l-2 border-theme-danger pl-3 text-sm text-chrome-text"
-  >
-    {policy.aiDisabledSyncError}
-  </p>
+{:else if !vault.isGuest}
+  {#if showSyncError}
+    <p
+      role="alert"
+      data-testid="ai-disabled-sync-error"
+      class="border-l-2 border-theme-danger pl-3 text-sm text-chrome-text"
+    >
+      {policy.aiDisabledSyncError}
+    </p>
+  {/if}
+  <!-- Changes made before AI was turned off still belong to the user. -->
+  <ChatBridgeChanges {clipboard} />
 {/if}

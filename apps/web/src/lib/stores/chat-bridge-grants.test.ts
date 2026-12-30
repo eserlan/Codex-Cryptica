@@ -87,6 +87,34 @@ describe("ChatBridgeGrantsStore", () => {
     expect(second).toEqual(first);
   });
 
+  it.each([
+    [true, "read_write"],
+    [false, "read"],
+  ])(
+    "keeps canWrite=%s of a legacy background share as %s (#6746)",
+    async (canWrite, scope) => {
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_BACKGROUND_KEY,
+        value: {
+          key: SESSION_KEY,
+          grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
+          relayUrl: "https://relay.test",
+          defaultVisibility: "hidden",
+          canWrite,
+        },
+        updatedAt: 100,
+      });
+      const store = createStore({
+        tabStorage: createMemoryStorage(),
+        deviceStorage: createMemoryStorage(),
+        isMultiVaultEnabled: () => false,
+        fetch: vi.fn(async () => new Response(null, { status: 204 })),
+      });
+      const registry = await store.ensureInitialized();
+      expect(Object.values(registry!.grants)).toMatchObject([{ scope }]);
+    },
+  );
+
   it("migrates from tabStorage when background row is absent and preserves canWrite=true", async () => {
     const expiresAt = Date.now() + 60_000;
     const store = createStore({
