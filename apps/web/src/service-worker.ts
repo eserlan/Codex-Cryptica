@@ -17,7 +17,7 @@ import {
   handleChatPush,
 } from "#lib/service-worker/chat-answers.js";
 
-const CACHE_VERSION = "821";
+const CACHE_VERSION = "822";
 const appVersion =
   typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "dev";
 const CACHE = `cache-${appVersion}-${CACHE_VERSION}`;
