@@ -1,4 +1,5 @@
 import { isEntryTitle } from "schema/src/chat-bridge-creation";
+import { parseExpectedVaultId } from "schema/src/chat-bridge-scope";
 import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
@@ -26,12 +27,27 @@ export const changeInputs = {
       "A new random value that you make up for this change, such as a UUID. Only used so that a repeated call does not make the change twice. Never ask the user for it, and put no personal information in it.",
   },
 };
+const expectedVaultIdSchema = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description: "Target vaultId assertion (required in multi-vault mode).",
+};
 const MAX_LABEL_MUTATION_ITEMS = 64;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
+const ALLOWED_EDIT_KEYS = new Set([
+  "id",
+  "revision",
+  "requestId",
+  "field",
+  "body",
+  "expectedVaultId",
+]);
 const ALLOWED_LABEL_EDIT_KEYS = new Set([
   "id",
   "revision",
   "requestId",
+  "expectedVaultId",
   "add",
   "remove",
 ]);
@@ -48,6 +64,7 @@ export const updateTool = {
     type: "object",
     properties: {
       ...changeInputs,
+      expectedVaultId: expectedVaultIdSchema,
       field: {
         type: "string",
         enum: ["content", "gmOnlyLore", "title"],
@@ -83,6 +100,7 @@ export const updateLabelsTool = {
     type: "object",
     properties: {
       ...changeInputs,
+      expectedVaultId: expectedVaultIdSchema,
       add: {
         ...labelListSchema,
         description:
@@ -98,22 +116,52 @@ export const updateLabelsTool = {
     additionalProperties: false,
   },
 };
-export function encodeEdit(args) {
-  const keys = updateTool.inputSchema.required;
-  if (!args || Object.keys(args).length !== keys.length) return null;
+function isPlainObjectWithAllowedKeys(args, allowedKeys) {
+  return (
+    Boolean(args) &&
+    typeof args === "object" &&
+    !Array.isArray(args) &&
+    Object.keys(args).every((k) => allowedKeys.has(k))
+  );
+}
+
+function parseOptionalExpectedVaultId(args) {
+  if (!Object.hasOwn(args, "expectedVaultId")) {
+    return { ok: true, value: undefined };
+  }
+  const value = parseExpectedVaultId(args.expectedVaultId);
+  return value === null ? { ok: false, value: null } : { ok: true, value };
+}
+
+function hasValidEditFields(args, keys) {
   for (const key of keys) {
     const value = args[key];
     if (
       typeof value !== "string" ||
       !value.trim() ||
       value.length > (key === "body" ? 32000 : 300)
-    )
-      return null;
+    ) {
+      return false;
+    }
   }
-  if (!updateTool.inputSchema.properties.field.enum.includes(args.field))
-    return null;
-  if (args.field === "title" && !isEntryTitle(args.body)) return null;
-  return JSON.stringify(Object.fromEntries(keys.map((k) => [k, args[k]])));
+  if (!updateTool.inputSchema.properties.field.enum.includes(args.field)) {
+    return false;
+  }
+  return args.field !== "title" || isEntryTitle(args.body);
+}
+
+export function encodeEdit(args) {
+  const keys = updateTool.inputSchema.required;
+  if (!isPlainObjectWithAllowedKeys(args, ALLOWED_EDIT_KEYS)) return null;
+  if (!hasValidEditFields(args, keys)) return null;
+  const vault = parseOptionalExpectedVaultId(args);
+  if (!vault.ok) return null;
+  return JSON.stringify({
+    ...Object.fromEntries(keys.map((k) => [k, args[k]])),
+    ...(typeof vault.value === "string"
+      ? { expectedVaultId: vault.value }
+      : {}),
+  });
 }
 function isValidKey(value) {
   return (
@@ -131,13 +179,7 @@ function parseLabelList(raw) {
   }
   return normalizeEntityLabels(raw);
 }
-export function encodeLabelEdit(args) {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  if (!Object.keys(args).every((k) => ALLOWED_LABEL_EDIT_KEYS.has(k)))
-    return null;
-  const { id, revision, requestId } = args;
-  if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId))
-    return null;
+function parseLabelMutationLists(args) {
   const add = Object.hasOwn(args, "add") ? parseLabelList(args.add) : [];
   const remove = Object.hasOwn(args, "remove")
     ? parseLabelList(args.remove)
@@ -146,11 +188,26 @@ export function encodeLabelEdit(args) {
   if (add.length === 0 && remove.length === 0) return null;
   const removeSet = new Set(remove);
   if (add.some((label) => removeSet.has(label))) return null;
+  return { add, remove };
+}
+export function encodeLabelEdit(args) {
+  if (!isPlainObjectWithAllowedKeys(args, ALLOWED_LABEL_EDIT_KEYS)) return null;
+  const { id, revision, requestId } = args;
+  if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId)) {
+    return null;
+  }
+  const vault = parseOptionalExpectedVaultId(args);
+  if (!vault.ok) return null;
+  const lists = parseLabelMutationLists(args);
+  if (!lists) return null;
   return JSON.stringify({
     id,
     revision,
     requestId,
-    ...(add.length > 0 ? { add } : {}),
-    ...(remove.length > 0 ? { remove } : {}),
+    ...(typeof vault.value === "string"
+      ? { expectedVaultId: vault.value }
+      : {}),
+    ...(lists.add.length > 0 ? { add: lists.add } : {}),
+    ...(lists.remove.length > 0 ? { remove: lists.remove } : {}),
   });
 }

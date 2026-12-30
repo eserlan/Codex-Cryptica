@@ -11,6 +11,8 @@ import type { NoteSource, ShareGrant } from "./types";
 export interface TransferSessionBinding {
   sessionKey: string;
   vaultId: string;
+  grantId?: string;
+  clientId?: string;
   entityId: string;
   entityTitle?: string;
   intent: ImageTransferIntent;
@@ -74,11 +76,12 @@ export interface TransferSessionStore {
     vaultId: string,
     requestId: string,
     now: number,
+    grantId?: string,
   ): { record: TransferSessionRecord; requestPayload?: string } | null;
   get(transferId: string, now: number): TransferSessionRecord | null;
   listActive(
     now: number,
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
   ): TransferSessionRecord[];
   markValidating(transferId: string, now: number): TransferSessionRecord | null;
   markReady(
@@ -96,11 +99,17 @@ export interface TransferSessionStore {
   cancel(transferId: string, now: number): TransferSessionRecord | null;
   consume(
     transferId: string,
-    scope: { sessionKey: string; vaultId: string; entityId: string },
+    scope: {
+      sessionKey: string;
+      vaultId: string;
+      entityId: string;
+      grantId?: string;
+      clientId?: string;
+    },
     now: number,
   ): ConsumeTransferResult;
   purgeScope(
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
     reason?: "cancelled" | "expired",
     now?: number,
   ): number;

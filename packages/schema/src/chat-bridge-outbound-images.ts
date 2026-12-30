@@ -1,3 +1,5 @@
+import { parseExpectedVaultId } from "./chat-bridge-scope";
+
 export const MAX_IMAGE_PREVIEW_EDGE_PX = 512;
 export const MAX_IMAGE_PREVIEW_RAW_BYTES = 32 * 1024;
 export const MAX_IMAGE_PREVIEW_BASE64_CHARS = 44_000;
@@ -124,6 +126,8 @@ export interface StageEntityImageExportInput {
   exportId: string;
   uploadToken: string;
   mode: ExportEntityImageMode;
+  vaultId?: string;
+  grantId?: string;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -166,6 +170,8 @@ const STAGE_ALLOWED_KEYS = new Set([
   "exportId",
   "uploadToken",
   "mode",
+  "vaultId",
+  "grantId",
 ]);
 
 /** Strictly validates arguments for `get_entity_image_preview`. */
@@ -222,10 +228,18 @@ export function parseStageEntityImageExport(
   ) {
     return null;
   }
+  const vaultId =
+    args.vaultId !== undefined ? parseExpectedVaultId(args.vaultId) : undefined;
+  if (args.vaultId !== undefined && vaultId === null) return null;
+  const grantId =
+    args.grantId !== undefined ? parseExpectedVaultId(args.grantId) : undefined;
+  if (args.grantId !== undefined && grantId === null) return null;
   return {
     ...target,
     exportId,
     uploadToken,
     mode: mode as ExportEntityImageMode,
+    ...(typeof vaultId === "string" ? { vaultId } : {}),
+    ...(typeof grantId === "string" ? { grantId } : {}),
   };
 }

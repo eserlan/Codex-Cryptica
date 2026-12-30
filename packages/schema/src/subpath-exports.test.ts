@@ -21,6 +21,8 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
       "./src/chat-bridge-grants": "./src/chat-bridge-grants.ts",
       "./chat-bridge-grants": "./src/chat-bridge-grants.ts",
+      "./src/chat-bridge-scope": "./src/chat-bridge-scope.ts",
+      "./chat-bridge-scope": "./src/chat-bridge-scope.ts",
       "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
       "./chat-bridge-images": "./src/chat-bridge-images.ts",
       "./src/chat-bridge-outbound-images":
@@ -50,6 +52,8 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     const bridgeMod = await import("schema/src/chat-bridge-creation");
     const bridgeGrantsSrcMod = await import("schema/src/chat-bridge-grants");
     const bridgeGrantsMod = await import("schema/chat-bridge-grants");
+    const bridgeScopeSrcMod = await import("schema/src/chat-bridge-scope");
+    const bridgeScopeMod = await import("schema/chat-bridge-scope");
     const bridgeImagesSrcMod = await import("schema/src/chat-bridge-images");
     const bridgeImagesMod = await import("schema/chat-bridge-images");
     const bridgeOutboundSrcMod =
@@ -71,6 +75,11 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     expect(bridgeGrantsMod.VAULT_GRANT_SCOPES).toEqual(["read", "read_write"]);
     expect(bridgeGrantsMod.parseGrantRegistryState).toBe(
       bridgeGrantsSrcMod.parseGrantRegistryState,
+    );
+    expect(typeof bridgeScopeMod.encodeScopedCursor).toBe("function");
+    expect(typeof bridgeScopeMod.decodeScopedCursor).toBe("function");
+    expect(bridgeScopeMod.encodeScopedCursor).toBe(
+      bridgeScopeSrcMod.encodeScopedCursor,
     );
     expect(typeof bridgeImagesSrcMod.parseImageTransferCommand).toBe(
       "function",

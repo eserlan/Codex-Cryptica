@@ -1,3 +1,4 @@
+import { parseExpectedVaultId } from "./chat-bridge-scope";
 import {
   ENTITY_IMAGE_PROVENANCE_KINDS,
   ENTITY_IMAGE_VISIBILITIES,
@@ -68,6 +69,13 @@ const CAN_OVERWRITE = {
   openWorldHint: false,
 } as const;
 
+const EXPECTED_VAULT_ID_SCHEMA = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description: "Target vaultId assertion (required in multi-vault mode).",
+} as const;
+
 export const requestImageTransferTool = {
   name: "request_image_transfer",
   description:
@@ -91,6 +99,7 @@ export const requestImageTransferTool = {
       targetImageId: { type: "string", minLength: 1, maxLength: 64 },
       roleHint: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       labelHint: { type: "string", minLength: 1, maxLength: 120 },
+      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
       file: {
         type: "object",
         required: ["download_url", "file_id"],
@@ -172,9 +181,10 @@ export const addEntityImageTool = {
       transferId: { type: "string", minLength: 1, maxLength: 128 },
       expectedImageRevision: {
         type: "string",
-        pattern: "^[a-fA-F0-9]{64}$",
+        pattern: "^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$",
       },
       requestId: { type: "string", minLength: 1, maxLength: 300 },
+      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
       role: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       label: { type: "string", minLength: 1, maxLength: 120 },
       caption: { type: "string", maxLength: 500 },
@@ -200,9 +210,10 @@ export const updateEntityImageTool = {
       imageId: { type: "string", minLength: 1, maxLength: 64 },
       expectedImageRevision: {
         type: "string",
-        pattern: "^[a-fA-F0-9]{64}$",
+        pattern: "^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$",
       },
       requestId: { type: "string", minLength: 1, maxLength: 300 },
+      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
       transferId: { type: "string", minLength: 1, maxLength: 128 },
       role: { type: "string", enum: [...IMAGE_TRANSFER_ROLES] },
       label: { type: ["string", "null"], minLength: 1, maxLength: 120 },
@@ -230,9 +241,10 @@ export const detachEntityImageTool = {
       imageId: { type: "string", minLength: 1, maxLength: 64 },
       expectedImageRevision: {
         type: "string",
-        pattern: "^[a-fA-F0-9]{64}$",
+        pattern: "^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$",
       },
       requestId: { type: "string", minLength: 1, maxLength: 300 },
+      expectedVaultId: EXPECTED_VAULT_ID_SCHEMA,
     },
   },
 } as const;
@@ -250,6 +262,7 @@ export interface ImageTransferRequestInput {
   targetImageId?: string;
   roleHint?: ImageTransferRole;
   labelHint?: string;
+  expectedVaultId?: string;
 }
 
 export interface OpenAiFileParam {
@@ -277,6 +290,8 @@ export interface RelayImageTransferPayload extends ImageTransferRequestInput {
   byteLength: number;
   mimeType: AcceptedImageTransferMimeType;
   fileName?: string;
+  vaultId?: string;
+  grantId?: string;
 }
 
 export interface ImageTransferStatusQueryInput {
@@ -305,6 +320,7 @@ export interface AddEntityImageInput {
   transferId: string;
   expectedImageRevision: string;
   requestId: string;
+  expectedVaultId?: string;
   role: ImageTransferRole;
   label?: string;
   caption?: string;
@@ -355,6 +371,7 @@ export interface UpdateEntityImageInput {
   imageId: string;
   expectedImageRevision: string;
   requestId: string;
+  expectedVaultId?: string;
   transferId?: string;
   role?: ImageTransferRole;
   label?: string | null;
@@ -395,6 +412,7 @@ export interface DetachEntityImageInput {
   imageId: string;
   expectedImageRevision: string;
   requestId: string;
+  expectedVaultId?: string;
 }
 
 export type DetachEntityImageOutput =
@@ -438,6 +456,7 @@ const ALLOWED_REQUEST_KEYS = new Set([
   "targetImageId",
   "roleHint",
   "labelHint",
+  "expectedVaultId",
 ]);
 
 function hasOnlyAllowedKeys(args: Record<string, unknown>): boolean {
@@ -488,6 +507,13 @@ export function parseImageTransferRequest(
   if (!isValidTargetForIntent(typedIntent, args) || !areValidHints(args)) {
     return null;
   }
+  const expectedVaultId =
+    args.expectedVaultId !== undefined
+      ? parseExpectedVaultId(args.expectedVaultId)
+      : undefined;
+  if (args.expectedVaultId !== undefined && expectedVaultId === null) {
+    return null;
+  }
   if (JSON.stringify(JSON.stringify(args)).length > 63_000) return null;
 
   return {
@@ -499,6 +525,7 @@ export function parseImageTransferRequest(
       ? { roleHint: roleHint as ImageTransferRole }
       : {}),
     ...(typeof labelHint === "string" ? { labelHint } : {}),
+    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
   };
 }
 
@@ -509,6 +536,8 @@ const ALLOWED_RELAY_PAYLOAD_KEYS = new Set([
   "byteLength",
   "mimeType",
   "fileName",
+  "vaultId",
+  "grantId",
 ]);
 
 /**
@@ -557,6 +586,81 @@ export function parseImageTransferRequestWithFile(
   return { kind: "direct_file", request, file };
 }
 
+function isValidRelayByteLength(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= MAX_IMAGE_TRANSFER_INPUT_BYTES
+  );
+}
+
+function isAcceptedImageMimeType(
+  value: unknown,
+): value is AcceptedImageTransferMimeType {
+  return (
+    typeof value === "string" &&
+    (ACCEPTED_IMAGE_TRANSFER_MIME_TYPES as readonly string[]).includes(value)
+  );
+}
+
+function parseRelayTransferMetadata(args: Record<string, unknown>): {
+  transferId: string;
+  relayTransferToken: string;
+  byteLength: number;
+  mimeType: AcceptedImageTransferMimeType;
+} | null {
+  const { transferId, relayTransferToken, byteLength, mimeType } = args;
+  if (
+    typeof transferId !== "string" ||
+    !RELAY_TRANSFER_ID_RE.test(transferId)
+  ) {
+    return null;
+  }
+  if (
+    typeof relayTransferToken !== "string" ||
+    !RELAY_TRANSFER_TOKEN_RE.test(relayTransferToken)
+  ) {
+    return null;
+  }
+  if (
+    !isValidRelayByteLength(byteLength) ||
+    !isAcceptedImageMimeType(mimeType)
+  ) {
+    return null;
+  }
+  return { transferId, relayTransferToken, byteLength, mimeType };
+}
+
+function parseOptionalRelayVaultField(
+  value: unknown,
+): string | undefined | null {
+  return value !== undefined ? parseExpectedVaultId(value) : undefined;
+}
+
+function parseOptionalRelayFields(args: Record<string, unknown>): {
+  fileName?: string;
+  vaultId?: string;
+  grantId?: string;
+} | null {
+  const { fileName } = args;
+  if (
+    fileName !== undefined &&
+    (!isCleanString(fileName, 1, 120) || /[\\/]/.test(fileName))
+  ) {
+    return null;
+  }
+  const vaultId = parseOptionalRelayVaultField(args.vaultId);
+  if (vaultId === null) return null;
+  const grantId = parseOptionalRelayVaultField(args.grantId);
+  if (grantId === null) return null;
+  return {
+    ...(typeof fileName === "string" ? { fileName } : {}),
+    ...(typeof vaultId === "string" ? { vaultId } : {}),
+    ...(typeof grantId === "string" ? { grantId } : {}),
+  };
+}
+
 /** Strictly validates the internal relay-to-browser direct image transfer command payload. */
 export function parseRelayImageTransferPayload(
   args: unknown,
@@ -573,39 +677,15 @@ export function parseRelayImageTransferPayload(
   }
   const baseRequest = parseImageTransferRequest(baseArgs);
   if (!baseRequest) return null;
-
-  const { transferId, relayTransferToken, byteLength, mimeType, fileName } =
-    args;
-  if (
-    typeof transferId !== "string" ||
-    !RELAY_TRANSFER_ID_RE.test(transferId) ||
-    typeof relayTransferToken !== "string" ||
-    !RELAY_TRANSFER_TOKEN_RE.test(relayTransferToken) ||
-    typeof byteLength !== "number" ||
-    !Number.isInteger(byteLength) ||
-    byteLength <= 0 ||
-    byteLength > MAX_IMAGE_TRANSFER_INPUT_BYTES ||
-    typeof mimeType !== "string" ||
-    !(ACCEPTED_IMAGE_TRANSFER_MIME_TYPES as readonly string[]).includes(
-      mimeType,
-    )
-  ) {
-    return null;
-  }
-  if (
-    fileName !== undefined &&
-    (!isCleanString(fileName, 1, 120) || /[\\/]/.test(fileName))
-  ) {
-    return null;
-  }
+  const meta = parseRelayTransferMetadata(args);
+  if (!meta) return null;
+  const optional = parseOptionalRelayFields(args);
+  if (!optional) return null;
 
   return {
     ...baseRequest,
-    transferId,
-    relayTransferToken,
-    byteLength,
-    mimeType: mimeType as AcceptedImageTransferMimeType,
-    ...(typeof fileName === "string" ? { fileName } : {}),
+    ...meta,
+    ...optional,
   };
 }
 
@@ -637,13 +717,15 @@ export function parseImageTransferCommand(
   return null;
 }
 
-const IMAGE_REVISION_RE = /^[a-fA-F0-9]{64}$/;
+const IMAGE_REVISION_RE =
+  /^(?:[a-fA-F0-9]{64}|v2:[a-fA-F0-9]{16}:[a-fA-F0-9]{64})$/;
 
 const ALLOWED_ADD_ENTITY_IMAGE_KEYS = new Set([
   "entityId",
   "transferId",
   "expectedImageRevision",
   "requestId",
+  "expectedVaultId",
   "role",
   "label",
   "caption",
@@ -761,9 +843,21 @@ function parseRequiredAddImageFields(
   args: Record<string, unknown>,
 ): Pick<
   AddEntityImageInput,
-  "entityId" | "transferId" | "expectedImageRevision" | "requestId" | "role"
+  | "entityId"
+  | "transferId"
+  | "expectedImageRevision"
+  | "requestId"
+  | "expectedVaultId"
+  | "role"
 > | null {
-  const { entityId, transferId, expectedImageRevision, requestId, role } = args;
+  const {
+    entityId,
+    transferId,
+    expectedImageRevision,
+    requestId,
+    expectedVaultId,
+    role,
+  } = args;
   if (
     !isCleanString(entityId, 1, 300) ||
     !isCleanString(transferId, 1, 128) ||
@@ -775,11 +869,21 @@ function parseRequiredAddImageFields(
   ) {
     return null;
   }
+  const parsedVaultId =
+    expectedVaultId !== undefined
+      ? parseExpectedVaultId(expectedVaultId)
+      : undefined;
+  if (expectedVaultId !== undefined && parsedVaultId === null) {
+    return null;
+  }
   return {
     entityId,
     transferId,
     expectedImageRevision,
     requestId,
+    ...(typeof parsedVaultId === "string"
+      ? { expectedVaultId: parsedVaultId }
+      : {}),
     role: role as ImageTransferRole,
   };
 }
@@ -886,6 +990,7 @@ const ALLOWED_DETACH_ENTITY_IMAGE_KEYS = new Set([
   "imageId",
   "expectedImageRevision",
   "requestId",
+  "expectedVaultId",
 ]);
 
 const ALLOWED_UPDATE_ENTITY_IMAGE_KEYS = new Set([
@@ -904,7 +1009,13 @@ const ALLOWED_UPDATE_ENTITY_IMAGE_KEYS = new Set([
 function parseImageTargetFields(
   args: Record<string, unknown>,
 ): DetachEntityImageInput | null {
-  const { entityId, imageId, expectedImageRevision, requestId } = args;
+  const {
+    entityId,
+    imageId,
+    expectedImageRevision,
+    requestId,
+    expectedVaultId,
+  } = args;
   if (
     !isCleanString(entityId, 1, 300) ||
     !isCleanString(imageId, 1, 64) ||
@@ -915,7 +1026,22 @@ function parseImageTargetFields(
   ) {
     return null;
   }
-  return { entityId, imageId, expectedImageRevision, requestId };
+  const parsedVaultId =
+    expectedVaultId !== undefined
+      ? parseExpectedVaultId(expectedVaultId)
+      : undefined;
+  if (expectedVaultId !== undefined && parsedVaultId === null) {
+    return null;
+  }
+  return {
+    entityId,
+    imageId,
+    expectedImageRevision,
+    requestId,
+    ...(typeof parsedVaultId === "string"
+      ? { expectedVaultId: parsedVaultId }
+      : {}),
+  };
 }
 
 function parseUpdateProvenanceOpts(args: Record<string, unknown>):

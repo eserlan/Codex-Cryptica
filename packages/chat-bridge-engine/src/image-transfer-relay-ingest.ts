@@ -2,7 +2,9 @@ import {
   IMAGE_TRANSFER_TTL_MS,
   type parseImageTransferRequest,
   type RelayImageTransferPayload,
+  type RequestEnvelope,
 } from "schema";
+import { attachVaultIdToReply } from "./edits";
 import { isGrantCurrent } from "./answer";
 import type { ShareGrant } from "./types";
 import type {
@@ -30,6 +32,7 @@ export class RelayTransferIngest {
     private readonly toSessionBinding: (
       parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
       title: string,
+      envelope?: RequestEnvelope,
     ) => TransferSessionBinding,
   ) {}
   private async pullAndAdoptDirectTransfer(
@@ -38,6 +41,7 @@ export class RelayTransferIngest {
     canonical: string,
     deps: RelayIngestDependencies,
     guard: ReturnType<typeof createIngestGuard>,
+    envelope?: RequestEnvelope,
   ): Promise<
     | { ok: true; transferId: string; bytes: Uint8Array }
     | { ok: false; reply: string }
@@ -93,7 +97,7 @@ export class RelayTransferIngest {
         transferId: parsed.transferId,
         requestId: parsed.requestId,
         requestPayload: canonical,
-        ...this.toSessionBinding(baseRequest, note.title),
+        ...this.toSessionBinding(baseRequest, note.title, envelope),
         state: "awaiting_upload",
         createdAt: now,
         expiresAt: now + IMAGE_TRANSFER_TTL_MS,
@@ -120,7 +124,10 @@ export class RelayTransferIngest {
     canonical: string,
     current: () => boolean,
     deps: RelayIngestDependencies,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
+    const responseVaultId =
+      envelope?.contractVersion === 2 ? envelope.vaultId : undefined;
     const guard = createIngestGuard(
       current,
       deps,
@@ -129,18 +136,23 @@ export class RelayTransferIngest {
       () => isGrantCurrent(this.currentGrant(), this.deps.source, this.now()),
     );
     try {
-      if (!guard.checkAllowed()) return guard.abortReply();
+      if (!guard.checkAllowed()) {
+        return attachVaultIdToReply(guard.abortReply(), responseVaultId);
+      }
       const pulled = await this.pullAndAdoptDirectTransfer(
         parsed,
         baseRequest,
         canonical,
         deps,
         guard,
+        envelope,
       );
-      if (!pulled.ok) return pulled.reply;
+      if (!pulled.ok) {
+        return attachVaultIdToReply(pulled.reply, responseVaultId);
+      }
       if (!guard.checkAllowed()) {
         guard.cancelAdopted();
-        return guard.abortReply();
+        return attachVaultIdToReply(guard.abortReply(), responseVaultId);
       }
       const submittedStep = await raceWithAbort(
         submitTransferBytes(this.deps.store, pulled.transferId, pulled.bytes, {
@@ -153,19 +165,25 @@ export class RelayTransferIngest {
       );
       if (submittedStep.aborted || !guard.checkAllowed()) {
         guard.cancelAdopted();
-        return guard.abortReply();
+        return attachVaultIdToReply(guard.abortReply(), responseVaultId);
       }
       const submitted = submittedStep.value;
       if (!submitted.ok) {
-        return failedIngestReply(
-          "failed",
-          submitted.errorCode,
-          submitted.message,
-          pulled.transferId,
+        return attachVaultIdToReply(
+          failedIngestReply(
+            "failed",
+            submitted.errorCode,
+            submitted.message,
+            pulled.transferId,
+          ),
+          responseVaultId,
         );
       }
       deps.onTransferReady?.(submitted.record);
-      return formatReadyTransferReply(submitted.record);
+      return attachVaultIdToReply(
+        formatReadyTransferReply(submitted.record),
+        responseVaultId,
+      );
     } finally {
       guard.dispose();
     }

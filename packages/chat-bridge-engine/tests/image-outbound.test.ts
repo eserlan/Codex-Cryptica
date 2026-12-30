@@ -515,4 +515,103 @@ describe("image-outbound orchestrator & connection wiring", () => {
     );
     expect(JSON.parse(await midReadRes).errorCode).toBe("unavailable");
   });
+
+  it("rejects vaultId mismatch before upload and carries originating vaultId in v2 mode (#6701)", async () => {
+    const readSpy = vi.fn(async () => ({
+      ok: true as const,
+      asset: {
+        entityId: "tavern",
+        imageId: "img_1",
+        role: "exterior" as const,
+        bytes: VALID_PNG,
+        mimeType: "image/png" as const,
+      },
+    }));
+    const fetchSpy = vi.fn(async () => new Response(null, { status: 204 }));
+    const encoder: PreviewImageEncoder = async () => ({
+      ok: true,
+      preview: {
+        bytes: SMALL_JPEG,
+        mimeType: "image/jpeg",
+        width: 256,
+        height: 170,
+      },
+    });
+    const envelope = {
+      contractVersion: 2 as const,
+      requestId: "req-out-1",
+      connectionId: "conn-1",
+      clientId: "client-1",
+      grantId: "grant-a",
+      vaultId: "vault-a",
+      scope: "read" as const,
+      grantVersion: 1,
+      admittedAt: 1000,
+      expiresAt: 60_000,
+    };
+
+    const mismatchReply = JSON.parse(
+      await handleStageEntityImageExport(
+        JSON.stringify({
+          entityId: "tavern",
+          imageId: "img_1",
+          exportId: validExportId,
+          uploadToken: validUploadToken,
+          mode: "url",
+          vaultId: "vault-b",
+        }),
+        {
+          source: makeSource("vault-a"),
+          getGrant: () => ({
+            vaultId: "vault-a",
+            grantId: "grant-a",
+            expiresAt: 60_000,
+          }),
+          now: () => 2000,
+          current: () => true,
+          isConsentAllowed: () => true,
+          isForeground: () => true,
+          readEntityImageForExport: readSpy,
+          relayUrl: "https://relay.example",
+          sessionKey: "conn-1.secret",
+          fetch: fetchSpy,
+          envelope,
+        },
+      ),
+    );
+    expect(mismatchReply).toMatchObject({
+      status: "unavailable",
+      errorCode: "scope_mismatch",
+      vaultId: "vault-a",
+    });
+    expect(readSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const previewReply = JSON.parse(
+      await handleGetEntityImagePreview(
+        JSON.stringify({ entityId: "tavern", imageId: "img_1" }),
+        {
+          source: makeSource("vault-a"),
+          getGrant: () => ({
+            vaultId: "vault-a",
+            grantId: "grant-a",
+            expiresAt: 60_000,
+          }),
+          now: () => 2000,
+          current: () => true,
+          isConsentAllowed: () => true,
+          isForeground: () => true,
+          readEntityImageForExport: readSpy,
+          encodePreviewImage: encoder,
+          envelope,
+        },
+      ),
+    );
+    expect(previewReply).toMatchObject({
+      status: "ok",
+      vaultId: "vault-a",
+      entityId: "tavern",
+      imageId: "img_1",
+    });
+  });
 });
