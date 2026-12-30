@@ -318,7 +318,7 @@
     },
     "visibility": {
       "enum": ["visible", "hidden"],
-      "description": "Whether players may see the record. Leave it out to use the vault's default for a new record, or to keep the current setting of an existing one. It is not inherited from a parent, and labels don't change it."
+      "description": "Whether players may see the record. Left out, a new entity uses the vault's default, a new relationship is shown, and an existing record keeps its setting. It is not inherited from a parent. An entity with a 'hidden' label stays hidden even when this is 'visible'."
     }
   }
 }
