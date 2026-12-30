@@ -66,7 +66,39 @@ export interface WebVaultWriterOptions {
   titleFallback?: boolean;
 }
 
+type Links = NonNullable<Entity["connections"]>;
+
+/**
+ * Looks links up by target. An entry can hold thousands, so a list that is
+ * asked about again gets an index. The vault replaces a list when it changes;
+ * the length also catches a list that was added to in place.
+ */
+class LinkIndex {
+  private seen = new WeakMap<
+    Links,
+    { length: number; byTarget?: Map<string, Links> }
+  >();
+
+  find(links: Links, target: string): Links {
+    const entry = this.seen.get(links);
+    if (entry?.length !== links.length) {
+      this.seen.set(links, { length: links.length });
+      return links.filter((link) => link.target === target);
+    }
+    if (!entry.byTarget) {
+      entry.byTarget = new Map();
+      for (const link of links) {
+        const sameTarget = entry.byTarget.get(link.target);
+        if (sameTarget) sameTarget.push(link);
+        else entry.byTarget.set(link.target, [link]);
+      }
+    }
+    return entry.byTarget.get(target) ?? [];
+  }
+}
+
 export class WebVaultWriter implements VaultWriter {
+  private readonly linkIndex = new LinkIndex();
   private sourceMap: Map<string, string> | null = null;
   private titleMap: Map<string, string> | null = null;
   private sanitizedIdMap: Map<string, string> | null = null;
@@ -297,9 +329,7 @@ export class WebVaultWriter implements VaultWriter {
     id: string,
     { target, type, label }: Connection,
   ): Promise<Connection | null> {
-    const toTarget = (this.store.entities[id]?.connections ?? []).filter(
-      (connection) => connection.target === target,
-    );
+    const toTarget = this.linksBetween(id, target);
     const exact = toTarget.find((c) => c.type === type && c.label === label);
     if (exact) return exact;
 
@@ -309,10 +339,15 @@ export class WebVaultWriter implements VaultWriter {
     if (!family) return null;
     const direct = toTarget.find((c) => c.type === family);
     if (direct) return direct;
-    const inverse = (this.store.entities[target]?.connections ?? []).find(
-      (c) => c.target === id && c.type === inverseFamilyType(family),
+    const inverse = this.linksBetween(target, id).find(
+      (c) => c.type === inverseFamilyType(family),
     );
     return inverse ? { target, type: family, hidden: inverse.hidden } : null;
+  }
+
+  private linksBetween(id: string, target: string): Links {
+    const links = this.store.entities[id]?.connections;
+    return links ? this.linkIndex.find(links, target) : [];
   }
 
   async setConnectionHidden(

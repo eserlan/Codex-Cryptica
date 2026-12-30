@@ -11,12 +11,7 @@ import {
 } from "./mapping";
 import { buildEntitySourceRef } from "./source-ref";
 import { refsOf } from "./session";
-import type {
-  CCImportSession,
-  PreviewItem,
-  PreviewRelationship,
-  PreviewAsset,
-} from "./session";
+import type { CCImportSession, PreviewItem, PreviewAsset } from "./session";
 import {
   createEmptyReport,
   type ImportReport,
@@ -26,7 +21,7 @@ import type { VaultWriter, NewEntityInput, AssociatedDraft } from "./ports";
 import { buildCifUpdatePatch } from "./cif-update-policy";
 import {
   findPrivacyChanges,
-  revealsLink,
+  previewLinks,
   syncLinkVisibility,
 } from "./privacy-changes";
 
@@ -164,28 +159,10 @@ export class ImportEngine {
     }
 
     // Build PreviewRelationships (pre-resolution pass; full resolution at commit)
-    const itemsByRef = new Map(
-      items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
-    );
-    // A link may also name an entry that is only in the vault.
-    const storedId = async (ref: string) =>
-      itemsByRef.has(ref)
-        ? itemsByRef.get(ref)?.match?.entityId
-        : (await this.writer.findBySourceRef(ref))?.id;
-    const relationships: PreviewRelationship[] = await Promise.all(
-      pkg.relationshipDrafts.map(async (rd) => ({
-        draft: rd,
-        status: "unresolved" as const,
-        ...(rd.visibility === "visible" &&
-        (await revealsLink(
-          this.writer,
-          rd,
-          await storedId(rd.fromRef),
-          await storedId(rd.toRef),
-        ))
-          ? { reveals: true }
-          : {}),
-      })),
+    const relationships = await previewLinks(
+      this.writer,
+      pkg.relationshipDrafts,
+      items,
     );
 
     // Asset eligibility pre-check

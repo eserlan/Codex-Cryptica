@@ -106,6 +106,44 @@ describe("WebVaultWriter", () => {
     ).rejects.toThrow("Failed to change link visibility");
   });
 
+  it("looks up many links without rereading them all, and notices changes", async () => {
+    const total = 2000;
+    let reads = 0;
+    const linkTo = (target: string) => ({
+      get target() {
+        reads++;
+        return target;
+      },
+      type: "knows",
+      strength: 1,
+      hidden: true,
+    });
+    const entities: Record<string, any> = {
+      hub: {
+        connections: Array.from({ length: total }, (_, i) => linkTo(`e${i}`)),
+      },
+    };
+    const writer = new WebVaultWriter({
+      entities,
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+    });
+    const find = (target: string) =>
+      writer.findConnection("hub", { target, type: "knows" });
+
+    for (let i = 0; i < total; i++) {
+      expect((await find(`e${i}`))?.hidden).toBe(true);
+    }
+    expect(reads).toBeLessThan(total * 5);
+    expect(await find("new")).toBeNull();
+
+    entities.hub.connections.push(linkTo("new"));
+    expect(await find("new")).not.toBeNull();
+    entities.hub.connections = [];
+    expect(await find("new")).toBeNull();
+  });
+
   it("maps labels when creating entities", async () => {
     const createEntity = vi.fn().mockResolvedValue("hero");
     const writer = new WebVaultWriter({

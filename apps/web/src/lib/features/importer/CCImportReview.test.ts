@@ -424,8 +424,8 @@ describe("CCImportReview privacy (#6679)", () => {
     expect(handlers.onLinkRevealConfirm).toHaveBeenCalledWith(0, true);
   });
 
-  it("lists many hidden links in steps and keeps every one reachable", async () => {
-    const total = 5000;
+  it("pages many hidden links and keeps every one reachable", async () => {
+    const total = 1050;
     const relationships = Array.from({ length: total }, (_, i) => ({
       draft: { fromRef: ref, toRef: `t:${i}`, type: `link ${i}` },
       status: "unresolved" as const,
@@ -437,16 +437,25 @@ describe("CCImportReview privacy (#6679)", () => {
       items: [{ ...hero, matchDecision: "update" as const }],
       relationships,
     };
-    render(ImportLinkPrivacy, { session, onConfirm });
-    const boxes = () => screen.getAllByRole("checkbox");
+    const { rerender } = render(ImportLinkPrivacy, { session, onConfirm });
+    const boxes = () => screen.queryAllByRole("checkbox");
+    const button = (name: string) =>
+      screen.getByRole<HTMLButtonElement>("button", { name });
     expect(boxes()).toHaveLength(100);
+    expect(button("Previous").disabled).toBe(true);
 
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Show 100 more of 4900" }),
-    );
-    expect(boxes()).toHaveLength(200);
-    await fireEvent.click(boxes()[199]);
-    expect(onConfirm).toHaveBeenCalledWith(199, true);
+    while (!button("Next").disabled) {
+      await fireEvent.click(button("Next"));
+      expect(boxes().length).toBeLessThanOrEqual(100);
+    }
+    expect(screen.getByText("1001–1050 of 1050")).toBeTruthy();
+    await fireEvent.click(boxes().at(-1)!);
+    expect(onConfirm).toHaveBeenCalledWith(total - 1, true);
+
+    await rerender({
+      session: { ...session, relationships: relationships.slice(0, 150) },
+    });
+    expect(screen.getByText("101–150 of 150")).toBeTruthy();
   });
 
   it("offers a link that starts from an entry outside the file", () => {

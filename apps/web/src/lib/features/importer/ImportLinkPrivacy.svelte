@@ -41,9 +41,13 @@
   );
 
   // Thousands of checkboxes at once would freeze the review.
-  const STEP = 100;
-  let shown = $state(STEP);
-  let remaining = $derived(reveals.length - shown);
+  const PAGE_SIZE = 100;
+  let requestedPage = $state(0);
+  let pageCount = $derived(Math.ceil(reveals.length / PAGE_SIZE));
+  // Skipping entries shortens the list, so the page may no longer exist.
+  let page = $derived(Math.max(0, Math.min(requestedPage, pageCount - 1)));
+  let start = $derived(page * PAGE_SIZE);
+  let visible = $derived(reveals.slice(start, start + PAGE_SIZE));
 </script>
 
 {#if hiddenCount > 0}
@@ -55,7 +59,7 @@
     class="px-3 py-2 border border-amber-500/50 rounded text-xs text-theme-text"
   >
     <legend class="px-1 font-semibold">Show hidden links to players?</legend>
-    {#each reveals.slice(0, shown) as reveal (reveal.index)}
+    {#each visible as reveal (reveal.index)}
       <label class="flex items-start gap-2 py-1">
         <input
           type="checkbox"
@@ -67,14 +71,24 @@
         <span class="min-w-0 break-words">{reveal.text}</span>
       </label>
     {/each}
-    {#if remaining > 0}
-      <button
-        type="button"
-        class="my-1 underline"
-        onclick={() => (shown += STEP)}
-      >
-        Show {Math.min(STEP, remaining)} more of {remaining}
-      </button>
+    {#if pageCount > 1}
+      <div class="my-1 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          class="underline disabled:no-underline"
+          disabled={page === 0}
+          onclick={() => (requestedPage = page - 1)}>Previous</button
+        >
+        <span role="status"
+          >{start + 1}–{start + visible.length} of {reveals.length}</span
+        >
+        <button
+          type="button"
+          class="underline disabled:no-underline"
+          disabled={page === pageCount - 1}
+          onclick={() => (requestedPage = page + 1)}>Next</button
+        >
+      </div>
     {/if}
     <p class="text-theme-text">Links left unticked stay hidden.</p>
   </fieldset>

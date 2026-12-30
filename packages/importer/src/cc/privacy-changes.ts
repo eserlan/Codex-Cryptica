@@ -1,5 +1,6 @@
 import type { EntityDraft, ImportWarning, RelationshipDraft } from "./package";
 import type { Connection, ExistingEntityFields, VaultWriter } from "./ports";
+import { refsOf, type PreviewItem, type PreviewRelationship } from "./session";
 
 /** An effect on GM-only data that choosing "update" doesn't agree to. */
 export type PrivacyChange = "reveal" | "replace-gm-notes" | "clear-gm-notes";
@@ -60,7 +61,7 @@ export function privacyChangeWithheldWarning(
 }
 
 /** True when the vault holds this link hidden and the draft would show it. */
-export async function revealsLink(
+async function revealsLink(
   writer: VaultWriter,
   draft: RelationshipDraft,
   sourceId: string | undefined,
@@ -70,6 +71,40 @@ export async function revealsLink(
   const link = { target, type: draft.type, label: draft.label };
   const existing = await writer.findConnection?.(sourceId, link);
   return Boolean(existing?.hidden);
+}
+
+/** Marks the links that would become visible to players. */
+export async function previewLinks(
+  writer: VaultWriter,
+  drafts: RelationshipDraft[],
+  items: PreviewItem[],
+): Promise<PreviewRelationship[]> {
+  const itemsByRef = new Map(
+    items.flatMap((item) => refsOf(item).map((ref) => [ref, item] as const)),
+  );
+  // A link may also name an entry that is only in the vault.
+  const storedId = async (ref: string) =>
+    itemsByRef.has(ref)
+      ? itemsByRef.get(ref)?.match?.entityId
+      : (await writer.findBySourceRef(ref))?.id;
+
+  const links: PreviewRelationship[] = [];
+  for (const draft of drafts) {
+    const reveals =
+      draft.visibility === "visible" &&
+      (await revealsLink(
+        writer,
+        draft,
+        await storedId(draft.fromRef),
+        await storedId(draft.toRef),
+      ));
+    links.push({
+      draft,
+      status: "unresolved",
+      ...(reveals ? { reveals } : {}),
+    });
+  }
+  return links;
 }
 
 /**
