@@ -636,7 +636,7 @@ describe("changes from ChatGPT that waited for the page", () => {
     expect(await waiting()).toEqual([]);
   });
 
-  it("drops queued writes without applying if grant is revoked, expired, downgraded to read, or vaultId mismatches (#6701)", async () => {
+  it("holds queued writes without applying if grant is revoked, expired, downgraded to read, or vaultId mismatches (#6701, #6746)", async () => {
     const now = Date.now();
     const makeRegistry = (grantPatch: Record<string, unknown> = {}) => ({
       schemaVersion: 1,
@@ -691,9 +691,12 @@ describe("changes from ChatGPT that waited for the page", () => {
     await p1.page.save();
     expect(p1.entities.king.content).toBe("Old.");
     expect(p1.write).not.toHaveBeenCalled();
-    expect(await waiting()).toEqual([]);
+    expect(await waiting()).toMatchObject([
+      { requestId: "e-rev", problem: "ended" },
+    ]);
+    await entityDb.appSettings.delete(CHAT_BRIDGE_CHANGES_PREFIX + "a");
 
-    // Downgraded to read -> dropped without applying
+    // Downgraded to read -> held without applying
     await entityDb.appSettings.put({
       key: CHAT_BRIDGE_GRANTS_KEY,
       value: makeRegistry(),
@@ -715,9 +718,12 @@ describe("changes from ChatGPT that waited for the page", () => {
     await p2.page.save();
     expect(p2.entities.king.content).toBe("Old.");
     expect(p2.write).not.toHaveBeenCalled();
-    expect(await waiting()).toEqual([]);
+    expect(await waiting()).toMatchObject([
+      { requestId: "e-ro", problem: "ended" },
+    ]);
+    await entityDb.appSettings.delete(CHAT_BRIDGE_CHANGES_PREFIX + "a");
 
-    // Expired grant -> dropped without applying
+    // Expired grant -> held without applying
     await entityDb.appSettings.put({
       key: CHAT_BRIDGE_GRANTS_KEY,
       value: makeRegistry(),
@@ -739,9 +745,12 @@ describe("changes from ChatGPT that waited for the page", () => {
     await p3.page.save();
     expect(p3.entities.king.content).toBe("Old.");
     expect(p3.write).not.toHaveBeenCalled();
-    expect(await waiting()).toEqual([]);
+    expect(await waiting()).toMatchObject([
+      { requestId: "e-exp", problem: "ended" },
+    ]);
+    await entityDb.appSettings.delete(CHAT_BRIDGE_CHANGES_PREFIX + "a");
 
-    // Mismatched vaultId on queued change -> dropped without applying and useTheirs also blocks
+    // Mismatched vaultId on queued change -> held without applying and useTheirs also blocks
     await entityDb.appSettings.put({
       key: CHAT_BRIDGE_GRANTS_KEY,
       value: makeRegistry(),
@@ -762,7 +771,9 @@ describe("changes from ChatGPT that waited for the page", () => {
     expect(p4.entities.king.content).toBe("Old.");
     expect(p4.write).not.toHaveBeenCalled();
     await p4.page.useTheirs(wrongVaultChange);
+    await p4.page.add([wrongVaultChange]);
     expect(p4.entities.king.content).toBe("Old.");
     expect(p4.write).not.toHaveBeenCalled();
+    expect(await waiting()).toMatchObject([{ problem: "other-vault" }]);
   });
 });

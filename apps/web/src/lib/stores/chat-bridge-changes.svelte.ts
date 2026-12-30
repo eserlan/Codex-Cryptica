@@ -1,23 +1,25 @@
-import { normalizeEntityLabels, parseGrantRegistryState } from "schema";
+import { normalizeEntityLabels } from "schema";
 import {
   applyLabelMutation,
   normalizeParentId,
   normalTitle,
-  verifyStoredChangeGrant,
   type MoveRefusalReason,
   type StoredChange,
 } from "chat-bridge-engine";
 import {
-  CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
-  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_NEW_CHANGES,
   chatClientName,
 } from "#lib/config/chat-bridge.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
+import {
+  isForOtherVault,
+  whyHeld,
+  type HeldReason,
+} from "./chat-bridge-change-check";
 import { vaultCreator } from "./chat-bridge-create";
 import {
   sameLabels,
@@ -145,6 +147,7 @@ export class ChatBridgeChanges {
   private stopListening: (() => void) | null = null;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private isBusy = false;
+  private isAdding = false;
   private again = false;
 
   constructor(deps: Partial<ChatBridgeChangesDependencies> = {}) {
@@ -188,15 +191,12 @@ export class ChatBridgeChanges {
     const vaultId = this.openVault();
     if (
       !vaultId ||
+      isForOtherVault(change, vaultId) ||
       (change.kind !== "edit" &&
         change.kind !== "labels" &&
         change.kind !== "move")
     )
       return;
-    if (!(await this.verifyChangeGrant(change, vaultId))) {
-      await this.remove(vaultId, change.requestId);
-      return;
-    }
     const { notes, notify } = this.deps;
     const { id } = change.edit;
     await notes.loadEntityContent(id);
@@ -263,21 +263,74 @@ export class ChatBridgeChanges {
     return "missing";
   }
 
-  /** For after the user has cleared the way, such as by renaming an entry. */
-  async tryAgain(change: StoredChange): Promise<void> {
-    const { requestId } = change;
+  /**
+   * Saves changes from the list, because the user asked for it. That stands in
+   * for the permission of a connection that has ended. Revisions still count,
+   * so a newer edit by the user is kept.
+   */
+  async add(changes: StoredChange[]): Promise<void> {
     const vaultId = this.openVault();
-    if (!vaultId) return;
-    if (!(await this.verifyChangeGrant(change, vaultId))) {
-      await this.remove(vaultId, requestId);
-      return;
+    if (!vaultId || this.isAdding) return;
+    this.isAdding = true;
+    const { alone, notify } = this.deps;
+    const wanted = new Set(changes.map(({ requestId }) => requestId));
+    let started = false;
+    try {
+      await alone(async () => {
+        started = true;
+        await this.addWanted(wanted, vaultId);
+      });
+      if (!started)
+        notify(
+          "Other changes are being saved. Try again in a moment.",
+          "error",
+        );
+    } catch (error) {
+      console.warn("[ChatBridge] Could not add the held changes", error);
+      notify("Could not add the changes. They are still in the list.", "error");
+    } finally {
+      this.isAdding = false;
     }
-    await this.update(vaultId, (changes) =>
-      changes.map((item) =>
-        item.requestId === requestId ? { ...item, problem: undefined } : item,
-      ),
-    );
-    await this.save();
+  }
+
+  private async addWanted(wanted: Set<string>, vaultId: string): Promise<void> {
+    const saved: StoredChange[] = [];
+    const clashed: StoredChange[] = [];
+    // In the order they were made, as one can build on another.
+    const next = async () =>
+      (await this.load(vaultId)).find(
+        (change) =>
+          change.problem &&
+          wanted.has(change.requestId) &&
+          !isForOtherVault(change, vaultId),
+      );
+    // Read again each time, as the user can discard one meanwhile.
+    for (let change = await next(); change; change = await next()) {
+      if (this.openVault() !== vaultId) break;
+      wanted.delete(change.requestId);
+      const outcome = await this.saveChange(change, vaultId);
+      if (outcome === "later") {
+        if (this.openVault() === vaultId)
+          this.deps.notify(
+            `Could not change ${change.title}. Close it if you are editing it, then try again.`,
+            "error",
+          );
+        break;
+      }
+      if (outcome === "done") {
+        saved.push(change);
+        await this.remove(vaultId, change.requestId);
+      } else {
+        clashed.push(change);
+        await this.setProblem(vaultId, change.requestId, outcome);
+      }
+    }
+    this.report(saved, clashed);
+  }
+
+  /** For after the user has cleared the way, such as by renaming an entry. */
+  tryAgain(change: StoredChange): Promise<void> {
+    return this.add([change]);
   }
 
   async discard({ requestId }: StoredChange): Promise<void> {
@@ -292,52 +345,26 @@ export class ChatBridgeChanges {
     return isReady ? activeVaultId : null;
   }
 
-  private async verifyChangeGrant(
-    change: StoredChange,
-    vaultId: string,
-  ): Promise<boolean> {
-    if (change.vaultId !== undefined && change.vaultId !== vaultId) {
-      return false;
-    }
-    if (change.scope !== undefined && change.scope !== "read_write") {
-      return false;
-    }
-    const [disabledRow, grantsRow] = await Promise.all([
-      this.deps.settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
-      this.deps.settings.get(CHAT_BRIDGE_GRANTS_KEY),
-    ]);
-    if (disabledRow !== undefined && disabledRow.value !== false) {
-      return false;
-    }
-    if (grantsRow !== undefined || change.grantId !== undefined) {
-      const registry = grantsRow
-        ? parseGrantRegistryState(grantsRow.value)
-        : null;
-      const check = verifyStoredChangeGrant({
-        registry,
-        sessionKey: change.connectionId,
-        vaultId,
-        grantId: change.grantId,
-        now: Date.now(),
-        requireWrite: true,
-      });
-      if (!check.ok) return false;
-    }
-    return true;
-  }
-
   private async saveOnce(): Promise<void> {
     const vaultId = this.openVault();
     if (!vaultId) return;
     const saved: StoredChange[] = [];
     const clashed: StoredChange[] = [];
+    const held: StoredChange[] = [];
     await this.deps.alone(async () => {
       for (;;) {
         // Read again each time, as the worker can add more meanwhile.
         const next = (await this.load(vaultId)).find((c) => !c.problem);
         if (!next || this.openVault() !== vaultId) return;
-        if (!(await this.verifyChangeGrant(next, vaultId))) {
-          await this.remove(vaultId, next.requestId);
+        const reason = await whyHeld(next, vaultId, this.deps.settings);
+        if (reason) {
+          // An image request has no content, and ends with its connection.
+          if (next.kind === "image-transfer") {
+            await this.remove(vaultId, next.requestId);
+          } else {
+            held.push(next);
+            await this.setProblem(vaultId, next.requestId, reason);
+          }
           continue;
         }
         const outcome = await this.saveChange(next, vaultId);
@@ -348,18 +375,22 @@ export class ChatBridgeChanges {
           await this.remove(vaultId, next.requestId);
         } else {
           clashed.push(next);
-          await this.update(vaultId, (changes) =>
-            changes.map((change) =>
-              change.requestId === next.requestId
-                ? { ...change, problem: outcome }
-                : change,
-            ),
-          );
+          await this.setProblem(vaultId, next.requestId, outcome);
         }
       }
     });
     if (this.openVault() === vaultId) await this.show(vaultId);
     this.report(saved, clashed);
+    this.reportHeld(held);
+  }
+
+  private reportHeld(held: StoredChange[]): void {
+    if (held.length === 0) return;
+    const count = held.length === 1 ? "1 change" : `${held.length} changes`;
+    this.deps.notify(
+      `${count} from ${madeBy(held)} not added, because the connection may no longer change this vault. Open Settings, then AI, to decide.`,
+      "error",
+    );
   }
 
   private report(saved: StoredChange[], clashed: StoredChange[]): void {
@@ -505,7 +536,7 @@ export class ChatBridgeChanges {
   private setProblem(
     vaultId: string,
     requestId: string,
-    problem: Outcome,
+    problem: Outcome | HeldReason,
   ): Promise<void> {
     return this.update(vaultId, (changes) =>
       changes.map((change) =>
