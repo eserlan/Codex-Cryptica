@@ -1,4 +1,5 @@
 import { normalizeEntityAliases } from "schema";
+import { compareByTitleAndId } from "./search";
 import type { SharedNote, VaultNoteSummary } from "./types";
 
 export const MAX_ENTITY_ALIASES = 16;
@@ -35,7 +36,11 @@ export function boundAliases(
  * Normalises a canonical title or search query without the 240-char alias cap.
  */
 export function normalizeSearchTitleKey(value: string): string | null {
-  const normalized = value.trim().replace(/\s+/g, " ").toLowerCase();
+  const normalized = value
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
   return normalized.length > 0 ? normalized : null;
 }
 
@@ -77,7 +82,7 @@ export function scoreNameOrAlias(
         ? EXACT_ALIAS_BONUS
         : 0;
 
-  const titleLower = note.title.toLowerCase();
+  const titleLower = note.title.normalize("NFC").toLowerCase();
   const aliasLowers = normalizeEntityAliases(note.aliases).map((alias) =>
     alias.toLowerCase(),
   );
@@ -102,29 +107,45 @@ export function scoreNameOrAlias(
   return total;
 }
 
+export interface ExactNameMatch {
+  id: string;
+  title: string;
+  matchedBy: "title" | "alias";
+}
+
 /**
- * Returns distinct entity IDs whose normalised `title` or any normalised
- * `alias` equals `queryKey` (in-memory metadata only, zero OPFS reads).
+ * Returns distinct entries whose normalised `title` or any normalised
+ * `alias` equals `queryKey` (in-memory metadata only, zero OPFS reads),
+ * ordered deterministically: title matches before alias matches, then by
+ * title and ID.
  */
-export function findExactNameMatchIds(
+export function findExactNameMatches(
   summaries: readonly VaultNoteSummary[],
   queryKey: string | null,
-): string[] {
+): ExactNameMatch[] {
   if (queryKey === null) return [];
   const seen = new Set<string>();
-  const out: string[] = [];
+  const out: ExactNameMatch[] = [];
   for (const entry of summaries) {
     if (seen.has(entry.id)) continue;
-    if (
-      normalizeSearchTitleKey(entry.title) === queryKey ||
-      normalizeEntityAliases(entry.aliases).some(
-        (alias) => alias.toLowerCase() === queryKey,
-      )
-    ) {
+    const match = matchNoteNameOrAlias(
+      { title: entry.title, aliases: entry.aliases ?? [] },
+      queryKey,
+    );
+    if (match !== null) {
       seen.add(entry.id);
-      out.push(entry.id);
+      out.push({
+        id: entry.id,
+        title: entry.title,
+        matchedBy: match.matchedBy,
+      });
     }
   }
+  out.sort(
+    (a, b) =>
+      (a.matchedBy === b.matchedBy ? 0 : a.matchedBy === "title" ? -1 : 1) ||
+      compareByTitleAndId(a, b),
+  );
   return out;
 }
 

@@ -2,12 +2,13 @@ import { normalizeEntityLabels, type RequestEnvelope } from "schema";
 import {
   boundAliases,
   computeAmbiguousMatchIds,
-  findExactNameMatchIds,
+  findExactNameMatches,
   matchNoteNameOrAlias,
   MAX_ENTITY_ALIASES,
   MAX_SEARCH_ALIASES,
   normalizeSearchTitleKey,
   scoreNameOrAlias,
+  type ExactNameMatch,
 } from "./aliases";
 import { normalizeParentId } from "./edits";
 import {
@@ -85,7 +86,12 @@ async function readShared(
 }
 
 const wordsOf = (text: string): string[] => [
-  ...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []),
+  ...new Set(
+    text
+      .normalize("NFC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]{3,}/gu) ?? [],
+  ),
 ];
 
 function excerptAround(content: string, words: string[]): string {
@@ -313,17 +319,133 @@ function invalidCursorReply(vaultId: string): string {
   });
 }
 
-async function collectExactAliasIds(
+async function collectExactNameMatches(
   phraseKey: string | null,
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
-): Promise<string[] | null> {
-  if (phraseKey === null || !source.listNotes) return [];
-  const summaries = await source.listNotes();
+): Promise<ExactNameMatch[] | null> {
+  if (phraseKey === null) return [];
+  const summaries = source.findExactNotes
+    ? await source.findExactNotes(phraseKey)
+    : source.listNotes
+      ? await source.listNotes()
+      : null;
+  if (summaries === null) return [];
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  return findExactNameMatchIds(summaries, phraseKey);
+  return findExactNameMatches(summaries, phraseKey);
+}
+
+async function hydrateExactPage(
+  exactSlice: readonly ExactNameMatch[],
+  words: string[],
+  phraseKey: string | null,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope?: RequestEnvelope,
+): Promise<Array<SharedNote | null> | null> {
+  const results: Array<SharedNote | null> = [];
+  for (let i = 0; i < exactSlice.length; i += READ_BATCH_SIZE) {
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    const chunk = exactSlice.slice(i, i + READ_BATCH_SIZE);
+    const notes = await Promise.all(
+      chunk.map((entry) => readShared(entry.id, grant, source, now, envelope)),
+    );
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    for (const note of notes) {
+      results.push(note && score(note, words, phraseKey) > 0 ? note : null);
+    }
+  }
+  return results;
+}
+
+async function searchUnfilteredLargeExact(
+  exactMatches: readonly ExactNameMatch[],
+  nonExactIds: readonly string[],
+  words: string[],
+  phraseKey: string | null,
+  req: { limit: number; offset: number },
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope: RequestEnvelope | undefined,
+  pageScope: SearchPageScope | undefined,
+): Promise<string | null> {
+  const exactTotal = exactMatches.length;
+  const ambiguousIds = new Set(exactMatches.map((entry) => entry.id));
+  const meta = {
+    ambiguousMatch: true as const,
+    ambiguousCount: exactTotal,
+  };
+  const exactSlice = exactMatches.slice(req.offset, req.offset + req.limit);
+  const exactNotes = await hydrateExactPage(
+    exactSlice,
+    words,
+    phraseKey,
+    grant,
+    source,
+    now,
+    envelope,
+  );
+  if (!exactNotes) return null;
+
+  if (req.offset + req.limit < exactTotal) {
+    return formatSearchPage(
+      exactNotes.map((note) =>
+        note ? formatSearchResult(note, words, phraseKey, ambiguousIds) : null,
+      ),
+      req.offset,
+      exactTotal,
+      MAX_REPLY_CHARS,
+      pageScope,
+      meta,
+    );
+  }
+
+  const remainingBudget = Math.max(
+    0,
+    MAX_UNFILTERED_CANDIDATES - exactSlice.length,
+  );
+  const boundedNonExact = nonExactIds.slice(0, remainingBudget);
+  const scoredNonExact =
+    boundedNonExact.length > 0
+      ? await readAndScoreIds(
+          boundedNonExact,
+          words,
+          phraseKey,
+          grant,
+          source,
+          now,
+          envelope,
+        )
+      : [];
+  if (!scoredNonExact) return null;
+
+  const total = exactTotal + scoredNonExact.length;
+  const nonExactOffset = Math.max(0, req.offset - exactTotal);
+  const remainingLimit = Math.max(0, req.limit - exactSlice.length);
+  const nonExactSlice = scoredNonExact.slice(
+    nonExactOffset,
+    nonExactOffset + remainingLimit,
+  );
+  const items: Array<object | null> = [
+    ...exactNotes.map((note) =>
+      note ? formatSearchResult(note, words, phraseKey, ambiguousIds) : null,
+    ),
+    ...nonExactSlice.map(({ note }) =>
+      formatSearchResult(note, words, phraseKey, ambiguousIds),
+    ),
+  ];
+  return formatSearchPage(
+    items,
+    req.offset,
+    total,
+    MAX_REPLY_CHARS,
+    pageScope,
+    meta,
+  );
 }
 
 async function searchLegacyUnstructured(
@@ -337,16 +459,17 @@ async function searchLegacyUnstructured(
   envelope?: RequestEnvelope,
 ): Promise<string | null> {
   if (!phrase) return "[]";
-  const exactIds = await collectExactAliasIds(
+  const exactMatches = await collectExactNameMatches(
     phraseKey,
     grant,
     source,
     now,
     envelope,
   );
-  if (exactIds === null) return null;
+  if (exactMatches === null) return null;
   const ids = await source.findNotes(query, MAX_CANDIDATES);
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  const exactIds = exactMatches.map((entry) => entry.id);
   const merged = [...new Set([...exactIds, ...ids])].slice(0, MAX_CANDIDATES);
   const scored = await readAndScoreIds(
     merged,
@@ -358,10 +481,14 @@ async function searchLegacyUnstructured(
     envelope,
   );
   if (!scored) return null;
-  const ambiguousIds = computeAmbiguousMatchIds(
+  const scoredAmbiguous = computeAmbiguousMatchIds(
     scored.map((entry) => entry.note),
     phraseKey,
   );
+  const ambiguousIds =
+    exactMatches.length >= 2
+      ? new Set([...exactIds, ...scoredAmbiguous])
+      : scoredAmbiguous;
   return JSON.stringify(
     scored
       .slice(0, DEFAULT_SEARCH_LIMIT)
@@ -386,21 +513,55 @@ async function searchUnfiltered(
   if (!phrase && isMultiVault) {
     return formatSearchPage([], 0, 0, MAX_REPLY_CHARS, pageScope);
   }
-  const exactIds = await collectExactAliasIds(
+  const exactMatches = await collectExactNameMatches(
     phraseKey,
     grant,
     source,
     now,
     envelope,
   );
-  if (exactIds === null) return null;
+  if (exactMatches === null) return null;
   const candidateLimit = Math.min(
     MAX_UNFILTERED_CANDIDATES,
     Math.max(MAX_CANDIDATES, (effectiveReq.offset + effectiveReq.limit) * 3),
   );
+  const exactIdSet = new Set(exactMatches.map((entry) => entry.id));
+
+  if (exactMatches.length >= MAX_UNFILTERED_CANDIDATES) {
+    const needsNonExact =
+      effectiveReq.offset + effectiveReq.limit >= exactMatches.length;
+    const ids = needsNonExact
+      ? await source.findNotes(effectiveReq.query, candidateLimit)
+      : [];
+    if (needsNonExact && !isGrantCurrent(grant, source, now(), envelope)) {
+      return null;
+    }
+    const nonExactIds = ids.filter((id) => !exactIdSet.has(id));
+    return searchUnfilteredLargeExact(
+      exactMatches,
+      nonExactIds,
+      words,
+      phraseKey,
+      effectiveReq,
+      grant,
+      source,
+      now,
+      envelope,
+      pageScope,
+    );
+  }
+
   const ids = await source.findNotes(effectiveReq.query, candidateLimit);
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const merged = [...new Set([...exactIds, ...ids])].slice(0, candidateLimit);
+  const exactIds = exactMatches.map((entry) => entry.id);
+  const nonExactBudget = Math.max(
+    0,
+    MAX_UNFILTERED_CANDIDATES - exactIds.length,
+  );
+  const nonExactIds = ids
+    .filter((id) => !exactIdSet.has(id))
+    .slice(0, nonExactBudget);
+  const merged = [...exactIds, ...nonExactIds];
   return scoreAndFormatPage(
     merged,
     words,

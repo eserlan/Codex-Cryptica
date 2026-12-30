@@ -44,7 +44,10 @@ import {
   systemIdGenerator,
   type IdGenerator,
 } from "#lib/utils/runtime-deps.js";
-import { searchInactiveVaultNoteIds } from "./chat-bridge-inactive-search";
+import {
+  findInactiveVaultExactNotes,
+  searchInactiveVaultNoteIds,
+} from "./chat-bridge-inactive-search";
 import {
   createInactiveVaultCommitLabels,
   createInactiveVaultCommitMove,
@@ -613,6 +616,15 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           vaultId,
           query,
           limit,
+          defaultVisibility,
+          db: this.db,
+        });
+      },
+      findExactNotes: async (queryKey) => {
+        if (!(await isStillValid(false))) return [];
+        return await findInactiveVaultExactNotes({
+          vaultId,
+          queryKey,
           defaultVisibility,
           db: this.db,
         });

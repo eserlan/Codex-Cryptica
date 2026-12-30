@@ -9,6 +9,7 @@ vi.hoisted(() => {
 
 import type { GrantRegistryState, RequestEnvelope } from "schema";
 import { revisionOfScoped } from "chat-bridge-engine";
+import { answerCommand } from "chat-bridge-engine/src/answer";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_GRANTS_KEY,
@@ -752,6 +753,47 @@ describe("InactiveVaultAccessProvider contract", () => {
     expect(entriesSpy).not.toHaveBeenCalled();
     const hero = await opened!.source.readNote("hero");
     expect(hero?.title).toBe("Hero B");
+    expect(entriesSpy).not.toHaveBeenCalled();
+
+    // Unfiltered alias search via answerCommand uses graphEntities index without enumerating OPFS
+    const env = makeEnvelope(now, "vault-b", "read");
+    const grant = { vaultId: "vault-b", expiresAt: now + 60_000 };
+    const aliasReply = JSON.parse(
+      (await answerCommand(
+        {
+          name: "search_entities",
+          value: JSON.stringify({ query: "Wanderer" }),
+          envelope: env,
+        },
+        grant,
+        opened!.source,
+        () => now,
+      ))!,
+    );
+    expect(aliasReply.vaultId).toBe("vault-b");
+    expect(aliasReply.results).toHaveLength(1);
+    expect(aliasReply.results[0]).toMatchObject({
+      id: "hero",
+      title: "Hero B",
+      matchedBy: "alias",
+      matchedAlias: "Wanderer",
+    });
+    expect(entriesSpy).not.toHaveBeenCalled();
+
+    // Cross-vault content does not leak from vault-a and still avoids OPFS scan
+    const crossVaultReply = JSON.parse(
+      (await answerCommand(
+        {
+          name: "search_entities",
+          value: JSON.stringify({ query: "Silvermoon" }),
+          envelope: env,
+        },
+        grant,
+        opened!.source,
+        () => now,
+      ))!,
+    );
+    expect(crossVaultReply.results).toEqual([]);
     expect(entriesSpy).not.toHaveBeenCalled();
 
     // Calling listNotes triggers a single lazy scan, memoized across listLabels

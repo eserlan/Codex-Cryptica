@@ -86,6 +86,12 @@ export interface NoteSource {
   listLabels?(): Promise<VaultLabelSummary[]>;
   /** Lists lightweight metadata for all entries visible to the paired GM. */
   listNotes?(): Promise<VaultNoteSummary[]>;
+  /**
+   * Lists lightweight metadata for entries whose normalised title or alias
+   * exactly matches `queryKey` (fast index path that avoids full vault scans
+   * on inactive vaults). Falls back to `listNotes()` when omitted.
+   */
+  findExactNotes?(queryKey: string): Promise<VaultNoteSummary[]>;
   /** Reads image attachment metadata for one entry of the active vault, or null when missing. */
   readEntityImages?(id: string): Promise<EntityImageDiscoverySource | null>;
 }

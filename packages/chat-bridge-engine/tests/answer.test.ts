@@ -1879,5 +1879,254 @@ describe("answerCommand", () => {
       );
       expect(res).toBeNull();
     });
+
+    it("matches canonically equivalent NFD and NFC Unicode titles and queries", async () => {
+      const decomposedTitle: SharedNote = {
+        id: "nfd-title",
+        title: "E\u0301dith Fellward",
+        type: "character",
+        aliases: [],
+        labels: [],
+        content: "Archivist.",
+        lore: "",
+        hidden: false,
+      };
+      const composedTitle: SharedNote = {
+        id: "nfc-title",
+        title: "Rene\u0301".normalize("NFC"),
+        type: "character",
+        aliases: ["Ame\u0301lie"],
+        labels: [],
+        content: "Cartographer.",
+        lore: "",
+        hidden: false,
+      };
+      const { ask } = setup([decomposedTitle, composedTitle]);
+
+      // Composed NFC query matches decomposed NFD canonical title
+      const hit1 = JSON.parse(
+        (await ask("search_entities", "\u00c9dith Fellward"))!,
+      );
+      expect(hit1).toHaveLength(1);
+      expect(hit1[0]).toMatchObject({
+        id: "nfd-title",
+        matchedBy: "title",
+      });
+
+      // Decomposed NFD query matches composed NFC canonical title
+      const hit2 = JSON.parse((await ask("search_entities", "Rene\u0301"))!);
+      expect(hit2).toHaveLength(1);
+      expect(hit2[0]).toMatchObject({
+        id: "nfc-title",
+        matchedBy: "title",
+      });
+
+      // Composed NFC query matches decomposed alias
+      const hit3 = JSON.parse((await ask("search_entities", "Am\u00e9lie"))!);
+      expect(hit3).toHaveLength(1);
+      expect(hit3[0]).toMatchObject({
+        id: "nfc-title",
+        matchedBy: "alias",
+        matchedAlias: "Am\u00e9lie",
+      });
+    });
+
+    it("prefers findExactNotes over listNotes and fails closed on mid-flight vault switch", async () => {
+      const edith: SharedNote = {
+        id: "edith",
+        title: "Edith Fellward",
+        type: "character",
+        aliases: ["Edith Marchbank"],
+        labels: [],
+        content: "Archive keeper.",
+        lore: "",
+        hidden: false,
+      };
+      let listNotesCalls = 0;
+      let findExactCalls = 0;
+      let currentVault: string | null = "vault-a";
+      const source: NoteSource = {
+        activeVaultId: () => currentVault,
+        findNotes: async () => [],
+        findExactNotes: async () => {
+          findExactCalls += 1;
+          return [
+            {
+              id: edith.id,
+              title: edith.title,
+              type: edith.type,
+              labels: edith.labels,
+              aliases: edith.aliases,
+              hidden: edith.hidden,
+            },
+          ];
+        },
+        listNotes: async () => {
+          listNotesCalls += 1;
+          throw new Error(
+            "listNotes must not be called when findExactNotes is provided",
+          );
+        },
+        readNote: async (id) => (id === edith.id ? edith : null),
+        connectionsOf: () => [],
+      };
+
+      const res = JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({ query: "Edith Marchbank", limit: 10 }),
+          },
+          { vaultId: "vault-a", expiresAt: 10_000 },
+          source,
+          () => 1_000,
+        ))!,
+      );
+      expect(findExactCalls).toBe(1);
+      expect(listNotesCalls).toBe(0);
+      expect(res.results).toHaveLength(1);
+      expect(res.results[0]).toMatchObject({
+        id: "edith",
+        matchedBy: "alias",
+        matchedAlias: "Edith Marchbank",
+      });
+
+      // Vault switch during findExactNotes drops reply
+      source.findExactNotes = async () => {
+        currentVault = "vault-b";
+        return [];
+      };
+      expect(
+        await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({ query: "Edith Marchbank" }),
+          },
+          { vaultId: "vault-a", expiresAt: 10_000 },
+          source,
+          () => 1_000,
+        ),
+      ).toBeNull();
+    });
+
+    it("preserves exact matches beyond MAX_UNFILTERED_CANDIDATES with bounded per-page hydration", async () => {
+      const exactCount = 205;
+      const exactNotes: SharedNote[] = Array.from(
+        { length: exactCount },
+        (_, idx) => ({
+          id: `g-${String(idx).padStart(3, "0")}`,
+          title: `Goblin Scout ${String(idx).padStart(3, "0")}`,
+          type: "creature",
+          aliases: ["Goblin"],
+          labels: [],
+          content: "Lurks near the pass.",
+          lore: "",
+          hidden: false,
+        }),
+      );
+      const fuzzyNotes: SharedNote[] = [
+        {
+          id: "fuzzy-1",
+          title: "Creek Ambush",
+          type: "note",
+          aliases: [],
+          labels: [],
+          content: "A goblin patrol crossed the creek.",
+          lore: "",
+          hidden: false,
+        },
+        {
+          id: "fuzzy-2",
+          title: "Watchtower Log",
+          type: "note",
+          aliases: [],
+          labels: [],
+          content: "Another goblin sighting at dusk.",
+          lore: "",
+          hidden: false,
+        },
+      ];
+      const allNotes = [...exactNotes, ...fuzzyNotes];
+      const byId = new Map(allNotes.map((note) => [note.id, note]));
+      let readCount = 0;
+
+      const source: NoteSource = {
+        activeVaultId: () => "vault-a",
+        findNotes: async () => fuzzyNotes.map((n) => n.id),
+        findExactNotes: async () =>
+          exactNotes.map((n) => ({
+            id: n.id,
+            title: n.title,
+            type: n.type,
+            labels: n.labels,
+            aliases: n.aliases,
+            hidden: n.hidden,
+          })),
+        readNote: async (id) => {
+          readCount += 1;
+          return byId.get(id) ?? null;
+        },
+        connectionsOf: () => [],
+      };
+      const grant = { vaultId: "vault-a", expiresAt: 10_000 };
+
+      // Page 1: complete ambiguity count (205), bounded reads (only 10)
+      const page1 = JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({ query: "Goblin", limit: 10 }),
+          },
+          grant,
+          source,
+          () => 1_000,
+        ))!,
+      );
+      expect(readCount).toBe(10);
+      expect(page1.ambiguousMatch).toBe(true);
+      expect(page1.ambiguousCount).toBe(205);
+      expect(page1.truncated).toBe(true);
+      expect(page1.nextCursor).toBe("10");
+      expect(page1.results).toHaveLength(10);
+      expect(page1.results[0]).toMatchObject({
+        id: "g-000",
+        matchedBy: "alias",
+        matchedAlias: "Goblin",
+        ambiguousMatch: true,
+      });
+
+      // Tail page at offset 200 reaches exact matches 200..204 plus the 2 fuzzy matches
+      readCount = 0;
+      const tailPage = JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify({
+              query: "Goblin",
+              limit: 10,
+              cursor: "200",
+            }),
+          },
+          grant,
+          source,
+          () => 1_000,
+        ))!,
+      );
+      expect(readCount).toBe(7);
+      expect(tailPage.ambiguousMatch).toBe(true);
+      expect(tailPage.ambiguousCount).toBe(205);
+      expect(tailPage.truncated).toBe(false);
+      expect(tailPage.results.map((r: { id: string }) => r.id)).toEqual([
+        "g-200",
+        "g-201",
+        "g-202",
+        "g-203",
+        "g-204",
+        "fuzzy-1",
+        "fuzzy-2",
+      ]);
+      expect(tailPage.results[4].ambiguousMatch).toBe(true);
+      expect(tailPage.results[5]).not.toHaveProperty("ambiguousMatch");
+    });
   });
 });
