@@ -405,5 +405,27 @@ describe("MCP Relay /grants/sync & MULTI_VAULT_ENABLED gating", () => {
     expect(mixedStore.allowsSync({ name: "update_entity" }, "vault-b")).toBe(
       true,
     );
+
+    const unanimousStore = new GrantMetadataStore({
+      get: async () => ({
+        version: 3,
+        grants: [
+          {
+            grantId: "write-a",
+            vaultId: "vault-a",
+            scope: "read_write",
+            expiresAt: Date.now() + 60_000,
+          },
+          {
+            grantId: "write-b",
+            vaultId: "vault-b",
+            scope: "read_write",
+            expiresAt: Date.now() + 60_000,
+          },
+        ],
+      }),
+    });
+    await unanimousStore.load();
+    expect(unanimousStore.allowsSync({ name: "update_entity" })).toBe(true);
   });
 });

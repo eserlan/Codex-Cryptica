@@ -56,7 +56,23 @@ export interface ChatBridgeGrantsDependencies {
   isMultiVaultEnabled: () => boolean;
   isOnline: () => boolean;
   now: () => number;
+  subscribeToRegistryChanges: (listener: () => void) => () => void;
+  notifyRegistryChanged: () => void;
 }
+
+const subscribeToRegistryChanges = (listener: () => void) => {
+  if (typeof BroadcastChannel === "undefined") return () => undefined;
+  const channel = new BroadcastChannel("codex-chat-bridge-grants-changed");
+  channel.onmessage = listener;
+  return () => channel.close();
+};
+
+const notifyRegistryChanged = () => {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel("codex-chat-bridge-grants-changed");
+  channel.postMessage(null);
+  channel.close();
+};
 
 const defaults = (): ChatBridgeGrantsDependencies => ({
   table: entityDb.appSettings,
@@ -67,6 +83,8 @@ const defaults = (): ChatBridgeGrantsDependencies => ({
   isMultiVaultEnabled: () => featureFlags.isEnabled("chatBridgeMultiVault"),
   isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine),
   now: () => Date.now(),
+  subscribeToRegistryChanges,
+  notifyRegistryChanged,
 });
 
 function parseLegacyTabShare(raw: string | null): LegacyShareInput | null {
@@ -149,6 +167,7 @@ export class ChatBridgeGrantsStore {
   private txTail: Promise<unknown> = Promise.resolve();
   private initPromise: Promise<GrantRegistryState | null> | null = null;
   private pendingSyncConnections = new Set<string>();
+  private stopListening: () => void;
 
   registry = $state.raw<GrantRegistryState | null>(null);
   corrupt = $state(false);
@@ -157,6 +176,17 @@ export class ChatBridgeGrantsStore {
 
   constructor(deps: Partial<ChatBridgeGrantsDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+    this.stopListening = this.deps.subscribeToRegistryChanges(() => {
+      // A different tab may have revoked or downgraded consent. Never answer
+      // from the stale snapshot while the persisted registry is reloaded.
+      this.registry = null;
+      this.corrupt = false;
+      void this.ensureInitialized();
+    });
+  }
+
+  dispose(): void {
+    this.stopListening();
   }
 
   private inTransaction<T>(fn: () => Promise<T>): Promise<T> {
@@ -352,6 +382,7 @@ export class ChatBridgeGrantsStore {
             updatedAt: now,
           });
           this.applyLoadedState(next, false);
+          this.deps.notifyRegistryChanged();
           return next;
         });
       } catch (error) {

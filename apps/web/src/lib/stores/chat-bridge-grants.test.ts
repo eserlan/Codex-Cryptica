@@ -21,8 +21,22 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
+const stores: ChatBridgeGrantsStore[] = [];
+const createStore = (
+  deps: ConstructorParameters<typeof ChatBridgeGrantsStore>[0] = {},
+) => {
+  const store = new ChatBridgeGrantsStore({
+    subscribeToRegistryChanges: () => () => undefined,
+    notifyRegistryChanged: () => undefined,
+    ...deps,
+  });
+  stores.push(store);
+  return store;
+};
+
 describe("ChatBridgeGrantsStore", () => {
   afterEach(async () => {
+    for (const store of stores.splice(0)) store.dispose();
     await Promise.all(entityDb.tables.map((t) => t.clear()));
   });
 
@@ -39,7 +53,7 @@ describe("ChatBridgeGrantsStore", () => {
       updatedAt: 100,
     });
 
-    const store = new ChatBridgeGrantsStore({
+    const store = createStore({
       tabStorage: createMemoryStorage(),
       deviceStorage: createMemoryStorage({
         [CHAT_BRIDGE_ACCEPTED_KEY]: SESSION_KEY,
@@ -73,7 +87,7 @@ describe("ChatBridgeGrantsStore", () => {
 
   it("migrates from tabStorage when background row is absent and preserves canWrite=true", async () => {
     const expiresAt = Date.now() + 60_000;
-    const store = new ChatBridgeGrantsStore({
+    const store = createStore({
       tabStorage: createMemoryStorage({
         [CHAT_BRIDGE_SHARE_KEY]: JSON.stringify({
           key: SESSION_KEY,
@@ -97,7 +111,7 @@ describe("ChatBridgeGrantsStore", () => {
   });
 
   it("checks the current local per-vault scope by session key", async () => {
-    const store = new ChatBridgeGrantsStore({
+    const store = createStore({
       tabStorage: createMemoryStorage(),
       deviceStorage: createMemoryStorage(),
       isMultiVaultEnabled: () => false,
@@ -124,6 +138,52 @@ describe("ChatBridgeGrantsStore", () => {
     expect(store.allowsSessionVault(SESSION_KEY, "vault-a")).toBe(false);
   });
 
+  it("reloads a grant downgrade from another tab before allowing writes", async () => {
+    const listeners = new Set<() => void>();
+    const makeStore = () =>
+      createStore({
+        tabStorage: createMemoryStorage(),
+        deviceStorage: createMemoryStorage(),
+        isMultiVaultEnabled: () => true,
+        subscribeToRegistryChanges: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        notifyRegistryChanged: () => {
+          for (const listener of listeners) listener();
+        },
+      });
+    const writer = makeStore();
+    const bridgeTab = makeStore();
+    await writer.recordPairedConnection({
+      sessionKey: SESSION_KEY,
+      clientId: "client-1",
+      clientName: "ChatGPT",
+      oauthScopeCeiling: "read_write",
+      expiresAt: Date.now() + 120_000,
+      vaultId: "vault-a",
+      scope: "read_write",
+      consentVersion: 1,
+      imagesConsented: true,
+      grantId: "grant-cross-tab",
+    });
+    await bridgeTab.ensureInitialized();
+    expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(
+      true,
+    );
+
+    await writer.updateGrantScope("grant-cross-tab", "read");
+
+    expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(
+      false,
+    );
+    await vi.waitFor(() => {
+      expect(bridgeTab.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(
+        false,
+      );
+    });
+  });
+
   it("fails closed when CHAT_BRIDGE_GRANTS_KEY is corrupt and recovers only via explicit reset", async () => {
     await entityDb.appSettings.put({
       key: CHAT_BRIDGE_GRANTS_KEY,
@@ -134,7 +194,7 @@ describe("ChatBridgeGrantsStore", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     try {
-      const store = new ChatBridgeGrantsStore({
+      const store = createStore({
         tabStorage: createMemoryStorage(),
         deviceStorage: createMemoryStorage(),
         fetch: fetchFn,
@@ -166,7 +226,7 @@ describe("ChatBridgeGrantsStore", () => {
     const fetchFn = vi.fn(async () =>
       Response.json({ version: 1, grants: [] }, { status: 200 }),
     );
-    const store = new ChatBridgeGrantsStore({
+    const store = createStore({
       relayUrl: "https://relay.test",
       tabStorage: createMemoryStorage(),
       deviceStorage: createMemoryStorage(),
@@ -233,7 +293,7 @@ describe("ChatBridgeGrantsStore", () => {
       return new Response(null, { status: 204 });
     });
 
-    const store = new ChatBridgeGrantsStore({
+    const store = createStore({
       relayUrl: "https://relay.test",
       tabStorage: createMemoryStorage(),
       deviceStorage: createMemoryStorage(),

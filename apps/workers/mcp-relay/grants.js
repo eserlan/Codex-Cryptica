@@ -217,7 +217,8 @@ export class GrantMetadataStore {
     if (active.length === 0) return false;
     // Current MCP tool calls do not carry vaultId. Do not let a write routed
     // to one vault borrow write consent from a sibling grant.
-    if (active.length > 1 && !isRead) return false;
+    if (!isRead && active.some((grant) => grant.scope !== active[0].scope))
+      return false;
     return isRead || active[0].scope === "read_write";
   }
 }
