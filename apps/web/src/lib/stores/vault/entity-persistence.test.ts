@@ -248,6 +248,35 @@ describe("EntityPersistenceService immediate batches", () => {
       expect(await svc.confirmSaved("hero", "v1")).toBe(true);
     });
 
+    it("is false when the folder is lost before the write itself", async () => {
+      const saveToDisk = vi.fn(async () => {});
+      const lookUp = vi.fn(async () => undefined);
+      lookUp.mockResolvedValueOnce({} as never);
+      const { svc } = makeService(
+        saveToDisk,
+        { hero },
+        { getSpecificVaultHandle: lookUp },
+      );
+      // Whichever lookup is used, only a real write may count.
+      for (let i = 0; i < 2; i++) {
+        const before = saveToDisk.mock.calls.length;
+        const isSaved = await svc.confirmSaved("hero", "v1");
+        expect(isSaved).toBe(saveToDisk.mock.calls.length > before);
+      }
+      expect(saveToDisk).toHaveBeenCalledOnce();
+    });
+
+    it("leaves an ordinary save without a folder as it was", async () => {
+      const { svc } = makeService(
+        vi.fn(),
+        { hero },
+        { getSpecificVaultHandle: async () => undefined },
+      );
+      expect(await svc.persistImmediately([{ entity: hero as any }])).toEqual([
+        { id: "hero", ok: true },
+      ]);
+    });
+
     it("never writes to a vault that was opened meanwhile", async () => {
       let activeVaultId = "v1";
       const saveToDisk = vi.fn(async () => {});
