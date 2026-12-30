@@ -162,7 +162,7 @@ Validate only what changed (AGENTS.md); never run the repository-wide suites:
 ```bash
 bun run test:changed     # impacted tests (generator-engine runs on bun test, apps/web on vitest)
 bun run lint:changed     # changed-file lint and formatting
-cd apps/web && bunx svelte-check --tsconfig ./tsconfig.json --threshold error   # expect 0 errors
+cd apps/web && bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error   # expect 0 errors
 bun scripts/discovery-audit.mjs   # Part B step 17
 bunx fallow audit --format json --quiet --explain --gate-marker agent   # before committing
 ```
