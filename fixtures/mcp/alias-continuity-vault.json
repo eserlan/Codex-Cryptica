@@ -1,0 +1,129 @@
+{
+  "vaultId": "alias-test-vault",
+  "otherVaultId": "other-alias-vault",
+  "defaultVisibility": "visible",
+  "entities": [
+    {
+      "id": "marta-kestrel",
+      "title": "Marta Kestrel",
+      "type": "character",
+      "aliases": ["The Lantern Keeper", "Old Marta"],
+      "labels": ["npc", "publishing"],
+      "visibility": "visible",
+      "content": "Marta Kestrel keeps the harbour signal tower at Dawnreach.",
+      "gmOnlyLore": "She secretly passes coded manifests to the river syndicate.",
+      "connections": [
+        {
+          "targetId": "dawnreach-harbour",
+          "relation": "located_in",
+          "label": "Works at"
+        }
+      ]
+    },
+    {
+      "id": "dawnreach-harbour",
+      "title": "Dawnreach Harbour",
+      "type": "location",
+      "aliases": ["The Salt Quay"],
+      "labels": ["worldbuilding"],
+      "visibility": "visible",
+      "content": "Ships dock beneath [[Marta Kestrel]]'s signal tower each tide.",
+      "gmOnlyLore": "Smugglers use the third arch beneath the quay wall.",
+      "connections": []
+    },
+    {
+      "id": "twin-fox-tavern",
+      "title": "Twin Fox Tavern",
+      "type": "location",
+      "aliases": ["The Silver Fox"],
+      "labels": ["worldbuilding"],
+      "visibility": "visible",
+      "content": "A corner tavern known to locals as The Silver Fox.",
+      "gmOnlyLore": "",
+      "connections": []
+    },
+    {
+      "id": "silver-fox-courier",
+      "title": "Corin Hale",
+      "type": "character",
+      "aliases": ["The Silver Fox"],
+      "labels": ["npc"],
+      "visibility": "visible",
+      "content": "A masked courier who signs letters as The Silver Fox.",
+      "gmOnlyLore": "Corin reports directly to the guildmaster.",
+      "connections": []
+    },
+    {
+      "id": "capped-archivist",
+      "title": "Archivist Noll",
+      "type": "character",
+      "aliases": [
+        "Alias One",
+        "Alias Two",
+        "Alias Three",
+        "Alias Four",
+        "Alias Five",
+        "Alias Six",
+        "Alias Seven",
+        "Alias Eight",
+        "Alias Nine",
+        "Alias Ten",
+        "Alias Eleven",
+        "Alias Twelve",
+        "Alias Thirteen",
+        "Alias Fourteen",
+        "Alias Fifteen",
+        "Alias Sixteen"
+      ],
+      "labels": ["npc"],
+      "visibility": "visible",
+      "content": "Archivist Noll already holds the maximum sixteen aliases.",
+      "gmOnlyLore": "",
+      "connections": []
+    },
+    {
+      "id": "hidden-agent-vesper",
+      "title": "Vesper Thorne",
+      "type": "character",
+      "aliases": ["Night Clerk"],
+      "labels": ["npc"],
+      "visibility": "hidden",
+      "content": "A quiet clerk who audits harbour tolls.",
+      "gmOnlyLore": "Secret double agent for the Crown.",
+      "connections": []
+    }
+  ],
+  "otherVaultEntities": [
+    {
+      "id": "other-vault-sentinel",
+      "title": "Sentinel Entry",
+      "type": "note",
+      "aliases": ["Vault Two Alias"],
+      "labels": ["other-vault-only"],
+      "visibility": "visible",
+      "content": "Must never appear in alias-test-vault reads or searches.",
+      "gmOnlyLore": "",
+      "connections": []
+    }
+  ],
+  "plan": {
+    "createEntity": {
+      "id": "clara-ashworth",
+      "title": "Clara Ashworth",
+      "type": "character",
+      "aliases": ["Lady Clara", "The Ashworth Heir", "  lady   clara "],
+      "content": "Clara Ashworth manages the estate ledgers.",
+      "gmOnlyLore": "She knows where the second key is hidden."
+    },
+    "renameTarget": {
+      "id": "marta-kestrel",
+      "oldTitle": "Marta Kestrel",
+      "newTitle": "Marta Vance",
+      "linkingNoteId": "dawnreach-harbour",
+      "preservedWikiLink": "[[Marta Kestrel]]"
+    },
+    "collidingAlias": "The Silver Fox",
+    "collidingIds": ["silver-fox-courier", "twin-fox-tavern"],
+    "expectedMaxAliases": 16
+  }
+}

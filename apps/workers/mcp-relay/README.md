@@ -491,3 +491,62 @@ Access tokens last 15 minutes. Refresh tokens last 30 days from their last use
 and client registrations twice that, renewed while in use. The session is still
 checked on every read, so revoking or expiry takes effect at once. Rotating the
 password alone does not end existing sessions. No production deployment, write approval or general MCP conformance is claimed.
+
+## Alias and rename continuity acceptance runbook (#6751)
+
+Automated CI validates the full alias and rename continuity workflow solely
+against the synthetic `fixtures/mcp/alias-continuity-vault.json` fixture.
+Automated tests **never** touch, read, or mutate the real publishing vault.
+
+The real publishing use case motivating this epic (#6747) covers renaming NPCs
+while keeping their former names searchable as aliases (without rewriting prose
+or `[[Old Title]]` wiki links):
+
+- `Edith Fellward` / `Edith Marchbank`
+- `Hester Deepwell` / `Hester Malkin`
+- `Cuthbert Redvault` / `Cuthbert Riddell`
+
+Run those real renames only as an operator after the disposable staging vault
+checks below pass.
+
+### Post-deploy staging checklist
+
+1. **Deploy order**: deploy the `apps/web` staging build and service worker
+   (`#6748`, `#6749` S1–S2, `#6750` S1) first, then deploy
+   `apps/workers/mcp-relay` staging (`#6749` S3, `#6750` S2).
+2. **Live ChatGPT connector schema & tool discovery**: refresh the connector
+   schema in ChatGPT and confirm:
+   - Read-write grants expose **17** tools, including `update_entity_aliases`
+     (accepting `{ id, add?, remove? }` without requiring `revision` or
+     `requestId`), `update_entity` (with boolean `preserveOldTitleAsAlias`),
+     and `create_entity` (with `aliases` up to 16 items).
+   - Read-only grants expose **7** read tools only (omitting
+     `update_entity_aliases`, `update_entity`, and `create_entity`).
+3. **Disposable staging vault walkthrough**:
+   - Create a temporary NPC with initial `aliases`; read and search by both
+     canonical title and alias (`matchedBy: "alias"`, `matchedAlias`).
+   - Add and remove aliases with `update_entity_aliases`; confirm unrelated
+     aliases and display casing are preserved.
+   - Rename the NPC via `update_entity` with `field: "title"` and
+     `preserveOldTitleAsAlias: true`; confirm same `id`, same graph
+     connections, untouched `[[Old Title]]` wiki links, and search finding the
+     NPC under both names.
+   - Verify collision reporting (two entries sharing an alias both appear with
+     `ambiguousMatch: true`) and hidden GM-only NPC secrecy.
+4. **Lifecycle & `#6746` durability checks**:
+   - Verify foreground writes return `saved` and appear immediately; background
+     writes return `stored` and queue until the app reconciles them.
+   - Test reconnect, switching to a second vault (`paused: true`, zero
+     cross-vault leakage), and reloading after a cloud-sync snapshot while a
+     `stored` write is pending.
+5. **Report redacted results on `#6751`**: record pass/fail without real vault
+   content or secrets:
+
+| Check                                 | Status  | Notes / `#6746` observation |
+| ------------------------------------- | ------- | --------------------------- |
+| Tool discovery (17 RW / 7 RO)         | Pending |                             |
+| Alias create / read / search / edit   | Pending |                             |
+| Rename with `preserveOldTitleAsAlias` | Pending |                             |
+| Collisions & hidden GM-only secrecy   | Pending |                             |
+| Reconnect / vault switch / cloud load | Pending |                             |
+| `saved` vs `stored` durability        | Pending |                             |
