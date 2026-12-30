@@ -274,16 +274,33 @@ class BackgroundRun {
     return count > 0 || work.again ? work : null;
   }
 
-  private groupReadsByVault(
+  private readAuthKey(read: Request, defaultVaultId: string): string {
+    const env = read.envelope;
+    if (!env) return defaultVaultId;
+    return JSON.stringify([
+      env.vaultId,
+      env.grantId,
+      env.connectionId,
+      env.clientId,
+      env.scope,
+      env.grantVersion,
+    ]);
+  }
+
+  private groupReadsByAuth(
     reads: Request[],
     defaultVaultId: string,
-  ): Map<string, Request[]> {
-    const groups = new Map<string, Request[]>();
+  ): Map<string, { targetVaultId: string; reads: Request[] }> {
+    const groups = new Map<
+      string,
+      { targetVaultId: string; reads: Request[] }
+    >();
     for (const read of reads) {
-      const vaultId = read.envelope?.vaultId ?? defaultVaultId;
-      const group = groups.get(vaultId);
-      if (group) group.push(read);
-      else groups.set(vaultId, [read]);
+      const targetVaultId = read.envelope?.vaultId ?? defaultVaultId;
+      const key = this.readAuthKey(read, defaultVaultId);
+      const group = groups.get(key);
+      if (group) group.reads.push(read);
+      else groups.set(key, { targetVaultId, reads: [read] });
     }
     return groups;
   }
@@ -312,8 +329,8 @@ class BackgroundRun {
     share: BackgroundShare,
     reads: Request[],
   ): Promise<void> {
-    const groups = this.groupReadsByVault(reads, share.grant.vaultId);
-    for (const [targetVaultId, groupReads] of groups) {
+    const groups = this.groupReadsByAuth(reads, share.grant.vaultId);
+    for (const { targetVaultId, reads: groupReads } of groups.values()) {
       if (await this.isDisabled()) return;
       await this.answerVaultReads(share, targetVaultId, groupReads);
     }

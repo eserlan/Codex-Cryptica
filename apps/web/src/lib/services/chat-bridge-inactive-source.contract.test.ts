@@ -461,16 +461,6 @@ describe("InactiveVaultAccessProvider contract", () => {
       hasImage: true,
       imageCount: 1,
     });
-    expect(opened.source.connectionsOf("hero")).toEqual([
-      expect.objectContaining({
-        id: "keep",
-        title: "Iron Keep",
-        direction: "to",
-        relation: "guards",
-        hidden: true,
-      }),
-    ]);
-
     const found = await opened.source.findNotes("chronicle", 10);
     expect(found).toEqual(["hero"]);
     expect(await opened.source.findNotes("Silvermoon", 10)).toEqual([]);
@@ -479,6 +469,16 @@ describe("InactiveVaultAccessProvider contract", () => {
     expect(labels).toEqual([
       { label: "b-only", count: 1, hiddenCount: 0 },
       { label: "hidden", count: 1, hiddenCount: 1 },
+    ]);
+
+    expect(opened.source.connectionsOf("hero")).toEqual([
+      expect.objectContaining({
+        id: "keep",
+        title: "Iron Keep",
+        direction: "to",
+        relation: "guards",
+        hidden: true,
+      }),
     ]);
 
     const images = await opened.source.readEntityImages?.("hero");
@@ -596,6 +596,241 @@ describe("InactiveVaultAccessProvider contract", () => {
         operation: op,
       });
     }
+    opened?.release();
+  });
+
+  it("enforces sessionKey isolation so a connection cannot use another connection's stronger grant", async () => {
+    const registry: GrantRegistryState = {
+      schemaVersion: 1,
+      migratedFromLegacy: false,
+      syncVersion: 1,
+      connections: {
+        c1: {
+          connectionId: "c1",
+          sessionKey: "c1.secret",
+          clientId: "client-1",
+          clientName: "ChatGPT",
+          oauthScopeCeiling: "read",
+          createdAt: now - 10_000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+        c2: {
+          connectionId: "c2",
+          sessionKey: "c2.secret",
+          clientId: "client-2",
+          clientName: "Claude",
+          oauthScopeCeiling: "read_write",
+          createdAt: now - 10_000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+      },
+      grants: {
+        "g-read": {
+          grantId: "g-read",
+          connectionId: "c1",
+          vaultId: "vault-b",
+          scope: "read",
+          createdAt: now - 10_000,
+          updatedAt: now - 10_000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: false,
+          version: 1,
+        },
+        "g-write": {
+          grantId: "g-write",
+          connectionId: "c2",
+          vaultId: "vault-b",
+          scope: "read_write",
+          createdAt: now - 10_000,
+          updatedAt: now - 10_000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+        },
+      },
+    };
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: registry,
+      updatedAt: now,
+    });
+
+    let activeSessionKey: string | null = "c1.secret";
+    const isolatedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => opfs.rootHandle,
+      getActiveVaultId: () => activeVaultId,
+      getSessionKey: () => activeSessionKey,
+      locks: null,
+      now: () => now,
+    });
+
+    // c1 attempting to use c2's read_write grant is rejected
+    const forgedEnvelope: RequestEnvelope = {
+      ...makeEnvelope(now, "vault-b", "read_write"),
+      connectionId: "c2",
+      clientId: "client-2",
+      grantId: "g-write",
+    };
+    expect(await isolatedProvider.openScopedSource(forgedEnvelope)).toBeNull();
+
+    // c2 using its own grant succeeds, then fails mid-flight if active sessionKey rotates
+    activeSessionKey = "c2.secret";
+    const opened = await isolatedProvider.openScopedSource(forgedEnvelope);
+    expect(opened?.commitNote).toBeDefined();
+    const hero = await opened!.source.readNote("hero");
+    const rev = await revisionOfScoped("vault-b", hero!);
+    activeSessionKey = "c1.secret";
+    const writeAfterSwitch = await opened!.commitNote!(
+      {
+        id: hero!.id,
+        title: hero!.title,
+        content: hero!.content,
+        gmOnlyLore: hero!.lore,
+        labels: hero!.labels,
+        parentId: hero!.parentId ?? null,
+      },
+      {
+        id: "hero",
+        revision: rev,
+        requestId: "edit-session-switch",
+        field: "content",
+        body: "Should be rejected after session key change",
+        expectedVaultId: "vault-b",
+      },
+      () => true,
+    );
+    expect(writeAfterSwitch).toBe("unavailable");
+    opened?.release();
+  });
+
+  it("defers full OPFS vault enumeration until listNotes or listLabels is called", async () => {
+    const entriesSpy = vi.fn();
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                entriesSpy(vName);
+                yield* origEntries();
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const lazyProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await lazyProvider.openScopedSource(
+      makeEnvelope(now, "vault-b", "read"),
+    );
+    expect(opened).not.toBeNull();
+    // Opening the scoped source and reading a single entity must not enumerate OPFS
+    expect(entriesSpy).not.toHaveBeenCalled();
+    const hero = await opened!.source.readNote("hero");
+    expect(hero?.title).toBe("Hero B");
+    expect(entriesSpy).not.toHaveBeenCalled();
+
+    // Calling listNotes triggers a single lazy scan, memoized across listLabels
+    const notes = await opened!.source.listNotes?.();
+    expect(notes?.length).toBe(2);
+    expect(entriesSpy).toHaveBeenCalledTimes(1);
+
+    const labels = await opened!.source.listLabels?.();
+    expect(labels?.length).toBe(2);
+    expect(entriesSpy).toHaveBeenCalledTimes(1);
+    opened?.release();
+  });
+
+  it("fails closed on corrupt or failing live grant registry lookups instead of falling back to a stale snapshot", async () => {
+    let registryFailureMode: "ok" | "null" | "throw" = "ok";
+    const failingRegistryProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => opfs.rootHandle,
+      getActiveVaultId: () => activeVaultId,
+      getGrantRegistry: async () => {
+        if (registryFailureMode === "null") return null;
+        if (registryFailureMode === "throw") {
+          throw new Error("IndexedDB corrupt");
+        }
+        return makeRegistry(now);
+      },
+      locks: null,
+      now: () => now,
+    });
+
+    const env = makeEnvelope(now, "vault-b", "read_write");
+    const opened = await failingRegistryProvider.openScopedSource(env);
+    expect(opened?.commitNote).toBeDefined();
+    const hero = await opened!.source.readNote("hero");
+    const rev = await revisionOfScoped("vault-b", hero!);
+    const snapshot = {
+      id: hero!.id,
+      title: hero!.title,
+      content: hero!.content,
+      gmOnlyLore: hero!.lore,
+      labels: hero!.labels,
+      parentId: hero!.parentId ?? null,
+    };
+
+    // Live registry returns null -> fail closed on write and read
+    registryFailureMode = "null";
+    expect(
+      await opened!.commitNote!(
+        snapshot,
+        {
+          id: "hero",
+          revision: rev,
+          requestId: "edit-corrupt-null",
+          field: "content",
+          body: "Should not write on null registry",
+          expectedVaultId: "vault-b",
+        },
+        () => true,
+      ),
+    ).toBe("unavailable");
+    expect(await opened!.source.readNote("hero")).toBeNull();
+
+    // Live registry throws -> fail closed on write and read
+    registryFailureMode = "throw";
+    expect(
+      await opened!.commitNote!(
+        snapshot,
+        {
+          id: "hero",
+          revision: rev,
+          requestId: "edit-corrupt-throw",
+          field: "content",
+          body: "Should not write on throwing registry",
+          expectedVaultId: "vault-b",
+        },
+        () => true,
+      ),
+    ).toBe("unavailable");
+    expect(await opened!.source.readNote("hero")).toBeNull();
     opened?.release();
   });
 });

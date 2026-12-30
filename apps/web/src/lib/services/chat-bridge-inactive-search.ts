@@ -11,7 +11,6 @@ import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { entityDb, type EntityDb } from "#lib/utils/entity-db.js";
 
 const MAX_INACTIVE_SEARCH_LIMIT = 200;
-const MAX_INACTIVE_SCAN_ROWS = 2_000;
 
 export interface InactiveVaultSearchOptions {
   vaultId: string;
@@ -27,16 +26,8 @@ async function loadScopedSharedNotes(
   db: EntityDb,
 ): Promise<SharedNote[]> {
   const [graphRecords, contentRecords, changesRow] = await Promise.all([
-    db.graphEntities
-      .where("vaultId")
-      .equals(vaultId)
-      .limit(MAX_INACTIVE_SCAN_ROWS)
-      .toArray(),
-    db.entityContent
-      .where("vaultId")
-      .equals(vaultId)
-      .limit(MAX_INACTIVE_SCAN_ROWS)
-      .toArray(),
+    db.graphEntities.where("vaultId").equals(vaultId).toArray(),
+    db.entityContent.where("vaultId").equals(vaultId).toArray(),
     db.appSettings.get(CHAT_BRIDGE_CHANGES_PREFIX + vaultId),
   ]);
 

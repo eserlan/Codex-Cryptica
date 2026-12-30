@@ -79,6 +79,7 @@ export interface InactiveVaultAccessProviderDeps {
   isMultiVaultEnabled?: () => boolean;
   isAiDisabled?: () => Promise<boolean>;
   getGrantRegistry?: () => Promise<GrantRegistryState | null>;
+  getSessionKey?: () => string | null;
   getVaultRecord?: (vaultId: string) => Promise<VaultRecord | undefined>;
   getOpfsRoot?: () => Promise<FileSystemDirectoryHandle>;
   getFolderHandle?: (
@@ -176,8 +177,10 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
   }
 
   private async loadGrantRegistry(): Promise<GrantRegistryState | null> {
-    if (this.deps.getGrantRegistry) return await this.deps.getGrantRegistry();
     try {
+      if (this.deps.getGrantRegistry) {
+        return await this.deps.getGrantRegistry();
+      }
       const row = await this.db.appSettings.get(CHAT_BRIDGE_GRANTS_KEY);
       if (!row) return null;
       return parseGrantRegistryState(row.value);
@@ -224,12 +227,20 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     return this.deps.getOpfsRoot ?? getOpfsRoot;
   }
 
+  private resolveActiveSessionKey(): { ok: boolean; sessionKey?: string } {
+    if (!this.deps.getSessionKey) return { ok: true };
+    const sessionKey = this.deps.getSessionKey();
+    if (!sessionKey) return { ok: false };
+    return { ok: true, sessionKey };
+  }
+
   private resolveGrantMatch(
     registry: GrantRegistryState,
     grant: GrantRegistryState["grants"][string] | undefined,
     vaultId: string,
     connectionId: string | undefined,
     now: number,
+    sessionKey?: string,
   ): {
     effectiveScope: VaultGrantScope;
     grantId: string;
@@ -240,6 +251,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     if (connectionId && grant.connectionId !== connectionId) return null;
     const conn = registry.connections[grant.connectionId];
     if (!conn) return null;
+    if (sessionKey && conn.sessionKey !== sessionKey) return null;
     const effectiveScope = effectiveGrantScope(grant, conn, now);
     if (!effectiveScope) return null;
     return {
@@ -255,6 +267,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     vaultId: string,
     grantId?: string,
     connectionId?: string,
+    sessionKey?: string,
   ): {
     effectiveScope: VaultGrantScope;
     grantId: string;
@@ -271,6 +284,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         vaultId,
         connectionId,
         now,
+        sessionKey,
       );
     }
 
@@ -283,6 +297,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         vaultId,
         connectionId,
         now,
+        sessionKey,
       );
       if (!match) continue;
       if (!best || match.effectiveScope === "read_write") {
@@ -301,8 +316,11 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const now = this.now();
     if (!isEnvelopeCurrent(envelope, now, requireWrite)) return null;
     if (!registry) return null;
+    const session = this.resolveActiveSessionKey();
+    if (!session.ok) return null;
     const check = verifyStoredChangeGrant({
       registry,
+      sessionKey: session.sessionKey,
       vaultId: envelope.vaultId,
       grantId: envelope.grantId,
       now,
@@ -314,6 +332,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       envelope.vaultId,
       envelope.grantId,
       envelope.connectionId || undefined,
+      session.sessionKey,
     );
     if (!match) return null;
     if (
@@ -329,9 +348,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     return match.effectiveScope;
   }
 
-  private buildAccessDeps(
-    registrySnapshot?: GrantRegistryState | null,
-  ): InactiveVaultAccessDeps {
+  private buildAccessDeps(): InactiveVaultAccessDeps {
     const isEditing = (vaultId: string, entityId: string) => {
       if (this.deps.isEntityEditing) {
         return this.deps.isEntityEditing(vaultId, entityId);
@@ -348,10 +365,9 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       isAiDisabled: () => this.checkAiDisabled(),
       isGrantValid: async (envelope) => {
         const registry = await this.loadGrantRegistry();
-        const effective = registry ?? registrySnapshot ?? null;
         return (
           this.validateEnvelopeAccess(
-            effective,
+            registry,
             envelope,
             envelope.scope === "read_write",
           ) !== null
@@ -522,7 +538,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     if (!effectiveScope) return null;
 
     const vaultId = envelope.vaultId;
-    const accessDeps = this.buildAccessDeps(registry);
+    const accessDeps = this.buildAccessDeps();
 
     const record = await this.loadVaultRecord(vaultId);
     if (!record) return null;
@@ -538,19 +554,8 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       accessDeps,
     );
 
-    const initialEntriesResult = await listInactiveVaultEntities(
-      vaultId,
-      accessDeps,
-      envelope,
-    );
-    if (!initialEntriesResult.ok) return null;
-
-    const entriesSnapshot = new Map<string, VaultEntry>(
-      [...initialEntriesResult.value.entries()].map(([id, entity]) => [
-        id,
-        toVaultEntry(entity),
-      ]),
-    );
+    const entriesSnapshot = new Map<string, VaultEntry>();
+    let snapshotLoaded = false;
 
     let released = false;
     const isStillValid = async (requireWrite = false): Promise<boolean> => {
@@ -581,7 +586,21 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       for (const [id, entity] of latest.value) {
         entriesSnapshot.set(id, toVaultEntry(entity));
       }
+      snapshotLoaded = true;
       return entriesSnapshot;
+    };
+
+    const ensureSnapshot = async (): Promise<Map<
+      string,
+      VaultEntry
+    > | null> => {
+      if (snapshotLoaded) return entriesSnapshot;
+      return await refreshSnapshot();
+    };
+
+    const invalidateSnapshot = (): void => {
+      snapshotLoaded = false;
+      entriesSnapshot.clear();
     };
 
     const source: VaultScopedNoteSource = {
@@ -626,7 +645,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       },
       listLabels: async () => {
         if (!(await isStillValid(false))) return [];
-        const snapshot = await refreshSnapshot();
+        const snapshot = await ensureSnapshot();
         if (!snapshot) return [];
         return aggregateLabels(
           (function* () {
@@ -638,7 +657,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       },
       listNotes: async () => {
         if (!(await isStillValid(false))) return [];
-        const snapshot = await refreshSnapshot();
+        const snapshot = await ensureSnapshot();
         if (!snapshot) return [];
         return [...snapshot.values()].map((entry) => ({
           id: entry.id,
@@ -692,7 +711,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         edit,
         () => !released && current(),
       );
-      if (outcome === "saved") await refreshSnapshot().catch(() => undefined);
+      if (outcome === "saved") invalidateSnapshot();
       return outcome;
     };
 
@@ -703,9 +722,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         edit,
         () => !released && current(),
       );
-      if (outcome.status === "saved") {
-        await refreshSnapshot().catch(() => undefined);
-      }
+      if (outcome.status === "saved") invalidateSnapshot();
       return outcome;
     };
 
@@ -716,9 +733,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         edit,
         () => !released && current(),
       );
-      if (outcome.status === "saved") {
-        await refreshSnapshot().catch(() => undefined);
-      }
+      if (outcome.status === "saved") invalidateSnapshot();
       return outcome;
     };
 
@@ -728,9 +743,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         command,
         () => !released && current(),
       );
-      if (outcome.status === "saved") {
-        await refreshSnapshot().catch(() => undefined);
-      }
+      if (outcome.status === "saved") invalidateSnapshot();
       return outcome;
     };
 

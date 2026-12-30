@@ -596,6 +596,7 @@ export class ChatBridgeStore {
           isMultiVaultEnabled: isMultiVault,
           isAiDisabled: async () => !this.deps.isAllowed(),
           getActiveVaultId: () => this.deps.source.activeVaultId(),
+          getSessionKey: () => this.share?.key ?? null,
         });
         return inactiveProvider;
       }
