@@ -7,6 +7,7 @@ import {
   type CCImportSession,
 } from "@codex/importer";
 import CCImportReview from "./CCImportReview.svelte";
+import ImportItemPrivacy from "./ImportItemPrivacy.svelte";
 import ImportLinkPrivacy from "./ImportLinkPrivacy.svelte";
 
 const baseSession: CCImportSession = {
@@ -408,6 +409,33 @@ describe("CCImportReview privacy (#6679)", () => {
     expect(screen.getByText("Hidden from players")).toBeTruthy();
     expect(screen.getByText("Has GM Notes")).toBeTruthy();
   });
+
+  it.each([
+    ["update", 1],
+    ["create", 0],
+  ] as const)(
+    "marks private content the vault keeps on %s",
+    (matchDecision, count) => {
+      const { visibility: _v, lore: _l, ...draft } = hero.draft;
+      const existing = {
+        title: "Valeria",
+        content: "",
+        type: "character",
+        lore: "Secret",
+        visibility: "hidden" as const,
+      };
+      const item = {
+        ...hero,
+        draft: { ...draft, labels: [] },
+        match: { entityId: "existing" },
+        matchDecision,
+        existing,
+      };
+      render(ImportItemPrivacy, { item });
+      expect(screen.queryAllByText("Hidden from players")).toHaveLength(count);
+      expect(screen.queryAllByText("Has GM Notes")).toHaveLength(count);
+    },
+  );
 
   it("asks for each private change, unticked, when updating", async () => {
     const handlers = setup("update");

@@ -18,13 +18,17 @@
     "clear-gm-notes": "Clear your GM Notes",
   };
 
+  // An update keeps what the file doesn't mention.
+  let kept = $derived(
+    item.matchDecision === "update" ? item.existing : undefined,
+  );
   let isHidden = $derived(
-    item.draft.visibility === "hidden" ||
+    (item.draft.visibility ?? kept?.visibility) === "hidden" ||
       item.draft.labels.some(
         (label) => label.trim().toLowerCase() === "hidden",
       ),
   );
-  let hasGmNotes = $derived(Boolean(item.draft.lore?.trim()));
+  let hasGmNotes = $derived(Boolean((item.draft.lore ?? kept?.lore)?.trim()));
   let changes = $derived(
     item.decision === "include" && item.matchDecision === "update"
       ? (item.privacyChanges ?? [])

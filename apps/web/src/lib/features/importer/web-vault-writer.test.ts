@@ -110,6 +110,30 @@ describe("WebVaultWriter", () => {
     ).rejects.toThrow("Failed to change link visibility");
   });
 
+  it("still hides the other copies of a family link when one can't be saved", async () => {
+    const setConnectionHidden = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Disk full"))
+      .mockResolvedValue(true);
+    const writer = new WebVaultWriter({
+      entities: {
+        a: { connections: [{ target: "b", type: "parent_of", strength: 1 }] },
+        b: { connections: [{ target: "a", type: "child_of", strength: 1 }] },
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+      setConnectionHidden,
+    });
+    await expect(
+      writer.setConnectionHidden("a", { target: "b", type: "parent_of" }, true),
+    ).rejects.toThrow("Failed to change link visibility");
+    expect(setConnectionHidden.mock.calls).toEqual([
+      ["a", "b", "parent_of", true, ""],
+      ["b", "a", "child_of", true, ""],
+    ]);
+  });
+
   it("looks up many links without rereading them all, and notices changes", async () => {
     const total = 2000;
     let reads = 0;

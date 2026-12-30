@@ -382,7 +382,7 @@ export class WebVaultWriter implements VaultWriter {
     return links ? this.linkIndex.find(links, target) : [];
   }
 
-  /** Changes every stored link that says the same, or fails. */
+  /** Changes every stored link that says the same. One failing doesn't stop the rest. */
   async setConnectionHidden(
     id: string,
     connection: Connection,
@@ -390,20 +390,28 @@ export class WebVaultWriter implements VaultWriter {
   ): Promise<void> {
     const same = this.sameLinks(id, connection);
     let allChanged = same.length > 0;
+    let cause: unknown;
     for (const { owner, link } of same) {
-      // An empty label matches only the unlabelled link; leaving it out would
-      // change every link of this type to the same target.
-      const changed = await this.store.setConnectionHidden?.(
-        owner,
-        link.target,
-        link.type,
-        hidden,
-        link.label ?? "",
-      );
-      allChanged &&= Boolean(changed);
+      try {
+        // An empty label matches only the unlabelled link; leaving it out would
+        // change every link of this type to the same target.
+        const changed = await this.store.setConnectionHidden?.(
+          owner,
+          link.target,
+          link.type,
+          hidden,
+          link.label ?? "",
+        );
+        allChanged &&= Boolean(changed);
+      } catch (error) {
+        allChanged = false;
+        cause = error;
+      }
     }
     if (!allChanged) {
-      throw new Error(`Failed to change link visibility for entity ${id}`);
+      throw new Error(`Failed to change link visibility for entity ${id}`, {
+        cause,
+      });
     }
   }
 
