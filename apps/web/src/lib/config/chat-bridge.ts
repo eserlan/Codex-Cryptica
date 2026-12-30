@@ -35,6 +35,9 @@ export const CHAT_BRIDGE_OUTBOUND_IMAGE_CHOICE_KEY =
   "codex-chat-bridge-outbound-images";
 /** In the entry database, for the service worker, which cannot see a tab. */
 export const CHAT_BRIDGE_BACKGROUND_KEY = "chat-bridge-background";
+/** In the entry database, per-connection & per-vault grant registry. */
+export const CHAT_BRIDGE_GRANTS_KEY = "chat-bridge-grants";
+export const CHAT_BRIDGE_GRANTS_VERSION = 1;
 /** In the entry database, for the service worker, mirroring `codex_ai_disabled`. */
 export const CHAT_BRIDGE_AI_DISABLED_KEY = "chat-bridge-ai-disabled";
 /** In the entry database, per vault: changes that wait for the page. */

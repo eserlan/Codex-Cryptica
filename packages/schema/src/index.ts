@@ -48,6 +48,7 @@ export * from "./trait-package";
 
 export * from "./adventure-artwork";
 export * from "./entity-evidence";
+export * from "./chat-bridge-grants";
 export {
   isEntryTitle,
   parseCreation,

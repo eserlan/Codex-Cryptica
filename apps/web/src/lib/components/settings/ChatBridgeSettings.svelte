@@ -1,7 +1,12 @@
 <script lang="ts">
   import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
+  import ChatBridgeConnections from "./ChatBridgeConnections.svelte";
   import ChatBridgeLive from "./ChatBridgeLive.svelte";
   import ChatBridgeStart from "./ChatBridgeStart.svelte";
+  import {
+    chatBridgeGrantsStore,
+    type ChatBridgeGrantsStore,
+  } from "#lib/stores/chat-bridge-grants.svelte.js";
   import {
     chatBridgeStore,
     END_MESSAGES,
@@ -15,6 +20,7 @@
 
   let {
     bridge = chatBridgeStore,
+    grantsStore = chatBridgeGrantsStore,
     vault = defaultVault,
     policy = discoveryPolicyStore,
     clipboard = navigator.clipboard,
@@ -31,6 +37,18 @@
       | "turnOnBackground"
       | "includesImages"
     >;
+    grantsStore?: Pick<
+      ChatBridgeGrantsStore,
+      | "activeConnections"
+      | "corrupt"
+      | "syncError"
+      | "grantsForConnection"
+      | "addGrant"
+      | "updateGrantScope"
+      | "revokeGrant"
+      | "disconnectConnection"
+      | "resetCorruptRegistry"
+    >;
     vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
     policy?: { aiDisabled: boolean; aiDisabledSyncError?: string | null };
     clipboard?: Pick<Clipboard, "writeText">;
@@ -42,6 +60,7 @@
   const available = $derived(
     flags.isEnabled("chatBridge") && !vault.isGuest && !policy.aiDisabled,
   );
+  const multiVaultEnabled = $derived(flags.isEnabled("chatBridgeMultiVault"));
   const showSyncError = $derived(
     flags.isEnabled("chatBridge") &&
       !vault.isGuest &&
@@ -107,6 +126,16 @@
         </p>
       {/if}
       <ChatBridgeStart vaultName={vault.vaultName} {clipboard} />
+    {/if}
+    {#if multiVaultEnabled}
+      <ChatBridgeConnections
+        {grantsStore}
+        {vaults}
+        {multiVaultEnabled}
+        onDisconnectConnection={() => {
+          if (bridge.isActive) bridge.disconnect();
+        }}
+      />
     {/if}
   </section>
 {:else if showSyncError}

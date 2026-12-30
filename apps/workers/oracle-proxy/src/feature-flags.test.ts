@@ -262,4 +262,23 @@ describe("feature flags worker endpoint (/api/flags)", () => {
       await readFeatureFlags(makeEnv({ FEATURE_FLAGS: { get } }), "prod"),
     ).toEqual(DEFAULT_FEATURE_FLAGS);
   });
+
+  it("defaults chatBridgeMultiVault to false and reads KV override when set", async () => {
+    expect(DEFAULT_FEATURE_FLAGS.chatBridgeMultiVault).toBe(false);
+
+    const get = vi.fn(async (key: string) =>
+      key === "flags:staging"
+        ? JSON.stringify({ chatBridgeMultiVault: true })
+        : null,
+    );
+    expect(
+      await readFeatureFlags(makeEnv({ FEATURE_FLAGS: { get } }), "staging"),
+    ).toEqual({
+      ...DEFAULT_FEATURE_FLAGS,
+      chatBridgeMultiVault: true,
+    });
+    expect(await readFeatureFlags(makeEnv(), "prod")).toEqual(
+      DEFAULT_FEATURE_FLAGS,
+    );
+  });
 });

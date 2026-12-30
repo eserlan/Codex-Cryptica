@@ -1,8 +1,15 @@
-import type { SavedShare } from "chat-bridge-engine";
+import {
+  buildRelayGrantSyncPayload,
+  isGrantActive,
+  revokeVaultAcrossConnections,
+  type SavedShare,
+} from "chat-bridge-engine";
+import { parseGrantRegistryState } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANNEL,
+  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_RELAY_URL,
 } from "#lib/config/chat-bridge.js";
 import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js";
@@ -194,10 +201,87 @@ export class ChatBridgeBackground {
 
   /** Ends a share of this vault, also when another tab or no tab holds it. */
   async vaultDeleted(vaultId: string): Promise<void> {
-    const saved = await this.load();
-    if (saved?.grant.vaultId !== vaultId) return;
-    await this.forget(saved.key);
-    this.revoke(saved.key);
+    const pendingSyncs: Array<{ key: string; payload: string }> = [];
+    const keysToRevoke = new Set<string>();
+    let savedMatchKey: string | null = null;
+
+    await this.inTransaction(async () => {
+      const now = this.deps.now();
+      const [savedRow, grantsRow] = await Promise.all([
+        this.deps.table.get(CHAT_BRIDGE_BACKGROUND_KEY),
+        this.deps.table.get(CHAT_BRIDGE_GRANTS_KEY),
+      ]);
+      const saved =
+        (savedRow?.value as StoredBackgroundShare | undefined) ?? null;
+
+      if (grantsRow?.value !== undefined) {
+        const registry = parseGrantRegistryState(grantsRow.value);
+        if (registry) {
+          const { state: nextRegistry, affectedConnectionIds } =
+            revokeVaultAcrossConnections(
+              registry,
+              vaultId,
+              "vault_deleted",
+              now,
+            );
+          if (affectedConnectionIds.length > 0) {
+            await this.deps.table.put({
+              key: CHAT_BRIDGE_GRANTS_KEY,
+              value: nextRegistry,
+              updatedAt: now,
+            });
+            for (const connectionId of affectedConnectionIds) {
+              const connection = nextRegistry.connections[connectionId];
+              if (!connection) continue;
+              const payload = buildRelayGrantSyncPayload(
+                nextRegistry,
+                connectionId,
+                now,
+              );
+              if (payload.grants.length > 0) {
+                pendingSyncs.push({
+                  key: connection.sessionKey,
+                  payload: JSON.stringify(payload),
+                });
+              } else {
+                keysToRevoke.add(connection.sessionKey);
+                if (saved?.key === connection.sessionKey) {
+                  savedMatchKey = saved.key;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (saved?.grant.vaultId === vaultId) {
+        const hasRemainingGrants = pendingSyncs.some(
+          ({ key }) => key === saved.key,
+        );
+        if (!hasRemainingGrants) {
+          savedMatchKey = saved.key;
+          keysToRevoke.add(saved.key);
+        }
+      }
+
+      if (savedMatchKey) {
+        await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      }
+    });
+
+    for (const sync of pendingSyncs) {
+      void this.deps
+        .fetch(CHAT_BRIDGE_RELAY_URL + "/grants/sync", {
+          method: "POST",
+          body: new URLSearchParams(sync),
+          credentials: "omit",
+          keepalive: true,
+        })
+        .catch(() => undefined);
+    }
+    for (const key of keysToRevoke) {
+      this.revoke(key);
+    }
   }
 
   private async isAiDisabled(): Promise<boolean> {
@@ -227,9 +311,30 @@ export class ChatBridgeBackground {
       await this.forget(saved.key);
       return null;
     }
+    const now = this.deps.now();
+    const grantsRow = await this.deps.table.get(CHAT_BRIDGE_GRANTS_KEY);
+    if (grantsRow !== undefined) {
+      const registry = parseGrantRegistryState(grantsRow.value);
+      if (!registry) return null;
+      const connId = saved.key.split(".")[0];
+      const connection =
+        Object.values(registry.connections).find(
+          (c) => c.sessionKey === saved.key || c.connectionId === connId,
+        ) ?? undefined;
+      const grant = Object.values(registry.grants).find(
+        (g) =>
+          g.connectionId === connection?.connectionId &&
+          g.vaultId === saved.grant.vaultId &&
+          g.revokedAt === undefined,
+      );
+      if (!grant || !isGrantActive(grant, connection, now)) {
+        await this.forget(saved.key);
+        return null;
+      }
+    }
     // Its pairing code is long used up.
     const { key, grant } = saved;
-    if (this.deps.now() >= grant.expiresAt) {
+    if (now >= grant.expiresAt) {
       await this.forget(key);
       return null;
     }

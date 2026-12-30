@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { VaultGrantScope } from "schema";
   import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
 
   let {
@@ -7,6 +8,9 @@
     replaced,
     error,
     isWorking,
+    multiVaultEnabled = false,
+    selectedScope = "read_write" as VaultGrantScope,
+    onChangeScope,
     onUseSample,
     onAllow,
     onDecline,
@@ -18,6 +22,9 @@
     replaced: string | null;
     error: string | null;
     isWorking: boolean;
+    multiVaultEnabled?: boolean;
+    selectedScope?: VaultGrantScope;
+    onChangeScope?: (scope: VaultGrantScope) => void;
     /** Set when the vault is empty. */
     onUseSample: (() => void) | null;
     onAllow: () => void;
@@ -41,14 +48,45 @@
   </li>
   <li>
     see and download the images in your vault, including ones hidden from
-    players, and add new ones
+    players{selectedScope === "read_write" ? ", and add new ones" : ""}
   </li>
-  <li>create and change entries at once, without asking you here first</li>
+  {#if selectedScope === "read_write"}
+    <li>create and change entries at once, without asking you here first</li>
+  {/if}
   <li>
     do this while Codex Cryptica is in the background or closed. You get a
     notification each time, so your browser may ask you to allow them
   </li>
 </ul>
+{#if multiVaultEnabled}
+  <fieldset class="space-y-2">
+    <legend class="text-xs font-semibold text-theme-text">
+      Permission level for {vaultName}
+    </legend>
+    <label class="flex cursor-pointer items-center gap-2">
+      <input
+        type="radio"
+        name="initial-vault-scope"
+        value="read"
+        checked={selectedScope === "read"}
+        disabled={isWorking}
+        onchange={() => onChangeScope?.("read")}
+      />
+      <span>Read only</span>
+    </label>
+    <label class="flex cursor-pointer items-center gap-2">
+      <input
+        type="radio"
+        name="initial-vault-scope"
+        value="read_write"
+        checked={selectedScope === "read_write"}
+        disabled={isWorking}
+        onchange={() => onChangeScope?.("read_write")}
+      />
+      <span>Read &amp; write</span>
+    </label>
+  </fieldset>
+{/if}
 <p>
   What it reads goes through our Cloudflare relay to OpenAI. Images stay in the
   relay's memory for up to 120 seconds, and are only sent while Codex Cryptica

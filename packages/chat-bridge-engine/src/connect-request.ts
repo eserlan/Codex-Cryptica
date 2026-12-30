@@ -1,3 +1,4 @@
+import type { RelayGrantSummary } from "schema";
 import type { BridgeDependencies } from "./types";
 
 /** A chat client's sign-in that waits for the user's answer. */
@@ -49,10 +50,15 @@ export class ConnectRequests {
   approve(
     ticket: string,
     pairingCode: string,
+    initialGrant?: RelayGrantSummary,
   ): Promise<ConnectRequestResult<string>> {
     return this.post(
       "/approve",
-      { request: ticket, code: pairingCode },
+      {
+        request: ticket,
+        code: pairingCode,
+        ...(initialGrant ? { initialGrant: JSON.stringify(initialGrant) } : {}),
+      },
       (body) => secureAddress(body.redirectTo),
     );
   }

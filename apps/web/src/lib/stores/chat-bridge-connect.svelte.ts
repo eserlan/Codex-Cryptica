@@ -2,6 +2,7 @@ import {
   ConnectRequests,
   type ConnectRequestFailure,
 } from "chat-bridge-engine";
+import type { RelayGrantSummary, VaultGrantScope } from "schema";
 import { CHAT_BRIDGE_RELAY_URL } from "#lib/config/chat-bridge.js";
 import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
@@ -40,6 +41,8 @@ export interface ChatBridgeConnectDependencies {
     ChatBridgeStore,
     "state" | "isActive" | "start" | "disconnect" | "acceptAll"
   >;
+  /** Whether multi-vault per-connection grants are enabled. */
+  isMultiVaultEnabled?: () => boolean;
   /** Why this browser cannot share a vault right now, or null. */
   obstacle: () => string | null;
   /** The open vault. `id` is null until its entries can be read. */
@@ -73,6 +76,7 @@ function obstacle(): string | null {
 const defaults = (): ChatBridgeConnectDependencies => ({
   requests: new ConnectRequests({ relayUrl: CHAT_BRIDGE_RELAY_URL }),
   bridge: chatBridgeStore,
+  isMultiVaultEnabled: () => featureFlags.isEnabled("chatBridgeMultiVault"),
   obstacle,
   vault: () => ({
     id: vault.isInitialized ? vault.activeVaultId : null,
@@ -99,11 +103,20 @@ const defaults = (): ChatBridgeConnectDependencies => ({
 /** Answers a sign-in that a chat client started, without a pairing code. */
 export class ChatBridgeConnect {
   step = $state.raw<ChatConnectStep>({ name: "loading" });
+  selectedScope = $state<VaultGrantScope>("read_write");
   private ticket: string | null = null;
   private readonly deps: ChatBridgeConnectDependencies;
 
   constructor(deps: Partial<ChatBridgeConnectDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+  }
+
+  get multiVaultEnabled(): boolean {
+    return this.deps.isMultiVaultEnabled?.() ?? false;
+  }
+
+  setScope(scope: VaultGrantScope): void {
+    this.selectedScope = scope;
   }
 
   /** The vault that Allow would share, or null while it is still opening. */
@@ -140,6 +153,7 @@ export class ChatBridgeConnect {
 
   async open(ticket: string): Promise<void> {
     this.ticket = ticket;
+    this.selectedScope = "read_write";
     this.step = { name: "loading" };
     this.deps.enterApp();
     this.deps.setOpen(true);
@@ -167,7 +181,22 @@ export class ChatBridgeConnect {
       this.step = { name: "asking", client, error };
       return;
     }
-    const approved = await this.deps.requests.approve(ticket, pairingCode);
+    const scope: VaultGrantScope = this.multiVaultEnabled
+      ? this.selectedScope
+      : "read_write";
+    const expiresAt =
+      this.deps.bridge.state.grant?.expiresAt ?? Date.now() + 30 * 86_400_000;
+    const initialGrant: RelayGrantSummary | undefined = this.multiVaultEnabled
+      ? {
+          grantId: crypto.randomUUID(),
+          vaultId,
+          scope,
+          expiresAt,
+        }
+      : undefined;
+    const approved = initialGrant
+      ? await this.deps.requests.approve(ticket, pairingCode, initialGrant)
+      : await this.deps.requests.approve(ticket, pairingCode);
     if (!approved.ok) {
       // The relay may have connected it all the same, so end it either way.
       this.deps.bridge.disconnect();
@@ -179,7 +208,12 @@ export class ChatBridgeConnect {
       this.step = { name: "failed", message };
       return;
     }
-    this.deps.bridge.acceptAll();
+    this.deps.bridge.acceptAll({
+      clientName: client,
+      scope,
+      consentVersion: 1,
+      acceptedAt: Date.now(),
+    });
     const address = approved.value;
     this.step = { name: "done", client, vaultName, address };
     this.deps.sendToSignInPage(address);

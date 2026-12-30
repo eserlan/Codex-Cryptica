@@ -1,0 +1,249 @@
+import "fake-indexeddb/auto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CHAT_BRIDGE_ACCEPTED_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_GRANTS_KEY,
+  CHAT_BRIDGE_SHARE_KEY,
+} from "#lib/config/chat-bridge.js";
+import { entityDb } from "#lib/utils/entity-db.js";
+import { ChatBridgeGrantsStore } from "./chat-bridge-grants.svelte";
+
+const CONN_ID = "11111111-1111-1111-1111-111111111111";
+const SESSION_KEY = `${CONN_ID}.${"a".repeat(64)}`;
+
+function createMemoryStorage(initial: Record<string, string> = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => void map.set(key, value),
+    removeItem: (key: string) => void map.delete(key),
+  };
+}
+
+describe("ChatBridgeGrantsStore", () => {
+  afterEach(async () => {
+    await Promise.all(entityDb.tables.map((t) => t.clear()));
+  });
+
+  it("migrates legacy background share into IndexedDB idempotently without losing scope or expiry", async () => {
+    const expiresAt = Date.now() + 60_000;
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_BACKGROUND_KEY,
+      value: {
+        key: SESSION_KEY,
+        grant: { vaultId: "vault-a", expiresAt },
+        relayUrl: "https://relay.test",
+        defaultVisibility: "hidden",
+      },
+      updatedAt: 100,
+    });
+
+    const store = new ChatBridgeGrantsStore({
+      tabStorage: createMemoryStorage(),
+      deviceStorage: createMemoryStorage({
+        [CHAT_BRIDGE_ACCEPTED_KEY]: SESSION_KEY,
+      }),
+      isMultiVaultEnabled: () => false,
+      fetch: vi.fn(async () => new Response(null, { status: 204 })),
+    });
+
+    const first = await store.ensureInitialized();
+    expect(first).not.toBeNull();
+    expect(first!.migratedFromLegacy).toBe(true);
+    expect(Object.keys(first!.connections)).toEqual([CONN_ID]);
+    const grants = Object.values(first!.grants);
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toMatchObject({
+      vaultId: "vault-a",
+      scope: "read",
+      expiresAt,
+      imagesConsented: true,
+    });
+
+    // Legacy row stays intact while multi-vault flag is off.
+    expect(
+      await entityDb.appSettings.get(CHAT_BRIDGE_BACKGROUND_KEY),
+    ).toBeDefined();
+
+    // Re-running initialization does not overwrite or duplicate grants.
+    const second = await store.ensureInitialized();
+    expect(second).toEqual(first);
+  });
+
+  it("migrates from tabStorage when background row is absent and preserves canWrite=true", async () => {
+    const expiresAt = Date.now() + 60_000;
+    const store = new ChatBridgeGrantsStore({
+      tabStorage: createMemoryStorage({
+        [CHAT_BRIDGE_SHARE_KEY]: JSON.stringify({
+          key: SESSION_KEY,
+          grant: { vaultId: "vault-tab", expiresAt },
+          canWrite: true,
+        }),
+      }),
+      deviceStorage: createMemoryStorage(),
+      isMultiVaultEnabled: () => false,
+    });
+
+    const state = await store.ensureInitialized();
+    const grants = Object.values(state!.grants);
+    expect(grants).toHaveLength(1);
+    expect(grants[0]).toMatchObject({
+      vaultId: "vault-tab",
+      scope: "read_write",
+      expiresAt,
+      imagesConsented: false,
+    });
+  });
+
+  it("fails closed when CHAT_BRIDGE_GRANTS_KEY is corrupt and recovers only via explicit reset", async () => {
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: { schemaVersion: 1, bad: true },
+      updatedAt: 1,
+    });
+    const fetchFn = vi.fn(async () => new Response(null, { status: 204 }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const store = new ChatBridgeGrantsStore({
+        tabStorage: createMemoryStorage(),
+        deviceStorage: createMemoryStorage(),
+        fetch: fetchFn,
+      });
+
+      expect(await store.ensureInitialized()).toBeNull();
+      expect(store.corrupt).toBe(true);
+      expect(store.activeConnections).toEqual([]);
+
+      await expect(
+        store.addGrant({
+          connectionId: CONN_ID,
+          vaultId: "vault-b",
+          scope: "read",
+          consentVersion: 1,
+          imagesConsented: true,
+        }),
+      ).rejects.toThrow();
+
+      await store.resetCorruptRegistry();
+      expect(store.corrupt).toBe(false);
+      expect(store.registry?.connections).toEqual({});
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("revokes only matching vault grants on vault deletion and revokes all on AI disabled", async () => {
+    const fetchFn = vi.fn(async () =>
+      Response.json({ version: 1, grants: [] }, { status: 200 }),
+    );
+    const store = new ChatBridgeGrantsStore({
+      relayUrl: "https://relay.test",
+      tabStorage: createMemoryStorage(),
+      deviceStorage: createMemoryStorage(),
+      isMultiVaultEnabled: () => true,
+      isOnline: () => true,
+      fetch: fetchFn,
+    });
+
+    await store.recordPairedConnection({
+      sessionKey: SESSION_KEY,
+      clientId: "client-1",
+      clientName: "ChatGPT",
+      oauthScopeCeiling: "read_write",
+      expiresAt: Date.now() + 120_000,
+      vaultId: "vault-a",
+      scope: "read_write",
+      consentVersion: 1,
+      imagesConsented: true,
+      grantId: "grant-a",
+    });
+    await store.addGrant({
+      connectionId: CONN_ID,
+      vaultId: "vault-b",
+      scope: "read",
+      consentVersion: 1,
+      imagesConsented: true,
+    });
+
+    await store.handleVaultDeleted("vault-a");
+    const activeAfterDelete = store.grantsForConnection(CONN_ID);
+    expect(activeAfterDelete).toHaveLength(1);
+    expect(activeAfterDelete[0].vaultId).toBe("vault-b");
+    expect(store.registry?.grants["grant-a"].revokedReason).toBe(
+      "vault_deleted",
+    );
+
+    await store.handleAiDisabled();
+    expect(store.activeConnections).toEqual([]);
+    expect(store.grantsForConnection(CONN_ID)).toEqual([]);
+    expect(fetchFn).toHaveBeenCalledWith(
+      "https://relay.test/revoke",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("retries 409 version conflict on /grants/sync and queues offline sync retries", async () => {
+    let online = true;
+    let calls = 0;
+    const syncedVersions: number[] = [];
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/grants/sync")) {
+        calls++;
+        const body = init?.body as URLSearchParams | undefined;
+        const payload = JSON.parse(body?.get("payload") ?? "{}");
+        syncedVersions.push(payload.version);
+        if (calls === 1) {
+          return Response.json(
+            { error: "stale_version", currentVersion: 5 },
+            { status: 409 },
+          );
+        }
+        return Response.json(payload, { status: 200 });
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    const store = new ChatBridgeGrantsStore({
+      relayUrl: "https://relay.test",
+      tabStorage: createMemoryStorage(),
+      deviceStorage: createMemoryStorage(),
+      isMultiVaultEnabled: () => true,
+      isOnline: () => online,
+      fetch: fetchFn,
+    });
+
+    await store.recordPairedConnection({
+      sessionKey: SESSION_KEY,
+      clientId: "client-1",
+      clientName: "ChatGPT",
+      oauthScopeCeiling: "read_write",
+      expiresAt: Date.now() + 120_000,
+      vaultId: "vault-a",
+      scope: "read",
+      consentVersion: 1,
+      imagesConsented: true,
+    });
+
+    // 409 triggered reload & bump past remote version 5 -> 6
+    expect(syncedVersions).toEqual([1, 6]);
+    expect(store.registry?.syncVersion).toBe(6);
+
+    // Offline queues retry and flushes when back online
+    online = false;
+    await store.addGrant({
+      connectionId: CONN_ID,
+      vaultId: "vault-b",
+      scope: "read",
+      consentVersion: 1,
+      imagesConsented: true,
+    });
+    expect(store.pendingSyncCount).toBe(1);
+
+    online = true;
+    await store.flushPendingSyncs();
+    expect(store.pendingSyncCount).toBe(0);
+    expect(syncedVersions[2]).toBe(7);
+  });
+});

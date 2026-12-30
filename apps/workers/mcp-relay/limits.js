@@ -11,6 +11,7 @@ const BROWSER_PATHS = new Map([
   ["/subscribe", "CONNECTION_LIMITER"],
   ["/take", "CONNECTION_LIMITER"],
   ["/answer", "CONNECTION_LIMITER"],
+  ["/grants/sync", "CONNECTION_LIMITER"],
   ["/transfer", "CONNECTION_LIMITER"],
   ["/outbound", "CONNECTION_LIMITER"],
 ]);

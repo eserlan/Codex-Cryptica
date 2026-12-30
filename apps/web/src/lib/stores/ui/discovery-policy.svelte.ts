@@ -3,9 +3,12 @@ import type {
   EntityDiscoveryMode,
   OracleAutomationPolicy,
 } from "@codex/oracle-engine";
+import { revokeAllGrants } from "chat-bridge-engine";
+import { parseGrantRegistryState } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
@@ -35,13 +38,29 @@ function writeAiDisabledSetting(
   try {
     const tx = db.transaction("appSettings", "readwrite");
     const store = tx.objectStore("appSettings");
+    const now = Date.now();
     store.put({
       key: CHAT_BRIDGE_AI_DISABLED_KEY,
       value: enabled,
-      updatedAt: Date.now(),
+      updatedAt: now,
     });
     if (enabled) {
       store.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      const grantsReq = store.get(CHAT_BRIDGE_GRANTS_KEY);
+      grantsReq.onsuccess = () => {
+        const raw = grantsReq.result?.value;
+        if (raw === undefined) return;
+        const parsed = parseGrantRegistryState(raw);
+        if (!parsed) {
+          store.delete(CHAT_BRIDGE_GRANTS_KEY);
+          return;
+        }
+        store.put({
+          key: CHAT_BRIDGE_GRANTS_KEY,
+          value: revokeAllGrants(parsed, "ai_disabled", now),
+          updatedAt: now,
+        });
+      };
     }
     tx.oncomplete = () => finish(true);
     tx.onerror = () => finish(false);

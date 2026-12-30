@@ -158,4 +158,51 @@ describe("ChatConnectModal", () => {
     await fireEvent.click(button("Copy prompt")!);
     expect(await screen.findByText(/Could not copy/)).toBeTruthy();
   });
+
+  it("shows read-only vs read/write choice only when multiVaultEnabled is true", async () => {
+    setup();
+    expect(screen.queryByRole("radio", { name: "Read only" })).toBeNull();
+    cleanup();
+
+    const setScope = vi.fn();
+    const connect = {
+      step: asking,
+      vaultName: "Dalespire",
+      obstacle: null,
+      offersSample: false,
+      multiVaultEnabled: true,
+      selectedScope: "read" as const,
+      setScope,
+      useSample: vi.fn(async () => {}),
+      allow: vi.fn(async () => {}),
+      decline: vi.fn(async () => {}),
+      close: vi.fn(),
+    };
+    render(ChatConnectModal, {
+      props: {
+        connect,
+        bridge: {
+          state: {
+            status: "off" as const,
+            grant: null,
+            pairingCode: null,
+            codeExpiresAt: null,
+            client: null,
+            endReason: null,
+          },
+        },
+        clipboard: { writeText: vi.fn(async () => {}) },
+      },
+    });
+    const readOnly = screen.getByRole("radio", {
+      name: "Read only",
+    }) as HTMLInputElement;
+    const readWrite = screen.getByRole("radio", {
+      name: "Read & write",
+    }) as HTMLInputElement;
+    expect(readOnly.checked).toBe(true);
+    expect(screen.queryByText(/create and change entries at once/)).toBeNull();
+    await fireEvent.click(readWrite);
+    expect(setScope).toHaveBeenCalledWith("read_write");
+  });
 });

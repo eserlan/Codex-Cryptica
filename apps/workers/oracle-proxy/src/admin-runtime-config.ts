@@ -54,6 +54,8 @@ const FLAG_DESCRIPTIONS: Record<FeatureFlagName, string> = {
     "Checks portrait identities for conflicts with the character's ancestry.",
   chatBridge:
     "Shows the trial panel in Settings, AI, for sharing a vault with ChatGPT. The relay only accepts the staging site.",
+  chatBridgeMultiVault:
+    "Enables multi-vault per-connection grants and management UI for the ChatGPT MCP bridge.",
 };
 
 const SETTINGS: Record<

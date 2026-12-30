@@ -26,7 +26,13 @@
       | "allow"
       | "decline"
       | "close"
-    >;
+    > &
+      Partial<
+        Pick<
+          ChatBridgeConnect,
+          "multiVaultEnabled" | "selectedScope" | "setScope"
+        >
+      >;
     bridge?: Pick<ChatBridgeStore, "state">;
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
@@ -95,6 +101,9 @@
         {replaced}
         {error}
         {isWorking}
+        multiVaultEnabled={connect.multiVaultEnabled ?? false}
+        selectedScope={connect.selectedScope ?? "read_write"}
+        onChangeScope={(scope) => connect.setScope?.(scope)}
         onUseSample={connect.offersSample
           ? () => void connect.useSample()
           : null}
