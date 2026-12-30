@@ -123,11 +123,14 @@ export class EntityConnectionMutations {
     if (updates.length === 0) return false;
 
     const vaultId = this.context.deps.activeVaultId();
+    const isTransient =
+      !vaultId || sessionModeStore.isDemoMode || this.context.deps.isGuest();
+    // A delayed save from an earlier edit would write the entry as it was
+    // before this change, over the one saved here.
+    if (!isTransient) await this.context.deps.persistence.flushPendingSaves();
     const staged = await this.stageVisibilityUpdates(updates, vaultId);
     if (!staged) return false;
 
-    const isTransient =
-      !vaultId || sessionModeStore.isDemoMode || this.context.deps.isGuest();
     if (isTransient) {
       this.context.entities = staged.entities;
       this.publishConnectionVisibility(staged.updatedSources, staged.changes);

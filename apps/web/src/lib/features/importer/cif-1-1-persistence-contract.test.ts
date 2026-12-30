@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GuestExporter } from "@codex/vault-engine";
+import { GuestExporter, KeyedTaskQueue } from "@codex/vault-engine";
 import {
   CIF_MAPPING_RULES,
   ImportEngine,
@@ -49,22 +49,27 @@ vi.mock("../../stores/vault/events.svelte", () => ({
 function buildPersistedVaultStore(
   initial: Record<string, LocalEntity>,
   failDiskIds: Set<string>,
+  beforeWrite: () => Promise<unknown> = async () => {},
 ) {
   const disk: Record<string, Entity> = structuredClone(initial);
   const onBatchUpdate = vi.fn();
   const onEntityUpdate = vi.fn();
 
+  const queue = new KeyedTaskQueue();
   const repository: any = {
     entities: structuredClone(initial),
     pendingSaveCount: 0,
-    enqueueSave: (_id: string, task: () => Promise<any>) => task(),
+    enqueueSave: (id: string, task: () => Promise<any>) =>
+      queue.enqueue(id, task),
     waitForAllSaves: async () => {},
     saveToDisk: vi.fn(
       async (_handle: unknown, _vaultId: string, entity: LocalEntity) => {
         if (failDiskIds.has(entity.id)) {
           throw new Error(`OPFS write failed for ${entity.id}`);
         }
-        disk[entity.id] = structuredClone(entity);
+        const saved = structuredClone(entity);
+        await beforeWrite();
+        disk[entity.id] = saved;
       },
     ),
   };
@@ -295,6 +300,39 @@ describe("CIF 1.1 connection visibility persistence contract", () => {
     expect(onBatchUpdate).not.toHaveBeenCalled();
     for (const [entity] of onEntityUpdate.mock.calls) {
       expect(entity.connections?.[0]?.hidden).toBeUndefined();
+    }
+  });
+
+  it("keeps a link hidden on disk when an earlier edit is still waiting to be saved", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, disk } = buildPersistedVaultStore(
+        {
+          tobin: makeCharacter("tobin", "Tobin Reed", "", [
+            { target: "odile", type: "parent_of", strength: 1 },
+          ]),
+          odile: makeCharacter("odile", "Odile Marsh", "", []),
+        },
+        new Set(),
+        () => new Promise((done) => setTimeout(done, 50)),
+      );
+      const added = store.addConnection("tobin", "odile", "knows");
+      // The edit's own save comes due while the hidden link is being written.
+      await vi.advanceTimersByTimeAsync(380);
+      const hid = store.setConnectionHidden(
+        "tobin",
+        "odile",
+        "parent_of",
+        true,
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      await Promise.all([added, hid]);
+
+      expect(store.entities.tobin.connections[0].hidden).toBe(true);
+      expect(disk.tobin.connections).toEqual(store.entities.tobin.connections);
+      expect(disk.tobin.connections).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
