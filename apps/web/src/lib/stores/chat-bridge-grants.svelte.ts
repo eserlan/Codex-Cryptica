@@ -204,6 +204,24 @@ export class ChatBridgeGrantsStore {
     );
   }
 
+  allowsSessionVault(
+    sessionKey: string,
+    vaultId: string,
+    write = false,
+  ): boolean {
+    if (this.corrupt || !this.registry) return false;
+    const match = Object.entries(this.registry.connections).find(
+      ([, candidate]) => candidate.sessionKey === sessionKey,
+    );
+    if (!match || match[1].revokedAt !== undefined) return false;
+    const grant = this.grantsForConnection(match[0]).find(
+      (candidate) => candidate.vaultId === vaultId,
+    );
+    if (!grant) return false;
+    const scope = this.effectiveScopeFor(grant);
+    return scope !== null && (!write || scope === "read_write");
+  }
+
   isGrantActive(grant: VaultGrantRecord): boolean {
     if (this.corrupt || !this.registry) return false;
     return isGrantActive(

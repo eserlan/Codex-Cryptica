@@ -96,6 +96,34 @@ describe("ChatBridgeGrantsStore", () => {
     });
   });
 
+  it("checks the current local per-vault scope by session key", async () => {
+    const store = new ChatBridgeGrantsStore({
+      tabStorage: createMemoryStorage(),
+      deviceStorage: createMemoryStorage(),
+      isMultiVaultEnabled: () => false,
+    });
+    await store.recordPairedConnection({
+      sessionKey: SESSION_KEY,
+      clientId: "client-1",
+      clientName: "ChatGPT",
+      oauthScopeCeiling: "read_write",
+      expiresAt: Date.now() + 120_000,
+      vaultId: "vault-a",
+      scope: "read_write",
+      consentVersion: 1,
+      imagesConsented: true,
+      grantId: "grant-a",
+    });
+
+    expect(store.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(true);
+    expect(store.allowsSessionVault(SESSION_KEY, "vault-b", false)).toBe(false);
+    await store.updateGrantScope("grant-a", "read");
+    expect(store.allowsSessionVault(SESSION_KEY, "vault-a")).toBe(true);
+    expect(store.allowsSessionVault(SESSION_KEY, "vault-a", true)).toBe(false);
+    await store.revokeGrant("grant-a");
+    expect(store.allowsSessionVault(SESSION_KEY, "vault-a")).toBe(false);
+  });
+
   it("fails closed when CHAT_BRIDGE_GRANTS_KEY is corrupt and recovers only via explicit reset", async () => {
     await entityDb.appSettings.put({
       key: CHAT_BRIDGE_GRANTS_KEY,

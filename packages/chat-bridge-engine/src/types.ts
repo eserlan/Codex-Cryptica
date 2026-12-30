@@ -232,6 +232,8 @@ export interface BridgeDependencies {
   now?: () => number;
   /** Returns true when the Codex Cryptica tab is currently open in front. */
   isForeground?: () => boolean;
+  /** Checks the current local per-vault consent before answering or writing. */
+  isGrantAllowed?: (share: SavedShare, write: boolean) => boolean;
   /** Explicit user consent for temporary Cloudflare relay direct image fetches (default false). */
   allowDirectImageTransfer?: boolean | (() => boolean);
   /** Explicit user consent for outbound entity image previews and exports (default false). */

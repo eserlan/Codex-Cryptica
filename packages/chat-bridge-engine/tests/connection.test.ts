@@ -134,6 +134,21 @@ describe("ChatBridgeConnection", () => {
     ]);
   });
 
+  it("rechecks a downgraded local grant before foreground writes", async () => {
+    let writeAllowed = true;
+    const commitNote = vi.fn(async () => "saved");
+    const { pair, receive, sockets } = setup(undefined, {
+      isGrantAllowed: (_share, write) => !write || writeAllowed,
+      commitNote: commitNote as unknown as CommitNote,
+    });
+    await pair();
+    await receive(read);
+    writeAllowed = false;
+    await receive({ ...read, id: "2", name: "update_entity", value: "{}" });
+    expect(sentTo(sockets[0]).at(-1)).toEqual({ id: "2", refused: true });
+    expect(commitNote).not.toHaveBeenCalled();
+  });
+
   const paused = { id: "1", refused: true, paused: true };
   const sentTo = (socket: { sent: string[] }) =>
     socket.sent.map((data) => JSON.parse(data)).filter((data) => data.id);

@@ -195,6 +195,7 @@ export interface ChatBridgeStoreDependencies {
     | "handleVaultDeleted"
     | "disconnectConnection"
     | "flushPendingSyncs"
+    | "allowsSessionVault"
   >;
   /** Shows the relay that this is a real browser on our site. */
   prove: () => Promise<RelayProof>;
@@ -558,6 +559,13 @@ export class ChatBridgeStore {
       source: this.deps.source,
       transfers: this.transfers,
       appOrigin: this.deps.appOrigin,
+      isGrantAllowed: (share, write) =>
+        !featureFlags.isEnabled("chatBridgeMultiVault") ||
+        !!this.deps.grantsStore?.allowsSessionVault(
+          share.key,
+          share.grant.vaultId,
+          write,
+        ),
       isForeground: () =>
         this.deps.isTabVisible
           ? this.deps.isTabVisible()

@@ -379,5 +379,31 @@ describe("MCP Relay /grants/sync & MULTI_VAULT_ENABLED gating", () => {
     expect(store.allowsSync({ name: "get_entity" }, "vault-a")).toBe(true);
     expect(store.allowsSync({ name: "get_entity" }, "vault-b")).toBe(false);
     expect(store.allowsSync({ name: "update_entity" }, "vault-a")).toBe(false);
+
+    const mixedStore = new GrantMetadataStore({
+      get: async () => ({
+        version: 2,
+        grants: [
+          {
+            grantId: "read-a",
+            vaultId: "vault-a",
+            scope: "read",
+            expiresAt: Date.now() + 60_000,
+          },
+          {
+            grantId: "write-b",
+            vaultId: "vault-b",
+            scope: "read_write",
+            expiresAt: Date.now() + 60_000,
+          },
+        ],
+      }),
+    });
+    await mixedStore.load();
+    expect(mixedStore.allowsSync({ name: "update_entity" })).toBe(false);
+    expect(mixedStore.allowsSync({ name: "get_entity" })).toBe(true);
+    expect(mixedStore.allowsSync({ name: "update_entity" }, "vault-b")).toBe(
+      true,
+    );
   });
 });
