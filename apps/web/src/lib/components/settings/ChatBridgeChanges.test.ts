@@ -16,6 +16,7 @@ const edit: StoredChange = {
     title: "King",
     content: "Old",
     labels: [],
+    aliases: [],
     parentId: null,
   },
   edit: {
@@ -52,6 +53,7 @@ const labelsChange: StoredChange = {
     title: "King",
     content: "Old",
     labels: ["draft"],
+    aliases: [],
     parentId: null,
   },
   edit: {
@@ -74,6 +76,7 @@ const moveChange: StoredChange = {
     title: "The Crooked Copper",
     content: "Old",
     labels: [],
+    aliases: [],
     parentId: "ashford",
   },
   edit: {

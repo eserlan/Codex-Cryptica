@@ -1,6 +1,7 @@
 import type { IDBPDatabase } from "idb";
 import {
   DEFAULT_ENTITY_TYPE,
+  normalizeEntityAliases,
   normalizeEntityLabels,
   sanitizeId,
   type Creation,
@@ -1173,7 +1174,7 @@ async function executeCreateEntity(
     title: command.title,
     type: command.type ?? "note",
     labels: normalizeEntityLabels(command.labels),
-    aliases: [],
+    aliases: normalizeEntityAliases(command.aliases),
     connections: [],
     content: command.content ?? "",
     lore: command.gmOnlyLore ?? "",
