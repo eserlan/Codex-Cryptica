@@ -3,6 +3,7 @@ import type {
   CloudBackupDeps,
   PulledWholeChanges,
 } from "#lib/stores/cloud-backup-types.js";
+import { readOpfsBlob } from "#lib/utils/opfs.js";
 import { configureCloudBackup } from "./cloud-backup-config";
 
 const mocks = vi.hoisted(() => ({
@@ -232,6 +233,34 @@ describe("applying pulled maps", () => {
     );
     expect(out.failed).toEqual([COPY]);
     expect(mocks.maps[COPY]).toBeUndefined();
+  });
+
+  it("does not ask for fog that the sender never had", async () => {
+    const download = vi.fn(async (_id: string) => bytes("x"));
+    const assets = [
+      { assetId: "a--1", path: "maps/original.webp", mimeType: "image/webp" },
+    ];
+    const out = await remote().applyWhole(
+      "vault-1",
+      "map",
+      changes({ writes: [{ item: map() as never, assets }] }),
+      download,
+    );
+    expect(download.mock.calls).toEqual([["a--1"]]);
+    expect(out.failed).toEqual([]);
+  });
+
+  it("tells a map file that does not exist from one that cannot be read", async () => {
+    configureCloudBackup();
+    const { isLocalFileMissing } = mocks.configure.mock.calls[0][0];
+    const isMissing = (path: string) => isLocalFileMissing!("vault-1", path);
+    const read = vi.mocked(readOpfsBlob);
+    read.mockRejectedValueOnce(new DOMException("gone", "NotFoundError"));
+    expect(await isMissing("maps/a_mask.png")).toBe(true);
+    read.mockRejectedValueOnce(new DOMException("no", "NotReadableError"));
+    expect(await isMissing("maps/a_mask.png")).toBe(false);
+    mocks.files.set("maps/a_mask.png", "mask");
+    expect(await isMissing("maps/a_mask.png")).toBe(false);
   });
 
   it("still applies a map whose download fails, and reports the file", async () => {

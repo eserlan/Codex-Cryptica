@@ -60,7 +60,7 @@ You can also use **Save to cloud** to push changes manually when you want an imm
 
 While images are being sent, the panel counts only the new or changed files. Unchanged files are not uploaded again.
 
-If Codex cannot read an entity body or one of the local image/map assets that Cloud Backup supports, it reports that the backup is partial rather than silently pretending everything was stored. The panel lists the entries and maps whose images could not be read, and says whether the backup still holds an earlier copy. Saving never removes that copy just because this device cannot read the image.
+If Codex cannot read an entity body or one of the local image/map assets that Cloud Backup supports, it reports that the backup is partial rather than silently pretending everything was stored. The panel lists the entries and maps whose images could not be read, and says whether the backup still holds an earlier copy. **Map fog** in the list means that only the fog is affected, not the map's picture. A map whose fog you never changed has no fog to save, so it is not listed. Saving never removes that copy just because this device cannot read the image.
 
 ## Recovery key
 

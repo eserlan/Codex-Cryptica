@@ -125,6 +125,23 @@ describe("MapFog", () => {
     });
   });
 
+  it("writes to the map the fog belongs to after another map was opened", async () => {
+    const { fog, state, vault } = setup();
+    const canvas = document.createElement("canvas");
+    vi.spyOn(canvas, "toBlob").mockImplementation((cb) =>
+      cb(new Blob(["png"])),
+    );
+    vault.saveQueue.enqueue.mockImplementation(async (_key, job) => {
+      state.activeMapId = "other";
+      await job();
+    });
+    await fog.saveMask(canvas);
+    expect(vi.mocked(writeOpfsFile).mock.calls[0][0]).toEqual([
+      "maps",
+      "map_mask.png",
+    ]);
+  });
+
   it("reports nothing when the mask could not be encoded", async () => {
     const { fog, reportChange } = setup();
     const canvas = document.createElement("canvas");

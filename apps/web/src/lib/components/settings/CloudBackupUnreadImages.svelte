@@ -12,8 +12,13 @@
   >
     <p>
       The last save could not read these images on this device. Add an image
-      again, or remove it, then save to the cloud.
+      again, then save to the cloud.
     </p>
+    {#if owners.some((owner) => owner.kind !== "entry")}
+      <p class="mt-2">
+        Keep the maps listed here. Deleting a map also deletes its pins and fog.
+      </p>
+    {/if}
     <ul class="mt-2 max-h-48 list-disc overflow-y-auto pl-5">
       {#each owners as owner (`${owner.kind}:${owner.id}`)}
         <li class="break-words">

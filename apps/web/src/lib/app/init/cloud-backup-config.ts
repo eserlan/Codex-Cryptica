@@ -30,6 +30,7 @@ import {
   buildCloudBackupEditorDelta,
   buildCloudBackupPayload,
   collectAssetPaths,
+  collectFogPaths,
   isLocalAssetPath,
 } from "#lib/services/cloud-backup-payload.js";
 import {
@@ -51,7 +52,11 @@ import {
   isMapMediaPath,
 } from "#lib/services/map-media-path.js";
 import { entityEditingRegistry } from "#lib/stores/entity-editing-registry.js";
-import { readOpfsBlob, writeOpfsFile } from "#lib/utils/opfs.js";
+import {
+  isNotFoundError,
+  readOpfsBlob,
+  writeOpfsFile,
+} from "#lib/utils/opfs.js";
 import { sharedVaultIdentity } from "#lib/stores/shared-vault-identity.js";
 import { deleteNoticeText } from "#lib/stores/cloud-backup-delete-notice.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
@@ -156,11 +161,13 @@ async function resolveAdventureInclusion(
 }
 
 function buildBackupPayloadDeps(
+  vaultId: string,
   signal: AbortSignal | undefined,
   adventureInclusion: Awaited<ReturnType<typeof resolveAdventureInclusion>>,
 ) {
   return {
     resolveImageUrl: (path: string) => vault.resolveImageUrl(path),
+    isFileMissing: (path: string) => isLocalFileMissing(vaultId, path),
     // Without this the snapshot stores whatever `content` is in memory,
     // and a warm start seeds that from the cache with a 280-character
     // preview rather than the entity's markdown.
@@ -200,7 +207,7 @@ const buildVaultBackupPayload: CloudBackupDeps["buildPayload"] = async (
   return buildCloudBackupPayload(
     vault.vaultName || "Vault",
     Object.values(vault.entities ?? {}),
-    buildBackupPayloadDeps(signal, adventureInclusion),
+    buildBackupPayloadDeps(vaultId, signal, adventureInclusion),
     buildBackupContent(sessionJournals),
   );
 };
@@ -423,6 +430,22 @@ const readLocalFile: NonNullable<CloudBackupDeps["readLocalFile"]> = async (
   }
 };
 
+/** Whether a map file does not exist, as opposed to one that cannot be read. */
+async function isLocalFileMissing(
+  vaultId: string,
+  path: string,
+): Promise<boolean> {
+  if (!isMapMediaPath(path)) return false;
+  const root = await vault.getSpecificVaultHandle(vaultId);
+  if (!root) return false;
+  try {
+    await readOpfsBlob(path.split("/"), root);
+    return false;
+  } catch (error) {
+    return isNotFoundError(error);
+  }
+}
+
 /** Plain copies of the local maps or canvases, as the delta builder reads them. */
 async function readLocalWhole(
   vaultId: string,
@@ -520,8 +543,17 @@ async function storeMapFiles(
   download: AssetDownload,
   outcome: { hashes: Record<string, string>; failed: string[] },
 ): Promise<void> {
+  const fogPaths = collectFogPaths([write.item]);
+  // The sender lists every file it has: fog that is not there was never changed.
+  const hasNoFog = (path: string) =>
+    fogPaths.has(path) &&
+    !!write.assets &&
+    !write.assets.some((asset) => asset.path === path);
   const paths = collectAssetPaths([], [write.item]).filter(
-    (path) => isMapMediaPath(path) && !isPrivateArtworkSnapshotPath(path),
+    (path) =>
+      isMapMediaPath(path) &&
+      !isPrivateArtworkSnapshotPath(path) &&
+      !hasNoFog(path),
   );
   for (const path of paths) {
     const { assetId, hash } = await storeMapFile(
@@ -724,6 +756,7 @@ export function configureCloudBackup(): void {
     buildDelta: buildVaultBackupDelta,
     buildEditorDelta: buildMemberDelta,
     readLocalFile,
+    isLocalFileMissing,
     notify: (message) => notificationStore.notify(message, "info"),
     displayName: () => sharedVaultIdentity.displayName(),
     notifyDeletes: (vaultId, tombstones) =>

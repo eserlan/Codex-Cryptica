@@ -39,7 +39,7 @@ export class MapFog {
           );
         });
         await writeOpfsFile(
-          ["maps", `${this.state.activeMapId}_mask.png`],
+          ["maps", `${mapId}_mask.png`],
           blob,
           vaultDir,
           vaultDir.name,

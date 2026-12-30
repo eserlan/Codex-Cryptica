@@ -20,7 +20,10 @@ import {
   type MapAssetPreparer,
   type SnapshotOutcome,
 } from "./cloud-backup-types";
-import { createMapAssetPreparer } from "#lib/services/cloud-backup-map-assets.js";
+import {
+  createMapAssetPreparer,
+  isPathStored,
+} from "#lib/services/cloud-backup-map-assets.js";
 import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
 import { runArtworkBackup } from "./cloud-backup-artwork-scope";
 import type { PullOutcome } from "./cloud-backup-pulls";
@@ -380,6 +383,9 @@ export class CloudBackupUploads {
     const deps = this.deps!;
     return createMapAssetPreparer({
       readFile: async (path) => deps.readLocalFile?.(vaultId, path) ?? null,
+      isNowhere: async (path) =>
+        !isPathStored(path, Object.keys(this.media.hashes)) &&
+        ((await deps.isLocalFileMissing?.(vaultId, path)) ?? false),
       isStored: (assetId) => assetId in this.media.hashes,
       upload: async (files) => {
         const record = await getLocalCloudBackupRecord(deps.runtime, vaultId);
@@ -657,19 +663,28 @@ export class CloudBackupUploads {
     // before hashing or uploading assets, both of which await before the
     // request body is serialised.
     const outboundPayload = { ...payload, bundle: deepCopy(payload.bundle) };
-    const { skippedAssets = [], skippedEntities = [] } = payload as {
+    const {
+      skippedAssets: unread = [],
+      missingFog = [],
+      skippedEntities = [],
+    } = payload as {
       skippedAssets?: string[];
+      missingFog?: string[];
       skippedEntities?: string[];
     };
-    const stored = await this.keepStoredFiles(
-      vaultId,
-      outboundPayload,
-      skippedAssets,
-    );
+    const stored = await this.keepStoredFiles(vaultId, outboundPayload, [
+      ...unread,
+      ...missingFog,
+    ]);
     if (signal.aborted) return BACKUP_OFF;
     if (!stored.ok) return uploadFailure(stored);
-    this.state.skippedAssets = skippedAssets;
-    this.state.keptAssets = stored.value.map((asset) => asset.path);
+    const kept = stored.value.map((asset) => asset.path);
+    // Fog that is in neither place was never changed, so nothing is missing.
+    this.state.skippedAssets = [
+      ...unread,
+      ...missingFog.filter((path) => kept.includes(path)),
+    ];
+    this.state.keptAssets = kept;
     this.state.skippedEntities = skippedEntities;
     const { skipAssetUploadIds, freshHashes } = await this.media.planUploads(
       payload.assets ?? [],

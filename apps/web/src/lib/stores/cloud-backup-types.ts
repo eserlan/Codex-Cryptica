@@ -263,6 +263,8 @@ export interface CloudBackupDeps {
     vaultId: string,
     path: string,
   ) => Promise<{ bytes: Uint8Array; mimeType: string } | null>;
+  /** Whether a vault-owned file does not exist; false when it only cannot be read. */
+  isLocalFileMissing?: (vaultId: string, path: string) => Promise<boolean>;
   /**
    * Local entities for the idle consistency check (#3354). `entity` is the
    * full record when `loaded`; unloaded bodies are never read for the check.
