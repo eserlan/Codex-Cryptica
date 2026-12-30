@@ -64,7 +64,7 @@ export type CommitNote = (
   before: Snapshot,
   edit: Edit,
   current: () => boolean,
-) => Promise<"saved" | "editing" | "conflict" | "unavailable">;
+) => Promise<"saved" | "editing" | "conflict" | "unavailable" | "unknown">;
 
 const EDIT_KEYS = new Set([
   "id",

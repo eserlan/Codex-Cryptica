@@ -85,6 +85,7 @@ function openPage() {
     status: "idle" as "idle" | "loading" | "saving" | "error",
     loadEntityContent: vi.fn(async () => {}),
     isContentVerified: () => true,
+    confirmSaved: vi.fn(async (_id: string, _vaultId: string) => true),
     updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
       Object.assign(entities[id], patch);
       // As in the app, where this lasts a little longer than the save.

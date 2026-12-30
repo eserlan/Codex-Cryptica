@@ -47,6 +47,7 @@ export interface ChatBridgeChangesDependencies {
   notes: Pick<
     typeof vault,
     | "activeVaultId"
+    | "confirmSaved"
     | "entities"
     | "isGuest"
     | "isInitialized"
@@ -464,6 +465,14 @@ export class ChatBridgeChanges {
     return adopted === false ? "later" : "done";
   }
 
+  /** The vault has the change already, but an earlier write may have failed. */
+  private async doneOnDisk(id: string): Promise<Outcome> {
+    const vaultId = this.openVault();
+    return vaultId && (await this.deps.notes.confirmSaved(id, vaultId))
+      ? "done"
+      : "later";
+  }
+
   private async saveEdit(
     { before, edit }: Kind<"edit">,
     current: () => boolean,
@@ -476,7 +485,9 @@ export class ChatBridgeChanges {
     // It may have been saved just before the page was closed.
     const { title, content, lore } = notes.entities[edit.id];
     const live = { title, content, gmOnlyLore: lore };
-    return live[edit.field] === edit.body ? "done" : "conflict";
+    return live[edit.field] === edit.body
+      ? this.doneOnDisk(edit.id)
+      : "conflict";
   }
 
   private async saveLabels(
@@ -491,7 +502,9 @@ export class ChatBridgeChanges {
     // It may have been saved just before the page was closed.
     const live = notes.entities[edit.id];
     const expected = applyLabelMutation(before.labels, edit);
-    return live && sameLabels(live.labels, expected) ? "done" : "conflict";
+    return live && sameLabels(live.labels, expected)
+      ? this.doneOnDisk(edit.id)
+      : "conflict";
   }
 
   private async saveMove(
@@ -513,7 +526,7 @@ export class ChatBridgeChanges {
     // It may have been saved just before the page was closed.
     const live = notes.entities[edit.id];
     return live && normalizeParentId(live.parent) === edit.newParentId
-      ? "done"
+      ? this.doneOnDisk(edit.id)
       : "conflict";
   }
 
@@ -534,7 +547,7 @@ export class ChatBridgeChanges {
       (live.content ?? "") === (command.content ?? "") &&
       (live.lore ?? "") === (command.gmOnlyLore ?? "") &&
       sameLabels(live.labels, command.labels);
-    return isSame ? "done" : "conflict";
+    return isSame ? this.doneOnDisk(id) : "conflict";
   }
 
   private async saveLink(
@@ -543,7 +556,8 @@ export class ChatBridgeChanges {
   ): Promise<Outcome> {
     const { status } = await this.deps.create(command, current);
     // A conflict means that the link is there already.
-    if (status === "saved" || status === "conflict") return "done";
+    if (status === "conflict") return this.doneOnDisk(command.sourceId);
+    if (status === "saved") return "done";
     return status === "invalid" ? "missing" : "later";
   }
 

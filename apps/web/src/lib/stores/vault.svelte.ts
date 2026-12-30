@@ -328,6 +328,10 @@ export class VaultStore {
   updateEntity(id: string, updates: Partial<LocalEntity>) {
     return this.entityEditing.updateEntity(id, updates);
   }
+  /** Whether the entry, as it is now, is on the disk of this vault. */
+  confirmSaved(id: string, vaultId: string): Promise<boolean> {
+    return this.entityStore.confirmSaved(id, vaultId);
+  }
   batchUpdate(updates: Record<string, Partial<LocalEntity>>) {
     return this.entityStore.batchUpdate(updates);
   }

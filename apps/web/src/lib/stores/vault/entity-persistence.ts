@@ -54,6 +54,8 @@ export interface PersistenceDependencies {
 }
 
 export interface ScheduleSaveOptions {
+  /** Without a vault folder, the save fails instead of counting as done. */
+  mustReachDisk?: boolean;
   /**
    * Allows persistence to serialize an unloaded entity with content restored
    * from the cache table instead of hydrating the reactive entity store.
@@ -321,6 +323,21 @@ export class EntityPersistenceService {
   }
 
   /**
+   * Writes the entry as it is now, and tells whether it reached the disk of
+   * this vault. `scheduleSave` resolves whatever happens, so it cannot tell.
+   */
+  async confirmSaved(id: string, vaultId: string): Promise<boolean> {
+    if (this._savingSuspended || this.deps.isGuest()) return false;
+    const entity = this.entities[id];
+    if (!entity) return false;
+    const [result] = await this.persistImmediately(
+      [{ entity, options: { mustReachDisk: true } }],
+      { vaultId },
+    );
+    return result.ok;
+  }
+
+  /**
    * Serializes a single conditional entity update against the per-entity save
    * queue using the caller's captured vault handle. Never overwrites a
    * concurrently mutated entity and reports `ambiguous` (rather than failed)
@@ -554,6 +571,7 @@ export class EntityPersistenceService {
           vaultIdAtStart,
           latestEntity,
           hydratedContent,
+          options.mustReachDisk,
         ),
       );
     } catch (error) {
@@ -579,6 +597,7 @@ export class EntityPersistenceService {
     vaultIdAtStart: string,
     snapshot: LocalEntity,
     hydratedContent: boolean,
+    mustReachDisk = false,
   ): Promise<boolean> {
     if (this.deps.activeVaultId() !== vaultIdAtStart) {
       return false;
@@ -601,7 +620,7 @@ export class EntityPersistenceService {
       // Preserve the historical no-handle behavior used by guest/test
       // adapters: there is no durable target to write, but the in-memory
       // mutation itself remains valid.
-      return true;
+      return !mustReachDisk;
     }
 
     // Retry the disk write a few times before giving up. Bulk imports issue

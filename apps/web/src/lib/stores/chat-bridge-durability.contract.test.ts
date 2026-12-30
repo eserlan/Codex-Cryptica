@@ -99,6 +99,9 @@ const storeBatch = async () => {
 function openPage(alone = (run: () => Promise<void>) => run()) {
   const entities = people();
   const editing = new Set<string>();
+  /** Entries whose file cannot be written. */
+  const brokenFiles = new Set<string>();
+  const disk: Record<string, Entry> = {};
   const notes = {
     entities,
     activeVaultId: "a" as string | null,
@@ -107,6 +110,11 @@ function openPage(alone = (run: () => Promise<void>) => run()) {
     status: "idle" as const,
     loadEntityContent: vi.fn(async () => {}),
     isContentVerified: () => true,
+    confirmSaved: vi.fn(async (id: string, vaultId: string) => {
+      if (brokenFiles.has(id) || notes.activeVaultId !== vaultId) return false;
+      disk[id] = structuredClone(entities[id]);
+      return true;
+    }),
     updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
       Object.assign(entities[id], patch);
       return true;
@@ -126,11 +134,20 @@ function openPage(alone = (run: () => Promise<void>) => run()) {
     listen: () => () => {},
     notify,
   });
-  return { page, notes, entities, editing, notify, writeLabels };
+  return {
+    page,
+    notes,
+    entities,
+    editing,
+    brokenFiles,
+    disk,
+    notify,
+    writeLabels,
+  };
 }
 
 const smiths = (entities: Record<string, Entry>) =>
-  IDS.filter((id) => entities[id].labels?.includes("smith"));
+  IDS.filter((id) => entities[id]?.labels?.includes("smith"));
 
 const grantStores: ChatBridgeGrantsStore[] = [];
 function openGrants() {
@@ -211,6 +228,30 @@ describe("changes answered with stored are never lost (#6746)", () => {
     }
     expect(await waiting()).toEqual([]);
     expect(notify).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a change whose file could not be written, on later attempts too", async () => {
+    await pair(openGrants(), KEY);
+    await storeBatch();
+    const { page, brokenFiles, disk, notes, notify } = openPage();
+    const last = IDS[STORED - 1];
+    brokenFiles.add(last);
+    await page.save();
+    expect(smiths(notes.entities)).toContain(last);
+    expect(Object.keys(disk)).toHaveLength(STORED - 1);
+    expect(notify).toHaveBeenCalledWith(
+      "Added 19 changes from ChatGPT to your vault.",
+      "info",
+    );
+    // The vault in memory has the label now, which must not count as saved.
+    await page.save();
+    expect(await waiting()).toMatchObject([{ requestId: `smith-${last}` }]);
+    expect((await waiting())[0].problem).toBeUndefined();
+
+    brokenFiles.clear();
+    await page.save();
+    expect(smiths(disk)).toEqual(IDS.slice(0, STORED));
+    expect(await waiting()).toEqual([]);
   });
 
   it("holds the batch after a disconnect and a new pairing, then adds it when asked", async () => {

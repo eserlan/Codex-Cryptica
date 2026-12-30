@@ -209,6 +209,93 @@ describe("EntityPersistenceService immediate batches", () => {
     expect(cacheSet).toHaveBeenCalledTimes(1);
   });
 
+  describe("confirmSaved (#6746)", () => {
+    const hero = { id: "hero", title: "Hero", connections: [] };
+
+    it("is true only once the entry is on the disk", async () => {
+      const saveToDisk = vi.fn(async () => {});
+      const { svc } = makeService(saveToDisk, { hero });
+      expect(await svc.confirmSaved("hero", "v1")).toBe(true);
+      expect(saveToDisk).toHaveBeenCalledOnce();
+    });
+
+    it("is false when the write fails, and true when a later one works", async () => {
+      let isFull = true;
+      const saveToDisk = vi.fn(async () => {
+        if (isFull) throw new Error("disk full");
+      });
+      const { svc } = makeService(saveToDisk, { hero });
+      expect(await svc.confirmSaved("hero", "v1")).toBe(false);
+      isFull = false;
+      expect(await svc.confirmSaved("hero", "v1")).toBe(true);
+    });
+
+    it("is false without a folder, for another vault, a missing entry or suspended saving", async () => {
+      const saveToDisk = vi.fn(async () => {});
+      const noFolder = makeService(
+        saveToDisk,
+        { hero },
+        { getSpecificVaultHandle: async () => undefined },
+      );
+      expect(await noFolder.svc.confirmSaved("hero", "v1")).toBe(false);
+      const { svc } = makeService(saveToDisk, { hero });
+      expect(await svc.confirmSaved("hero", "v2")).toBe(false);
+      expect(await svc.confirmSaved("nobody", "v1")).toBe(false);
+      svc.suspendSaving();
+      expect(await svc.confirmSaved("hero", "v1")).toBe(false);
+      expect(saveToDisk).not.toHaveBeenCalled();
+      svc.resumeSaving();
+      expect(await svc.confirmSaved("hero", "v1")).toBe(true);
+    });
+
+    it("is false when the folder is lost before the write itself", async () => {
+      const saveToDisk = vi.fn(async () => {});
+      const lookUp = vi.fn(async () => undefined);
+      lookUp.mockResolvedValueOnce({} as never);
+      const { svc } = makeService(
+        saveToDisk,
+        { hero },
+        { getSpecificVaultHandle: lookUp },
+      );
+      // Whichever lookup is used, only a real write may count.
+      for (let i = 0; i < 2; i++) {
+        const before = saveToDisk.mock.calls.length;
+        const isSaved = await svc.confirmSaved("hero", "v1");
+        expect(isSaved).toBe(saveToDisk.mock.calls.length > before);
+      }
+      expect(saveToDisk).toHaveBeenCalledOnce();
+    });
+
+    it("leaves an ordinary save without a folder as it was", async () => {
+      const { svc } = makeService(
+        vi.fn(),
+        { hero },
+        { getSpecificVaultHandle: async () => undefined },
+      );
+      expect(await svc.persistImmediately([{ entity: hero as any }])).toEqual([
+        { id: "hero", ok: true },
+      ]);
+    });
+
+    it("never writes to a vault that was opened meanwhile", async () => {
+      let activeVaultId = "v1";
+      const saveToDisk = vi.fn(async () => {});
+      const { svc } = makeService(
+        saveToDisk,
+        { hero },
+        {
+          activeVaultId: () => activeVaultId,
+          getSpecificVaultHandle: async () => {
+            activeVaultId = "v2";
+            return {} as FileSystemDirectoryHandle;
+          },
+        },
+      );
+      expect(await svc.confirmSaved("hero", "v1")).toBe(false);
+      expect(saveToDisk).not.toHaveBeenCalled();
+    });
+  });
+
   it("cancels stale entries when the active vault changes mid-batch", async () => {
     let activeVaultId: string | null = "v1";
     const saveToDisk = vi.fn(

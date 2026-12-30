@@ -48,6 +48,7 @@ function setup() {
     },
     loadEntityContent: vi.fn(async () => {}),
     isContentVerified: () => true,
+    confirmSaved: vi.fn(async (_id: string, _vaultId: string) => true),
     updateEntity: vi.fn(
       async (id: string, patch: Partial<(typeof entities)[string]>) => {
         Object.assign(entities[id], patch);
@@ -154,4 +155,15 @@ it("refuses guest, stale, missing, editing and switched vault writes", async () 
   expect((await create(link, current)).status).toBe("unavailable");
   expect(notes.updateEntity).not.toHaveBeenCalled();
   expect(notes.entityStore.createEntity).not.toHaveBeenCalled();
+});
+
+it("never says saved when a new entry or link did not reach the disk (#6746)", async () => {
+  const { create, notes } = setup();
+  notes.confirmSaved.mockResolvedValue(false);
+  expect(await create(entry, current)).toEqual({ status: "unknown" });
+  expect(await create(link, current)).toEqual({ status: "unknown" });
+  expect(notes.confirmSaved.mock.calls).toEqual([
+    ["itch-io", "a"],
+    ["publishing", "a"],
+  ]);
 });
