@@ -483,6 +483,167 @@ function normalizeLabel(label: string | undefined): string {
   return (label ?? "").trim().toLowerCase();
 }
 
+export interface ConnectionVisibilityTarget {
+  sourceId: string;
+  targetId: string;
+  type: string;
+  hidden: boolean;
+  /** When given, only connections with this normalized label change. */
+  label?: string;
+}
+
+export interface ConnectionVisibilityChange {
+  sourceId: string;
+  targetId: string;
+  type: string;
+  label?: string;
+  hidden: boolean;
+}
+
+interface NormalizedVisibilityRule {
+  key: string;
+  targetId: string;
+  type: string;
+  hidden: boolean;
+  wantedLabel: string | null;
+}
+
+function applyVisibilityToSource(
+  source: LocalEntity,
+  rules: Map<string, NormalizedVisibilityRule>,
+  now: number,
+): {
+  updatedSource: LocalEntity | null;
+  lastConnection: Connection | null;
+  changes: ConnectionVisibilityChange[];
+} {
+  const exactRules = new Map<string, NormalizedVisibilityRule>();
+  const wildcardRules = new Map<string, NormalizedVisibilityRule>();
+  for (const rule of rules.values()) {
+    if (rule.wantedLabel === null) {
+      wildcardRules.set(`${rule.targetId}\0${rule.type}`, rule);
+    } else {
+      exactRules.set(
+        `${rule.targetId}\0${rule.type}\0${rule.wantedLabel}`,
+        rule,
+      );
+    }
+  }
+
+  const matchedRuleKeys = new Set<string>();
+  const recordedChangeKeys = new Set<string>();
+  const changes: ConnectionVisibilityChange[] = [];
+  let lastConnection: Connection | null = null;
+
+  const connections = (source.connections ?? []).map((c) => {
+    const target = c.target;
+    const type = c.type;
+    const exact = exactRules.get(
+      `${target}\0${type}\0${normalizeLabel(c.label)}`,
+    );
+    const wildcard = wildcardRules.get(`${target}\0${type}`);
+    const matched = exact ?? wildcard;
+    if (!matched) return c;
+    if (exact) matchedRuleKeys.add(exact.key);
+    if (wildcard) matchedRuleKeys.add(wildcard.key);
+
+    // An unhidden connection drops the flag rather than storing `false`, so
+    // the note's frontmatter stays as it was before it was ever hidden.
+    const { hidden: _previous, ...rest } = c;
+    const next = matched.hidden ? { ...rest, hidden: true } : rest;
+    lastConnection = next;
+
+    const changeKey = `${target}\0${type}\0${normalizeLabel(c.label)}`;
+    if (!recordedChangeKeys.has(changeKey)) {
+      recordedChangeKeys.add(changeKey);
+      changes.push({
+        sourceId: source.id,
+        targetId: target,
+        type,
+        label: next.label,
+        hidden: matched.hidden,
+      });
+    }
+    return next;
+  });
+
+  if (matchedRuleKeys.size !== rules.size || !lastConnection) {
+    return { updatedSource: null, lastConnection: null, changes: [] };
+  }
+
+  const updatedSource = {
+    ...source,
+    connections,
+    updatedAt: now,
+    modifiedAt: now,
+  } as LocalEntity;
+
+  return { updatedSource, lastConnection, changes };
+}
+
+function toRuleMap(
+  targets: ConnectionVisibilityTarget[],
+): Map<string, Map<string, NormalizedVisibilityRule>> {
+  const bySource = new Map<string, Map<string, NormalizedVisibilityRule>>();
+  for (const target of targets) {
+    const wantedLabel =
+      target.label === undefined ? null : normalizeLabel(target.label);
+    const key =
+      wantedLabel === null
+        ? `${target.targetId}\0${target.type}\0*`
+        : `${target.targetId}\0${target.type}\0L:${wantedLabel}`;
+    let rules = bySource.get(target.sourceId);
+    if (!rules) {
+      rules = new Map();
+      bySource.set(target.sourceId, rules);
+    }
+    rules.set(key, {
+      key,
+      targetId: target.targetId,
+      type: target.type,
+      hidden: target.hidden,
+      wantedLabel,
+    });
+  }
+  return bySource;
+}
+
+export function setConnectionsHidden(
+  entities: Record<string, LocalEntity>,
+  targets: ConnectionVisibilityTarget[],
+): {
+  entities: Record<string, LocalEntity>;
+  updatedSources: LocalEntity[];
+  changes: ConnectionVisibilityChange[];
+  ok: boolean;
+} {
+  if (targets.length === 0) {
+    return { entities, updatedSources: [], changes: [], ok: false };
+  }
+
+  const bySource = toRuleMap(targets);
+  const now = systemClock.now();
+  const nextEntities = { ...entities };
+  const updatedSources: LocalEntity[] = [];
+  const changes: ConnectionVisibilityChange[] = [];
+
+  for (const [sourceId, rules] of bySource) {
+    const source = entities[sourceId];
+    if (!source) {
+      return { entities, updatedSources: [], changes: [], ok: false };
+    }
+    const applied = applyVisibilityToSource(source, rules, now);
+    if (!applied.updatedSource) {
+      return { entities, updatedSources: [], changes: [], ok: false };
+    }
+    nextEntities[sourceId] = applied.updatedSource;
+    updatedSources.push(applied.updatedSource);
+    changes.push(...applied.changes);
+  }
+
+  return { entities: nextEntities, updatedSources, changes, ok: true };
+}
+
 export function setConnectionHidden(
   entities: Record<string, LocalEntity>,
   sourceId: string,
@@ -501,33 +662,24 @@ export function setConnectionHidden(
     return { entities, updatedSource: null, updatedConnection: null };
   }
 
-  const wantedLabel = label === undefined ? null : normalizeLabel(label);
-  let updatedConnection: Connection | null = null;
-  const connections = (source.connections ?? []).map((c) => {
-    if (c.target !== targetId || c.type !== type) return c;
-    if (wantedLabel !== null && normalizeLabel(c.label) !== wantedLabel)
-      return c;
-    // An unhidden connection drops the flag rather than storing `false`, so
-    // the note's frontmatter stays as it was before it was ever hidden.
-    const { hidden: _previous, ...rest } = c;
-    updatedConnection = hidden ? { ...rest, hidden: true } : rest;
-    return updatedConnection;
-  });
-  if (!updatedConnection) {
+  const rules = toRuleMap([
+    {
+      sourceId,
+      targetId,
+      type,
+      hidden,
+      ...(label === undefined ? {} : { label }),
+    },
+  ]).get(sourceId)!;
+  const applied = applyVisibilityToSource(source, rules, systemClock.now());
+  if (!applied.updatedSource || !applied.lastConnection) {
     return { entities, updatedSource: null, updatedConnection: null };
   }
 
-  const updatedSource = {
-    ...source,
-    connections,
-    updatedAt: systemClock.now(),
-    modifiedAt: systemClock.now(),
-  } as LocalEntity;
-
   return {
-    entities: { ...entities, [sourceId]: updatedSource },
-    updatedSource,
-    updatedConnection,
+    entities: { ...entities, [sourceId]: applied.updatedSource },
+    updatedSource: applied.updatedSource,
+    updatedConnection: applied.lastConnection,
   };
 }
 

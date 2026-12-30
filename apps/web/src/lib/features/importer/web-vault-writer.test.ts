@@ -134,6 +134,71 @@ describe("WebVaultWriter", () => {
     ]);
   });
 
+  it("deduplicates duplicate copies and sends one batch to setConnectionsHidden", async () => {
+    const setConnectionsHidden = vi.fn().mockResolvedValue(true);
+    const setConnectionHidden = vi.fn();
+    const writer = new WebVaultWriter({
+      entities: {
+        a: {
+          type: "character",
+          connections: Array.from({ length: 50 }, () => ({
+            target: "b",
+            type: "parent_of",
+            label: "Mother",
+            strength: 1,
+          })),
+        },
+        b: {
+          type: "character",
+          connections: Array.from({ length: 50 }, () => ({
+            target: "a",
+            type: "child_of",
+            label: "Daughter",
+            strength: 1,
+          })),
+        },
+      },
+      createEntity: vi.fn(),
+      updateEntity: vi.fn(),
+      addConnection: vi.fn(),
+      setConnectionHidden,
+      setConnectionsHidden,
+    });
+
+    await writer.setConnectionHidden(
+      "a",
+      { target: "b", type: "parent_of", label: "Mother" },
+      true,
+    );
+
+    expect(setConnectionHidden).not.toHaveBeenCalled();
+    expect(setConnectionsHidden).toHaveBeenCalledExactlyOnceWith([
+      {
+        sourceId: "a",
+        targetId: "b",
+        type: "parent_of",
+        hidden: true,
+        label: "Mother",
+      },
+      {
+        sourceId: "b",
+        targetId: "a",
+        type: "child_of",
+        hidden: true,
+        label: "Daughter",
+      },
+    ]);
+
+    setConnectionsHidden.mockResolvedValueOnce(false);
+    await expect(
+      writer.setConnectionHidden(
+        "a",
+        { target: "b", type: "parent_of", label: "Mother" },
+        true,
+      ),
+    ).rejects.toThrow("Failed to change link visibility");
+  });
+
   it("looks up many links without rereading them all, and notices changes", async () => {
     const total = 2000;
     let reads = 0;

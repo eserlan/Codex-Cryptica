@@ -4,6 +4,7 @@ import {
   resolveFamilyAlias,
 } from "@codex/family-engine";
 import type { Entity } from "schema";
+import type { ConnectionVisibilityTarget } from "../../stores/vault/entities";
 import type {
   AssociatedDraft,
   AssetInput,
@@ -50,6 +51,9 @@ export interface VaultWriterStoreLike {
     hidden: boolean,
     label?: string,
   ): Promise<unknown>;
+  setConnectionsHidden?(
+    updates: ConnectionVisibilityTarget[],
+  ): Promise<boolean>;
   /** False while only a preview of the entity's text is in memory. */
   isContentLoaded?(id: string): boolean;
   loadEntityContent?(id: string): Promise<void>;
@@ -382,25 +386,71 @@ export class WebVaultWriter implements VaultWriter {
     return links ? this.linkIndex.find(links, target) : [];
   }
 
-  /** Changes every stored link that says the same. One failing doesn't stop the rest. */
+  /**
+   * Changes every stored link that says the same. Deduplicates by owner,
+   * target, type, and normalized label, then delegates to the store's
+   * all-or-none batch operation when available.
+   */
   async setConnectionHidden(
     id: string,
     connection: Connection,
     hidden: boolean,
   ): Promise<void> {
-    const same = this.sameLinks(id, connection);
-    let allChanged = same.length > 0;
+    const updates = this.deduplicateVisibilityUpdates(id, connection, hidden);
+    if (updates.length === 0) {
+      throw new Error(`Failed to change link visibility for entity ${id}`);
+    }
+
+    if (this.store.setConnectionsHidden) {
+      const changed = await this.store.setConnectionsHidden(updates);
+      if (!changed) {
+        throw new Error(`Failed to change link visibility for entity ${id}`);
+      }
+      return;
+    }
+
+    await this.setConnectionsHiddenFallback(id, updates);
+  }
+
+  private deduplicateVisibilityUpdates(
+    id: string,
+    connection: Connection,
+    hidden: boolean,
+  ): ConnectionVisibilityTarget[] {
+    const seen = new Set<string>();
+    const updates: ConnectionVisibilityTarget[] = [];
+    for (const { owner, link } of this.sameLinks(id, connection)) {
+      // An empty label matches only the unlabelled link; leaving it out would
+      // change every link of this type to the same target.
+      const label = link.label ?? "";
+      const key = `${owner}\0${link.target}\0${link.type}\0${label.trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      updates.push({
+        sourceId: owner,
+        targetId: link.target,
+        type: link.type,
+        hidden,
+        label,
+      });
+    }
+    return updates;
+  }
+
+  private async setConnectionsHiddenFallback(
+    id: string,
+    updates: ConnectionVisibilityTarget[],
+  ): Promise<void> {
+    let allChanged = true;
     let cause: unknown;
-    for (const { owner, link } of same) {
+    for (const update of updates) {
       try {
-        // An empty label matches only the unlabelled link; leaving it out would
-        // change every link of this type to the same target.
         const changed = await this.store.setConnectionHidden?.(
-          owner,
-          link.target,
-          link.type,
-          hidden,
-          link.label ?? "",
+          update.sourceId,
+          update.targetId,
+          update.type,
+          update.hidden,
+          update.label,
         );
         allChanged &&= Boolean(changed);
       } catch (error) {
