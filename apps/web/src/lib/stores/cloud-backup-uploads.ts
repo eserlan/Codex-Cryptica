@@ -23,8 +23,9 @@ import {
 } from "./cloud-backup-types";
 import {
   createMapAssetPreparer,
-  isPathStored,
+  storedPathIds,
 } from "#lib/services/cloud-backup-map-assets.js";
+import { assetIdForPath } from "#lib/services/cloud-backup-payload.js";
 import { isMapMediaPath } from "#lib/services/map-media-path.js";
 import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
 import { runArtworkBackup } from "./cloud-backup-artwork-scope";
@@ -71,6 +72,9 @@ function uploadFailure(result: {
 
 /** An editor's push that sent nothing the backup cannot take: changes stay here. */
 const KEPT_LOCAL: SnapshotOutcome = { ok: true, keptLocal: true };
+
+const withoutHashes = (assets: readonly { assetId: string }[]) =>
+  Object.fromEntries(assets.map(({ assetId }) => [assetId, ""]));
 
 /** Plain JSON copy, so later edits and reactive proxies cannot change it. */
 const deepCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -383,12 +387,15 @@ export class CloudBackupUploads {
     signal: AbortSignal,
   ): MapAssetPreparer {
     const deps = this.deps!;
+    let stored: Set<string> | null = null;
     return createMapAssetPreparer({
       readFile: async (path) => deps.readLocalFile?.(vaultId, path) ?? null,
-      isNowhere: async (path) =>
-        ((await deps.isLocalFileMissing?.(vaultId, path)) ?? false) &&
-        (await this.learnMapFiles(vaultId)) &&
-        !isPathStored(path, Object.keys(this.media.hashes)),
+      isNowhere: async (path) => {
+        const isMissing = await deps.isLocalFileMissing?.(vaultId, path);
+        if (!isMissing || !(await this.learnMapFiles(vaultId))) return false;
+        stored ??= storedPathIds(Object.keys(this.media.hashes));
+        return !stored.has(assetIdForPath(path));
+      },
       isStored: (assetId) => assetId in this.media.hashes,
       upload: async (files) => {
         const record = await getLocalCloudBackupRecord(deps.runtime, vaultId);
@@ -736,7 +743,8 @@ export class CloudBackupUploads {
     if (!result.value) return BACKUP_OFF;
     this.media.commit(
       vaultId,
-      freshHashes,
+      // Without a hash the file is still in the backup, which must stay known.
+      { ...withoutHashes(payload.assets ?? []), ...freshHashes },
       stored.value.map((asset) => asset.assetId),
     );
     this.state.lastPushedAt = result.value.lastPushedAt;

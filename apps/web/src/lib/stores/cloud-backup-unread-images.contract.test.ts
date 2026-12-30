@@ -3,7 +3,7 @@
  * the copy the backup already holds. The worker deletes whatever a save leaves
  * out, so only the two together show whether a copy survives.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createMemoryStorage,
   enableCloudBackup,
@@ -271,6 +271,20 @@ describe("the fog of a map", () => {
     expect(state.skippedAssets).toEqual([FOG]);
     expect(state.keptAssets).toEqual([FOG]);
     expect(await restored()).toEqual(everything);
+  });
+
+  it("keeps the backup's copy after a save that could not hash its files", async () => {
+    const { files, local, uploads, restored, save, autoSave } = await setup();
+    files.set(FOG, new Uint8Array([3, 3]));
+    vi.spyOn(uploads.media, "planUploads").mockResolvedValue({
+      skipAssetUploadIds: [],
+      freshHashes: {},
+    });
+    await save();
+    files.delete(FOG);
+    local.maps[0].pins = ["inn"];
+    await autoSave();
+    expect(await restored()).toEqual({ [PORTRAIT]: 1, [MAP]: 2, [FOG]: 3 });
   });
 
   it("still sends a map with unchanged fog when the local list was lost", async () => {

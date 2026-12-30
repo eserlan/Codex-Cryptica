@@ -10,13 +10,9 @@ import {
 export const contentAssetId = (path: string, sha256: string): string =>
   `${assetIdForPath(path)}--${sha256.slice(0, 16)}`;
 
-/** Whether one of these stored files is a version of the file at this path. */
-export function isPathStored(path: string, storedIds: string[]): boolean {
-  const id = assetIdForPath(path);
-  return storedIds.some(
-    (stored) => stored === id || stored.startsWith(`${id}--`),
-  );
-}
+/** The path ids of stored files, whichever version of each is stored. */
+export const storedPathIds = (assetIds: readonly string[]): Set<string> =>
+  new Set(assetIds.map((id) => id.replace(/--[0-9a-f]{16}$/, "")));
 
 type MapFile = { bytes: Uint8Array; mimeType: string };
 

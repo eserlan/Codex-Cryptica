@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   contentAssetId,
   createMapAssetPreparer,
-  isPathStored,
+  storedPathIds,
 } from "./cloud-backup-map-assets";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -115,14 +115,13 @@ describe("createMapAssetPreparer", () => {
   });
 });
 
-describe("isPathStored", () => {
+describe("storedPathIds", () => {
   it("knows a file by its path id, with or without a content hash", () => {
-    const path = "maps/m1_mask.png";
-    expect(isPathStored(path, ["maps_m1_mask.png"])).toBe(true);
-    expect(isPathStored(path, ["maps_m1_mask.png--abc"])).toBe(true);
-    expect(isPathStored(path, ["maps_m1.webp", "maps_m12_mask.png"])).toBe(
-      false,
-    );
+    const stored = storedPathIds([
+      "maps_a_mask.png",
+      "maps_b_mask.png--0123456789abcdef",
+    ]);
+    expect([...stored]).toEqual(["maps_a_mask.png", "maps_b_mask.png"]);
   });
 });
 
