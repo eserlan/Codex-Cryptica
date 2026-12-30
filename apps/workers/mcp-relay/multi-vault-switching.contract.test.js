@@ -11,7 +11,6 @@ import {
 } from "./relay.js";
 
 const {
-  answerVaultAvailabilityProbe,
   ChatBridgeConnection,
   createActiveOnlyVaultAccessProvider,
   toSharedNote,
@@ -125,6 +124,8 @@ function createSwitchingHarness(multiVaultEnabled = true) {
     const bridge = new ChatBridgeConnection({
       relayUrl: "https://relay.test",
       source,
+      vaultAccess: provider,
+      getAuthorisedVaultIds: () => authorisedSet,
       fetch: async (url, init) => {
         if (url.endsWith("/pair")) return Response.json(await openSession(env));
         const key = new URLSearchParams(init.body).get("key");
@@ -141,21 +142,16 @@ function createSwitchingHarness(multiVaultEnabled = true) {
               stateMessages.push(parsed);
             }
             if (
-              !useLegacyBridgeWithoutProbe &&
+              useLegacyBridgeWithoutProbe &&
               parsed.type === "read" &&
               parsed.name === "vault_availability"
             ) {
-              queueMicrotask(async () => {
-                const replyText = await answerVaultAvailabilityProbe(
-                  parsed.value,
-                  authorisedSet,
-                  provider,
-                );
+              queueMicrotask(() => {
                 relays
                   .get(cred.session)
                   ?.relay.webSocketMessage(
                     serverSocket,
-                    JSON.stringify({ id: parsed.id, text: replyText }),
+                    JSON.stringify({ id: parsed.id, refused: true }),
                   );
               });
               return;
