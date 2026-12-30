@@ -1,4 +1,4 @@
-# ChatGPT relay runbook (#6646)
+# Chat relay runbook (#6646)
 
 How to deploy, check, stop and roll back the relay. Every deploy needs the
 maintainer's yes. Merging never deploys the relay.
@@ -82,8 +82,9 @@ OpenAI's plugin portal shows a token under **Connect MCP server**. It is public.
 bun check-live.mjs https://cc-mcp-staging.espen-erlandsen.workers.dev https://staging.codexcryptica.com
 ```
 
-This connects nothing and needs no secret. It leaves one unused registration,
-which expires. A person must do the rest, in a
+This connects nothing and needs no secret. It leaves two unused registrations,
+which expire. The Claude check fails where `ALLOW_CLAUDE` is off, as it is in
+production. A person must do the rest, in a
 disposable vault:
 
 1. An existing connection still answers in ChatGPT.
@@ -94,6 +95,18 @@ disposable vault:
 
 If ChatGPT does not know a new tool, open the plugin there, select **Refresh**
 and start a new chat.
+
+## Turn Claude on or off (#6649)
+
+`ALLOW_CLAUDE = "true"` in the environment's `vars` lets Claude connect as well.
+Without it, new Claude sign-ins are refused, and existing ones keep working.
+Before turning it on in production, connect a real Claude account on staging:
+
+1. In Claude on the web, add a custom connector with the address `<relay>/mcp`.
+2. Connect it, and choose **Allow** in Codex Cryptica, which must say **Claude**.
+3. Find, read, create, rename, move and label an entry.
+4. See an image, and add one by choosing the file in Codex Cryptica.
+5. Come back after more than 15 minutes, so that the token is refreshed.
 
 ## Stop new connections
 

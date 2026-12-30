@@ -10,12 +10,14 @@ import { ConnectRequest } from "./connect-request.js";
 import { offerApp } from "./consent.js";
 
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
+const claudeCallback = "https://claude.ai/api/mcp/auth_callback";
 const app = "https://app.example.org";
 const password = randomBytes(32).toString("hex");
 const file = (name) => fileURLToPath(new URL(name, import.meta.url));
 let base;
 let worker;
 let client;
+let claude;
 
 async function availablePort() {
   const server = createServer();
@@ -46,38 +48,50 @@ beforeAll(async () => {
     },
     experimental: { disableExperimentalWarning: true, testMode: true },
   });
-  const registered = await fetch(base + "/register", {
+  client = (await (await register([callback], "Claude")).json()).client_id;
+  claude = (await (await register([claudeCallback], "ChatGPT")).json())
+    .client_id;
+}, 60_000);
+afterAll(() => worker?.stop());
+
+const register = (redirect_uris, client_name = "Test") =>
+  fetch(base + "/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      client_name: "Chat <b>",
-      redirect_uris: [callback],
+      client_name,
+      redirect_uris,
       token_endpoint_auth_method: "none",
     }),
   });
-  client = (await registered.json()).client_id;
-}, 60_000);
-afterAll(() => worker?.stop());
 
 const as = (origin) => (url, init) =>
   fetch(url, { ...init, headers: { origin } });
 const requestsFrom = (origin = app) =>
   new ConnectRequests({ relayUrl: base, fetch: as(origin) });
 
-/** Opens the sign-in page the way ChatGPT does. */
-async function signInPage() {
+const authorizePage = (client_id, redirect_uri, verifier = "x") =>
+  fetch(
+    base +
+      "/authorize?" +
+      new URLSearchParams({
+        client_id,
+        redirect_uri,
+        response_type: "code",
+        scope: "vault:read vault:write",
+        state: "their-state",
+        resource: base + "/mcp",
+        code_challenge_method: "S256",
+        code_challenge: createHash("sha256")
+          .update(verifier)
+          .digest("base64url"),
+      }),
+  );
+
+/** Opens the sign-in page the way ChatGPT and Claude do. */
+async function signInPage(client_id = client, redirect_uri = callback) {
   const verifier = randomBytes(32).toString("base64url");
-  const query = new URLSearchParams({
-    client_id: client,
-    redirect_uri: callback,
-    response_type: "code",
-    scope: "vault:read vault:write",
-    state: "their-state",
-    resource: base + "/mcp",
-    code_challenge_method: "S256",
-    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-  });
-  const response = await fetch(base + "/authorize?" + query);
+  const response = await authorizePage(client_id, redirect_uri, verifier);
   const html = await response.text();
   const ticket = html.match(/#connect=([^"]+)"/)[1];
   return {
@@ -106,13 +120,18 @@ async function shareVault() {
   return bridge;
 }
 
-const exchange = (address, verifier) =>
+const exchange = (
+  address,
+  verifier,
+  client_id = client,
+  redirect_uri = callback,
+) =>
   fetch(base + "/token", {
     method: "POST",
     body: new URLSearchParams({
       grant_type: "authorization_code",
-      client_id: client,
-      redirect_uri: callback,
+      client_id,
+      redirect_uri,
       code: new URL(address).searchParams.get("code"),
       code_verifier: verifier,
       resource: base + "/mcp",
@@ -124,7 +143,7 @@ describe("allowing a sign-in from the app", () => {
     const { ticket, verifier } = await signInPage();
     const requests = requestsFrom();
     const shown = await requests.show(ticket);
-    expect(shown).toMatchObject({ ok: true, value: { client: "Chat <b>" } });
+    expect(shown).toMatchObject({ ok: true, value: { client: "ChatGPT" } });
     expect(shown.value.expiresAt).toBeGreaterThan(Date.now());
 
     const bridge = await shareVault();
@@ -137,7 +156,7 @@ describe("allowing a sign-in from the app", () => {
     await vi.waitFor(() =>
       expect(bridge.state).toMatchObject({
         status: "paired",
-        client: "Chat <b>",
+        client: "ChatGPT",
         canWrite: true,
       }),
     );
@@ -203,6 +222,72 @@ describe("allowing a sign-in from the app", () => {
   });
 });
 
+describe("connecting Claude (#6649)", () => {
+  const listTools = (token, origin) =>
+    fetch(base + "/mcp", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+        ...(origin ? { origin } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+
+  it("signs in as Claude, whatever name it registered with", async () => {
+    const page = await signInPage(claude, claudeCallback);
+    expect(page.html).toContain("Connect Claude");
+    expect(page.html).toContain("your own Claude");
+    expect(page.html).not.toContain("ChatGPT");
+    const requests = requestsFrom();
+    expect(await requests.show(page.ticket)).toMatchObject({
+      value: { client: "Claude" },
+    });
+    const bridge = await shareVault();
+    const approved = await requests.approve(
+      page.ticket,
+      bridge.state.pairingCode,
+    );
+    expect(approved.value.startsWith(claudeCallback + "?code=")).toBe(true);
+    // The page takes this address, and none of ChatGPT's.
+    expect(page.html).toContain(`startsWith("${claudeCallback}?")`);
+    await vi.waitFor(() =>
+      expect(bridge.state).toMatchObject({ client: "Claude", canWrite: true }),
+    );
+
+    const answer = await exchange(
+      approved.value,
+      page.verifier,
+      claude,
+      claudeCallback,
+    );
+    expect(answer.status).toBe(200);
+    const { access_token: token } = await answer.json();
+    for (const origin of [undefined, "https://claude.ai"]) {
+      const listed = await (await listTools(token, origin)).json();
+      expect(listed.result.tools.map(({ name }) => name)).toContain(
+        "get_entity",
+      );
+    }
+    expect((await listTools(token, "https://evil.example")).status).toBe(403);
+    bridge.disconnect();
+  });
+
+  it("refuses addresses that only look like Claude's", async () => {
+    for (const uris of [
+      ["https://claude.ai.evil.example/api/mcp/auth_callback"],
+      [claudeCallback + "/x"],
+      [claudeCallback, callback],
+    ])
+      expect((await register(uris)).status).toBe(400);
+  });
+
+  it("gives no client the other one's address", async () => {
+    expect((await authorizePage(claude, callback)).status).toBe(403);
+    expect((await authorizePage(client, claudeCallback)).status).toBe(403);
+  });
+});
+
 describe("the sign-in page", () => {
   it("goes on only when the app sends the client's own address", async () => {
     const { html, ticket, csp } = await signInPage();
@@ -212,7 +297,6 @@ describe("the sign-in page", () => {
     expect(html).not.toMatch(/<form|<input|<button|pairing code/i);
     expect(html).toContain(`<img src="${app}/logo.png" alt=""`);
     expect(csp).toContain(`img-src ${app};`);
-    expect(html).not.toContain("<b>");
     const [, nonce, script] = html.match(
       /<script nonce="([^"]+)">(.*?)<\/script>/,
     );
@@ -251,7 +335,7 @@ describe("offering the app", () => {
         CALLBACK: callback,
         SESSIONS: { idFromName: (id) => id, get: () => ({ fetch: answer }) },
       },
-      {},
+      { redirectUri: callback },
       "Chat",
       "n",
     );

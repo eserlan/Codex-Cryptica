@@ -17,6 +17,9 @@ preview_urls = false
 ORIGIN = "https://cc-mcp-staging.espen-erlandsen.workers.dev"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 APP_ORIGIN = "https://staging.codexcryptica.com"
+# Lets Claude connect too, see clients.js. Not in production before it is tested
+# with a real Claude account (#6649).
+ALLOW_CLAUDE = "true"
 # Allows PILOT_SECRET and /fixture. Never set this in production.
 TRIAL = "true"
 # New connections a day, for everybody together. Existing ones are not affected.
