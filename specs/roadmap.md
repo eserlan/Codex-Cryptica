@@ -105,6 +105,14 @@ The following high-impact candidate specifications target performance, scaling, 
 
 ## 🏛️ Historical Roadmap & Release Timeline
 
+### v0.40.0 — The Galleries, Solo Play & Phone Update (2026-12-30)
+
+- **Highlights**: Multi-image entity galleries with roles, provenance and per-image visibility; context-aware image prompt enrichment with a status banner; solo adventure play controls (latest-turn undo, edit & re-run, regenerate, play clock, fog-of-war scenario map, pre-launch character picker) and a zero-login play route from shared adventures with a GM spoiler shield; phone layouts for Table, Settings and Zen reading with folding bars; the main graph drawn with Three.js; and cloud backup media fixes. The ChatGPT connection ships switched off (`chatBridge`).
+- **Associated Specifications**:
+  - Three.js graph renderer (`#6612`, `specs/6612-three-graph-features/`, ADR 023)
+  - Multi-image galleries (`#6598`) and image prompt enrichment (`#6584`)
+  - Adventure play and share funnel (`#6424`, `#6450`)
+
 ### v0.39.0 — The Adventure Canvas & Alien Worlds Update (2026-12-18)
 
 - **Highlights**: Adventure Canvas live play state (status pills cycling Undiscovered → Active → Resolved → Burned, outcome notes, guest redaction) with an escalation clock and Prep Next Act expansion that preserves play state; alien race artwork via creature-style visual cues, a monster artwork subject, and vault portrait matching by body plan and homeworld; highlighted links in shared generator results.
