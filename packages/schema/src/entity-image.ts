@@ -1,3 +1,4 @@
+import { computeVaultTag, SCOPED_REVISION_PREFIX } from "./chat-bridge-scope";
 import { z } from "zod";
 import { isPrivateArtworkSnapshotPath } from "./adventure-artwork";
 import { IMAGE_FOCUS_VALUES, type ImageFocus } from "./image-focus";
@@ -637,4 +638,20 @@ export async function computeImageRevision(
   return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
     "",
   );
+}
+
+/**
+ * Vault-scoped SHA-256 image revision token (`v2:<vaultTag16>:<sha256>`)
+ * binding the revision to a specific vault so identical entities across vaults
+ * never share image revisions.
+ */
+export async function computeScopedImageRevision(
+  vaultId: string,
+  entity: EntityImageSource,
+): Promise<string> {
+  const [vaultTag, contentHash] = await Promise.all([
+    computeVaultTag(vaultId),
+    computeImageRevision(entity),
+  ]);
+  return `${SCOPED_REVISION_PREFIX}${vaultTag}:${contentHash}`;
 }

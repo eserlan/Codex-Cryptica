@@ -1,9 +1,10 @@
 import {
   answerInBackground,
   buildImageTransferHandoffUrl,
-  effectiveGrantScope,
+  isEnvelopeCurrent,
   MAX_STORED_CHANGES,
   renewConnectionExpiry,
+  verifyStoredChangeGrant,
   type AddResult,
   type BackgroundShare,
   type OpenedVault,
@@ -14,6 +15,7 @@ import {
   isPlayerSafeEntity,
   parseGrantRegistryState,
   type Entity,
+  type RequestEnvelope,
 } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
@@ -80,26 +82,27 @@ function hasValidActiveGrant(
   share: StoredBackgroundShare | null,
   now: number,
   requireWrite = false,
+  envelope?: RequestEnvelope,
 ): boolean {
   if (!share) return false;
-  if (grantsRow === undefined) return true;
+  if (envelope) {
+    if (!isEnvelopeCurrent(envelope, now, requireWrite)) return false;
+    if (envelope.vaultId !== share.grant.vaultId) return false;
+  }
+  if (grantsRow === undefined) {
+    return envelope?.grantId === undefined;
+  }
   const registry = parseGrantRegistryState(grantsRow.value);
   if (!registry) return false;
-  const connId = share.key.split(".")[0];
-  const connection = Object.values(registry.connections).find(
-    (c) => c.sessionKey === share.key || c.connectionId === connId,
-  );
-  if (!connection) return false;
-  const grant = Object.values(registry.grants).find(
-    (g) =>
-      g.connectionId === connection.connectionId &&
-      g.vaultId === share.grant.vaultId &&
-      g.revokedAt === undefined,
-  );
-  if (!grant) return false;
-  const scope = effectiveGrantScope(grant, connection, now);
-  if (!scope) return false;
-  return requireWrite ? scope === "read_write" : true;
+  const check = verifyStoredChangeGrant({
+    registry,
+    sessionKey: share.key,
+    vaultId: envelope?.vaultId ?? share.grant.vaultId,
+    grantId: envelope?.grantId,
+    now,
+    requireWrite,
+  });
+  return check.ok;
 }
 
 const loadState = () =>
@@ -187,9 +190,10 @@ async function renewShare(key: string, expiresAt: number): Promise<void> {
 const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
   row?.value ?? [];
 
-async function openVault({
-  grant: { vaultId },
-}: BackgroundShare): Promise<OpenedVault> {
+async function openVault(
+  { grant: { vaultId } }: BackgroundShare,
+  envelope?: RequestEnvelope,
+): Promise<OpenedVault> {
   const stored = await withEntryDb(async (db) => {
     const transaction = db.transaction([
       "graphEntities",
@@ -211,7 +215,13 @@ async function openVault({
       ]);
     const shareValue =
       (share?.value as StoredBackgroundShare | undefined) ?? null;
-    const grantValid = hasValidActiveGrant(grantsRow, shareValue, Date.now());
+    const grantValid = hasValidActiveGrant(
+      grantsRow,
+      shareValue,
+      Date.now(),
+      false,
+      envelope,
+    );
     const aiDisabled = disabled?.value !== false || !grantValid;
     return {
       entries: aiDisabled ? [] : entries,
@@ -243,7 +253,11 @@ async function addChange(
   { key, grant: { vaultId } }: BackgroundShare,
   change: StoredChange,
   seen: StoredChange[],
+  envelope?: RequestEnvelope,
 ): Promise<AddResult> {
+  if (change.vaultId !== undefined && change.vaultId !== vaultId) {
+    return "ended";
+  }
   const result = await withEntryDb(async (db): Promise<AddResult> => {
     const { store, done } = db.transaction("appSettings", "readwrite");
     const row = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
@@ -257,7 +271,7 @@ async function addChange(
     if (
       disabled?.value !== false ||
       share?.value?.key !== key ||
-      !hasValidActiveGrant(grantsRow, share.value, Date.now(), true)
+      !hasValidActiveGrant(grantsRow, share.value, Date.now(), true, envelope)
     )
       return "ended";
     // Another vault was opened while this change was being checked.

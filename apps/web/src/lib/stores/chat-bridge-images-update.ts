@@ -1,6 +1,7 @@
 import {
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   resolveEntityImages,
+  SCOPED_REVISION_PREFIX,
   type UpdateEntityImageInput,
   type UpdateEntityImageOutput,
 } from "schema";
@@ -60,6 +61,7 @@ async function finalizeCommittedUpdate(params: {
     (entity) =>
       entity.images?.find((item) => item.id === command.imageId)?.image ===
       meta.attachment.image,
+    command.expectedImageRevision.startsWith(SCOPED_REVISION_PREFIX),
   );
   if (!imageRevision) return UNKNOWN_UPDATE_RESULT;
 
@@ -128,6 +130,7 @@ async function commitEntityUpdate(params: {
     editing,
     snapshot.id,
     current,
+    command.expectedVaultId,
   );
   if (!access.ok) return access.reply;
   const { startingVaultId, vaultHandle } = access;

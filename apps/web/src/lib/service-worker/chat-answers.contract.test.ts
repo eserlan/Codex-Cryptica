@@ -1569,4 +1569,210 @@ describe("ChatGPT answers from the service worker", () => {
     expect(afterAiDisabled.connections.k1.revokedReason).toBe("ai_disabled");
     expect(afterAiDisabled.grants.g1.revokedReason).toBe("ai_disabled");
   });
+
+  it("validates RequestEnvelope inside addChange transaction and rejects revoked/mismatched/downgraded grants (#6701)", async () => {
+    const now = Date.now();
+    await allow();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: {
+        schemaVersion: 1,
+        migratedFromLegacy: false,
+        syncVersion: 1,
+        connections: {
+          k1: {
+            connectionId: "k1",
+            sessionKey: "k1",
+            clientId: "client-1",
+            clientName: "ChatGPT",
+            oauthScopeCeiling: "read_write",
+            createdAt: now - 1000,
+            expiresAt: now + 60_000,
+            version: 1,
+          },
+        },
+        grants: {
+          g1: {
+            grantId: "g1",
+            connectionId: "k1",
+            vaultId: "vault-a",
+            scope: "read",
+            createdAt: now - 1000,
+            updatedAt: now - 1000,
+            expiresAt: now + 60_000,
+            consentVersion: 1,
+            imagesConsented: true,
+            version: 1,
+          },
+        },
+      },
+      updatedAt: now,
+    });
+
+    const envelopeBase = {
+      contractVersion: 2 as const,
+      requestId: "r-env-1",
+      connectionId: "k1",
+      clientId: "client-1",
+      grantId: "g1",
+      vaultId: "vault-a",
+      scope: "read_write" as const,
+      expectedVaultId: "vault-a",
+      grantVersion: 1,
+      admittedAt: now - 500,
+      expiresAt: now + 60_000,
+    };
+
+    // 1. Grant in IndexedDB was downgraded to read -> addChange refuses even if envelope claimed read_write
+    const sent1: Record<string, string>[] = [];
+    let given1 = false;
+    await handleChatPush({
+      showNotification: async () => {},
+      fetch: async (url, init) => {
+        if (url === "https://relay/take") {
+          const changes = given1
+            ? []
+            : [
+                {
+                  id: "w-downgraded",
+                  name: "create_entity",
+                  value: JSON.stringify({
+                    requestId: "req-downgraded",
+                    title: "Blocked",
+                    expectedVaultId: "vault-a",
+                  }),
+                  envelope: envelopeBase,
+                },
+              ];
+          given1 = true;
+          return Response.json({ reads: [], writes: 0, changes });
+        }
+        sent1.push(Object.fromEntries(init.body as URLSearchParams) as never);
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(sent1.find((m) => m.id === "w-downgraded")).toMatchObject({
+      refused: "true",
+    });
+    expect(await waiting()).toBeUndefined();
+
+    // 2. Grant in IndexedDB is read_write, but envelope has mismatched vaultId -> refused before storing
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: {
+        schemaVersion: 1,
+        migratedFromLegacy: false,
+        syncVersion: 2,
+        connections: {
+          k1: {
+            connectionId: "k1",
+            sessionKey: "k1",
+            clientId: "client-1",
+            clientName: "ChatGPT",
+            oauthScopeCeiling: "read_write",
+            createdAt: now - 1000,
+            expiresAt: now + 60_000,
+            version: 1,
+          },
+        },
+        grants: {
+          g1: {
+            grantId: "g1",
+            connectionId: "k1",
+            vaultId: "vault-a",
+            scope: "read_write",
+            createdAt: now - 1000,
+            updatedAt: now - 1000,
+            expiresAt: now + 60_000,
+            consentVersion: 1,
+            imagesConsented: true,
+            version: 2,
+          },
+        },
+      },
+      updatedAt: now,
+    });
+    const sent2: Record<string, string>[] = [];
+    let given2 = false;
+    await handleChatPush({
+      showNotification: async () => {},
+      fetch: async (url, init) => {
+        if (url === "https://relay/take") {
+          const changes = given2
+            ? []
+            : [
+                {
+                  id: "w-mismatch",
+                  name: "create_entity",
+                  value: JSON.stringify({
+                    requestId: "req-mismatch",
+                    title: "BlockedMismatch",
+                    expectedVaultId: "vault-b",
+                  }),
+                  envelope: {
+                    ...envelopeBase,
+                    vaultId: "vault-b",
+                    expectedVaultId: "vault-b",
+                  },
+                },
+              ];
+          given2 = true;
+          return Response.json({ reads: [], writes: 0, changes });
+        }
+        sent2.push(Object.fromEntries(init.body as URLSearchParams) as never);
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(
+      JSON.parse(sent2.find((m) => m.id === "w-mismatch")!.text),
+    ).toMatchObject({
+      status: "invalid",
+      errorCode: "vault_mismatch",
+      vaultId: "vault-a",
+    });
+    expect(await waiting()).toBeUndefined();
+
+    // 3. Valid grant + matching envelope succeeds and attaches provenance onto StoredChange
+    const sent3: Record<string, string>[] = [];
+    let given3 = false;
+    await handleChatPush({
+      showNotification: async () => {},
+      fetch: async (url, init) => {
+        if (url === "https://relay/take") {
+          const changes = given3
+            ? []
+            : [
+                {
+                  id: "w-ok",
+                  name: "create_entity",
+                  value: JSON.stringify({
+                    requestId: "req-ok",
+                    title: "AllowedKeep",
+                    expectedVaultId: "vault-a",
+                  }),
+                  envelope: envelopeBase,
+                },
+              ];
+          given3 = true;
+          return Response.json({ reads: [], writes: 0, changes });
+        }
+        sent3.push(Object.fromEntries(init.body as URLSearchParams) as never);
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(JSON.parse(sent3.find((m) => m.id === "w-ok")!.text)).toMatchObject({
+      status: "stored",
+      vaultId: "vault-a",
+    });
+    const storedRows = await waiting();
+    expect(storedRows).toHaveLength(1);
+    expect(storedRows[0]).toMatchObject({
+      requestId: "req-ok",
+      vaultId: "vault-a",
+      grantId: "g1",
+      connectionId: "k1",
+      clientId: "client-1",
+      scope: "read_write",
+    });
+  });
 });

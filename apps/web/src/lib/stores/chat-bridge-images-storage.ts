@@ -154,6 +154,7 @@ export async function verifyVaultStorageAccess(
   editing: (id: string) => boolean,
   entityId: string,
   current: () => boolean,
+  expectedVaultId?: string,
 ): Promise<
   | {
       ok: true;
@@ -169,7 +170,13 @@ export async function verifyVaultStorageAccess(
       };
     }
 > {
-  const pre = checkStorageBlocker(notes, editing, entityId, current);
+  const pre = checkStorageBlocker(
+    notes,
+    editing,
+    entityId,
+    current,
+    expectedVaultId,
+  );
   if (pre) return { ok: false, reply: pre };
   const startingVaultId = notes.activeVaultId!;
   const vaultHandle = await notes.getActiveVaultHandle();
@@ -188,9 +195,18 @@ export async function verifyVaultStorageAccess(
     editing,
     entityId,
     current,
-    startingVaultId,
+    expectedVaultId ?? startingVaultId,
   );
-  if (post) return { ok: false, reply: post };
+  if (post || notes.activeVaultId !== startingVaultId) {
+    return {
+      ok: false,
+      reply: post ?? {
+        outcome: "unavailable",
+        code: "persistence_failed",
+        message: "Nothing was changed because the vault is unavailable.",
+      },
+    };
+  }
   return { ok: true, startingVaultId, vaultHandle };
 }
 

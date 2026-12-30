@@ -1,4 +1,10 @@
-import { normalizeEntityLabels } from "schema";
+import {
+  computeCursorFingerprint,
+  decodeScopedCursor,
+  encodeScopedCursor,
+  normalizeEntityLabels,
+  SCOPED_CURSOR_PREFIX,
+} from "schema";
 import { MAX_REPLY_CHARS, type VaultLabelSummary } from "./types";
 
 const DEFAULT_LIST_LABELS_LIMIT = 100;
@@ -54,8 +60,15 @@ function parseLimit(val: unknown): number | null {
     : null;
 }
 
-function parseOffset(val: unknown): number | null {
-  return typeof val === "string" && CURSOR_RE.test(val) ? Number(val) : null;
+function parseCursor(
+  val: unknown,
+): { offset: number; rawCursor?: string } | null {
+  if (typeof val !== "string") return null;
+  if (CURSOR_RE.test(val)) return { offset: Number(val), rawCursor: val };
+  if (val.startsWith(SCOPED_CURSOR_PREFIX) && val.length <= 512) {
+    return { offset: 0, rawCursor: val };
+  }
+  return null;
 }
 
 /**
@@ -64,7 +77,7 @@ function parseOffset(val: unknown): number | null {
  */
 export function parseListLabelsArgs(
   value: string,
-): { limit: number; offset: number } | null {
+): { limit: number; offset: number; rawCursor?: string } | null {
   const obj = parseJsonObject(value);
   if (!obj) return null;
   for (const key of Object.keys(obj)) {
@@ -73,8 +86,59 @@ export function parseListLabelsArgs(
   const limit = Object.hasOwn(obj, "limit")
     ? parseLimit(obj.limit)
     : DEFAULT_LIST_LABELS_LIMIT;
-  const offset = Object.hasOwn(obj, "cursor") ? parseOffset(obj.cursor) : 0;
-  return limit !== null && offset !== null ? { limit, offset } : null;
+  const cursor = Object.hasOwn(obj, "cursor")
+    ? parseCursor(obj.cursor)
+    : { offset: 0 };
+  return limit !== null && cursor !== null
+    ? {
+        limit,
+        offset: cursor.offset,
+        ...(cursor.rawCursor !== undefined
+          ? { rawCursor: cursor.rawCursor }
+          : {}),
+      }
+    : null;
+}
+
+export function computeLabelsCursorFingerprint(): Promise<string> {
+  return computeCursorFingerprint("list_labels");
+}
+
+export async function resolveLabelsCursor(
+  args: { offset: number; rawCursor?: string },
+  options?: { vaultId?: string; scoped?: boolean },
+): Promise<
+  | { ok: true; offset: number; fp?: string }
+  | { ok: false; errorCode: "invalid_cursor" }
+> {
+  const isScoped = Boolean(options?.scoped);
+  if (!isScoped && args.rawCursor === undefined) {
+    return { ok: true, offset: args.offset };
+  }
+  if (
+    !isScoped &&
+    args.rawCursor !== undefined &&
+    !args.rawCursor.startsWith(SCOPED_CURSOR_PREFIX)
+  ) {
+    return { ok: true, offset: args.offset };
+  }
+  const vaultId = options?.vaultId;
+  if (!vaultId) return { ok: false, errorCode: "invalid_cursor" };
+  const fp = await computeLabelsCursorFingerprint();
+  if (args.rawCursor === undefined) return { ok: true, offset: 0, fp };
+  const decoded = decodeScopedCursor(
+    args.rawCursor,
+    vaultId,
+    "list_labels",
+    fp,
+  );
+  return decoded.ok ? { ok: true, offset: decoded.offset, fp } : decoded;
+}
+
+export interface LabelsPageScope {
+  vaultId: string;
+  fp: string;
+  includeVaultId?: boolean;
 }
 
 /**
@@ -85,16 +149,34 @@ export function formatListLabelsPage(
   summaries: VaultLabelSummary[],
   args: { limit: number; offset: number },
   maxReplyChars = MAX_REPLY_CHARS,
+  scope?: LabelsPageScope,
 ): string {
   const { limit, offset } = args;
+  const vaultField =
+    scope?.includeVaultId && scope.vaultId ? { vaultId: scope.vaultId } : {};
+  const encodeCursor = (nextOffset: number) =>
+    scope
+      ? encodeScopedCursor({
+          v: 2,
+          vaultId: scope.vaultId,
+          tool: "list_labels",
+          offset: nextOffset,
+          fp: scope.fp,
+        })
+      : String(nextOffset);
   if (offset >= summaries.length || limit <= 0) {
-    return JSON.stringify({ labels: [], truncated: false });
+    return JSON.stringify({ ...vaultField, labels: [], truncated: false });
   }
   const budget = Math.max(0, maxReplyChars - 200);
   const end = Math.min(summaries.length, offset + limit);
-  const maxCursor = String(end);
+  const maxCursor = encodeCursor(end);
   const envelopeOverhead = JSON.stringify(
-    JSON.stringify({ labels: [], truncated: true, nextCursor: maxCursor }),
+    JSON.stringify({
+      ...vaultField,
+      labels: [],
+      truncated: true,
+      nextCursor: maxCursor,
+    }),
   ).length;
   let running = envelopeOverhead;
   const page: Array<{ label: string; count: number; hiddenCount?: number }> =
@@ -115,8 +197,9 @@ export function formatListLabelsPage(
   const nextOffset = offset + page.length;
   const truncated = nextOffset < summaries.length;
   return JSON.stringify({
+    ...vaultField,
     labels: page,
     truncated,
-    ...(truncated ? { nextCursor: String(nextOffset) } : {}),
+    ...(truncated ? { nextCursor: encodeCursor(nextOffset) } : {}),
   });
 }

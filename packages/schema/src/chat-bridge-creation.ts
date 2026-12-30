@@ -1,3 +1,4 @@
+import { parseExpectedVaultId } from "./chat-bridge-scope";
 import {
   MAX_ENTITY_LABEL_CHARS,
   normalizeEntityLabel,
@@ -40,7 +41,13 @@ const hidden = {
   description:
     "Optional. Entities inherit vault visibility when omitted. Links are visible by default.",
 };
-const common = { requestId: key, hidden };
+const expectedVaultId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description: "Target vaultId assertion (required in multi-vault mode).",
+};
+const common = { requestId: key, hidden, expectedVaultId };
 const hints = {
   readOnlyHint: false,
   destructiveHint: false,
@@ -90,7 +97,7 @@ export const creationTools = [
     },
   },
 ];
-type Common = { requestId: string; hidden?: boolean };
+type Common = { requestId: string; hidden?: boolean; expectedVaultId?: string };
 export type Creation = Common &
   (
     | {
@@ -124,6 +131,7 @@ function acceptsLabels(value: unknown, maxItems = Infinity) {
   return true;
 }
 function accepts(rule: Rule, value: unknown, field: string) {
+  if (field === "expectedVaultId") return parseExpectedVaultId(value) !== null;
   if (rule.type === "boolean") return typeof value === "boolean";
   if (rule.type === "array") return acceptsLabels(value, rule.maxItems);
   if (typeof value !== "string" || !value.trim()) return false;

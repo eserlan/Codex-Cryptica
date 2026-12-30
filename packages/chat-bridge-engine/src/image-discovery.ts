@@ -1,8 +1,13 @@
 import {
+  computeCursorFingerprint,
   computeImageRevision,
+  computeScopedImageRevision,
+  decodeScopedCursor,
+  encodeScopedCursor,
   isPrivateImagePath,
   projectSafeEntityImageMetadata,
   resolveEntityImages,
+  SCOPED_CURSOR_PREFIX,
   type EntityImageSource,
   type SafeEntityImageMetadata,
 } from "schema";
@@ -29,9 +34,11 @@ export interface ListEntityImagesRequest {
   id: string;
   limit: number;
   offset: number;
+  rawCursor?: string;
 }
 
 export interface ListEntityImagesResponse {
+  vaultId?: string;
   entityId: string;
   imageRevision: string;
   total: number;
@@ -79,10 +86,17 @@ function parsePositiveLimit(obj: Record<string, unknown>): number | null {
     : null;
 }
 
-function parseCursorOffset(obj: Record<string, unknown>): number | null {
-  if (!Object.hasOwn(obj, "cursor")) return 0;
+function parseCursorField(
+  obj: Record<string, unknown>,
+): { offset: number; rawCursor?: string } | null {
+  if (!Object.hasOwn(obj, "cursor")) return { offset: 0 };
   const raw = obj.cursor;
-  return typeof raw === "string" && CURSOR_RE.test(raw) ? Number(raw) : null;
+  if (typeof raw !== "string") return null;
+  if (CURSOR_RE.test(raw)) return { offset: Number(raw), rawCursor: raw };
+  if (raw.startsWith(SCOPED_CURSOR_PREFIX) && raw.length <= 512) {
+    return { offset: 0, rawCursor: raw };
+  }
+  return null;
 }
 
 /**
@@ -105,10 +119,61 @@ export function parseListEntityImagesArgs(
     return null;
   }
   const limit = parsePositiveLimit(obj);
-  const offset = parseCursorOffset(obj);
-  return limit !== null && offset !== null
-    ? { id: rawId, limit, offset }
+  const cursor = parseCursorField(obj);
+  return limit !== null && cursor !== null
+    ? {
+        id: rawId,
+        limit,
+        offset: cursor.offset,
+        ...(cursor.rawCursor !== undefined
+          ? { rawCursor: cursor.rawCursor }
+          : {}),
+      }
     : null;
+}
+
+export function computeEntityImagesCursorFingerprint(
+  entityId: string,
+): Promise<string> {
+  return computeCursorFingerprint(entityId);
+}
+
+export async function resolveEntityImagesCursor(
+  args: ListEntityImagesRequest,
+  options?: { vaultId?: string; scoped?: boolean },
+): Promise<
+  | { ok: true; offset: number; fp?: string }
+  | { ok: false; errorCode: "invalid_cursor" }
+> {
+  const isScoped = Boolean(options?.scoped);
+  if (!isScoped && args.rawCursor === undefined) {
+    return { ok: true, offset: args.offset };
+  }
+  if (
+    !isScoped &&
+    args.rawCursor !== undefined &&
+    !args.rawCursor.startsWith(SCOPED_CURSOR_PREFIX)
+  ) {
+    return { ok: true, offset: args.offset };
+  }
+  const vaultId = options?.vaultId;
+  if (!vaultId) return { ok: false, errorCode: "invalid_cursor" };
+  const fp = await computeEntityImagesCursorFingerprint(args.id);
+  if (args.rawCursor === undefined) return { ok: true, offset: 0, fp };
+  const decoded = decodeScopedCursor(
+    args.rawCursor,
+    vaultId,
+    "list_entity_images",
+    fp,
+  );
+  return decoded.ok ? { ok: true, offset: decoded.offset, fp } : decoded;
+}
+
+export interface EntityImagesPageScope {
+  vaultId: string;
+  fp: string;
+  includeVaultId?: boolean;
+  scopedRevision?: boolean;
 }
 
 /**
@@ -119,15 +184,32 @@ export async function formatListEntityImagesPage(
   entity: EntityImageDiscoverySource,
   args: { limit: number; offset: number },
   maxReplyChars = MAX_REPLY_CHARS,
+  scope?: EntityImagesPageScope,
 ): Promise<string> {
   const resolved = resolveEntityImages(entity);
   const total = resolved.length;
   const primaryImageId = resolved.find((img) => img.isPrimary)?.id ?? null;
-  const imageRevision = await computeImageRevision(entity);
+  const imageRevision =
+    scope?.scopedRevision && scope.vaultId
+      ? await computeScopedImageRevision(scope.vaultId, entity)
+      : await computeImageRevision(entity);
   const { limit, offset } = args;
+  const vaultField =
+    scope?.includeVaultId && scope.vaultId ? { vaultId: scope.vaultId } : {};
+  const encodeCursor = (nextOffset: number) =>
+    scope
+      ? encodeScopedCursor({
+          v: 2,
+          vaultId: scope.vaultId,
+          tool: "list_entity_images",
+          offset: nextOffset,
+          fp: scope.fp,
+        })
+      : String(nextOffset);
 
   if (offset >= total || limit <= 0) {
     const empty: ListEntityImagesResponse = {
+      ...vaultField,
       entityId: entity.id,
       imageRevision,
       total,
@@ -140,9 +222,10 @@ export async function formatListEntityImagesPage(
 
   const budget = Math.max(0, maxReplyChars - 200);
   const end = Math.min(total, offset + limit);
-  const maxCursor = String(end);
+  const maxCursor = encodeCursor(end);
   const envelopeOverhead = JSON.stringify(
     JSON.stringify({
+      ...vaultField,
       entityId: entity.id,
       imageRevision,
       total,
@@ -181,11 +264,12 @@ export async function formatListEntityImagesPage(
   const nextOffset = offset + page.length;
   const truncated = nextOffset < total && !(brokeOnBudget && page.length === 0);
   const response: ListEntityImagesResponse = {
+    ...vaultField,
     entityId: entity.id,
     imageRevision,
     total,
     truncated,
-    ...(truncated ? { nextCursor: String(nextOffset) } : {}),
+    ...(truncated ? { nextCursor: encodeCursor(nextOffset) } : {}),
     primaryImageId,
     images: page,
   };

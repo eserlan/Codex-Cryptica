@@ -14,18 +14,23 @@ import {
   type ImageTransferRole,
   type ImageTransferState,
   type RelayImageTransferPayload,
+  type RequestEnvelope,
 } from "schema";
 import { isGrantCurrent } from "./answer";
+import { attachVaultIdToReply, type ReceiptScope } from "./edits";
 import {
   computeSha256Hex,
   validateImageIntakeBytes,
   type ValidatedImageMeta,
 } from "./image-validation";
+import { makeScopedReceiptKey, resolveRequestScope } from "./scope";
 import type { NoteSource, ShareGrant } from "./types";
 
 export interface TransferSessionBinding {
   sessionKey: string;
   vaultId: string;
+  grantId?: string;
+  clientId?: string;
   entityId: string;
   entityTitle?: string;
   intent: ImageTransferIntent;
@@ -89,11 +94,12 @@ export interface TransferSessionStore {
     vaultId: string,
     requestId: string,
     now: number,
+    grantId?: string,
   ): { record: TransferSessionRecord; requestPayload?: string } | null;
   get(transferId: string, now: number): TransferSessionRecord | null;
   listActive(
     now: number,
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
   ): TransferSessionRecord[];
   markValidating(transferId: string, now: number): TransferSessionRecord | null;
   markReady(
@@ -111,11 +117,17 @@ export interface TransferSessionStore {
   cancel(transferId: string, now: number): TransferSessionRecord | null;
   consume(
     transferId: string,
-    scope: { sessionKey: string; vaultId: string; entityId: string },
+    scope: {
+      sessionKey: string;
+      vaultId: string;
+      entityId: string;
+      grantId?: string;
+      clientId?: string;
+    },
     now: number,
   ): ConsumeTransferResult;
   purgeScope(
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
     reason?: "cancelled" | "expired",
     now?: number,
   ): number;
@@ -142,6 +154,7 @@ interface RequestIndexEntry {
   expiresAt: number;
   sessionKey: string;
   vaultId: string;
+  grantId?: string;
   snapshot: TransferSessionRecord;
 }
 
@@ -149,11 +162,12 @@ const isActiveState = (state: ImageTransferState): boolean =>
   state === "awaiting_upload" || state === "validating" || state === "ready";
 
 function matchesScope(
-  entry: Pick<InternalEntry, "sessionKey" | "vaultId">,
-  scope?: { sessionKey?: string; vaultId?: string },
+  entry: Pick<InternalEntry, "sessionKey" | "vaultId" | "grantId">,
+  scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
 ): boolean {
   if (scope?.sessionKey && entry.sessionKey !== scope.sessionKey) return false;
   if (scope?.vaultId && entry.vaultId !== scope.vaultId) return false;
+  if (scope?.grantId && entry.grantId !== scope.grantId) return false;
   return true;
 }
 
@@ -178,6 +192,8 @@ function pickBinding(binding: TransferSessionBinding): TransferSessionBinding {
   return {
     sessionKey: binding.sessionKey,
     vaultId: binding.vaultId,
+    ...(binding.grantId !== undefined ? { grantId: binding.grantId } : {}),
+    ...(binding.clientId !== undefined ? { clientId: binding.clientId } : {}),
     entityId: binding.entityId,
     ...(binding.entityTitle !== undefined
       ? { entityTitle: binding.entityTitle }
@@ -220,19 +236,21 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     sessionKey: string,
     vaultId: string,
     requestId: string,
+    grantId?: string,
   ): string {
-    return `${sessionKey}\0${vaultId}\0${requestId}`;
+    return `${sessionKey}\0${vaultId}\0${grantId ?? ""}\0${requestId}`;
   }
 
   private hasActiveRequestConflict(
     sessionKey: string,
     vaultId: string,
+    grantId: string | undefined,
     requestId: string | undefined,
     transferId: string,
     now: number,
   ): boolean {
     if (!requestId) return false;
-    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const key = this.requestKey(sessionKey, vaultId, requestId, grantId);
     const indexed = this.requestIndex.get(key);
     if (!indexed || now >= indexed.expiresAt) return false;
     if (indexed.transferId === transferId) return false;
@@ -256,6 +274,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       this.hasActiveRequestConflict(
         record.sessionKey,
         record.vaultId,
+        record.grantId,
         requestId,
         record.transferId,
         now,
@@ -263,13 +282,19 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     ) {
       return;
     }
-    const key = this.requestKey(record.sessionKey, record.vaultId, requestId);
+    const key = this.requestKey(
+      record.sessionKey,
+      record.vaultId,
+      requestId,
+      record.grantId,
+    );
     this.requestIndex.set(key, {
       transferId: record.transferId,
       requestPayload,
       expiresAt: record.expiresAt,
       sessionKey: record.sessionKey,
       vaultId: record.vaultId,
+      ...(record.grantId !== undefined ? { grantId: record.grantId } : {}),
       snapshot: record,
     });
     this.trimRequestIndex();
@@ -286,11 +311,12 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
   private canAcceptRequestId(
     sessionKey: string,
     vaultId: string,
+    grantId: string | undefined,
     requestId: string | undefined,
     now: number,
   ): boolean {
     if (!requestId) return true;
-    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const key = this.requestKey(sessionKey, vaultId, requestId, grantId);
     if (this.requestIndex.has(key)) return true;
     this.trimRequestIndex(now);
     return this.requestIndex.size < MAX_REQUEST_INDEX;
@@ -318,12 +344,14 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       !this.canAcceptRequestId(
         binding.sessionKey,
         binding.vaultId,
+        binding.grantId,
         binding.requestId,
         now,
       ) ||
       this.hasActiveRequestConflict(
         binding.sessionKey,
         binding.vaultId,
+        binding.grantId,
         binding.requestId,
         "",
         now,
@@ -356,12 +384,14 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
       !this.canAcceptRequestId(
         record.sessionKey,
         record.vaultId,
+        record.grantId,
         record.requestId,
         now,
       ) ||
       this.hasActiveRequestConflict(
         record.sessionKey,
         record.vaultId,
+        record.grantId,
         record.requestId,
         record.transferId,
         now,
@@ -394,8 +424,9 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
     vaultId: string,
     requestId: string,
     now: number,
+    grantId?: string,
   ): { record: TransferSessionRecord; requestPayload?: string } | null {
-    const key = this.requestKey(sessionKey, vaultId, requestId);
+    const key = this.requestKey(sessionKey, vaultId, requestId, grantId);
     const indexed = this.requestIndex.get(key);
     if (!indexed) return null;
     if (now >= indexed.expiresAt) {
@@ -424,7 +455,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
 
   listActive(
     now: number,
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
   ): TransferSessionRecord[] {
     this.sweepExpired(now);
     const active: TransferSessionRecord[] = [];
@@ -513,7 +544,13 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
 
   consume(
     transferId: string,
-    scope: { sessionKey: string; vaultId: string; entityId: string },
+    scope: {
+      sessionKey: string;
+      vaultId: string;
+      entityId: string;
+      grantId?: string;
+      clientId?: string;
+    },
     now: number,
   ): ConsumeTransferResult {
     const entry = this.entries.get(transferId);
@@ -541,15 +578,31 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
 
   private checkConsumable(
     entry: InternalEntry,
-    scope: { sessionKey: string; vaultId: string; entityId: string },
+    scope: {
+      sessionKey: string;
+      vaultId: string;
+      entityId: string;
+      grantId?: string;
+      clientId?: string;
+    },
   ): ConsumeTransferResult | null {
     if (entry.state === "expired") {
       return { ok: false, reason: "expired", state: "expired" };
     }
+    const grantMatches =
+      entry.grantId === undefined && scope.grantId === undefined
+        ? true
+        : entry.grantId === scope.grantId;
+    const clientMatches =
+      entry.clientId === undefined || scope.clientId === undefined
+        ? true
+        : entry.clientId === scope.clientId;
     const sameScope =
       entry.sessionKey === scope.sessionKey &&
       entry.vaultId === scope.vaultId &&
-      entry.entityId === scope.entityId;
+      entry.entityId === scope.entityId &&
+      grantMatches &&
+      clientMatches;
     if (!sameScope) {
       return { ok: false, reason: "scope_mismatch", state: entry.state };
     }
@@ -560,7 +613,7 @@ export class InMemoryTransferSessionStore implements TransferSessionStore {
   }
 
   purgeScope(
-    scope?: { sessionKey?: string; vaultId?: string },
+    scope?: { sessionKey?: string; vaultId?: string; grantId?: string },
     reason: "cancelled" | "expired" = "cancelled",
     now?: number,
   ): number {
@@ -1146,104 +1199,231 @@ export class ImageTransfers {
     return this.deps.getGrant ? this.deps.getGrant() : this.deps.grant;
   }
 
-  async request(rawPayload: string, current: () => boolean): Promise<string> {
-    if (
-      !current() ||
-      !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
-    ) {
-      return statusReply(
-        "unavailable",
-        "Nothing was changed. The vault share is not active.",
+  async request(
+    rawPayload: string,
+    current: () => boolean,
+    envelope?: RequestEnvelope,
+  ): Promise<string> {
+    const now = this.now();
+    const grant = this.currentGrant();
+    const isScoped = envelope?.contractVersion === 2;
+    const responseVaultId = isScoped
+      ? (envelope?.vaultId ?? grant.vaultId)
+      : undefined;
+    const wrap = (raw: string) => attachVaultIdToReply(raw, responseVaultId);
+    if (!current() || !isGrantCurrent(grant, this.deps.source, now, envelope)) {
+      return wrap(
+        statusReply(
+          "unavailable",
+          "Nothing was changed. The vault share is not active.",
+        ),
       );
     }
     const parsed = parseImageTransferRequest(parseJson(rawPayload));
     if (!parsed) {
-      return statusReply(
-        "invalid",
-        "Nothing was changed. The image transfer request is not valid.",
+      return wrap(
+        statusReply(
+          "invalid",
+          "Nothing was changed. The image transfer request is not valid.",
+        ),
       );
     }
+    if (envelope || parsed.expectedVaultId !== undefined) {
+      const resolved = resolveRequestScope({
+        envelope,
+        grant,
+        expectedVaultId: parsed.expectedVaultId,
+        requireWrite: true,
+        requireExpectedVaultId: isScoped,
+        now,
+      });
+      if (!resolved.ok) {
+        return JSON.stringify({
+          status:
+            resolved.errorCode === "expected_vault_required" ||
+            resolved.errorCode === "vault_mismatch"
+              ? "invalid"
+              : "unavailable",
+          errorCode: resolved.errorCode,
+          ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+          message: resolved.message,
+        });
+      }
+    }
+    const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const receiptScope: ReceiptScope | undefined = isScoped
+      ? { vaultId: targetVaultId, grantId, scoped: true }
+      : undefined;
     const canonical = sortedJson(parsed);
-    const now = this.now();
     const known = this.lookupSharedReceipt(
       parsed.requestId,
       canonical,
       "handoff",
       now,
+      receiptScope,
+      targetVaultId,
+      grantId,
     );
-    if (known) return known;
+    if (known) return known.then(wrap);
 
     return this.recordTransferReceipt(
       parsed.requestId,
       canonical,
       now + IMAGE_TRANSFER_TTL_MS,
-      this.openSession(parsed, canonical, current).catch(() =>
-        statusReply(
-          "unavailable",
-          "Nothing was changed. Could not open image transfer.",
+      this.openSession(parsed, canonical, current, envelope).then(wrap, () =>
+        wrap(
+          statusReply(
+            "unavailable",
+            "Nothing was changed. Could not open image transfer.",
+          ),
         ),
       ),
+      receiptScope,
     );
   }
 
-  status(rawPayload: string): string | null {
+  status(rawPayload: string, envelope?: RequestEnvelope): string | null {
     const query = parseImageTransferStatusQuery(parseJson(rawPayload));
     if (!query) return null;
     const now = this.now();
     const grant = this.currentGrant();
-    if (!isGrantCurrent(grant, this.deps.source, now)) return null;
-    const record = this.deps.store.get(query.transferId, now);
-    if (
-      !record ||
-      record.sessionKey !== this.deps.sessionKey ||
-      record.vaultId !== grant.vaultId
-    ) {
-      return null;
+    const isScoped = envelope?.contractVersion === 2;
+    const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+    const targetGrantId = envelope?.grantId ?? grant.grantId;
+    if (!isGrantCurrent(grant, this.deps.source, now, envelope)) {
+      return isScoped
+        ? JSON.stringify({
+            status: "unavailable",
+            errorCode:
+              now >= grant.expiresAt ? "grant_expired" : "vault_unavailable",
+            vaultId: targetVaultId,
+            message: "The vault share is not active.",
+          })
+        : null;
     }
-    return formatTransferStatusReply(record);
+    const record = this.deps.store.get(query.transferId, now);
+    if (!record) return null;
+    const grantMatches =
+      record.grantId === undefined && targetGrantId === undefined
+        ? true
+        : record.grantId === targetGrantId;
+    if (
+      record.sessionKey !== this.deps.sessionKey ||
+      record.vaultId !== targetVaultId ||
+      !grantMatches
+    ) {
+      return isScoped
+        ? JSON.stringify({
+            status: "unavailable",
+            errorCode: "scope_mismatch",
+            vaultId: targetVaultId,
+            message:
+              "This image transfer belongs to a different vault or grant.",
+          })
+        : null;
+    }
+    return attachVaultIdToReply(
+      formatTransferStatusReply(record),
+      isScoped ? targetVaultId : undefined,
+    );
   }
 
   async ingestFromRelay(
     rawPayload: string,
     current: () => boolean,
     deps: RelayIngestDependencies,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
+    const now = this.now();
+    const grant = this.currentGrant();
+    const isScoped = envelope?.contractVersion === 2;
+    const targetVaultId = envelope?.vaultId ?? grant.vaultId;
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const responseVaultId = isScoped ? targetVaultId : undefined;
+    const wrap = (raw: string) => attachVaultIdToReply(raw, responseVaultId);
+
     if (deps.isConsentAllowed && !deps.isConsentAllowed()) {
-      return failedIngestReply(
-        "unavailable",
-        "consent_required",
-        CONSENT_REQUIRED_MESSAGE,
+      return wrap(
+        failedIngestReply(
+          "unavailable",
+          "consent_required",
+          CONSENT_REQUIRED_MESSAGE,
+        ),
       );
     }
-    if (
-      !current() ||
-      !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
-    ) {
-      return failedIngestReply(
-        "unavailable",
-        "unavailable",
-        "Nothing was changed. The vault share is not active.",
+    if (!current() || !isGrantCurrent(grant, this.deps.source, now, envelope)) {
+      return wrap(
+        failedIngestReply(
+          "unavailable",
+          "unavailable",
+          "Nothing was changed. The vault share is not active.",
+        ),
       );
     }
     const parsed = parseRelayImageTransferPayload(parseJson(rawPayload));
     if (!parsed) {
-      return failedIngestReply(
-        "invalid",
-        "invalid",
-        "Nothing was changed. The direct image transfer payload is not valid.",
+      return wrap(
+        failedIngestReply(
+          "invalid",
+          "invalid",
+          "Nothing was changed. The direct image transfer payload is not valid.",
+        ),
       );
+    }
+    if (
+      (parsed.vaultId !== undefined && parsed.vaultId !== targetVaultId) ||
+      (parsed.grantId !== undefined &&
+        grantId !== undefined &&
+        parsed.grantId !== grantId)
+    ) {
+      return wrap(
+        failedIngestReply(
+          "unavailable",
+          "scope_mismatch",
+          "Nothing was changed. The direct image transfer scope did not match the authorised vault.",
+        ),
+      );
+    }
+    if (envelope || parsed.expectedVaultId !== undefined) {
+      const resolved = resolveRequestScope({
+        envelope,
+        grant,
+        expectedVaultId: parsed.expectedVaultId,
+        requireWrite: true,
+        requireExpectedVaultId: isScoped,
+        now,
+      });
+      if (!resolved.ok) {
+        return JSON.stringify({
+          status:
+            resolved.errorCode === "expected_vault_required" ||
+            resolved.errorCode === "vault_mismatch"
+              ? "invalid"
+              : "unavailable",
+          transferState: "failed",
+          errorCode: resolved.errorCode,
+          ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+          message: resolved.message,
+        });
+      }
     }
     const baseRequest = toBaseRequest(parsed);
     const canonical = sortedJson(baseRequest);
-    const now = this.now();
+    const receiptScope: ReceiptScope | undefined = isScoped
+      ? { vaultId: targetVaultId, grantId, scoped: true }
+      : undefined;
 
     const replay = this.lookupSharedReceipt(
       parsed.requestId,
       canonical,
       "direct",
       now,
+      receiptScope,
+      targetVaultId,
+      grantId,
     );
-    if (replay) return replay;
+    if (replay) return replay.then(wrap);
 
     const result = this.performRelayIngest(
       parsed,
@@ -1251,11 +1431,14 @@ export class ImageTransfers {
       canonical,
       current,
       deps,
-    ).catch(() =>
-      failedIngestReply(
-        "unavailable",
-        "unavailable",
-        "Nothing was changed. Could not ingest image from relay.",
+      envelope,
+    ).then(wrap, () =>
+      wrap(
+        failedIngestReply(
+          "unavailable",
+          "unavailable",
+          "Nothing was changed. Could not ingest image from relay.",
+        ),
       ),
     );
     return this.recordTransferReceipt(
@@ -1263,6 +1446,7 @@ export class ImageTransfers {
       canonical,
       now + IMAGE_TRANSFER_TTL_MS,
       result,
+      receiptScope,
     );
   }
 
@@ -1271,9 +1455,13 @@ export class ImageTransfers {
     canonical: string,
     callerKind: "handoff" | "direct",
     now: number,
+    receiptScope?: ReceiptScope,
+    targetVaultId?: string,
+    grantId?: string,
   ): Promise<string> | null {
     this.pruneTransferReceipts(now);
-    const known = this.transferReceipts.get(requestId);
+    const key = makeScopedReceiptKey(requestId, receiptScope);
+    const known = this.transferReceipts.get(key);
     if (known) {
       return known.payload === canonical
         ? known.result
@@ -1287,9 +1475,10 @@ export class ImageTransfers {
 
     const persisted = this.deps.store.findByRequestId?.(
       this.deps.sessionKey,
-      this.currentGrant().vaultId,
+      targetVaultId ?? this.currentGrant().vaultId,
       requestId,
       now,
+      grantId,
     );
     if (!persisted) return null;
     if (
@@ -1314,6 +1503,7 @@ export class ImageTransfers {
         canonical,
         persisted.record.expiresAt,
         Promise.resolve(reply),
+        receiptScope,
       );
     }
     if (callerKind === "handoff" || isActiveState(persisted.record.state)) {
@@ -1326,6 +1516,7 @@ export class ImageTransfers {
         canonical,
         persisted.record.expiresAt,
         Promise.resolve(reply),
+        receiptScope,
       );
     }
     return null;
@@ -1353,6 +1544,7 @@ export class ImageTransfers {
     payload: string,
     expiresAt: number,
     result: Promise<string>,
+    receiptScope?: ReceiptScope,
   ): Promise<string> {
     this.pruneTransferReceipts(this.now());
     while (this.transferReceipts.size >= MAX_TRANSFER_RECEIPTS) {
@@ -1360,13 +1552,14 @@ export class ImageTransfers {
       this.evictOldestSettledReceipt();
       if (this.transferReceipts.size === before) break;
     }
+    const key = makeScopedReceiptKey(requestId, receiptScope);
     const entry: TransferReceipt = {
       payload,
       result,
       expiresAt,
       settled: false,
     };
-    this.transferReceipts.set(requestId, entry);
+    this.transferReceipts.set(key, entry);
     void result.then(
       (answer) => {
         entry.settled = true;
@@ -1377,14 +1570,14 @@ export class ImageTransfers {
         } catch {
           accepted = false;
         }
-        if (!accepted && this.transferReceipts.get(requestId) === entry) {
-          this.transferReceipts.delete(requestId);
+        if (!accepted && this.transferReceipts.get(key) === entry) {
+          this.transferReceipts.delete(key);
         }
       },
       () => {
         entry.settled = true;
-        if (this.transferReceipts.get(requestId) === entry) {
-          this.transferReceipts.delete(requestId);
+        if (this.transferReceipts.get(key) === entry) {
+          this.transferReceipts.delete(key);
         }
       },
     );
@@ -1422,6 +1615,7 @@ export class ImageTransfers {
   private createIngestGuard(
     current: () => boolean,
     deps: RelayIngestDependencies,
+    envelope?: RequestEnvelope,
   ) {
     const controller = new AbortController();
     let adoptedTransferId: string | undefined;
@@ -1448,7 +1642,12 @@ export class ImageTransfers {
       }
       if (
         !current() ||
-        !isGrantCurrent(this.currentGrant(), this.deps.source, this.now())
+        !isGrantCurrent(
+          this.currentGrant(),
+          this.deps.source,
+          this.now(),
+          envelope,
+        )
       ) {
         abortWith("cancelled");
         return false;
@@ -1495,6 +1694,7 @@ export class ImageTransfers {
     canonical: string,
     deps: RelayIngestDependencies,
     guard: ReturnType<ImageTransfers["createIngestGuard"]>,
+    envelope?: RequestEnvelope,
   ): Promise<
     | { ok: true; transferId: string; bytes: Uint8Array }
     | { ok: false; reply: string }
@@ -1550,7 +1750,7 @@ export class ImageTransfers {
         transferId: parsed.transferId,
         requestId: parsed.requestId,
         requestPayload: canonical,
-        ...this.toSessionBinding(baseRequest, note.title),
+        ...this.toSessionBinding(baseRequest, note.title, envelope),
         state: "awaiting_upload",
         createdAt: now,
         expiresAt: now + IMAGE_TRANSFER_TTL_MS,
@@ -1577,8 +1777,9 @@ export class ImageTransfers {
     canonical: string,
     current: () => boolean,
     deps: RelayIngestDependencies,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
-    const guard = this.createIngestGuard(current, deps);
+    const guard = this.createIngestGuard(current, deps, envelope);
     try {
       if (!guard.checkAllowed()) return guard.abortReply();
       const pulled = await this.pullAndAdoptDirectTransfer(
@@ -1587,6 +1788,7 @@ export class ImageTransfers {
         canonical,
         deps,
         guard,
+        envelope,
       );
       if (!pulled.ok) return pulled.reply;
       if (!guard.checkAllowed()) {
@@ -1626,12 +1828,13 @@ export class ImageTransfers {
     parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
     canonical: string,
     current: () => boolean,
+    envelope?: RequestEnvelope,
   ): Promise<string> {
     const note = await this.deps.source.readNote(parsed.entityId);
     const now = this.now();
     if (
       !current() ||
-      !isGrantCurrent(this.currentGrant(), this.deps.source, now)
+      !isGrantCurrent(this.currentGrant(), this.deps.source, now, envelope)
     ) {
       return statusReply(
         "unavailable",
@@ -1647,7 +1850,7 @@ export class ImageTransfers {
 
     const record = this.deps.store.create(
       {
-        ...this.toSessionBinding(parsed, note.title),
+        ...this.toSessionBinding(parsed, note.title, envelope),
         requestId: parsed.requestId,
         requestPayload: canonical,
       },
@@ -1667,10 +1870,16 @@ export class ImageTransfers {
   private toSessionBinding(
     parsed: NonNullable<ReturnType<typeof parseImageTransferRequest>>,
     entityTitle: string,
+    envelope?: RequestEnvelope,
   ): TransferSessionBinding {
+    const grant = this.currentGrant();
+    const grantId = envelope?.grantId ?? grant.grantId;
+    const clientId = envelope?.clientId ?? grant.clientId;
     return {
       sessionKey: this.deps.sessionKey,
-      vaultId: this.currentGrant().vaultId,
+      vaultId: envelope?.vaultId ?? grant.vaultId,
+      ...(grantId !== undefined ? { grantId } : {}),
+      ...(clientId !== undefined ? { clientId } : {}),
       entityId: parsed.entityId,
       entityTitle,
       intent: parsed.intent,
@@ -1697,6 +1906,9 @@ function toBaseRequest(
       : {}),
     ...(parsed.roleHint !== undefined ? { roleHint: parsed.roleHint } : {}),
     ...(parsed.labelHint !== undefined ? { labelHint: parsed.labelHint } : {}),
+    ...(parsed.expectedVaultId !== undefined
+      ? { expectedVaultId: parsed.expectedVaultId }
+      : {}),
   };
 }
 

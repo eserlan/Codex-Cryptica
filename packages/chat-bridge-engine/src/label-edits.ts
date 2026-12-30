@@ -1,10 +1,15 @@
-import { normalizeEntityLabel, normalizeEntityLabels } from "schema";
+import {
+  normalizeEntityLabel,
+  normalizeEntityLabels,
+  parseExpectedVaultId,
+} from "schema";
 import {
   isValidBridgeKey,
   parseJsonObject,
   StructuredNoteEdits,
   type Snapshot,
 } from "./edits";
+import type { ScopeContext } from "./scope";
 import type { NoteSource } from "./types";
 
 export const MAX_LABEL_MUTATION_ITEMS = 64;
@@ -13,6 +18,7 @@ export interface LabelEdit {
   id: string;
   revision: string;
   requestId: string;
+  expectedVaultId?: string;
   add?: string[];
   remove?: string[];
 }
@@ -27,7 +33,14 @@ export type CommitLabels = (
   current: () => boolean,
 ) => Promise<LabelEditResult>;
 
-const ALLOWED_KEYS = new Set(["id", "revision", "requestId", "add", "remove"]);
+const ALLOWED_KEYS = new Set([
+  "id",
+  "revision",
+  "requestId",
+  "expectedVaultId",
+  "add",
+  "remove",
+]);
 
 function parseLabelList(raw: unknown): string[] | null {
   if (!Array.isArray(raw) || raw.length > MAX_LABEL_MUTATION_ITEMS) return null;
@@ -57,6 +70,12 @@ export function parseLabelEdit(value: string): LabelEdit | null {
     !isValidBridgeKey(requestId)
   )
     return null;
+  const expectedVaultId = Object.hasOwn(obj, "expectedVaultId")
+    ? parseExpectedVaultId(obj.expectedVaultId)
+    : undefined;
+  if (Object.hasOwn(obj, "expectedVaultId") && expectedVaultId === null) {
+    return null;
+  }
   const add = Object.hasOwn(obj, "add") ? parseLabelList(obj.add) : [];
   const remove = Object.hasOwn(obj, "remove") ? parseLabelList(obj.remove) : [];
   if (add === null || remove === null) return null;
@@ -66,6 +85,7 @@ export function parseLabelEdit(value: string): LabelEdit | null {
     id,
     revision,
     requestId,
+    ...(typeof expectedVaultId === "string" ? { expectedVaultId } : {}),
     ...(add.length > 0 ? { add } : {}),
     ...(remove.length > 0 ? { remove } : {}),
   };
@@ -100,6 +120,9 @@ export function canonicalLabelEditPayload(edit: LabelEdit): string {
     id: edit.id,
     revision: edit.revision,
     requestId: edit.requestId,
+    ...(edit.expectedVaultId !== undefined
+      ? { expectedVaultId: edit.expectedVaultId }
+      : {}),
     ...(add.length > 0 ? { add } : {}),
     ...(remove.length > 0 ? { remove } : {}),
   });
@@ -128,7 +151,11 @@ export class NoteLabelEdits {
     );
   }
 
-  apply(payload: string, current: () => boolean): Promise<string> {
-    return this.runner.apply(payload, current);
+  apply(
+    payload: string,
+    current: () => boolean,
+    scope?: ScopeContext,
+  ): Promise<string> {
+    return this.runner.apply(payload, current, scope);
   }
 }

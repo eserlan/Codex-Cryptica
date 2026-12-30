@@ -1,5 +1,6 @@
 import {
   computeImageRevision,
+  computeScopedImageRevision,
   type DetachEntityImageOutput,
   type UpdateEntityImageOutput,
 } from "schema";
@@ -132,6 +133,7 @@ export async function computePersistedRevisionIfCurrent(
   startingVaultId: string,
   current: () => boolean,
   isValidEntity: (entity: VaultEntity) => boolean,
+  scoped = false,
 ): Promise<string | null> {
   const persistedEntity = notes.entities[entityId];
   if (
@@ -143,7 +145,9 @@ export async function computePersistedRevisionIfCurrent(
     return null;
   }
   try {
-    const revision = await computeImageRevision(persistedEntity);
+    const revision = scoped
+      ? await computeScopedImageRevision(startingVaultId, persistedEntity)
+      : await computeImageRevision(persistedEntity);
     return notes.activeVaultId === startingVaultId && current()
       ? revision
       : null;

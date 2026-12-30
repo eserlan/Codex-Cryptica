@@ -492,6 +492,7 @@ describe("/mcp", () => {
       "id",
       "revision",
       "requestId",
+      "expectedVaultId",
       "add",
       "remove",
     ]);
@@ -515,6 +516,7 @@ describe("/mcp", () => {
       "newParentId",
       "revision",
       "requestId",
+      "expectedVaultId",
     ]);
     expect(moveTool.inputSchema.properties.newParentId.type).toEqual([
       "string",

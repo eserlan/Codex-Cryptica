@@ -19,6 +19,10 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       "./theme-templates": "./src/theme-templates.ts",
       "./jargon": "./src/jargon.ts",
       "./src/chat-bridge-creation": "./src/chat-bridge-creation.ts",
+      "./src/chat-bridge-grants": "./src/chat-bridge-grants.ts",
+      "./chat-bridge-grants": "./src/chat-bridge-grants.ts",
+      "./src/chat-bridge-scope": "./src/chat-bridge-scope.ts",
+      "./chat-bridge-scope": "./src/chat-bridge-scope.ts",
       "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
       "./chat-bridge-images": "./src/chat-bridge-images.ts",
       "./src/chat-bridge-outbound-images":
@@ -46,6 +50,8 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     const templatesMod = await import("schema/theme-templates");
     const jargonMod = await import("schema/jargon");
     const bridgeMod = await import("schema/src/chat-bridge-creation");
+    const bridgeGrantsMod = await import("schema/src/chat-bridge-grants");
+    const bridgeScopeMod = await import("schema/src/chat-bridge-scope");
     const bridgeImagesSrcMod = await import("schema/src/chat-bridge-images");
     const bridgeImagesMod = await import("schema/chat-bridge-images");
     const bridgeOutboundSrcMod =
@@ -64,6 +70,9 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     expect(jargonMod).toBeDefined();
     expect(typeof bridgeMod.parseCreation).toBe("function");
     expect(Array.isArray(bridgeMod.creationTools)).toBe(true);
+    expect(typeof bridgeGrantsMod.parseGrantRegistryState).toBe("function");
+    expect(typeof bridgeScopeMod.encodeScopedCursor).toBe("function");
+    expect(typeof bridgeScopeMod.decodeScopedCursor).toBe("function");
     expect(typeof bridgeImagesSrcMod.parseImageTransferCommand).toBe(
       "function",
     );
