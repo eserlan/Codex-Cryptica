@@ -1,8 +1,4 @@
-import {
-  normalizeEntityAliasKey,
-  normalizeEntityLabels,
-  type RequestEnvelope,
-} from "schema";
+import { normalizeEntityLabels, type RequestEnvelope } from "schema";
 import {
   boundAliases,
   computeAmbiguousMatchIds,
@@ -10,6 +6,7 @@ import {
   matchNoteNameOrAlias,
   MAX_ENTITY_ALIASES,
   MAX_SEARCH_ALIASES,
+  normalizeSearchTitleKey,
   scoreNameOrAlias,
 } from "./aliases";
 import { normalizeParentId } from "./edits";
@@ -128,7 +125,7 @@ export function rankNotes(
   limit: number,
 ): string[] {
   const words = wordsOf(query);
-  const phraseKey = normalizeEntityAliasKey(query);
+  const phraseKey = normalizeSearchTitleKey(query);
   if (!query.trim()) return [];
   return notes
     .map((note) => ({ note, score: score(note, words, phraseKey) }))
@@ -350,10 +347,7 @@ async function searchLegacyUnstructured(
   if (exactIds === null) return null;
   const ids = await source.findNotes(query, MAX_CANDIDATES);
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const merged = [...new Set([...exactIds, ...ids])].slice(
-    0,
-    Math.max(MAX_CANDIDATES, exactIds.length),
-  );
+  const merged = [...new Set([...exactIds, ...ids])].slice(0, MAX_CANDIDATES);
   const scored = await readAndScoreIds(
     merged,
     words,
@@ -406,10 +400,7 @@ async function searchUnfiltered(
   );
   const ids = await source.findNotes(effectiveReq.query, candidateLimit);
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const merged = [...new Set([...exactIds, ...ids])].slice(
-    0,
-    Math.max(candidateLimit, exactIds.length),
-  );
+  const merged = [...new Set([...exactIds, ...ids])].slice(0, candidateLimit);
   return scoreAndFormatPage(
     merged,
     words,
@@ -473,7 +464,7 @@ async function search(
   const { effectiveReq, isMultiVault, pageScope } = ctx;
   const words = wordsOf(effectiveReq.query);
   const phrase = effectiveReq.query.trim().toLowerCase();
-  const phraseKey = normalizeEntityAliasKey(effectiveReq.query);
+  const phraseKey = normalizeSearchTitleKey(effectiveReq.query);
 
   if (!effectiveReq.structured && !isMultiVault) {
     return searchLegacyUnstructured(

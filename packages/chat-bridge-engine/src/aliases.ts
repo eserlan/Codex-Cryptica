@@ -1,4 +1,4 @@
-import { normalizeEntityAliases, normalizeEntityAliasKey } from "schema";
+import { normalizeEntityAliases } from "schema";
 import type { SharedNote, VaultNoteSummary } from "./types";
 
 export const MAX_ENTITY_ALIASES = 16;
@@ -32,6 +32,14 @@ export function boundAliases(
 }
 
 /**
+ * Normalises a canonical title or search query without the 240-char alias cap.
+ */
+export function normalizeSearchTitleKey(value: string): string | null {
+  const normalized = value.trim().replace(/\s+/g, " ").toLowerCase();
+  return normalized.length > 0 ? normalized : null;
+}
+
+/**
  * Checks whether `queryKey` exactly matches the entry's canonical title or any
  * normalised alias (evaluated across all aliases before display truncation).
  */
@@ -40,7 +48,7 @@ export function matchNoteNameOrAlias(
   queryKey: string | null,
 ): AliasMatchInfo | null {
   if (queryKey === null) return null;
-  if (normalizeEntityAliasKey(note.title) === queryKey) {
+  if (normalizeSearchTitleKey(note.title) === queryKey) {
     return { matchedBy: "title" };
   }
   const normalizedAliases = normalizeEntityAliases(note.aliases);
@@ -108,7 +116,7 @@ export function findExactNameMatchIds(
   for (const entry of summaries) {
     if (seen.has(entry.id)) continue;
     if (
-      normalizeEntityAliasKey(entry.title) === queryKey ||
+      normalizeSearchTitleKey(entry.title) === queryKey ||
       normalizeEntityAliases(entry.aliases).some(
         (alias) => alias.toLowerCase() === queryKey,
       )
