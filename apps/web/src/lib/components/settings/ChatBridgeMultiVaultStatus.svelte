@@ -7,7 +7,12 @@
     expiresAtLabel,
     selectedVaultReason = null,
   }: {
-    state: "no_selection" | "ready" | "unavailable";
+    state:
+      | "no_selection"
+      | "paused"
+      | "permission_required"
+      | "ready"
+      | "unavailable";
     client: string;
     displaySelectedName: string;
     canWrite: boolean;
