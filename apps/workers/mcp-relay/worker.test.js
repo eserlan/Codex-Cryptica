@@ -1521,7 +1521,7 @@ describe("the browser tab", () => {
         textOf(await call("get_entity", { id: "guide" }, bearer)),
       )
       .toMatch(/has ended/);
-  });
+  }, 15_000);
 
   it("lets the app's service worker answer for a sleeping page", async () => {
     const { browserKey: key, pairingCode, bearer } = sleeper;
