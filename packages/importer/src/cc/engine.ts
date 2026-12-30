@@ -22,6 +22,7 @@ import { buildCifUpdatePatch } from "./cif-update-policy";
 import {
   findPrivacyChanges,
   previewLinks,
+  isRemovedReveal,
   syncLinkVisibility,
 } from "./privacy-changes";
 
@@ -481,11 +482,16 @@ export class ImportEngine {
           report.relationshipsSkipped++;
           continue;
         }
-        const result = isSkipped
-          ? { created: false }
-          : await this.writer.appendConnection(fromRef, link);
-        const outcome =
-          result.created || isSkipped
+        const isWithheld =
+          !isSkipped &&
+          (await isRemovedReveal(this.writer, session, index, fromRef, link));
+        const result =
+          isSkipped || isWithheld
+            ? { created: false }
+            : await this.writer.appendConnection(fromRef, link);
+        const outcome = isWithheld
+          ? "withheld"
+          : result.created || isSkipped
             ? "unchanged"
             : await syncLinkVisibility(
                 this.writer,
@@ -503,13 +509,13 @@ export class ImportEngine {
         }
         if (outcome === "updated") {
           report.relationshipsUpdated++;
-        } else if (result.created === false) {
+        } else if (result.created === false && !isWithheld) {
           report.duplicatesSkipped.push({
             fromRef: rel.draft.fromRef,
             toRef: rel.draft.toRef,
             type: rel.draft.type,
           });
-        } else {
+        } else if (result.created) {
           report.relationshipsCreated++;
         }
       } catch (err) {

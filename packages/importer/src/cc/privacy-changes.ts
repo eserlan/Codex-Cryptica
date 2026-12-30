@@ -1,6 +1,11 @@
 import type { EntityDraft, ImportWarning, RelationshipDraft } from "./package";
 import type { Connection, ExistingEntityFields, VaultWriter } from "./ports";
-import { refsOf, type PreviewItem, type PreviewRelationship } from "./session";
+import {
+  refsOf,
+  type CCImportSession,
+  type PreviewItem,
+  type PreviewRelationship,
+} from "./session";
 
 /** An effect on GM-only data that choosing "update" doesn't agree to. */
 export type PrivacyChange = "reveal" | "replace-gm-notes" | "clear-gm-notes";
@@ -117,6 +122,28 @@ export async function previewLinks(
     });
   }
   return links;
+}
+
+/**
+ * True for a hidden link that was removed while the review was open and whose
+ * showing wasn't confirmed. Adding it again would show it to players.
+ */
+export async function isRemovedReveal(
+  writer: VaultWriter,
+  session: CCImportSession,
+  index: number,
+  sourceId: string,
+  link: Connection,
+): Promise<boolean> {
+  const { draft, reveals } = session.relationships[index];
+  if (!reveals || session.confirmedReveals?.has(index)) return false;
+  // A new copy of an entry never had the hidden link.
+  const startsAnew = session.items.some(
+    (item) =>
+      item.matchDecision === "create" &&
+      refsOf(item).some((ref) => ref === draft.fromRef || ref === draft.toRef),
+  );
+  return !startsAnew && !(await writer.findConnection?.(sourceId, link));
 }
 
 /**

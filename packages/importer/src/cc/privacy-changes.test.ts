@@ -492,6 +492,37 @@ describe("link visibility on import", () => {
     expect(report.duplicatesSkipped).toHaveLength(1);
   });
 
+  it.each([
+    ["stays away unless confirmed", "update", false, 0],
+    ["is added once confirmed", "update", true, 1],
+    ["doesn't hold back a new copy's link", "create", false, 1],
+  ] as const)(
+    "a hidden link removed during the review %s",
+    async (_what, decision, confirmed, added) => {
+      const vault = new FakeVault({ connections: [link(true)] });
+      const { engine, session } = await prepareUpdate(
+        vault,
+        pkgOf({}, [{ visibility: "visible" }]),
+      );
+      vault.entities.a.connections = [];
+      vault.entities["new-1"] = entry();
+      const report = await engine.commit(
+        setRelationshipRevealConfirmed(
+          setMatchDecision(session, "a", decision),
+          0,
+          confirmed,
+        ),
+      );
+      expect(report.failures).toEqual([]);
+      expect(report.relationshipsCreated).toBe(added);
+      expect(report.duplicatesSkipped).toEqual([]);
+      expect(withheld(report)).toHaveLength(1 - added);
+      expect(vault.entities.a.connections).toHaveLength(
+        decision === "update" ? added : 0,
+      );
+    },
+  );
+
   it("offers to hide a stored link", async () => {
     const vault = new FakeVault({ connections: [link(false)] });
     const { engine, session } = await prepareUpdate(
