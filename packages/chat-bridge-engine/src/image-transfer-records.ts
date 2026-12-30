@@ -56,6 +56,17 @@ export function pickBinding(
       ? { entityTitle: binding.entityTitle }
       : {}),
     intent: binding.intent,
+    ...pickTransferHints(binding),
+  };
+}
+
+export function pickTransferHints(
+  binding: Pick<
+    TransferSessionBinding,
+    "targetImageId" | "roleHint" | "labelHint"
+  >,
+) {
+  return {
     ...(binding.targetImageId !== undefined
       ? { targetImageId: binding.targetImageId }
       : {}),

@@ -68,18 +68,20 @@ function beginTransferValidation(
   return null;
 }
 
-async function convertedAsset(
+function convertedAsset(
   converted: NonNullable<
     Extract<VerifyPreparedImageResult, { ok: true }>["prepared"]
   >,
   validated: ValidatedImageMeta,
-): Promise<TransferAssetMetadata> {
+  sourceSha256: string,
+  byteLength: number,
+): TransferAssetMetadata {
   return {
     mimeType: converted.mimeType ?? validated.mimeType,
-    bytes: converted.bytes.byteLength,
+    bytes: byteLength,
     width: converted.width ?? validated.width,
     height: converted.height ?? validated.height,
-    sourceSha256: await computeSha256Hex(converted.bytes),
+    sourceSha256,
   };
 }
 
@@ -115,10 +117,16 @@ async function resolveStagedPayload(
       },
     };
   }
+  const sourceSha256 = await computeSha256Hex(converted.bytes);
   return {
     ok: true,
     stagedBytes,
-    asset: await convertedAsset(converted, validated),
+    asset: convertedAsset(
+      converted,
+      validated,
+      sourceSha256,
+      stagedBytes.byteLength,
+    ),
   };
 }
 

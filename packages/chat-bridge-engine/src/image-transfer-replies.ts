@@ -127,3 +127,6 @@ export function formatOpenedTransferReply(
       "Ask the user to drop or choose the image in Codex Cryptica using the toast or handoffUrl, then poll get_image_transfer_status until transferState is 'ready'.",
   });
 }
+
+export const statusReply = (status: string, message: string): string =>
+  JSON.stringify({ status, message });
