@@ -362,7 +362,6 @@ function shouldPruneEntityScanDir(
   name: string,
   pruneDirs: ReadonlySet<string> | undefined,
 ): boolean {
-  if (name.startsWith(".")) return true;
   return path.length === 0 && Boolean(pruneDirs?.has(name));
 }
 

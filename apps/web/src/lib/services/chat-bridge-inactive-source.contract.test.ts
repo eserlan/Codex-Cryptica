@@ -1309,6 +1309,22 @@ describe("InactiveVaultAccessProvider contract", () => {
       "{}",
       100,
     );
+    const dotEntity = {
+      id: "dot-note",
+      title: "Dot Note",
+      type: "note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Valid entity inside user dot-folder.",
+      status: "active",
+      updatedAt: 100,
+    };
+    opfs.seedFile(
+      ["vaults", "vault-b", ".notes", "dot-note.md"],
+      stringifyEntity(dotEntity as any),
+      100,
+    );
     opfs.seedFile(
       ["vaults", "vault-b", "locations", "town.md"],
       stringifyEntity(townEntity as any),
@@ -1318,6 +1334,7 @@ describe("InactiveVaultAccessProvider contract", () => {
     const imagesEntriesSpy = vi.fn();
     const codexEntriesSpy = vi.fn();
     const locationsEntriesSpy = vi.fn();
+    const dotNotesEntriesSpy = vi.fn();
     const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
       opfs.rootHandle,
     );
@@ -1348,6 +1365,7 @@ describe("InactiveVaultAccessProvider contract", () => {
                           if (entryName === "images") imagesEntriesSpy();
                           if (entryName === ".codex") codexEntriesSpy();
                           if (entryName === "locations") locationsEntriesSpy();
+                          if (entryName === ".notes") dotNotesEntriesSpy();
                           yield* origChildEntries();
                         },
                       } as FileSystemDirectoryHandle,
@@ -1374,10 +1392,16 @@ describe("InactiveVaultAccessProvider contract", () => {
     const opened = await instrumentedProvider.openScopedSource(env);
     expect(opened).not.toBeNull();
     const notes = await opened!.source.listNotes?.({ maxExamined: 5 });
-    expect(notes?.map((n) => n.id).sort()).toEqual(["hero", "keep", "town"]);
+    expect(notes?.map((n) => n.id).sort()).toEqual([
+      "dot-note",
+      "hero",
+      "keep",
+      "town",
+    ]);
     expect(imagesEntriesSpy).toHaveBeenCalledTimes(0);
     expect(codexEntriesSpy).toHaveBeenCalledTimes(0);
     expect(locationsEntriesSpy).toHaveBeenCalledTimes(1);
+    expect(dotNotesEntriesSpy).toHaveBeenCalledTimes(1);
     opened?.release();
   });
 
