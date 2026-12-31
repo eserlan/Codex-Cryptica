@@ -346,18 +346,30 @@ export class AdventureGraphMaterialiser {
     expectedVaultId: string | null;
     getActiveVaultId: () => string | null;
   }> {
-    const initialActiveVaultId = options.getActiveVaultId?.();
+    const syncGateway = options.vault ?? this.deps.vault;
+    const preAwaitVaultId =
+      options.requestVaultId ??
+      options.getActiveVaultId?.() ??
+      syncGateway?.activeVaultId;
+    if (!preAwaitVaultId && !syncGateway) {
+      throw new Error(
+        "requestVaultId is required when resolving the vault gateway asynchronously",
+      );
+    }
     const gateway = await this.resolveGateway(options.vault);
     const getActiveVaultId = () =>
       (options.getActiveVaultId
         ? options.getActiveVaultId()
         : gateway.activeVaultId) ?? null;
-    const expectedVaultId =
-      options.requestVaultId !== undefined
-        ? (options.requestVaultId ?? null)
-        : initialActiveVaultId !== undefined
-          ? (initialActiveVaultId ?? null)
-          : getActiveVaultId();
+    const expectedVaultId = preAwaitVaultId ?? null;
+    if (
+      gateway.activeVaultId !== undefined &&
+      (gateway.activeVaultId ?? null) !== expectedVaultId
+    ) {
+      throw new Error(
+        "Active vault changed while materialising adventure graph.",
+      );
+    }
     assertSameVaultAndSignal({
       expectedVaultId,
       getActiveVaultId,

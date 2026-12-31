@@ -290,3 +290,25 @@ export const apply = (
   v: ReturnType<typeof createVault>,
   signal?: AbortSignal,
 ) => applyAdventureMaterialisationPlan(plan, { vault: v.gateway, signal });
+
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+export async function startDeferredHandleCase(concurrentLabels: string[]) {
+  const v = createVault("vault-a", { r1: mkEntity("r1", "Mara", ["ally"]) });
+  v.enableConditionalCommit();
+  const gate = deferred<FileSystemDirectoryHandle | undefined>();
+  const getHandle = vi.fn(() => gate.promise);
+  v.gateway.getSpecificVaultHandle = getHandle;
+  const pending = apply(makeReusedPlan(1, 0, false), v);
+  await vi.waitFor(() => {
+    if (getHandle.mock.calls.length !== 1) throw new Error("waiting");
+  });
+  v.vaults["vault-a"]!.r1!.labels = concurrentLabels;
+  return { v, pending, resolve: gate.resolve };
+}

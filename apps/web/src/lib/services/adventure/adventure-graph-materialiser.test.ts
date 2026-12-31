@@ -9,10 +9,12 @@ import {
   LBL,
   apply,
   createVault,
+  deferred,
   makePlan,
   makeReusedPlan,
   mkEdge,
   mkEntity,
+  startDeferredHandleCase,
 } from "./adventure-graph-materialiser.fixtures";
 
 describe("AdventureGraphMaterialiser (#6807b)", () => {
@@ -374,18 +376,11 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
   it("aborts materialise() when active vault switches during async planning without requestVaultId", async () => {
     const v = createVault("vault-a");
     v.vaults["vault-b"] = {};
-    let resolvePlan!: (res: {
+    const planGate = deferred<{
       ok: true;
       plan: ReturnType<typeof makePlan>;
-    }) => void;
-    const createAdventureMaterialisationPlan = vi.fn(
-      () =>
-        new Promise<{ ok: true; plan: ReturnType<typeof makePlan> }>(
-          (resolve) => {
-            resolvePlan = resolve;
-          },
-        ),
-    );
+    }>();
+    const createAdventureMaterialisationPlan = vi.fn(() => planGate.promise);
     const materialiser = new AdventureGraphMaterialiser({
       vault: v.gateway,
       loadMaterialiser: async () =>
@@ -402,7 +397,7 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
       expect(createAdventureMaterialisationPlan).toHaveBeenCalledTimes(1),
     );
     v.setVault("vault-b");
-    resolvePlan({ ok: true, plan: makePlan() });
+    planGate.resolve({ ok: true, plan: makePlan() });
 
     await expect(pending).rejects.toThrow(/Active vault changed/);
     expect(v.spies.createEntity).not.toHaveBeenCalled();
@@ -411,62 +406,81 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
   });
 
   it("rereads current labels and preserves concurrent additions when getSpecificVaultHandle resolves null", async () => {
-    const v = createVault("vault-a", {
-      r1: mkEntity("r1", "Mara", ["ally"]),
-    });
-    v.enableConditionalCommit();
-    let resolveHandle!: (h: FileSystemDirectoryHandle | undefined) => void;
-    v.gateway.getSpecificVaultHandle = vi.fn(
-      () =>
-        new Promise<FileSystemDirectoryHandle | undefined>((resolve) => {
-          resolveHandle = resolve;
-        }),
-    );
-
-    const pending = apply(makeReusedPlan(1, 0, false), v);
-    await vi.waitFor(() =>
-      expect(v.gateway.getSpecificVaultHandle).toHaveBeenCalledTimes(1),
-    );
-
-    const r1 = v.vaults["vault-a"]!.r1!;
-    r1.labels = [...(r1.labels ?? []), "user-added"];
-    resolveHandle(null as unknown as FileSystemDirectoryHandle);
-
-    const res = await pending;
+    const first = await startDeferredHandleCase(["ally", "user-added"]);
+    first.resolve(null as unknown as FileSystemDirectoryHandle);
+    const res = await first.pending;
     expect(res.addedLabels).toEqual([{ entityId: "r1", labels: [LBL] }]);
-    expect(v.vaults["vault-a"]!.r1!.labels).toEqual([
+    expect(first.v.vaults["vault-a"]!.r1!.labels).toEqual([
       "ally",
       "user-added",
       LBL,
     ]);
-    expect(v.spies.updateEntity).toHaveBeenCalledTimes(1);
+    expect(first.v.spies.updateEntity).toHaveBeenCalledTimes(1);
 
     // When the adventure label was also added concurrently, updateEntity is skipped.
-    const v2 = createVault("vault-a", {
-      r1: mkEntity("r1", "Mara", ["ally"]),
-    });
-    v2.enableConditionalCommit();
-    let resolveHandle2!: (h: FileSystemDirectoryHandle | undefined) => void;
-    v2.gateway.getSpecificVaultHandle = vi.fn(
-      () =>
-        new Promise<FileSystemDirectoryHandle | undefined>((resolve) => {
-          resolveHandle2 = resolve;
-        }),
-    );
-    const pending2 = apply(makeReusedPlan(1, 0, false), v2);
-    await vi.waitFor(() =>
-      expect(v2.gateway.getSpecificVaultHandle).toHaveBeenCalledTimes(1),
-    );
-    v2.vaults["vault-a"]!.r1!.labels = ["ally", "user-added", LBL];
-    resolveHandle2(undefined);
-
-    const res2 = await pending2;
+    const second = await startDeferredHandleCase(["ally", "user-added", LBL]);
+    second.resolve(undefined);
+    const res2 = await second.pending;
     expect(res2.addedLabels).toEqual([]);
-    expect(v2.spies.updateEntity).not.toHaveBeenCalled();
-    expect(v2.vaults["vault-a"]!.r1!.labels).toEqual([
+    expect(second.v.spies.updateEntity).not.toHaveBeenCalled();
+    expect(second.v.vaults["vault-a"]!.r1!.labels).toEqual([
       "ally",
       "user-added",
       LBL,
     ]);
+  });
+
+  it("requires requestVaultId for async gateway resolution and aborts if vault switches before resolution", async () => {
+    const v = createVault("vault-a");
+    v.vaults["vault-b"] = {};
+    const getDefaultVault = vi.fn(async () => v.gateway);
+    const materialiser = new AdventureGraphMaterialiser({ getDefaultVault });
+    await expect(materialiser.applyPlan(makePlan())).rejects.toThrow(
+      /requestVaultId is required/,
+    );
+    await expect(
+      materialiser.materialise({ kind: "adventure-json-v1", data: {} }),
+    ).rejects.toThrow(/requestVaultId is required/);
+    expect(getDefaultVault).not.toHaveBeenCalled();
+
+    const gwGate = deferred<typeof v.gateway>();
+    const deferredGetVault = vi.fn(() => gwGate.promise);
+    const deferredMaterialiser = new AdventureGraphMaterialiser({
+      getDefaultVault: deferredGetVault,
+    });
+    const pending = deferredMaterialiser.applyPlan(makePlan(), {
+      requestVaultId: "vault-a",
+    });
+    await vi.waitFor(() => expect(deferredGetVault).toHaveBeenCalledTimes(1));
+    v.setVault("vault-b");
+    gwGate.resolve(v.gateway);
+
+    await expect(pending).rejects.toThrow(/Active vault changed/);
+    expect(v.spies.createEntity).not.toHaveBeenCalled();
+    expect(Object.keys(v.vaults["vault-b"]!)).toHaveLength(0);
+  });
+
+  it("rolls back fallback label when updateEntity mutates in-memory labels before rejecting", async () => {
+    const conns = [{ target: "keep", type: "friendly", label: "ally" }];
+    const v = createVault("vault-a", {
+      r1: mkEntity("r1", "Mara", ["ally", "npc"], {
+        parent: "world",
+        connections: conns,
+      }),
+    });
+    v.spies.updateEntity.mockImplementationOnce(async (id, updates) => {
+      v.vaults["vault-a"]![id] = { ...v.vaults["vault-a"]![id], ...updates };
+      throw new Error("scheduleSave failed");
+    });
+
+    await expect(apply(makeReusedPlan(1, 0, false), v)).rejects.toThrow(
+      "scheduleSave failed",
+    );
+    expect(Object.keys(v.vaults["vault-a"]!)).toEqual(["r1"]);
+    expect(v.vaults["vault-a"]!.r1).toMatchObject({
+      labels: ["ally", "npc"],
+      parent: "world",
+      connections: conns,
+    });
   });
 });

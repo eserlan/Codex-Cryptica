@@ -166,10 +166,10 @@ async function attachViaFallbackUpdate(
       `Cannot attach adventure label to reused entity "${entityId}": gateway lacks updateEntity.`,
     );
   }
+  ctx.addedLabels.push({ entityId, labels: freshMissing });
   const updated = await ctx.gateway.updateEntity(entityId, {
     labels: [...freshExisting, ...freshMissing],
   });
-  if (updated) ctx.addedLabels.push({ entityId, labels: freshMissing });
   assertSameVaultAndSignal(ctx);
   if (!updated) {
     throw new Error(
@@ -290,6 +290,7 @@ async function revertViaUpdate(
   const live = gateway.entities?.[entityId];
   if (!gateway.updateEntity || !live) return false;
   const nextLabels = stripAddedLabels(live.labels, labels);
+  if (nextLabels.length === (live.labels ?? []).length) return true;
   if (getActiveVaultId() !== expectedVaultId) return false;
   const updated = await gateway.updateEntity(entityId, { labels: nextLabels });
   if (!updated) return false;
