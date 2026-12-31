@@ -1,6 +1,6 @@
 import {
-  buildVaultConnectionIndex,
-  projectAuditableEntities,
+  buildBoundedVaultConnectionIndex,
+  type VaultGraphBounds,
 } from "./vault-audit-graph";
 import type { DraftPolicy } from "./vault-audit-types";
 import { buildIndexedGraphTopology } from "./vault-graph-analysis-algo";
@@ -19,6 +19,7 @@ import {
   type GraphAnalyzableEntity,
   type VaultGraphAnalysisOptions,
   type VaultGraphAnalysisResult,
+  type VaultGraphLimitResource,
 } from "./vault-graph-analysis-types";
 
 export * from "./vault-graph-analysis-types";
@@ -29,22 +30,19 @@ function resolveUnderconnectedMaxDegree(value: number | undefined): number {
   return Math.max(1, Math.floor(value));
 }
 
-function assertGraphLimits(entityCount: number, edgeCount: number): void {
-  if (entityCount > MAX_GRAPH_ANALYSIS_ENTITIES) {
-    throw new VaultGraphAnalysisLimitError(
-      "entities",
-      entityCount,
-      MAX_GRAPH_ANALYSIS_ENTITIES,
-    );
-  }
-  if (edgeCount > MAX_GRAPH_ANALYSIS_EDGES) {
-    throw new VaultGraphAnalysisLimitError(
-      "edges",
-      edgeCount,
-      MAX_GRAPH_ANALYSIS_EDGES,
-    );
-  }
+function throwVaultGraphLimitError(
+  resource: VaultGraphLimitResource,
+  actual: number,
+  limit: number,
+): never {
+  throw new VaultGraphAnalysisLimitError(resource, actual, limit);
 }
+
+const GRAPH_ANALYSIS_BOUNDS: VaultGraphBounds = {
+  maxEntities: MAX_GRAPH_ANALYSIS_ENTITIES,
+  maxEdges: MAX_GRAPH_ANALYSIS_EDGES,
+  onLimitExceeded: throwVaultGraphLimitError,
+};
 
 /**
  * Pure, UI-independent structural graph diagnostics over an entity snapshot.
@@ -61,22 +59,19 @@ export function analyzeVaultGraph(
     options.sections ?? GRAPH_ANALYSIS_SECTIONS,
   );
 
-  const projected = projectAuditableEntities(entities, {
-    draftPolicy,
-    visibility: options.visibility,
-  });
-  assertGraphLimits(projected.length, 0);
-
-  const index = buildVaultConnectionIndex(projected, {
-    draftPolicy: "include",
-    visibility: undefined,
-    includeContainment,
-    includeHiddenConnections: options.includeHiddenConnections ?? true,
-    ignoreDanglingTargets: true,
-    ignoreSelfLoops: false,
-    countMode,
-  });
-  assertGraphLimits(index.entityIds.size, index.edges.length);
+  const { projected, index } = buildBoundedVaultConnectionIndex(
+    entities,
+    {
+      draftPolicy,
+      visibility: options.visibility,
+      includeContainment,
+      includeHiddenConnections: options.includeHiddenConnections ?? true,
+      ignoreDanglingTargets: true,
+      ignoreSelfLoops: false,
+      countMode,
+    },
+    GRAPH_ANALYSIS_BOUNDS,
+  );
 
   const wantDirectedReachability =
     sectionSet.has("directedStats") && options.reachabilityFrom !== undefined;
