@@ -7,7 +7,11 @@ vi.hoisted(() => {
   (globalThis as any).$state.snapshot = (v: unknown) => v;
 });
 
-import type { GrantRegistryState, RequestEnvelope } from "schema";
+import {
+  VaultGraphAnalysisLimitError,
+  type GrantRegistryState,
+  type RequestEnvelope,
+} from "schema";
 import { revisionOfScoped } from "chat-bridge-engine";
 import { answerCommand } from "chat-bridge-engine/src/answer";
 import {
@@ -1056,5 +1060,162 @@ describe("InactiveVaultAccessProvider contract", () => {
       "pending-orphan-b",
     ]);
     reopened?.release();
+  });
+
+  it("enforces maxExamined across Dexie graph-cache, OPFS scan, and cached snapshot paths without reading past-limit entries", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+
+    const seedExtraEntity = (id: string, title: string) => ({
+      id,
+      title,
+      type: "note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: `${title} body`,
+      lore: "",
+      visibility: "visible" as const,
+      _path: [`${id}.md`],
+      updatedAt: 100,
+    });
+
+    const extra1 = seedExtraEntity("extra-1", "Extra One");
+    const extra2 = seedExtraEntity("extra-2", "Extra Two");
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-1.md"],
+      stringifyEntity(extra1 as any),
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-2.md"],
+      stringifyEntity(extra2 as any),
+      100,
+    );
+    await cacheService.set("vault-b:extra-1.md", 100, extra1 as any);
+    await cacheService.set("vault-b:extra-2.md", 100, extra2 as any);
+
+    // 1. Dexie graph-cache path: 4 graphEntities rows exceed maxExamined=3 without touching OPFS
+    const entriesSpy = vi.fn();
+    let fourthGetFileSpy = vi.fn();
+    let fifthVisited = false;
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                entriesSpy(vName);
+                let mdSeen = 0;
+                for await (const [entryName, handle] of origEntries()) {
+                  if (
+                    handle.kind === "file" &&
+                    entryName.toLowerCase().endsWith(".md")
+                  ) {
+                    mdSeen++;
+                    if (mdSeen === 4) {
+                      const fileHandle = handle as FileSystemFileHandle;
+                      fourthGetFileSpy = vi.fn(() => fileHandle.getFile());
+                      yield [
+                        entryName,
+                        {
+                          ...fileHandle,
+                          getFile: fourthGetFileSpy,
+                        } as FileSystemFileHandle,
+                      ];
+                      continue;
+                    }
+                    if (mdSeen >= 5) {
+                      fifthVisited = true;
+                    }
+                  }
+                  yield [entryName, handle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const instrumentedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const openedDexie = await instrumentedProvider.openScopedSource(env);
+    expect(openedDexie).not.toBeNull();
+    try {
+      await openedDexie!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 4,
+        limit: 3,
+      });
+    }
+    expect(entriesSpy).not.toHaveBeenCalled();
+    expect(fourthGetFileSpy).not.toHaveBeenCalled();
+    openedDexie?.release();
+
+    // 2. OPFS scan path (cold Dexie cache): stops on 4th .md file before reading/parsing it or visiting 5th
+    await entityDb.graphEntities.where("vaultId").equals("vault-b").delete();
+    const extra3 = seedExtraEntity("extra-3", "Extra Three");
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-3.md"],
+      stringifyEntity(extra3 as any),
+      100,
+    );
+
+    const openedOpfs = await instrumentedProvider.openScopedSource(env);
+    expect(openedOpfs).not.toBeNull();
+    try {
+      await openedOpfs!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 4,
+        limit: 3,
+      });
+    }
+    expect(entriesSpy).toHaveBeenCalledTimes(1);
+    expect(fourthGetFileSpy).not.toHaveBeenCalled();
+    expect(fifthVisited).toBe(false);
+
+    // 3. Cached snapshot path: an unbounded load followed by a bounded call still enforces maxExamined
+    const allNotes = await openedOpfs!.source.listNotes?.();
+    expect(allNotes?.length).toBe(5);
+    try {
+      await openedOpfs!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 4,
+        limit: 3,
+      });
+    }
+    openedOpfs?.release();
   });
 });

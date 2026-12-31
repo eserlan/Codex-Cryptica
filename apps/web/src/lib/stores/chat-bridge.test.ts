@@ -13,7 +13,7 @@ import {
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
 import { ChatBridgeBackground } from "#lib/services/chat-bridge-background.js";
-import { computeImageRevision } from "schema";
+import { computeImageRevision, VaultGraphAnalysisLimitError } from "schema";
 import { ChatBridgeStore, createVaultNoteSource } from "./chat-bridge.svelte";
 
 const OFF: BridgeState = {
@@ -1038,6 +1038,47 @@ describe("createVaultNoteSource", () => {
     expect(await off.readEntityImages?.("1")).toBeNull();
     expect(search.search).not.toHaveBeenCalled();
     expect(vault.readFullEntity).not.toHaveBeenCalled();
+  });
+
+  it("stops listNotes early when maxExamined is exceeded without reading past-limit entries", async () => {
+    const rawEntities: Array<Record<string, unknown>> = [
+      { id: "1", title: "One", type: "note" },
+      { id: "2", title: "Two", type: "note" },
+      { id: "3", title: "Three", type: "note" },
+    ];
+    let trapAccessed = false;
+    rawEntities.length += 1;
+    Object.defineProperty(rawEntities, 3, {
+      enumerable: true,
+      get() {
+        trapAccessed = true;
+        return { id: "4", title: "Trap", type: "note" };
+      },
+    });
+
+    const vault = notes();
+    vault.allEntities = rawEntities as never;
+    const source = createVaultNoteSource(vault, () => false);
+
+    await expect(source.listNotes?.({ maxExamined: 3 })).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 4,
+      limit: 3,
+    });
+    try {
+      await source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+    }
+    expect(trapAccessed).toBe(false);
+
+    // Exact boundary succeeds when count <= maxExamined
+    vault.allEntities = rawEntities.slice(0, 3) as never;
+    const summaries = await source.listNotes?.({ maxExamined: 3 });
+    expect(summaries?.map((s) => s.id)).toEqual(["1", "2", "3"]);
   });
 
   it("exposes image counts in readNote and safe image discovery source via readEntityImages", async () => {

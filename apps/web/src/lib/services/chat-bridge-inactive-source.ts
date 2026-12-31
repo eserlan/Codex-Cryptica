@@ -4,6 +4,7 @@ import {
   normalizeEntityAliases,
   normalizeEntityLabels,
   parseGrantRegistryState,
+  VaultGraphAnalysisLimitError,
   type Entity,
   type GrantRegistryState,
   type RequestEnvelope,
@@ -22,6 +23,7 @@ import {
   type CommitMove,
   type CommitNote,
   type CreateRecord,
+  type ListNotesOptions,
   type VaultAccessProvider,
   type VaultAccessStatus,
   type VaultEntry,
@@ -631,14 +633,14 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const isSecret = (entry: VaultEntry): boolean =>
       !isPlayerSafeEntity(entry as Entity, defaultVisibility);
 
-    const refreshSnapshot = async (): Promise<Map<
-      string,
-      InactiveSnapshotEntry
-    > | null> => {
+    const refreshSnapshot = async (
+      options?: ListNotesOptions,
+    ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
       const latest = await listInactiveVaultEntities(
         vaultId,
         accessDeps,
         envelope,
+        options,
       );
       if (!latest.ok) return null;
       entriesSnapshot.clear();
@@ -649,12 +651,11 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       return entriesSnapshot;
     };
 
-    const ensureSnapshot = async (): Promise<Map<
-      string,
-      InactiveSnapshotEntry
-    > | null> => {
+    const ensureSnapshot = async (
+      options?: ListNotesOptions,
+    ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
       if (snapshotLoaded) return entriesSnapshot;
-      return await refreshSnapshot();
+      return await refreshSnapshot(options);
     };
 
     const invalidateSnapshot = (): void => {
@@ -723,13 +724,25 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           })(),
         );
       },
-      listNotes: async () => {
+      listNotes: async (options?: ListNotesOptions) => {
         if (!(await isStillValid(false))) return [];
-        const snapshot = await ensureSnapshot();
+        const snapshot = await ensureSnapshot(options);
         if (!snapshot) return [];
-        return [...snapshot.values()].map((entry) =>
-          toInactiveNoteSummary(entry, isSecret(entry)),
-        );
+        const maxExamined = options?.maxExamined;
+        const summaries: VaultNoteSummary[] = [];
+        let examined = 0;
+        for (const entry of snapshot.values()) {
+          examined++;
+          if (maxExamined !== undefined && examined > maxExamined) {
+            throw new VaultGraphAnalysisLimitError(
+              "entities",
+              examined,
+              maxExamined,
+            );
+          }
+          summaries.push(toInactiveNoteSummary(entry, isSecret(entry)));
+        }
+        return summaries;
       },
       readEntityImages: async (id) => {
         if (!(await isStillValid(false))) return null;

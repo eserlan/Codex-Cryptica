@@ -50,6 +50,7 @@ import {
   type BridgeDependencies,
   type BridgeEndReason,
   type BridgeState,
+  type ListNotesOptions,
   type NoteSource,
   type RelayProof,
   type SavedShare,
@@ -70,6 +71,7 @@ import {
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   normalizeEntityAliases,
   normalizeEntityLabels,
+  VaultGraphAnalysisLimitError,
   type Entity,
   type VaultGrantScope,
 } from "schema";
@@ -341,11 +343,24 @@ export function createVaultNoteSource(
         })(),
       );
     },
-    listNotes: async () => {
+    listNotes: async (options?: ListNotesOptions) => {
       if (notes.isGuest || isAiDisabled()) return [];
-      return notes.allEntities.map((entry) =>
-        toForegroundNoteSummary(entry, isSecret(notes, entry)),
-      );
+      const maxExamined = options?.maxExamined;
+      const summaries: VaultNoteSummary[] = [];
+      let examined = 0;
+      for (let i = 0; i < notes.allEntities.length; i++) {
+        examined++;
+        if (maxExamined !== undefined && examined > maxExamined) {
+          throw new VaultGraphAnalysisLimitError(
+            "entities",
+            examined,
+            maxExamined,
+          );
+        }
+        const entry = notes.allEntities[i];
+        summaries.push(toForegroundNoteSummary(entry, isSecret(notes, entry)));
+      }
+      return summaries;
     },
     async readEntityImages(id) {
       if (notes.isGuest || isAiDisabled()) return null;
