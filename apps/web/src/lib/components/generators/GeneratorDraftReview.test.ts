@@ -244,6 +244,28 @@ describe("GeneratorDraftReview", () => {
       expect(screen.queryByTestId("spoiler-shield")).toBeNull();
     });
 
+    it("omits the provenance badge when all entries are hidden until revealed", async () => {
+      render(GeneratorDraftReview, {
+        props: {
+          ...props(true),
+          draft: {
+            ...adventure(),
+            contextProvenance: [
+              { id: "hid-1", title: "Hidden Sanctum", visibility: "hidden" },
+            ],
+          },
+        },
+      });
+
+      expect(screen.queryByTestId("in-vault-provenance")).toBeNull();
+      expect(screen.queryByText("Hidden Sanctum")).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+      expect(screen.getByTestId("in-vault-provenance").textContent).toContain(
+        "Hidden Sanctum",
+      );
+    });
+
     it("still saves the full draft while the plot is hidden", async () => {
       const onsave = vi.fn();
       render(GeneratorDraftReview, {

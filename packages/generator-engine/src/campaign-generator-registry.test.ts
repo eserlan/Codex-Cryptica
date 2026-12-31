@@ -1097,6 +1097,43 @@ describe("draft mapping", () => {
     ]);
   });
 
+  it("propagates visibility on contextProvenance entries when present", () => {
+    const gen = getGenerator("one-shot");
+    const draft = gen.mapOutputToDraft(
+      { title: "X", summary: "s", lore: "l", labels: [] },
+      run("one-shot", {
+        vaultContext: {
+          categoryLabels: [],
+          applyTemplate: false,
+          sourceEntity: {
+            id: "source-1",
+            title: "Silver Keep",
+            type: "location",
+            contentExcerpt: "",
+            visibility: "visible",
+          },
+          neighbors: [
+            {
+              id: "neighbor-1",
+              title: "Secret Cult Leader",
+              type: "character",
+              contentExcerpt: "",
+              visibility: "hidden",
+            },
+          ],
+          worldSample: [],
+          existingTitles: [],
+          labelSuggestions: [],
+          includedContext: [],
+        },
+      }),
+    );
+    expect(draft.contextProvenance).toEqual([
+      { id: "source-1", title: "Silver Keep", visibility: "visible" },
+      { id: "neighbor-1", title: "Secret Cult Leader", visibility: "hidden" },
+    ]);
+  });
+
   it("leaves contextProvenance undefined when vaultContext has no sourceEntity or neighbors", () => {
     const gen = getGenerator("npc");
     const draft = gen.mapOutputToDraft(

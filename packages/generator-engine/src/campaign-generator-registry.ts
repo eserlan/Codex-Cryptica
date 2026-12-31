@@ -3,11 +3,13 @@ import { formatConceptBlock, rollConcept } from "./concept-dimensions";
 import { defaultRng, type Rng } from "./random-utils";
 import {
   type CampaignGeneratorDefinition,
+  type ContextProvenanceEntry,
   type GeneratedDraft,
   type GeneratorId,
   type GeneratorOutput,
   type GeneratorRunRequest,
   type GeneratorVaultContext,
+  type VaultContextEntityExcerpt,
   SUPPORTED_GENERATOR_IDS,
   UnsupportedGeneratorError,
 } from "./campaign-generator-types";
@@ -335,20 +337,21 @@ function copyIfPresent<T>(values: T[] | undefined): T[] | undefined {
 
 function collectContextProvenance(
   context: GeneratorRunRequest["vaultContext"],
-): Array<{ id: string; title: string }> | undefined {
+): ContextProvenanceEntry[] | undefined {
   if (!context) return undefined;
-  const provenance: Array<{ id: string; title: string }> = [];
+  const provenance: ContextProvenanceEntry[] = [];
   const seenIds = new Set<string>();
-  const source = context.sourceEntity;
-  if (source) {
-    seenIds.add(source.id);
-    provenance.push({ id: source.id, title: source.title });
-  }
-  for (const neighbor of context.neighbors ?? []) {
-    if (seenIds.has(neighbor.id)) continue;
-    seenIds.add(neighbor.id);
-    provenance.push({ id: neighbor.id, title: neighbor.title });
-  }
+  const pushEntry = (entity: VaultContextEntityExcerpt) => {
+    if (seenIds.has(entity.id)) return;
+    seenIds.add(entity.id);
+    provenance.push({
+      id: entity.id,
+      title: entity.title,
+      ...(entity.visibility ? { visibility: entity.visibility } : {}),
+    });
+  };
+  if (context.sourceEntity) pushEntry(context.sourceEntity);
+  for (const neighbor of context.neighbors ?? []) pushEntry(neighbor);
   return provenance.length ? provenance : undefined;
 }
 

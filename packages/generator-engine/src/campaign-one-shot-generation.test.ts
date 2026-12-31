@@ -598,4 +598,110 @@ describe("campaign one-shot generation", () => {
     expect(allowedDraft.title).toBe("Winter in Ash Market");
     expect(allowedDraft.oneShotMeta?.aiFallback).toBe(false);
   });
+
+  it("tags hidden titles outside bounded context as (GM-only), emits secrecy directives, and separates them from visible ban prose", async () => {
+    const { isOneShotTitleBanned } = await import("./one-shot-stage-context");
+    const req = oneShotRequest({
+      vaultContext: vaultCtx({
+        sourceEntity: undefined,
+        neighbors: [],
+        worldSample: [
+          {
+            id: "loc-2",
+            title: "Bright Harbour",
+            type: "location",
+            contentExcerpt: "Public dock.",
+            visibility: "visible",
+          },
+        ],
+        existingTitles: ["Public Note", "Secret Cult Ledger"],
+        hiddenTitles: ["Secret Cult Ledger"],
+      }),
+    });
+
+    const blocks = buildOneShotStageVaultBlocks(req);
+    expect(blocks.core).toContain("Secret Cult Ledger (GM-only)");
+    expect(blocks.core).toContain(
+      "do NOT mention or reveal them in briefing.premise, briefing.hook, opening.readAloud, summary, or any player-facing content",
+    );
+    expect(blocks.core).toContain(
+      "must NOT be revealed in briefing.premise, briefing.hook, or opening.readAloud",
+    );
+    expect(blocks.core).not.toMatch(
+      /This ban applies only to the "title".*Secret Cult Ledger.*may still be referenced/s,
+    );
+    expect(blocks.compact).toContain("Secret Cult Ledger (GM-only)");
+    expect(blocks.compact).toContain("Keep (GM-only) vault entries out of");
+    expect(isOneShotTitleBanned("Secret Cult Ledger", req)).toBe(true);
+  });
+
+  it("emits secrecy directive and (GM-only) tag when selectedLanguage is hidden", () => {
+    const req = oneShotRequest({
+      vaultContext: vaultCtx({
+        sourceEntity: undefined,
+        neighbors: [],
+        worldSample: [],
+        existingTitles: [],
+        selectedLanguage: {
+          id: "lang-1",
+          title: "Cipher Tongue",
+          type: "note",
+          contentExcerpt: "Hidden cult cant.",
+          visibility: "hidden",
+          legacy: true,
+        },
+      }),
+    });
+
+    const blocks = buildOneShotStageVaultBlocks(req);
+    expect(blocks.core).toContain("Primary Language — Cipher Tongue (GM-only)");
+    expect(blocks.core).toContain("must NOT be revealed in briefing.premise");
+    expect(blocks.compact).toContain(
+      "Primary Language — Cipher Tongue (GM-only)",
+    );
+  });
+
+  it("guarantees a non-colliding fallback title when all 6 local seed titles are banned", async () => {
+    const { ONE_SHOT_SEEDS } = await import("./one-shot-seeds");
+    const { isOneShotTitleBanned } = await import("./one-shot-stage-context");
+    const allSeedTitles = ONE_SHOT_SEEDS.fantasy.items.map(
+      (item) =>
+        `${item
+          .replace(/^(a|an|the)\s+/i, "")
+          .replace(
+            /(^|[\s-])(\w)/g,
+            (_, gap, c) => gap + c.toUpperCase(),
+          )}: A Classic Fantasy One-Shot`,
+    );
+    expect(allSeedTitles).toHaveLength(6);
+
+    const req = oneShotRequest({
+      useAI: false,
+      themeId: "fantasy",
+      options: {
+        genre: "Classic Fantasy",
+        durationHours: "3",
+        partySize: "4",
+        emphasis: "Action",
+        structure: "Three-act",
+        system: "System-neutral",
+      },
+      vaultContext: vaultCtx({
+        sourceEntity: undefined,
+        neighbors: [],
+        worldSample: [],
+        existingTitles: allSeedTitles,
+        bannedNames: [],
+      }),
+    });
+    const service = new CampaignGeneratorService({
+      aiPolicy: { isEnabled: false, isAvailable: false },
+    });
+
+    const draft = await service.generateDraft(req);
+    expect(isOneShotTitleBanned(draft.title, req)).toBe(false);
+    expect(draft.oneShot?.title).toBe(draft.title);
+    expect(draft.content).toContain(draft.title);
+    expect(draft.lore).toContain(draft.title);
+  });
 });

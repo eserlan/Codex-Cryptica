@@ -89,7 +89,10 @@ describe("campaign generator request", () => {
         null,
         () => policy,
       ),
-    ).rejects.toThrow("World changed");
+    ).rejects.toMatchObject({
+      name: "AbortError",
+      message: expect.stringContaining("Vault changed"),
+    });
     expect(deps.generatorSessionManager.prepare).not.toHaveBeenCalled();
     expect(deps.worldService.getFrontPageEntity).not.toHaveBeenCalled();
   });
@@ -119,7 +122,10 @@ describe("campaign generator request", () => {
         null,
         () => policy,
       ),
-    ).rejects.toThrow("World changed");
+    ).rejects.toMatchObject({
+      name: "AbortError",
+      message: expect.stringContaining("Vault changed"),
+    });
   });
 
   it("falls back to the current world's welcome page when selected records have no prose", async () => {
@@ -430,5 +436,217 @@ describe("campaign generator request", () => {
     expect(blocks.core).not.toContain("OWNER_SECRET_LORE");
     expect(blocks.core).not.toContain("OUTBOUND_SECRET_LORE");
     expect(blocks.compact).not.toContain("Hidden Cultist");
+  });
+
+  it("aborts with AbortError if activeVaultId switches during resolveTemplate, findRelevantEntities, or resolveCultureNaming", async () => {
+    const cases: Array<{
+      label: string;
+      mutate: (deps: ReturnType<typeof setup>["deps"]) => void;
+    }> = [
+      {
+        label: "resolveTemplate",
+        mutate: (deps) => {
+          deps.entityTemplateService.resolveTemplate.mockImplementationOnce(
+            async () => {
+              deps.vault.activeVaultId = "vault-2";
+              return "## Template";
+            },
+          );
+        },
+      },
+      {
+        label: "findRelevantEntities",
+        mutate: (deps) => {
+          deps.searchService.search.mockImplementationOnce(async () => {
+            deps.vault.activeVaultId = "vault-2";
+            return [{ id: "inbound" }];
+          });
+        },
+      },
+      {
+        label: "resolveCultureNaming",
+        mutate: (deps) => {
+          deps.vault.entities.source.labels = ["Stormber culture"];
+          Object.assign(deps.vault.entities, {
+            naming: {
+              ...entity("naming", "Stormber naming conventions"),
+              type: "note",
+            },
+          });
+          deps.vault.loadEntityContent.mockImplementationOnce(async () => {
+            deps.vault.activeVaultId = "vault-2";
+          });
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const { builder, deps } = setup();
+      testCase.mutate(deps);
+      await expect(
+        builder.build(
+          {
+            generatorId: "one-shot",
+            options: {},
+            useAI: true,
+            instructions: "Anchor mystery",
+          },
+          "source",
+          () => policy,
+        ),
+        testCase.label,
+      ).rejects.toMatchObject({
+        name: "AbortError",
+        message: expect.stringContaining("Vault changed"),
+      });
+      expect(deps.generatorSessionManager.prepare).not.toHaveBeenCalled();
+    }
+  });
+
+  it("treats P2P hosting (isHosting = true) as restricted even when sharedMode is false", async () => {
+    const { builder, deps } = setup();
+    deps.vault.entities.source.visibility = "visible";
+    deps.vault.entities.source.lore = "HOST_OWNER_LORE";
+    deps.vault.entities.inbound.visibility = "hidden";
+    deps.vault.entities.inbound.title = "Hidden Host NPC";
+    (deps as Record<string, unknown>).sessionModeStore = {
+      sharedMode: false,
+      isGuestMode: false,
+    };
+    (deps as Record<string, unknown>).p2pRuntimeState = {
+      isHosting: true,
+    };
+
+    const request = await builder.build(
+      { generatorId: "one-shot", options: {}, useAI: false },
+      "source",
+      () => policy,
+    );
+
+    expect(request.vaultContext?.sourceEntity?.loreExcerpt).toBe("");
+    expect(
+      request.vaultContext?.neighbors.some((n) => n.id === "inbound"),
+    ).toBe(false);
+    expect(request.vaultContext?.existingTitles).not.toContain(
+      "Hidden Host NPC",
+    );
+    expect(request.vaultContext?.hiddenTitles).toBeUndefined();
+  });
+
+  it("checks the full vault entity visibility in withWelcomeFallback during restricted mode", async () => {
+    for (const variant of [
+      {
+        label: "visibility hidden",
+        welcome: { ...entity("welcome", "Welcome"), visibility: "hidden" },
+        expectIncluded: false,
+      },
+      {
+        label: "hidden label",
+        welcome: { ...entity("welcome", "Welcome"), labels: ["hidden"] },
+        expectIncluded: false,
+      },
+      {
+        label: "missing from vault.entities",
+        welcome: undefined,
+        expectIncluded: false,
+      },
+      {
+        label: "visible entity",
+        welcome: { ...entity("welcome", "Welcome"), visibility: "visible" },
+        expectIncluded: true,
+      },
+    ]) {
+      const { builder, deps } = setup();
+      (deps as Record<string, unknown>).sessionModeStore = {
+        sharedMode: true,
+        isGuestMode: false,
+      };
+      if (variant.welcome) {
+        Object.assign(deps.vault.entities, { welcome: variant.welcome });
+      }
+      deps.worldService.getFrontPageEntity.mockResolvedValue({
+        id: "welcome",
+        chronicle: "Secret GM Welcome",
+        content: "Secret GM Welcome",
+      });
+
+      const request = await builder.build(
+        { generatorId: "rumour", options: {}, useAI: true },
+        null,
+        () => policy,
+      );
+      const excerpts = (request.vaultContext?.worldSample ?? [])
+        .map((w) => w.contentExcerpt)
+        .join("\n");
+      if (variant.expectIncluded) {
+        expect(excerpts, variant.label).toContain("Secret GM Welcome");
+      } else {
+        expect(excerpts, variant.label).not.toContain("Secret GM Welcome");
+      }
+    }
+
+    // In owner GM mode (unrestricted), a hidden front-page entity is tagged hidden.
+    const { builder, deps } = setup();
+    Object.assign(deps.vault.entities, {
+      welcome: { ...entity("welcome", "Welcome"), visibility: "hidden" },
+    });
+    deps.worldService.getFrontPageEntity.mockResolvedValue({
+      id: "welcome",
+      chronicle: "GM Front Page",
+      content: "GM Front Page",
+    });
+    const gmRequest = await builder.build(
+      { generatorId: "rumour", options: {}, useAI: true },
+      null,
+      () => policy,
+    );
+    expect(gmRequest.vaultContext?.worldSample[0]?.visibility).toBe("hidden");
+  });
+
+  it("tags hidden same-type notes outside the bounded sample as (GM-only) in buildOneShotStageVaultBlocks", async () => {
+    const { buildOneShotStageVaultBlocks } =
+      await import("generator-engine/one-shot-stage-context");
+    const { builder, deps } = setup();
+    deps.categories.list = [
+      { id: "location", label: "Location" },
+      { id: "note", label: "Note" },
+    ];
+    for (let i = 0; i < 7; i++) {
+      Object.assign(deps.vault.entities, {
+        [`pub-note-${i}`]: {
+          ...entity(`pub-note-${i}`, `Public Note ${i}`),
+          type: "note",
+          content: `Public entry ${i}.`,
+          visibility: "visible",
+        },
+      });
+    }
+    Object.assign(deps.vault.entities, {
+      "secret-note": {
+        ...entity("secret-note", "Hidden Conspiracy Ledger"),
+        type: "note",
+        content: "Hidden conspiracy details.",
+        visibility: "hidden",
+      },
+    });
+
+    const request = await builder.build(
+      { generatorId: "one-shot", options: {}, useAI: true },
+      null,
+      () => policy,
+    );
+    expect(
+      request.vaultContext?.worldSample.some((e) => e.id === "secret-note"),
+    ).toBe(false);
+    expect(request.vaultContext?.hiddenTitles).toContain(
+      "Hidden Conspiracy Ledger",
+    );
+
+    const blocks = buildOneShotStageVaultBlocks(request);
+    expect(blocks.core).toContain("Hidden Conspiracy Ledger (GM-only)");
+    expect(blocks.core).toContain(
+      "must NOT be revealed in briefing.premise, briefing.hook, or opening.readAloud",
+    );
+    expect(blocks.compact).toContain("Hidden Conspiracy Ledger (GM-only)");
   });
 });

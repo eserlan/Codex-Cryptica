@@ -166,6 +166,21 @@ describe("campaign generation lifecycle", () => {
     expect(state.lastRunContext).toBeNull();
   });
 
+  it("treats an AbortError from requestBuilder.build as cancellation without starting the stream", async () => {
+    const { state, deps } = setup();
+    deps.requestBuilder.build.mockRejectedValueOnce(
+      new DOMException(
+        "Vault changed during generator preparation",
+        "AbortError",
+      ),
+    );
+    await state.generate(request, null, policy);
+    expect(state.stage).toBe("configure");
+    expect(state.errorMsg).toBeNull();
+    expect(state.lastRunContext).toBeNull();
+    expect(deps.service.generateDraftStream).not.toHaveBeenCalled();
+  });
+
   it("retains lastRunContext for the active draft and clears it on configure or reset", async () => {
     const { state } = setup();
     await state.generate(

@@ -9,6 +9,8 @@ import { searchService } from "@codex/search-orchestrator";
 import { interactionSessions } from "@codex/ai-engine";
 import { generatorSessionManager } from "#lib/services/generators/generator-session-manager.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
+import { p2pRuntimeState } from "#lib/stores/ui/p2p-runtime-state.svelte.js";
+import { isSharedPlayOn } from "#lib/stores/ui/shared-play-state.js";
 import {
   buildVaultContext,
   latestTemporalYear,
@@ -62,6 +64,26 @@ function filterPlayerSafeEntities(
   return safe;
 }
 
+function resolveWelcomePage(
+  page: { id: string; chronicle?: string; content?: string } | null,
+  entities: Record<string, Entity>,
+  restricted: boolean,
+  defaultVisibility: "visible" | "hidden",
+): {
+  safePage: { id: string; chronicle?: string; content?: string } | null;
+  visibility: "visible" | "hidden";
+} {
+  if (!page) return { safePage: null, visibility: "visible" };
+  const fullEntity = entities[page.id];
+  const isSafe =
+    !!fullEntity && isPlayerSafeEntity(fullEntity, defaultVisibility);
+  if (restricted && !isSafe) return { safePage: null, visibility: "visible" };
+  return {
+    safePage: page,
+    visibility: fullEntity && !isSafe ? "hidden" : "visible",
+  };
+}
+
 const defaultDeps = {
   worldService: new WorldServiceImplementation({ db: entityDb }),
   vault,
@@ -73,11 +95,21 @@ const defaultDeps = {
   interactionSessions,
   generatorSessionManager,
   sessionModeStore,
+  p2pRuntimeState,
 };
 
 /** Prepare the app's vault, template, calendar and interaction context for a run. */
 export class CampaignGeneratorRequestBuilder {
   constructor(private readonly deps = defaultDeps) {}
+
+  private assertSameVault(requestVaultId: string | null) {
+    if (this.deps.vault.activeVaultId !== requestVaultId) {
+      throw new DOMException(
+        "Vault changed during generator preparation",
+        "AbortError",
+      );
+    }
+  }
 
   private async resolveTemplate(type: string): Promise<string> {
     const { vault, themeStore, entityTemplateService } = this.deps;
@@ -132,14 +164,17 @@ export class CampaignGeneratorRequestBuilder {
 
   private visibilityPolicy() {
     const { vault } = this.deps;
-    const mode = (
-      this.deps as {
-        sessionModeStore?: { sharedMode?: boolean; isGuestMode?: boolean };
-      }
-    ).sessionModeStore;
+    const deps = this.deps as {
+      sessionModeStore?: { sharedMode?: boolean; isGuestMode?: boolean };
+      p2pRuntimeState?: { isHosting?: boolean };
+    };
+    const sharedPlay = isSharedPlayOn({
+      sharedMode: () => Boolean(deps.sessionModeStore?.sharedMode),
+      hosting: () => Boolean(deps.p2pRuntimeState?.isHosting),
+    });
     return {
       restricted: Boolean(
-        vault.isGuest || mode?.isGuestMode || mode?.sharedMode,
+        vault.isGuest || deps.sessionModeStore?.isGuestMode || sharedPlay,
       ),
       defaultVisibility: vault.defaultVisibility ?? ("visible" as const),
     };
@@ -195,9 +230,9 @@ export class CampaignGeneratorRequestBuilder {
   private async buildContext(
     req: CampaignGenerateInput,
     sourceEntityId: string | null,
+    requestVaultId: string | null,
   ): Promise<GeneratorVaultContext> {
     const { vault, categories } = this.deps;
-    const requestVaultId = vault.activeVaultId;
     const { restricted, defaultVisibility } = this.visibilityPolicy();
     const scopedEntities = filterPlayerSafeEntities(
       vault.entities,
@@ -223,6 +258,7 @@ export class CampaignGeneratorRequestBuilder {
     const targetTemplateType =
       req.generatorId === "ship" ? "ship" : targetEntityType;
     const templateOutline = await this.resolveTemplate(targetTemplateType);
+    this.assertSameVault(requestVaultId);
 
     // Use the non-AI search engine to find vault entities relevant to the
     // user's request, so the world-grounding context is about what they asked
@@ -230,6 +266,7 @@ export class CampaignGeneratorRequestBuilder {
     const relevantIds = await this.findRelevantEntities(
       req.instructions?.trim() || sourceEntity?.title || "",
     );
+    this.assertSameVault(requestVaultId);
 
     const currentDate = this.currentDate();
 
@@ -240,6 +277,7 @@ export class CampaignGeneratorRequestBuilder {
       targetEntityType,
       scopedEntities,
     );
+    this.assertSameVault(requestVaultId);
 
     const contextOptions = {
       ...this.themeContext(),
@@ -260,12 +298,17 @@ export class CampaignGeneratorRequestBuilder {
       restricted,
       defaultVisibility,
     };
-    if (req.generatorId !== "rumour") return buildVaultContext(contextOptions);
-    return this.hydrateRumourContext(
+    if (req.generatorId !== "rumour") {
+      this.assertSameVault(requestVaultId);
+      return buildVaultContext(contextOptions);
+    }
+    const hydrated = await this.hydrateRumourContext(
       contextOptions,
       sourceEntityId,
       requestVaultId,
     );
+    this.assertSameVault(requestVaultId);
+    return hydrated;
   }
 
   private async hydrateRumourContext(
@@ -275,12 +318,7 @@ export class CampaignGeneratorRequestBuilder {
   ): Promise<GeneratorVaultContext> {
     const { vault } = this.deps;
     const context = buildVaultContext(contextOptions);
-    const assertCurrentWorld = () => {
-      if (vault.activeVaultId !== requestVaultId)
-        throw new Error(
-          "World changed during rumour preparation. Please retry.",
-        );
-    };
+    const assertCurrentWorld = () => this.assertSameVault(requestVaultId);
     assertCurrentWorld();
     // The index can contain only metadata. Hydrate exactly the bounded records
     // chosen for this request, then rebuild their excerpts from loaded lore.
@@ -308,12 +346,14 @@ export class CampaignGeneratorRequestBuilder {
         ? hydratedEntities[sourceEntityId]
         : undefined,
     });
-    return this.withWelcomeFallback(
+    const result = await this.withWelcomeFallback(
       hydrated,
       assertCurrentWorld,
       Boolean(contextOptions.restricted),
       contextOptions.defaultVisibility ?? "visible",
     );
+    assertCurrentWorld();
+    return result;
   }
 
   private async withWelcomeFallback(
@@ -323,6 +363,7 @@ export class CampaignGeneratorRequestBuilder {
     defaultVisibility: "visible" | "hidden" = "visible",
   ): Promise<GeneratorVaultContext> {
     const { vault } = this.deps;
+    assertCurrentWorld();
     const hasWorldText = [
       hydrated.sourceEntity,
       ...hydrated.neighbors,
@@ -337,10 +378,12 @@ export class CampaignGeneratorRequestBuilder {
       this.deps.worldService.getFrontPageEntity(vaultId),
     ]);
     assertCurrentWorld();
-    const safePage =
-      page && (!restricted || isPlayerSafeEntity(page, defaultVisibility))
-        ? page
-        : null;
+    const { safePage, visibility } = resolveWelcomePage(
+      page,
+      vault.entities,
+      restricted,
+      defaultVisibility,
+    );
     const overview = [
       metadata.description,
       safePage?.chronicle || safePage?.content,
@@ -358,7 +401,7 @@ export class CampaignGeneratorRequestBuilder {
           title: metadata.name,
           type: "world-overview",
           contentExcerpt: overview,
-          visibility: "visible",
+          visibility,
         },
       ],
       includedContext: [
@@ -372,7 +415,13 @@ export class CampaignGeneratorRequestBuilder {
     sourceEntityId: string | null,
     getAIPolicy: () => { isEnabled: boolean; isAvailable: boolean },
   ): Promise<GeneratorRunRequest> {
-    const vaultContext = await this.buildContext(req, sourceEntityId);
+    const requestVaultId = this.deps.vault.activeVaultId;
+    const vaultContext = await this.buildContext(
+      req,
+      sourceEntityId,
+      requestVaultId,
+    );
+    this.assertSameVault(requestVaultId);
     // When the user gives no instructions, fall back to the category's
     // default brief so the model always has direction.
     const instructions =
@@ -383,6 +432,7 @@ export class CampaignGeneratorRequestBuilder {
       vaultContext,
       getAIPolicy,
     );
+    this.assertSameVault(requestVaultId);
     return {
       ...req,
       instructions,

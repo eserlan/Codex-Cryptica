@@ -547,6 +547,43 @@ describe("CampaignGeneratorModal", () => {
       expect(screen.getByText("ADVENTURE_ROUTE_CENTRAL_TRUTH")).toBeTruthy();
       expect(screen.getByText("ADVENTURE_ROUTE_GM_NOTES")).toBeTruthy();
     });
+
+    it("shields hidden contextProvenance titles until Reveal the full adventure is clicked", async () => {
+      soloMock.isActive = true;
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, {
+        sourceGeneratorId: "one-shot",
+        entityType: "note",
+        summary: "A winter storm traps travellers at the relay.",
+        content: "ONE_SHOT_CENTRAL_TRUTH",
+        lore: "ONE_SHOT_GM_CHEAT_SHEET",
+        contextProvenance: [
+          { id: "pub-1", title: "Silver Keep", visibility: "visible" },
+          {
+            id: "hid-1",
+            title: "SECRET_CULT_PROVENANCE",
+            visibility: "hidden",
+          },
+        ],
+      });
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByRole("button", { name: "Open in Editor" });
+
+      expect(screen.getByTestId("in-vault-provenance").textContent).toContain(
+        "Silver Keep",
+      );
+      expect(
+        screen.getByTestId("in-vault-provenance").textContent,
+      ).not.toContain("SECRET_CULT_PROVENANCE");
+      expect(screen.queryByText("SECRET_CULT_PROVENANCE")).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+      expect(screen.getByTestId("in-vault-provenance").textContent).toContain(
+        "SECRET_CULT_PROVENANCE",
+      );
+    });
   });
 
   describe("rumour play", () => {

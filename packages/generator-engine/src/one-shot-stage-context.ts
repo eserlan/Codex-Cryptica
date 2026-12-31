@@ -151,13 +151,16 @@ function formatSelectedLanguageLines(
   lang: NonNullable<GeneratorVaultContext["selectedLanguage"]>,
   compactOnly: boolean,
 ): string[] {
+  const tag = visibilityTag(lang);
   if (compactOnly) {
-    return [`Primary Language — ${lang.title}: keep established terminology.`];
+    return [
+      `Primary Language — ${lang.title}${tag}: keep established terminology.`,
+    ];
   }
   const rules = lang.languageProfile
     ? renderLanguageProfilePrompt(lang.languageProfile)
     : `Notes: ${lang.loreExcerpt || lang.contentExcerpt || ""}`;
-  return [`Primary Language — ${lang.title}:\n${rules}`];
+  return [`Primary Language — ${lang.title}${tag}:\n${rules}`];
 }
 
 function formatCultureNamingLines(
@@ -185,6 +188,14 @@ function formatNamingLines(
     : formatCultureNamingLines(ctx, compactOnly);
 }
 
+function hiddenTitleKeySet(ctx?: GeneratorVaultContext): Set<string> {
+  return new Set(
+    (ctx?.hiddenTitles ?? [])
+      .map((title) => title.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
 function rawBanNames(
   request: GeneratorRunRequest,
   extraBannedNames?: Iterable<string>,
@@ -194,6 +205,7 @@ function rawBanNames(
     ...(extraBannedNames ?? []),
     ...(ctx?.bannedNames ?? []),
     ...(ctx?.existingTitles ?? []),
+    ...(ctx?.hiddenTitles ?? []),
   ];
 }
 
@@ -238,11 +250,79 @@ export function isOneShotTitleBanned(
   );
 }
 
-function computeBanInstruction(
+const FALLBACK_ONE_SHOT_TITLES = [
+  "An Uncharted Venture",
+  "The Eleventh Hour",
+  "Across the Quiet Frontier",
+  "Matters Left Unsettled",
+  "A Turn of Fortune",
+  "The Unspoken Bargain",
+] as const;
+
+const ROMAN_SUFFIXES = [
+  "II",
+  "III",
+  "IV",
+  "V",
+  "VI",
+  "VII",
+  "VIII",
+  "IX",
+  "X",
+] as const;
+
+/**
+ * Guarantee a non-colliding one-shot title after local retry exhaustion.
+ * Because `isTitleBanned` matches contiguous tokens, appending a suffix to a
+ * banned title can still collide; fall back to neutral titles and numbered
+ * labels until `isOneShotTitleBanned` returns false.
+ */
+export function ensureUnbannedOneShotTitle(
+  title: string,
   request: GeneratorRunRequest,
-  allEntities: VaultContextEntityExcerpt[],
+  extraBannedNames?: Iterable<string>,
 ): string {
-  return bannedNamesInstruction(oneShotEffectiveBanNames(request, allEntities));
+  const base = title.trim() || FALLBACK_ONE_SHOT_TITLES[0];
+  const isAllowed = (candidate: string) =>
+    !isOneShotTitleBanned(candidate, request, extraBannedNames);
+  if (isAllowed(base)) return base;
+  for (const fallback of FALLBACK_ONE_SHOT_TITLES) {
+    if (isAllowed(fallback)) return fallback;
+  }
+  for (const roman of ROMAN_SUFFIXES) {
+    const candidate = `${base} (${roman})`;
+    if (isAllowed(candidate)) return candidate;
+  }
+  for (let n = 1; n < 1000; n++) {
+    const candidate = `Adventure Case ${n}`;
+    if (isAllowed(candidate)) return candidate;
+  }
+  return `Session ${Date.now()}`;
+}
+
+function formatOneShotBanInstruction(
+  effective: string[],
+  hiddenTitleSet: Set<string>,
+): string {
+  if (!effective.length) return "";
+  const visibleBans: string[] = [];
+  const hiddenBans: string[] = [];
+  const seen = new Set<string>();
+  for (const name of effective) {
+    const key = name.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    if (hiddenTitleSet.has(key)) hiddenBans.push(`${name} (GM-only)`);
+    else visibleBans.push(name);
+  }
+  const parts: string[] = [];
+  if (visibleBans.length) parts.push(bannedNamesInstruction(visibleBans));
+  if (hiddenBans.length) {
+    parts.push(
+      `Do NOT title this adventure any of these GM-only existing names, or a compound variation of one: ${hiddenBans.join(", ")}. Because they are (GM-only), do NOT mention or reveal them in briefing.premise, briefing.hook, opening.readAloud, summary, or any player-facing content.`,
+    );
+  }
+  return parts.join(" ");
 }
 
 /**
@@ -255,8 +335,15 @@ export function buildOneShotStageVaultBlocks(
 ): OneShotStageVaultBlocks {
   const ctx = request.vaultContext;
   const { source, neighbors, worldSample, all } = boundedEntities(ctx);
-  const hasHidden = all.some((e) => e.visibility === "hidden");
-  const banLine = computeBanInstruction(request, all);
+  const hiddenTitleSet = hiddenTitleKeySet(ctx);
+  const hasHidden =
+    all.some((e) => e.visibility === "hidden") ||
+    hiddenTitleSet.size > 0 ||
+    ctx?.selectedLanguage?.visibility === "hidden";
+  const banLine = formatOneShotBanInstruction(
+    oneShotEffectiveBanNames(request, all),
+    hiddenTitleSet,
+  );
   const instructionBlock = formatInstructions(request, source);
 
   const coreParts = [

@@ -211,6 +211,13 @@ export interface VaultContextEntityExcerpt {
   visibility?: "visible" | "hidden";
 }
 
+/** Reference to a vault entity that grounded generation, preserving visibility. */
+export interface ContextProvenanceEntry {
+  id: string;
+  title: string;
+  visibility?: "visible" | "hidden";
+}
+
 /** One explicitly selected saved language, structured or legacy-readable. */
 export interface SelectedLanguageContext extends VaultContextEntityExcerpt {
   languageProfile?: LanguageProfileV1;
@@ -252,6 +259,12 @@ export interface GeneratorVaultContext {
    */
   worldSample: VaultContextEntityExcerpt[];
   existingTitles: string[];
+  /**
+   * Subset of {@link existingTitles} whose vault entities are GM-only/hidden
+   * (not player-visible), so prompt builders can tag them `(GM-only)` and
+   * emit secrecy directives even when they fall outside the bounded sample.
+   */
+  hiddenTitles?: string[];
   /**
    * Words, openings and endings the vault's names already lean on, computed
    * over ALL same-type titles (the {@link existingTitles} ban list is capped,
@@ -352,7 +365,7 @@ export interface GeneratedDraft {
    * Source and direct neighbor entity references supplied from the vault context
    * that grounded this generation.
    */
-  contextProvenance?: Array<{ id: string; title: string }>;
+  contextProvenance?: ContextProvenanceEntry[];
   /** Carried through from {@link GeneratorOutput.pointCrawl}. */
   pointCrawl?: PointCrawlNetwork;
   /** Carried through from {@link GeneratorOutput.mysteryGraph}. */

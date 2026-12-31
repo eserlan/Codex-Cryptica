@@ -916,5 +916,51 @@ describe("buildVaultContext (T042/T047)", () => {
     expect(ctx.worldSample.map((e) => e.id)).toEqual(["w-visible"]);
     expect(ctx.worldSample[0]?.loreExcerpt).toBe("");
     expect(ctx.existingTitles).toEqual(["Iron Guild"]);
+    expect(ctx.hiddenTitles).toBeUndefined();
+  });
+
+  it("records hiddenTitles for non-player-safe same-type entities in owner GM mode", () => {
+    const visibleNote = entity({
+      id: "n-visible",
+      title: "Public Chronicle",
+      type: "note",
+    });
+    const hiddenNote = entity({
+      id: "n-hidden",
+      title: "Secret Cult Ledger",
+      type: "note",
+      visibility: "hidden",
+    });
+    const labeledHiddenNote = entity({
+      id: "n-label",
+      title: "Sealed GM Map",
+      type: "note",
+      labels: ["hidden"],
+    });
+    const hiddenOtherType = entity({
+      id: "c-hidden",
+      title: "Hidden Cultist",
+      type: "character",
+      visibility: "hidden",
+    });
+
+    const ctx = buildVaultContext({
+      themeId: "workspace",
+      categoryLabels: categories,
+      allEntities: {
+        "n-visible": visibleNote,
+        "n-hidden": hiddenNote,
+        "n-label": labeledHiddenNote,
+        "c-hidden": hiddenOtherType,
+      },
+      targetEntityType: "note",
+    });
+
+    expect(ctx.existingTitles).toEqual([
+      "Public Chronicle",
+      "Secret Cult Ledger",
+      "Sealed GM Map",
+    ]);
+    expect(ctx.hiddenTitles).toEqual(["Secret Cult Ledger", "Sealed GM Map"]);
   });
 });

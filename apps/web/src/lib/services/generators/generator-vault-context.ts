@@ -348,17 +348,24 @@ export function buildVaultContext(
   // ⚡ Bolt Optimization: Use imperative loop with early exit to avoid intermediate
   // arrays from Object.values().filter().map().slice()
   const existingTitles: string[] = [];
+  const hiddenTitles: string[] = [];
   // Pattern detection needs every same-type title (the ban list above is
   // capped), so collect them in the same pass.
   const patternTitles: string[] = [];
   for (const id in allEntities) {
     if (!Object.hasOwn(allEntities, id)) continue;
     const e = allEntities[id];
-    if (!canUse(e)) continue;
-    if (targetEntityType && e.type !== targetEntityType) continue;
-    if (!e.title) continue;
+    if (
+      !canUse(e) ||
+      (targetEntityType && e.type !== targetEntityType) ||
+      !e.title
+    )
+      continue;
     patternTitles.push(e.title);
-    if (existingTitles.length < MAX_TITLES) existingTitles.push(e.title);
+    if (existingTitles.length < MAX_TITLES) {
+      existingTitles.push(e.title);
+      if (!isPlayerSafeEntity(e, defaultVisibility)) hiddenTitles.push(e.title);
+    }
   }
   // Invented-name types get openings/endings and example names; descriptive
   // types (events, notes…) share affixes by chance, so only repeated words count.
@@ -476,6 +483,7 @@ export function buildVaultContext(
     neighbors,
     worldSample,
     existingTitles,
+    ...(hiddenTitles.length ? { hiddenTitles } : {}),
     overusedNamePatterns,
     nameExamples: culture.nameExamples,
     cultureNaming: culture.cultureNaming,

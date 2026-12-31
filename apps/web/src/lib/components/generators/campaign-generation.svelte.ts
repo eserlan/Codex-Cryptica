@@ -172,6 +172,21 @@ export class CampaignGeneration {
     }
   }
 
+  private handleGenerateError(err: unknown, controller: AbortController) {
+    if (controller.signal.aborted) return;
+    if (isAbortError(err)) {
+      if (this.abortController === controller) {
+        this.clearPreview();
+        this.configure();
+      }
+      return;
+    }
+    this.pendingRunContext = null;
+    this.lastRunContext = null;
+    this.errorMsg = err instanceof Error ? err.message : String(err);
+    this.stage = "error";
+  }
+
   async generate(
     req: CampaignGenerateInput,
     sourceEntityId: string | null,
@@ -204,13 +219,17 @@ export class CampaignGeneration {
         });
       await this.consumeStream(runRequest, controller.signal);
     } catch (err) {
-      if (controller.signal.aborted) return;
-      this.pendingRunContext = null;
-      this.lastRunContext = null;
-      this.errorMsg = err instanceof Error ? err.message : String(err);
-      this.stage = "error";
+      this.handleGenerateError(err, controller);
     } finally {
       if (this.abortController === controller) this.abortController = null;
     }
   }
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { name?: unknown }).name === "AbortError"
+  );
 }
