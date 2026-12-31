@@ -32,6 +32,8 @@ class MapRegistryStore {
     return Object.values(this.maps);
   });
   status = $state<"idle" | "loading" | "saving" | "error">("idle");
+  /** The vault that `maps` holds. Null while maps are being read. */
+  loadedVaultId = $state<string | null>(null);
   private saveQueue: KeyedTaskQueue | null = null;
   private pendingSaveCount = 0;
 
@@ -42,9 +44,11 @@ class MapRegistryStore {
   async loadFromVault(vaultId: string) {
     if (!vaultRegistry.rootHandle) return;
     this.status = "loading";
+    this.loadedVaultId = null;
     try {
       const vaultDir = await getVaultDir(vaultRegistry.rootHandle, vaultId);
       this.maps = await loadMapsFromDisk(vaultDir);
+      this.loadedVaultId = vaultId;
       this.status = "idle";
     } catch (e) {
       console.error("[MapRegistryStore] Failed to load maps", e);

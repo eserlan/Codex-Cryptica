@@ -54,6 +54,21 @@ describe("MapRegistryStore", () => {
       expect(mapRegistry.status).toBe("idle");
     });
 
+    it("says which vault the maps belong to only once they are read", async () => {
+      vi.mocked(loadMapsFromDisk).mockResolvedValue({});
+      vi.mocked(getVaultDir).mockResolvedValue({} as any);
+
+      const loading = mapRegistry.loadFromVault("v1");
+      expect(mapRegistry.loadedVaultId).toBeNull();
+      await loading;
+      expect(mapRegistry.loadedVaultId).toBe("v1");
+
+      vi.mocked(getVaultDir).mockRejectedValue(new Error("Failed"));
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      await mapRegistry.loadFromVault("v2");
+      expect(mapRegistry.loadedVaultId).toBeNull();
+    });
+
     it("should handle load error", async () => {
       vi.mocked(getVaultDir).mockRejectedValue(new Error("Failed"));
       const consoleSpy = vi

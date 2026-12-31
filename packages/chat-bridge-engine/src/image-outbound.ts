@@ -7,6 +7,7 @@ import {
   parseGetEntityImagePreview,
   parseStageEntityImageExport,
   PREVIEW_IMAGE_MIME_TYPES,
+  type MapReadErrorCode,
   type OutboundImageErrorCode,
   type RequestEnvelope,
 } from "schema";
@@ -17,6 +18,7 @@ import {
   type ValidatedImageMeta,
 } from "./image-validation";
 import type {
+  EncodedPreviewImage,
   NoteSource,
   OutboundEntityImageAsset,
   OutboundImageReader,
@@ -29,6 +31,8 @@ const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
 
 const OUTBOUND_TAB_OFFLINE_MESSAGE =
   "Codex Cryptica is not open in front, so the vault image could not be read or exported. Ask the user to open Codex Cryptica and retry.";
+
+type PreviewErrorCode = OutboundImageErrorCode | MapReadErrorCode;
 
 const MAX_PREVIEW_REPLY_JSON_CHARS = 45_500;
 const OUTBOUND_EXPORT_TIMEOUT_MS = 15_000;
@@ -54,8 +58,8 @@ export interface StageOutboundExportDependencies extends OutboundImageDependenci
   timeoutMs?: number;
 }
 
-function errorReply(
-  errorCode: OutboundImageErrorCode | "scope_mismatch",
+export function errorReply(
+  errorCode: PreviewErrorCode | "scope_mismatch",
   message: string,
   vaultId?: string,
 ): string {
@@ -98,7 +102,7 @@ async function raceWithAbort<T>(
   }
 }
 
-function createOutboundGuard(
+export function createOutboundGuard(
   deps: OutboundImageDependencies,
   timeoutMs?: number,
 ) {
@@ -221,17 +225,28 @@ async function readAndValidateOutboundAsset(
       ),
     };
   }
-
+  const read = deps.readEntityImageForExport;
   const targetVaultId = deps.envelope?.vaultId ?? deps.getGrant().vaultId;
-  const readStep = await raceWithAbort(
-    deps.readEntityImageForExport(
-      entityId,
-      imageId,
-      guard.signal,
-      targetVaultId,
-    ),
-    guard.signal,
+  return readAndValidate(
+    () => read(entityId, imageId, guard.signal, targetVaultId),
+    guard,
+    responseVaultId,
   );
+}
+
+/** Reads one image from the vault and checks its size and real format. */
+export async function readAndValidate<T extends { bytes: Uint8Array }>(
+  read: () => Promise<
+    | { ok: true; asset: T }
+    | { ok: false; errorCode: PreviewErrorCode; message: string }
+  >,
+  guard: ReturnType<typeof createOutboundGuard>,
+  responseVaultId?: string,
+): Promise<
+  | { ok: true; asset: T; validated: ValidatedImageMeta }
+  | { ok: false; reply: string }
+> {
+  const readStep = await raceWithAbort(read(), guard.signal);
   if (readStep.aborted || !guard.checkAllowed()) {
     return { ok: false, reply: guard.abortReply() };
   }
@@ -281,7 +296,7 @@ async function readAndValidateOutboundAsset(
   return { ok: true, asset, validated };
 }
 
-function resolveOutboundResponseVaultId(
+export function resolveOutboundResponseVaultId(
   deps: OutboundImageDependencies,
 ): string | undefined {
   if (deps.envelope?.contractVersion === 2 || deps.includeVaultId) {
@@ -314,12 +329,34 @@ function buildPreviewReply(
   imageId: string,
   asset: { role: string; hiddenFromPlayers?: boolean },
   validated: { width: number; height: number; sourceSha256: string },
-  preview: {
-    mimeType: string;
-    bytes: Uint8Array;
-    width: number;
-    height: number;
-  },
+  preview: EncodedPreviewImage,
+  responseVaultId: string | undefined,
+): string {
+  return finishPreviewReply(
+    {
+      status: "ok",
+      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+      entityId,
+      imageId,
+      role: asset.role,
+      width: preview.width,
+      height: preview.height,
+      sourceWidth: validated.width,
+      sourceHeight: validated.height,
+      mimeType: preview.mimeType,
+      byteLength: preview.bytes.byteLength,
+      sourceSha256: validated.sourceSha256,
+      ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    },
+    preview,
+    responseVaultId,
+  );
+}
+
+/** Adds the picture to a reply, or refuses when either is too large. */
+export function finishPreviewReply(
+  fields: Record<string, unknown>,
+  preview: EncodedPreviewImage,
   responseVaultId: string | undefined,
 ): string {
   if (!isPreviewWithinBounds(preview)) {
@@ -337,22 +374,7 @@ function buildPreviewReply(
       responseVaultId,
     );
   }
-  const reply = JSON.stringify({
-    status: "ok",
-    ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-    entityId,
-    imageId,
-    role: asset.role,
-    width: preview.width,
-    height: preview.height,
-    sourceWidth: validated.width,
-    sourceHeight: validated.height,
-    mimeType: preview.mimeType,
-    byteLength: preview.bytes.byteLength,
-    sourceSha256: validated.sourceSha256,
-    ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
-    previewBase64,
-  });
+  const reply = JSON.stringify({ ...fields, previewBase64 });
   if (reply.length > MAX_PREVIEW_REPLY_JSON_CHARS) {
     return errorReply(
       "preview_too_large",
@@ -361,6 +383,44 @@ function buildPreviewReply(
     );
   }
   return reply;
+}
+
+/** Shrinks a checked image to the size a reply can carry. */
+export async function encodePreview(
+  {
+    asset,
+    validated,
+  }: { asset: { bytes: Uint8Array }; validated: ValidatedImageMeta },
+  deps: Pick<OutboundImageDependencies, "encodePreviewImage">,
+  guard: ReturnType<typeof createOutboundGuard>,
+  responseVaultId?: string,
+): Promise<
+  { ok: true; preview: EncodedPreviewImage } | { ok: false; reply: string }
+> {
+  if (!deps.encodePreviewImage) {
+    return {
+      ok: false,
+      reply: errorReply(
+        "unavailable",
+        "Outbound image preview encoding is not available on this device.",
+        responseVaultId,
+      ),
+    };
+  }
+  const step = await raceWithAbort(
+    deps.encodePreviewImage(asset.bytes, validated, guard.signal),
+    guard.signal,
+  );
+  if (step.aborted || !guard.checkAllowed()) {
+    return { ok: false, reply: guard.abortReply() };
+  }
+  const encoded = step.value;
+  return encoded.ok
+    ? encoded
+    : {
+        ok: false,
+        reply: errorReply(encoded.errorCode, encoded.message, responseVaultId),
+      };
 }
 
 /**
@@ -400,24 +460,14 @@ export async function handleGetEntityImagePreview(
     );
     if (!loaded.ok) return loaded.reply;
 
-    const { asset, validated } = loaded;
-    const encodeStep = await raceWithAbort(
-      deps.encodePreviewImage(asset.bytes, validated, guard.signal),
-      guard.signal,
-    );
-    if (encodeStep.aborted || !guard.checkAllowed()) {
-      return guard.abortReply();
-    }
-    const encoded = encodeStep.value;
-    if (!encoded.ok) {
-      return errorReply(encoded.errorCode, encoded.message, responseVaultId);
-    }
+    const encoded = await encodePreview(loaded, deps, guard, responseVaultId);
+    if (!encoded.ok) return encoded.reply;
 
     return buildPreviewReply(
       parsed.entityId,
       parsed.imageId,
-      asset,
-      validated,
+      loaded.asset,
+      loaded.validated,
       encoded.preview,
       responseVaultId,
     );
@@ -627,7 +677,7 @@ export async function handleStageEntityImageExport(
   }
 }
 
-function parseJson(raw: string): unknown {
+export function parseJson(raw: string): unknown {
   try {
     return JSON.parse(raw);
   } catch {

@@ -179,6 +179,11 @@ export class VaultStore {
   get maps() {
     return this.views.maps;
   }
+  /** False while the active vault's maps are still being read. */
+  get areMapsLoaded() {
+    const vaultId = this.activeVaultId;
+    return vaultId !== null && mapRegistry.loadedVaultId === vaultId;
+  }
   get allMaps() {
     return this.views.allMaps;
   }

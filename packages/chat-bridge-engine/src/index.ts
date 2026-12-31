@@ -60,6 +60,7 @@ export {
   type OutboundImageDependencies,
   type StageOutboundExportDependencies,
 } from "./image-outbound";
+export { toSharedMap, type SharedMap } from "./map-reads";
 export {
   addVaultGrant,
   buildRelayGrantSyncPayload,
@@ -94,6 +95,8 @@ export type {
   BridgeStatus,
   EncodedPreviewImage,
   ListNotesOptions,
+  MapPreviewReader,
+  MapPreviewReaderResult,
   NoteSource,
   OutboundEntityImageAsset,
   OutboundImageReader,

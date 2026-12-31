@@ -1,6 +1,7 @@
 import type {
   AcceptedImageTransferMimeType,
   EntityImageRole,
+  MapReadErrorCode,
   PreviewImageMimeType,
   RequestEnvelope,
   VaultGrantScope,
@@ -17,6 +18,7 @@ import type {
 import type { ValidatedImageMeta } from "./image-validation";
 import type { CommitAliases } from "./alias-edits";
 import type { CommitLabels } from "./label-edits";
+import type { SharedMap } from "./map-reads";
 import type { CommitMove } from "./move-edits";
 import type { VaultAccessProvider } from "./scope";
 /** The relay drops any larger message, so an answer must stay below this. */
@@ -130,6 +132,8 @@ export interface NoteSource {
   findExactNotes?(queryKey: string): Promise<VaultNoteSummary[]>;
   /** Reads image attachment metadata for one entry of the active vault, or null when missing. */
   readEntityImages?(id: string): Promise<EntityImageDiscoverySource | null>;
+  /** Lists every map of the active vault, or null while they are not loaded. */
+  listMaps?(): Promise<SharedMap[] | null>;
 }
 
 /** A NoteSource explicitly bound to a single authorised vaultId rather than mutable UI state. */
@@ -251,6 +255,27 @@ export type OutboundImageReader = (
   expectedVaultId?: string,
 ) => Promise<OutboundImageReaderResult>;
 
+export interface MapPreviewAsset {
+  map: SharedMap;
+  bytes: Uint8Array;
+}
+
+export type MapPreviewReaderResult =
+  | { ok: true; asset: MapPreviewAsset }
+  | {
+      ok: false;
+      errorCode:
+        | Extract<OutboundImageReaderResult, { ok: false }>["errorCode"]
+        | MapReadErrorCode;
+      message: string;
+    };
+
+export type MapPreviewReader = (
+  mapId: string,
+  signal?: AbortSignal,
+  expectedVaultId?: string,
+) => Promise<MapPreviewReaderResult>;
+
 export interface EncodedPreviewImage {
   bytes: Uint8Array;
   mimeType: PreviewImageMimeType;
@@ -307,6 +332,8 @@ export interface BridgeDependencies {
   allowOutboundImageExport?: boolean | (() => boolean);
   /** Reads a vault-local entity image attachment for outbound preview/export. */
   readEntityImageForExport?: OutboundImageReader;
+  /** Reads the background image of a vault map for a preview. */
+  readMapForPreview?: MapPreviewReader;
   /** Resizes and compresses an image to <= 512 px / <= 32 KiB JPEG or WebP for preview. */
   encodePreviewImage?: PreviewImageEncoder;
   onChange?: (state: BridgeState) => void;

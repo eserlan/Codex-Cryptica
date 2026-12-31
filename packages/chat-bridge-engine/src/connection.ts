@@ -7,6 +7,7 @@ import {
   handleGetEntityImagePreview,
   handleStageEntityImageExport,
 } from "./image-outbound";
+import { handleGetMapPreview } from "./map-preview";
 import {
   ImageTransfers,
   InMemoryTransferSessionStore,
@@ -47,6 +48,8 @@ const READS = new Set([
   "search_entities",
   "list_labels",
   "list_entity_images",
+  "list_entity_maps",
+  "get_map_preview",
   "audit_vault",
   "analyze_graph",
   "get_image_transfer_status",
@@ -64,6 +67,7 @@ const FOREGROUND_ONLY_IMAGE_OPS: Record<string, string> = {
   detach_entity_image: "detach_entity_image",
   get_entity_image_preview: "get_entity_image_preview",
   stage_entity_image_export: "stage_entity_image_export",
+  get_map_preview: "get_map_preview",
 };
 
 // The last delay repeats until the share expires.
@@ -650,6 +654,7 @@ export class ChatBridgeConnection {
     if (!attempt.hasClient) return undefined;
     if (
       name !== "get_entity_image_preview" &&
+      name !== "get_map_preview" &&
       name !== "stage_entity_image_export"
     ) {
       return undefined;
@@ -678,16 +683,22 @@ export class ChatBridgeConnection {
       signal: controller.signal,
       envelope,
     };
-    const work =
-      name === "get_entity_image_preview"
-        ? handleGetEntityImagePreview(value, sharedDeps)
-        : handleStageEntityImageExport(value, {
-            ...sharedDeps,
-            relayUrl: this.deps.relayUrl,
-            sessionKey: attempt.share.key,
-            fetch: this.send,
-          });
-    return work.finally(() => {
+    const run = () => {
+      if (name === "get_entity_image_preview")
+        return handleGetEntityImagePreview(value, sharedDeps);
+      if (name === "get_map_preview")
+        return handleGetMapPreview(value, {
+          ...sharedDeps,
+          readMapForPreview: this.deps.readMapForPreview,
+        });
+      return handleStageEntityImageExport(value, {
+        ...sharedDeps,
+        relayUrl: this.deps.relayUrl,
+        sessionKey: attempt.share.key,
+        fetch: this.send,
+      });
+    };
+    return run().finally(() => {
       attempt.activeOutboundExports.delete(controller);
     });
   }

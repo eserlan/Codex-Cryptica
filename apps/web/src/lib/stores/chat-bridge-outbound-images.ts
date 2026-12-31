@@ -26,7 +26,7 @@ const URI_SCHEME_RE = /^(?:https?:|data:|blob:|file:|[a-z][a-z0-9+.-]*:)/i;
 const PREVIEW_EDGE_LADDER = [MAX_IMAGE_PREVIEW_EDGE_PX, 384, 256, 160] as const;
 const PREVIEW_QUALITY_LADDER = [0.75, 0.6, 0.45, 0.3] as const;
 
-type ReadBlobFn = (
+export type ReadBlobFn = (
   path: string[],
   root: FileSystemDirectoryHandle,
 ) => Promise<Blob>;
@@ -164,8 +164,8 @@ async function resolveAttachmentForExport(
   return { ok: true, entity, target, segments };
 }
 
-async function readOpfsImageBlob(
-  deps: VaultOutboundImageReaderDeps,
+export async function readOpfsImageBlob(
+  deps: { vault: Pick<VaultStore, "getActiveVaultHandle"> },
   readBlob: ReadBlobFn,
   segments: string[],
   isStillCurrent: () => boolean,
@@ -208,7 +208,7 @@ async function readOpfsImageBlob(
   }
 }
 
-async function validateVaultImageBlob(
+export async function validateVaultImageBlob(
   blob: Blob,
   isStillCurrent: () => boolean,
 ): Promise<
