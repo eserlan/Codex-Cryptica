@@ -130,6 +130,26 @@ describe("DetailHeader clickable labels", () => {
     expect(explorerUIStore.labelFilters.size).toBe(0);
   });
 
+  it("renders interactive label buttons on /table and updates explorerUIStore.labelFilters", async () => {
+    mockPage.url.pathname = "/table";
+    mockLayout.leftSidebarOpen = false;
+
+    render(DetailHeader, {
+      props: {
+        entity,
+        isEditing: false,
+        editTitle: entity.title,
+        editAliases: [],
+        onClose: vi.fn(),
+      },
+    });
+
+    const buttons = screen.getAllByTestId("label-badge-filter");
+    expect(buttons.length).toBe(2);
+    await fireEvent.click(buttons[0]);
+    expect([...explorerUIStore.labelFilters]).toEqual(["merchant"]);
+  });
+
   it("keeps label chips read-only on /timeline", () => {
     mockPage.url.pathname = "/timeline";
     mockLayout.leftSidebarOpen = true;

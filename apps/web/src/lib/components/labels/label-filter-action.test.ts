@@ -52,20 +52,7 @@ describe("label-filter-action", () => {
       ).toBe(false);
     });
 
-    it("returns false for /table and /timeline views even when Explorer is open", () => {
-      expect(
-        canFilterLabelsInCurrentView({
-          pathname: "/table",
-          isExplorerOpen: true,
-          isExplorerWorkspace: true,
-        }),
-      ).toBe(false);
-      expect(
-        canFilterLabelsInCurrentView({
-          pathname: "/table/view",
-          isExplorerOpen: true,
-        }),
-      ).toBe(false);
+    it("returns false for /timeline views even when Explorer is open", () => {
       expect(
         canFilterLabelsInCurrentView({
           pathname: "/timeline",
@@ -80,9 +67,13 @@ describe("label-filter-action", () => {
       ).toBe(false);
     });
 
-    it("returns true for Graph and guest routes", () => {
+    it("returns true for Graph, Table, and guest routes", () => {
       expect(canFilterLabelsInCurrentView({ pathname: "/" })).toBe(true);
       expect(canFilterLabelsInCurrentView({ pathname: "" })).toBe(true);
+      expect(canFilterLabelsInCurrentView({ pathname: "/table" })).toBe(true);
+      expect(canFilterLabelsInCurrentView({ pathname: "/table/view" })).toBe(
+        true,
+      );
       expect(
         canFilterLabelsInCurrentView({ pathname: "/guest/publish-123" }),
       ).toBe(true);

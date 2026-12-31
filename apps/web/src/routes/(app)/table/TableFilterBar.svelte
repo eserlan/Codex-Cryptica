@@ -120,7 +120,7 @@
       <span>{label}</span>
       <button
         type="button"
-        onclick={() => filters.toggleLabel(label)}
+        onclick={() => filters.removeLabel(label)}
         title="Remove {label} filter"
         aria-label="Remove {label} filter"
         class="hover:text-theme-text transition-colors flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary"
