@@ -17,6 +17,7 @@ import type { D1DatabaseLike } from "./answer-aggregates";
 import { json } from "./cloud-backup-http";
 import { getGeneratorShareKey } from "./generator-shares";
 import { appendShareFilterConditions } from "./generator-shares-public";
+import { systemClock, type Clock } from "./runtime";
 
 /**
  * Operator moderation of public generator result shares (#5985).
@@ -203,6 +204,7 @@ export async function handleAdminShareDelete(
   request: Request,
   env: AdminArtworkEnv,
   shareId: string,
+  clock: Clock = systemClock,
 ): Promise<Response> {
   const db = resolveAdminShareTarget(request, env, shareId);
   if (db instanceof Response) return db;
@@ -231,7 +233,7 @@ export async function handleAdminShareDelete(
       );
     }
 
-    const revokedAt = new Date().toISOString();
+    const revokedAt = new Date(clock.now()).toISOString();
     const updateRes = (await db
       .prepare(
         "UPDATE generator_shares SET revoked_at = ?1 WHERE share_id = ?2 AND revoked_at IS NULL",
