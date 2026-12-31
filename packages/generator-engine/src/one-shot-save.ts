@@ -341,8 +341,8 @@ function buildLocationItems(
   index: OneShotEntityIndex,
   matchedEntityIds: Set<string>,
 ): OneShotPlanItem[] {
-  return collectUniqueLocations(adventure).map((locationTitle, idx) => {
-    const itemId = `loc-${idx + 1}`;
+  return collectUniqueLocations(adventure).map((locationTitle) => {
+    const itemId = `loc:${normalizeOneShotKey(locationTitle)}`;
     const match = findExactMatch(
       locationTitle,
       index,
@@ -380,20 +380,23 @@ function collectMentionsAt(
       len === 1
         ? tokens[startIndex]!
         : `${phrase} ${tokens[startIndex + len - 1]!}`;
-    const entity = index.mentionByNormalizedTerm.get(phrase);
-    if (!entity || excludedIds.has(entity.id) || seenIds.has(entity.id)) {
-      continue;
+    const entities = index.mentionByNormalizedTerm.get(phrase);
+    if (!entities) continue;
+    for (const entity of entities) {
+      if (excludedIds.has(entity.id) || seenIds.has(entity.id)) {
+        continue;
+      }
+      seenIds.add(entity.id);
+      mentions.push({
+        kind: "match",
+        itemId: `mention-${entity.id}`,
+        entityId: entity.id,
+        entityTitle: entity.title,
+        entityType: entity.type,
+        action: "link",
+        relationLabel: relationLabelForType(entity.type),
+      });
     }
-    seenIds.add(entity.id);
-    mentions.push({
-      kind: "match",
-      itemId: `mention-${entity.id}`,
-      entityId: entity.id,
-      entityTitle: entity.title,
-      entityType: entity.type,
-      action: "link",
-      relationLabel: relationLabelForType(entity.type),
-    });
   }
 }
 

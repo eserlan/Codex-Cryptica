@@ -344,4 +344,127 @@ describe("OneShotSaveStep", () => {
       [matchedNpc.itemId]: "Twin Ferryman",
     });
   });
+
+  it("clears stale noteRename when note collision disappears and emits the edited plan.note.title", async () => {
+    const collidingPlan = makePlan({ noteCollision: true });
+    const onSave = vi.fn();
+
+    const { rerender } = render(OneShotSaveStep, {
+      props: {
+        plan: collidingPlan,
+        busy: false,
+        onSave,
+        onCancel: vi.fn(),
+      },
+    });
+
+    await fireEvent.input(
+      screen.getByLabelText(new RegExp(`Rename ${collidingPlan.note.title}`)),
+      { target: { value: "Stale Collision Rename" } },
+    );
+
+    const updatedPlan: OneShotSavePlan = {
+      ...collidingPlan,
+      note: {
+        ...collidingPlan.note,
+        title: "Fresh Edited Adventure Title",
+        collision: undefined,
+      },
+    };
+    await rerender({
+      plan: updatedPlan,
+      busy: false,
+      onSave,
+      onCancel: vi.fn(),
+    });
+
+    expect(screen.queryByTestId("note-collision-warning")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0].noteTitle).toBe(
+      "Fresh Edited Adventure Title",
+    );
+
+    // If a new collision occurs later, the rename input starts empty again.
+    const nextCollidingPlan: OneShotSavePlan = {
+      ...updatedPlan,
+      note: {
+        ...updatedPlan.note,
+        title: "Another Colliding Title",
+        collision: "note-other",
+      },
+    };
+    await rerender({
+      plan: nextCollidingPlan,
+      busy: false,
+      onSave,
+      onCancel: vi.fn(),
+    });
+    const nextRenameInput = screen.getByLabelText(
+      /Rename Another Colliding Title/,
+    ) as HTMLInputElement;
+    expect(nextRenameInput.value).toBe("");
+  });
+
+  it("prunes overrides and renames when a matched location B is replaced by C", async () => {
+    const baseAdventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+    const adventureB = {
+      ...baseAdventure,
+      scenes: baseAdventure.scenes.map((scene, index) =>
+        index === 1 ? { ...scene, location: "Location B" } : scene,
+      ),
+    };
+    const adventureC = {
+      ...baseAdventure,
+      scenes: baseAdventure.scenes.map((scene, index) =>
+        index === 1 ? { ...scene, location: "Location C" } : scene,
+      ),
+    };
+    const existingEntities: OneShotExistingEntityRef[] = [
+      { id: "loc-b-existing", title: "Location B", type: "location" },
+      { id: "loc-c-existing", title: "Location C", type: "location" },
+    ];
+    const planB = buildOneShotSavePlan(adventureB, { existingEntities });
+    const planC = buildOneShotSavePlan(adventureC, { existingEntities });
+    const locB = planB.locations.find(
+      (item) => item.kind === "match" && item.entityTitle === "Location B",
+    );
+    const locC = planC.locations.find(
+      (item) => item.kind === "match" && item.entityTitle === "Location C",
+    );
+    if (locB?.kind !== "match" || locC?.kind !== "match") {
+      throw new Error("expected matched locations B and C");
+    }
+
+    const onSave = vi.fn();
+    const { rerender } = render(OneShotSaveStep, {
+      props: { plan: planB, busy: false, onSave, onCancel: vi.fn() },
+    });
+
+    await fireEvent.change(screen.getByLabelText("Action for Location B"), {
+      target: { value: "create" },
+    });
+    await fireEvent.input(screen.getByLabelText("New name for Location B"), {
+      target: { value: "Location B Twin" },
+    });
+
+    await rerender({ plan: planC, busy: false, onSave, onCancel: vi.fn() });
+
+    const locCAction = screen.getByLabelText(
+      "Action for Location C",
+    ) as HTMLSelectElement;
+    expect(locCAction.value).toBe("link");
+    expect(screen.queryByLabelText("New name for Location C")).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0].matchActions).toEqual(
+      expect.objectContaining({ [locC.itemId]: "link" }),
+    );
+    expect(onSave.mock.calls[0][0].matchActions).not.toHaveProperty(
+      locB.itemId,
+    );
+    expect(onSave.mock.calls[0][0].renames).toEqual({});
+  });
 });

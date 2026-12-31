@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type {
     OneShotMatchAction,
     OneShotMatchedEntityItem,
@@ -39,6 +40,114 @@
   let sourceLabel = $state(plan.source?.label ?? "related");
 
   const gmOnly = $derived(gmOnlyOverride ?? plan.note.gmOnly);
+  const collisionKey = $derived(
+    plan.note.collision ? `${plan.note.collision}:${plan.note.title}` : null,
+  );
+  let prevCollisionKey: string | null = null;
+  let prevMatchEntityIds = new Map<string, string>();
+  let prevItemKinds = new Map<string, OneShotPlanItem["kind"]>();
+
+  function pruneRecord<T>(
+    record: Record<string, T>,
+    validIds: ReadonlySet<string>,
+    invalidatedIds: ReadonlySet<string>,
+  ): Record<string, T> {
+    let changed = false;
+    const next: Record<string, T> = {};
+    for (const [key, value] of Object.entries(record)) {
+      if (validIds.has(key) && !invalidatedIds.has(key)) {
+        next[key] = value;
+      } else {
+        changed = true;
+      }
+    }
+    return changed ? next : record;
+  }
+
+  $effect(() => {
+    const nextKey = collisionKey;
+    if (nextKey !== prevCollisionKey) {
+      prevCollisionKey = nextKey;
+      noteRename = "";
+    }
+  });
+
+  interface PlanValidityState {
+    validMatchIds: Set<string>;
+    validCreateIds: Set<string>;
+    validRenameIds: Set<string>;
+    invalidatedIds: Set<string>;
+    nextMatchEntityIds: Map<string, string>;
+    nextItemKinds: Map<string, OneShotPlanItem["kind"]>;
+  }
+
+  function trackMatchEntity(
+    itemId: string,
+    entityId: string,
+    state: PlanValidityState,
+  ) {
+    state.validMatchIds.add(itemId);
+    state.nextMatchEntityIds.set(itemId, entityId);
+    const prevEntityId = prevMatchEntityIds.get(itemId);
+    if (prevEntityId !== undefined && prevEntityId !== entityId) {
+      state.invalidatedIds.add(itemId);
+    }
+  }
+
+  function trackPlanItem(item: OneShotPlanItem, state: PlanValidityState) {
+    const prevKind = prevItemKinds.get(item.itemId);
+    state.nextItemKinds.set(item.itemId, item.kind);
+    if (prevKind !== undefined && prevKind !== item.kind) {
+      state.invalidatedIds.add(item.itemId);
+    }
+    if (item.kind === "match") {
+      state.validRenameIds.add(item.itemId);
+      trackMatchEntity(item.itemId, item.entityId, state);
+      return;
+    }
+    state.validCreateIds.add(item.itemId);
+    if (item.draft.collision) {
+      state.validRenameIds.add(item.itemId);
+    }
+  }
+
+  $effect(() => {
+    const state: PlanValidityState = {
+      validMatchIds: new Set<string>(),
+      validCreateIds: new Set<string>(),
+      validRenameIds: new Set<string>(),
+      invalidatedIds: new Set<string>(),
+      nextMatchEntityIds: new Map<string, string>(),
+      nextItemKinds: new Map<string, OneShotPlanItem["kind"]>(),
+    };
+
+    for (const item of plan.npcs) trackPlanItem(item, state);
+    for (const item of plan.locations) trackPlanItem(item, state);
+    for (const mention of plan.mentions) {
+      trackMatchEntity(mention.itemId, mention.entityId, state);
+    }
+
+    prevMatchEntityIds = state.nextMatchEntityIds;
+    prevItemKinds = state.nextItemKinds;
+
+    untrack(() => {
+      matchActionOverrides = pruneRecord(
+        matchActionOverrides,
+        state.validMatchIds,
+        state.invalidatedIds,
+      );
+      createTickOverrides = pruneRecord(
+        createTickOverrides,
+        state.validCreateIds,
+        state.invalidatedIds,
+      );
+      renames = pruneRecord(
+        renames,
+        state.validRenameIds,
+        state.invalidatedIds,
+      );
+    });
+  });
 
   const labelClass =
     "text-helper font-bold uppercase tracking-wider text-chrome-text";
@@ -101,8 +210,13 @@
       if (trimmed) trimmedRenames[key] = trimmed;
     }
 
+    const noteTitle =
+      plan.note.collision && noteRename.trim()
+        ? noteRename.trim()
+        : plan.note.title;
+
     onSave({
-      noteTitle: noteRename.trim() || plan.note.title,
+      noteTitle,
       gmOnly,
       renames: trimmedRenames,
       createTicks: { ...npcState.createTicks, ...locationState.createTicks },

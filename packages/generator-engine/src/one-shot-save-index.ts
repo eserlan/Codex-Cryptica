@@ -14,11 +14,11 @@ export const MENTION_ELIGIBLE_TYPES = new Set([
   "faction",
 ]);
 
-const WORD_TOKEN_RE = /[\p{L}\p{N}_]+/gu;
+const WORD_TOKEN_RE = /[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*/gu;
 
 export interface OneShotEntityIndex {
   byTypeAndName: Map<string, Map<string, OneShotExistingEntityRef>>;
-  mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef>;
+  mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef[]>;
   maxMentionWords: number;
 }
 
@@ -48,7 +48,7 @@ function addTypeNameEntry(
 }
 
 function addMentionTerm(
-  mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef>,
+  mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef[]>,
   term: string,
   entity: OneShotExistingEntityRef,
 ): number {
@@ -57,8 +57,13 @@ function addMentionTerm(
   const tokens = tokenizeMentionWords(trimmed);
   if (tokens.length === 0 || tokens.length > MAX_MENTION_WORDS) return 0;
   const phraseKey = tokens.join(" ");
-  if (!mentionByNormalizedTerm.has(phraseKey)) {
-    mentionByNormalizedTerm.set(phraseKey, entity);
+  let bucket = mentionByNormalizedTerm.get(phraseKey);
+  if (!bucket) {
+    bucket = [];
+    mentionByNormalizedTerm.set(phraseKey, bucket);
+  }
+  if (!bucket.some((existing) => existing.id === entity.id)) {
+    bucket.push(entity);
   }
   return tokens.length;
 }
@@ -66,7 +71,7 @@ function addMentionTerm(
 function indexEntity(
   entity: OneShotExistingEntityRef,
   byTypeAndName: Map<string, Map<string, OneShotExistingEntityRef>>,
-  mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef>,
+  mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef[]>,
 ): number {
   const typeKey = normalizeOneShotKey(entity.type);
   const mentionEligible = MENTION_ELIGIBLE_TYPES.has(typeKey);
@@ -95,7 +100,7 @@ export function buildOneShotEntityIndex(
     string,
     Map<string, OneShotExistingEntityRef>
   >();
-  const mentionByNormalizedTerm = new Map<string, OneShotExistingEntityRef>();
+  const mentionByNormalizedTerm = new Map<string, OneShotExistingEntityRef[]>();
   let maxMentionWords = 0;
 
   for (const entity of existingEntities) {
