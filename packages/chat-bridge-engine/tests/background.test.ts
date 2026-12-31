@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { VaultGraphAnalysisLimitError } from "schema";
 import {
   answerInBackground,
   storedVault,
@@ -1837,5 +1838,58 @@ describe("storedVault", () => {
       },
     });
     expect(aiOffSent).toEqual([]);
+  });
+
+  it("stops storedVault.listNotes early when maxExamined is exceeded, including missing-text entries", async () => {
+    const rawEntries = [
+      { id: "missing-1", title: "No Text 1", type: "note" },
+      { id: "missing-2", title: "No Text 2", type: "note" },
+      { id: "kept-1", title: "Kept 1", type: "note" },
+    ];
+    let trapAccessed = false;
+    const trapIndex = rawEntries.length;
+    rawEntries.length += 1;
+    Object.defineProperty(rawEntries, trapIndex, {
+      enumerable: true,
+      get() {
+        trapAccessed = true;
+        return { id: "trap", title: "Trap", type: "note" };
+      },
+    });
+    const localTexts = new Map([["kept-1", { content: "Body", lore: "" }]]);
+    const secretChecks: string[] = [];
+    const vaultSource = storedVault("v", rawEntries, localTexts, (entry) => {
+      secretChecks.push(entry.id);
+      return false;
+    });
+
+    await expect(
+      vaultSource.listNotes?.({ maxExamined: 3 }),
+    ).rejects.toBeInstanceOf(VaultGraphAnalysisLimitError);
+    try {
+      await vaultSource.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect((err as VaultGraphAnalysisLimitError).errorCode).toBe(
+        "vault_too_large",
+      );
+      expect((err as VaultGraphAnalysisLimitError).resource).toBe("entities");
+      expect((err as VaultGraphAnalysisLimitError).actual).toBe(4);
+      expect((err as VaultGraphAnalysisLimitError).limit).toBe(3);
+    }
+    expect(trapAccessed).toBe(false);
+    expect(secretChecks).toEqual(["kept-1", "kept-1"]);
+
+    // Exact boundary passes when total raw entries <= maxExamined
+    const boundedEntries = rawEntries.slice(0, 3);
+    const atCapSource = storedVault(
+      "v",
+      boundedEntries,
+      localTexts,
+      () => false,
+    );
+    const notes = await atCapSource.listNotes?.({ maxExamined: 3 });
+    expect(notes?.map((n) => n.id)).toEqual(["kept-1"]);
   });
 });

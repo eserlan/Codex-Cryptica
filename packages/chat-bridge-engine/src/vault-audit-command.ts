@@ -5,6 +5,7 @@ import {
   MAX_GRAPH_ANALYSIS_EDGES,
   MAX_GRAPH_ANALYSIS_ENTITIES,
   MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
   MAX_GRAPH_NODE_TITLE_CHARS,
   VaultGraphAnalysisLimitError,
   type AuditableEntity,
@@ -17,6 +18,7 @@ import {
 import {
   doubleJsonLength,
   encodeDiagnosticCursor,
+  listBoundedVaultNotes,
   resolveDiagnosticsCursor,
   runWithVaultLimitGuard,
   type DiagnosticCommandOps,
@@ -301,6 +303,7 @@ function buildScopedVaultIndex(
     },
     {
       maxEntities: MAX_GRAPH_ANALYSIS_ENTITIES,
+      maxExaminedEntities: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
       maxEdges: MAX_GRAPH_ANALYSIS_EDGES,
       maxExaminedEdges: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
       onLimitExceeded: (resource, actual, limit) => {
@@ -388,8 +391,9 @@ export async function executeAuditVault(
   if (!ops.isCurrent()) return null;
   if (!resolved.ok) return resolved.reply;
 
-  const summaries = await ops.source.listNotes();
-  if (!ops.isCurrent()) return null;
+  const listed = await listBoundedVaultNotes(ops, resolved.scope);
+  if (!listed.ok) return listed.reply;
+  const summaries = listed.value;
 
   const indexed = runWithVaultLimitGuard(
     () => buildScopedVaultIndex(summaries, req, ops),

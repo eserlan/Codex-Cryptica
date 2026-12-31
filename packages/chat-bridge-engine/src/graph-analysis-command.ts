@@ -6,6 +6,7 @@ import {
 import {
   doubleJsonLength,
   encodeDiagnosticCursor,
+  listBoundedVaultNotes,
   resolveDiagnosticsCursor,
   runWithVaultLimitGuard,
   type DiagnosticCommandOps,
@@ -337,8 +338,9 @@ export async function executeAnalyzeGraph(
   if (!ops.isCurrent()) return null;
   if (!resolved.ok) return resolved.reply;
 
-  const summaries = await ops.source.listNotes();
-  if (!ops.isCurrent()) return null;
+  const listed = await listBoundedVaultNotes(ops, resolved.scope);
+  if (!listed.ok) return listed.reply;
+  const summaries = listed.value;
 
   const analyzed = runWithVaultLimitGuard(
     () =>

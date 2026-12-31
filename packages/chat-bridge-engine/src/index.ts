@@ -92,6 +92,7 @@ export type {
   BridgeState,
   BridgeStatus,
   EncodedPreviewImage,
+  ListNotesOptions,
   NoteSource,
   OutboundEntityImageAsset,
   OutboundImageReader,

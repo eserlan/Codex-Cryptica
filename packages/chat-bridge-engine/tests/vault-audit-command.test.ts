@@ -3,7 +3,9 @@ import {
   auditVault,
   MAX_GRAPH_ANALYSIS_ENTITIES,
   MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
   MAX_GRAPH_NODE_TITLE_CHARS,
+  VaultGraphAnalysisLimitError,
   type RequestEnvelope,
 } from "schema";
 import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
@@ -831,5 +833,94 @@ describe("audit_vault command execution", () => {
     );
     expect(directReply).toBeNull();
     expect(listNotesCalls).toBe(0);
+  });
+
+  it("returns vault_too_large on over-limit all-draft snapshots and stops before later elements", async () => {
+    const drafts: VaultNoteSummary[] = new Array(
+      MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+    );
+    for (let i = 0; i < MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES; i++) {
+      drafts[i] = {
+        id: `d-${i}`,
+        title: `Draft ${i}`,
+        type: "note",
+        status: "draft",
+        labels: [],
+        hidden: false,
+        textLoaded: true,
+        content: "x",
+      };
+    }
+    let trapAccessed = false;
+    const trapIndex = drafts.length;
+    drafts.length += 1;
+    Object.defineProperty(drafts, trapIndex, {
+      enumerable: true,
+      get() {
+        trapAccessed = true;
+        return drafts[0];
+      },
+    });
+
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      readNote: async () => null,
+      connectionsOf: () => [],
+      listNotes: async () => drafts,
+    };
+    const reply = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+    expect(reply).toMatchObject({
+      status: "unavailable",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1,
+      limit: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+    });
+    expect(trapAccessed).toBe(false);
+  });
+
+  it("passes maxExamined to listNotes, maps VaultGraphAnalysisLimitError, and fails closed if revoked", async () => {
+    const { ask, source, v2Envelope, openVault } = setupAuditVault([]);
+    const seenOptions: Array<{ maxExamined?: number } | undefined> = [];
+    source.listNotes = async (options) => {
+      seenOptions.push(options);
+      throw new VaultGraphAnalysisLimitError(
+        "entities",
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1,
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+      );
+    };
+
+    const reply = JSON.parse((await ask({}, v2Envelope("vault-a")))!);
+    expect(seenOptions).toEqual([
+      { maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES },
+    ]);
+    expect(reply).toMatchObject({
+      vaultId: "vault-a",
+      status: "unavailable",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1,
+      limit: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+    });
+
+    source.listNotes = async () => {
+      openVault("vault-b");
+      throw new VaultGraphAnalysisLimitError(
+        "entities",
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1,
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+      );
+    };
+    openVault("vault-a");
+    expect(await ask({}, v2Envelope("vault-a"))).toBeNull();
   });
 });

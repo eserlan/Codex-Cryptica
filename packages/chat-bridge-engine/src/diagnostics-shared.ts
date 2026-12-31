@@ -2,6 +2,7 @@ import {
   computeCursorFingerprint,
   decodeScopedCursor,
   encodeScopedCursor,
+  MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
   SCOPED_CURSOR_PREFIX,
   VaultGraphAnalysisLimitError,
   type ConnectionCountMode,
@@ -10,7 +11,12 @@ import {
   type ScopedCursorTool,
   type VisibilitySettings,
 } from "schema";
-import type { NoteSource, SharedNote, ShareGrant } from "./types";
+import type {
+  NoteSource,
+  SharedNote,
+  ShareGrant,
+  VaultNoteSummary,
+} from "./types";
 
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 const DIAGNOSTICS_CURSOR_RE = /^(?:0|[1-9]\d{0,5}|v2:[A-Za-z0-9_-]+)$/;
@@ -213,6 +219,17 @@ function vaultTooLargeReply(
   });
 }
 
+function handleVaultLimitError(
+  err: unknown,
+  scope: DiagnosticPageScope | undefined,
+): { ok: false; reply: string } {
+  if (err instanceof VaultGraphAnalysisLimitError) {
+    const vaultId = scope?.includeVaultId ? scope.vaultId : undefined;
+    return { ok: false, reply: vaultTooLargeReply(err, vaultId) };
+  }
+  throw err;
+}
+
 export function runWithVaultLimitGuard<T>(
   fn: () => T,
   scope: DiagnosticPageScope | undefined,
@@ -220,12 +237,33 @@ export function runWithVaultLimitGuard<T>(
   try {
     return { ok: true, value: fn() };
   } catch (err) {
-    if (err instanceof VaultGraphAnalysisLimitError) {
-      const vaultId = scope?.includeVaultId ? scope.vaultId : undefined;
-      return { ok: false, reply: vaultTooLargeReply(err, vaultId) };
-    }
-    throw err;
+    return handleVaultLimitError(err, scope);
   }
+}
+
+export async function listBoundedVaultNotes(
+  ops: DiagnosticCommandOps,
+  scope: DiagnosticPageScope | undefined,
+): Promise<
+  { ok: true; value: VaultNoteSummary[] } | { ok: false; reply: string | null }
+> {
+  const listNotes = ops.source.listNotes;
+  if (!listNotes) return { ok: false, reply: null };
+  let listed:
+    | { ok: true; value: VaultNoteSummary[] }
+    | { ok: false; reply: string };
+  try {
+    listed = {
+      ok: true,
+      value: await listNotes.call(ops.source, {
+        maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+      }),
+    };
+  } catch (err) {
+    listed = handleVaultLimitError(err, scope);
+  }
+  if (!ops.isCurrent()) return { ok: false, reply: null };
+  return listed;
 }
 
 export async function resolveDiagnosticsCursor(

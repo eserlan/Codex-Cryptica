@@ -23,6 +23,7 @@ export function matchesDraftPolicy(
 
 export interface VaultGraphBounds {
   maxEntities?: number;
+  maxExaminedEntities?: number;
   maxEdges?: number;
   maxExaminedEdges?: number;
   onLimitExceeded?: (
@@ -56,15 +57,25 @@ function shouldIncludeEntity(
 function projectAuditableEntitiesBounded<T extends AuditableEntity>(
   entities: readonly T[],
   options: Pick<VaultProjectionOptions, "draftPolicy" | "visibility"> = {},
-  bounds?: Pick<VaultGraphBounds, "maxEntities" | "onLimitExceeded">,
+  bounds?: Pick<
+    VaultGraphBounds,
+    "maxEntities" | "maxExaminedEntities" | "onLimitExceeded"
+  >,
 ): T[] {
   const draftPolicy = options.draftPolicy ?? "include";
   const visibility = options.visibility;
   const maxEntities = bounds?.maxEntities ?? Number.POSITIVE_INFINITY;
+  const maxExaminedEntities =
+    bounds?.maxExaminedEntities ?? Number.POSITIVE_INFINITY;
   const onLimitExceeded = bounds?.onLimitExceeded ?? throwDefaultLimitError;
   const projected: T[] = [];
+  let examinedEntities = 0;
 
   for (let i = 0; i < entities.length; i++) {
+    examinedEntities++;
+    if (examinedEntities > maxExaminedEntities) {
+      onLimitExceeded("entities", examinedEntities, maxExaminedEntities);
+    }
     const entity = entities[i];
     if (!shouldIncludeEntity(entity, draftPolicy, visibility)) continue;
     if (projected.length >= maxEntities) {

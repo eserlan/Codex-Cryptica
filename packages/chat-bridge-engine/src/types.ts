@@ -85,6 +85,12 @@ export interface SharedConnection {
   hidden: boolean;
 }
 
+/** Options for bounded `NoteSource.listNotes` enumeration. */
+export interface ListNotesOptions {
+  /** Maximum raw entries to examine before throwing `VaultGraphAnalysisLimitError`. */
+  maxExamined?: number;
+}
+
 /** The app's view of the vault that is open right now. */
 export interface NoteSource {
   activeVaultId(): string | null;
@@ -100,7 +106,7 @@ export interface NoteSource {
   /** Counts normalised labels across entries visible to the paired GM. */
   listLabels?(): Promise<VaultLabelSummary[]>;
   /** Lists lightweight metadata for all entries visible to the paired GM. */
-  listNotes?(): Promise<VaultNoteSummary[]>;
+  listNotes?(options?: ListNotesOptions): Promise<VaultNoteSummary[]>;
   /**
    * Lists lightweight metadata for entries whose normalised title or alias
    * exactly matches `queryKey` (fast index path that avoids full vault scans
