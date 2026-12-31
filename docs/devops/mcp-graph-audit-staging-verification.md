@@ -47,7 +47,7 @@ Start on **Vault A (`graph-audit-123`)**. Confirm ChatGPT makes **1 MCP call** (
 
 Switch to **Vault B (`graph-audit-edge-cases`)** and verify edge cases:
 
-- `audit_vault({})`: `totalEntities: 18`, `missingImages: 3`, `missingDescriptions: 2`, `zeroConnections: 2` (`orphan-empty`, `contained-only`), `unlabelled: 1`, `incomplete: 3` (`1` / `2` with `includeContainment: true`).
+- `audit_vault({})`: `totalEntities: 18`, `missingImages: 3`, `missingDescriptions: 2`, `zeroConnections: 2` (`orphan-empty`, `contained-only`), `unlabelled: 1`, `incomplete: 3` (`zeroConnections: 1` and `incomplete: 2` with `includeContainment: true`).
 - `analyze_graph({ reachabilityFrom: "dir-mid" })`: `edgeCount: 16`, `orphans: 2`, `selfLoopOnlyNodeCount: 1`, `isolatedNodeCount: 3`, `clusterCount: 2`, `bridges: 12` (parallel `cluster-a-pair-1 <-> cluster-a-pair-2` excluded), `articulationPoints: 3`, `directedReachableCount: 2`, `undirectedReachableCount: 3`.
 - Verify `gm-hidden-node` and `label-hidden-node` carry `hiddenFromPlayers: true` and are flagged as GM secrets without leaking `lore` or `images/`.
 
