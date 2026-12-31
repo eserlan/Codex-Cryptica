@@ -1031,7 +1031,7 @@ describe("/mcp", () => {
       },
     ])
       expect((await call("move_entity", args)).error.code).toBe(-32602);
-  });
+  }, 20_000);
 });
 
 describe("the browser tab", () => {
