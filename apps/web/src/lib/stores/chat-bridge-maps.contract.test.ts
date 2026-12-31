@@ -72,6 +72,8 @@ async function connect(
         expiresAt: Date.now() + 600_000,
       }),
     isForeground: () => state.front,
+    // A read-only grant: anything treated as a change is refused.
+    isGrantAllowed: (_share, write) => !write,
     allowOutboundImageExport: () => state.consent,
     readMapForPreview: createVaultMapPreviewReader({
       vault: vault as never,
@@ -148,6 +150,11 @@ describe("map reads through the app and the bridge", () => {
     expect(await preview()).toMatchObject({ errorCode: "not_found" });
     state.front = false;
     expect(await preview()).toMatchObject({ errorCode: "tab_offline" });
+    // Like other metadata, the list is still answered behind another window.
+    expect(await ask("list_entity_maps", { entityId: "mill" })).toMatchObject({
+      status: "ok",
+      total: 1,
+    });
     state.front = true;
     state.consent = false;
     expect(await preview()).toMatchObject({ errorCode: "consent_required" });
