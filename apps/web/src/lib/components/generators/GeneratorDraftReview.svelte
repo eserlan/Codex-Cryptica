@@ -153,6 +153,21 @@
   }
 
   const disabled = $derived(saving);
+  let spoilerRevealed = $state(false);
+  const visibleProvenance = $derived(
+    (draft.contextProvenance ?? []).filter(
+      (item) =>
+        !(spoilerShield && !spoilerRevealed) || item.visibility !== "hidden",
+    ),
+  );
+  const showPrimaryLanguage = $derived(
+    Boolean(draft.primaryLanguageTitle) &&
+      !(
+        spoilerShield &&
+        !spoilerRevealed &&
+        draft.primaryLanguageVisibility === "hidden"
+      ),
+  );
 
   export function buildUpdatedDraft(): GeneratedDraft {
     return {
@@ -189,7 +204,7 @@
   </p>
 
   {#snippet draftContext()}
-    {#if draft.primaryLanguageTitle}
+    {#if showPrimaryLanguage}
       <div
         class="flex items-center gap-2 rounded border border-chrome-border bg-chrome-bg/30 px-3 py-2 text-xs text-chrome-text"
         data-testid="primary-language-context"
@@ -205,7 +220,7 @@
   {/snippet}
   {@render draftContext()}
 
-  {#if draft.contextProvenance?.length}
+  {#if visibleProvenance.length}
     <div
       class="flex items-center gap-2 rounded border border-chrome-border bg-chrome-bg/30 px-3 py-2 text-xs text-chrome-text"
       data-testid="in-vault-provenance"
@@ -216,9 +231,9 @@
       ></span>
       <span class="text-chrome-muted">Used context:</span>
       <div class="flex flex-wrap items-center gap-x-1 gap-y-0.5 font-medium">
-        {#each draft.contextProvenance as item, i (item.id)}
+        {#each visibleProvenance as item, i (item.id)}
           <span class="text-chrome-text">{item.title}</span>
-          {#if i < draft.contextProvenance.length - 1}
+          {#if i < visibleProvenance.length - 1}
             <span class="text-chrome-muted font-normal mr-0.5">,</span>
           {/if}
         {/each}
@@ -333,7 +348,7 @@
       ...(portraitCues.length ? { cues: portraitCues } : {}),
     }}
   />
-  <DraftBody {draft} {spoilerShield} />
+  <DraftBody {draft} {spoilerShield} bind:revealed={spoilerRevealed} />
 
   {#if draft.mechanics}
     <div class="flex flex-col gap-1">

@@ -127,9 +127,11 @@ describe("EntityTable", () => {
   });
 
   describe("filter chips", () => {
-    it("calls onFilterLabel and onFilterType when chips are clicked, without navigating", async () => {
-      const onFilterLabel = vi.fn<(label: string) => void>();
+    it("calls onFilterLabel with (label, event) and onFilterType without propagating or navigating", async () => {
+      const onFilterLabel =
+        vi.fn<(label: string, event?: MouseEvent) => void>();
       const onFilterType = vi.fn<(type: string) => void>();
+      const onToggleRow = vi.fn();
       render(EntityTable, {
         props: {
           entities: rows,
@@ -138,11 +140,26 @@ describe("EntityTable", () => {
           onSort: vi.fn(),
           onFilterLabel,
           onFilterType,
+          onToggleRow,
+          activeLabels: new Set(["hero"]),
         },
       });
 
-      await fireEvent.click(screen.getByText(/hero/i));
-      expect(onFilterLabel).toHaveBeenCalledWith("hero");
+      const badge = screen.getByTestId("label-badge-filter");
+      expect(badge.getAttribute("aria-pressed")).toBe("true");
+      expect(badge.getAttribute("aria-label")).toBe(
+        "Clear filter for label #hero",
+      );
+      expect(badge.className).toContain("hover:underline");
+      expect(badge.className).toContain("focus-visible:ring-theme-on-primary");
+
+      await fireEvent.mouseDown(badge);
+      await fireEvent.click(badge);
+      expect(onFilterLabel).toHaveBeenCalledWith(
+        "hero",
+        expect.any(MouseEvent),
+      );
+      expect(onToggleRow).not.toHaveBeenCalled();
 
       await fireEvent.click(
         screen.getAllByTestId("entity-table-row-type-filter")[0],
@@ -157,6 +174,7 @@ describe("EntityTable", () => {
         props: { entities: rows, vaultId: "v1", sort, onSort: vi.fn() },
       });
 
+      expect(screen.queryByTestId("label-badge-filter")).toBeNull();
       expect(screen.getByText(/hero/i).closest("button")).toBeNull();
     });
   });

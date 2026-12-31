@@ -37,6 +37,53 @@ describe("generateLocalDraft", () => {
     expect(generator.generate).toHaveBeenCalledTimes(6);
   });
 
+  it("disambiguates a one-shot title when all six local attempts are banned", () => {
+    const generator = {
+      generate: vi.fn(() => ({
+        title: "Moonlit Seal: A Classic Fantasy One-Shot",
+        summary: "Summary",
+        lore: "Old lore",
+        labels: ["one-shot"],
+      })),
+      mapOutputToDraft: vi.fn(draftOf),
+    } as any;
+    const draft = generateLocalDraft(
+      generator,
+      req("one-shot"),
+      new Set(["Moonlit Seal: A Classic Fantasy One-Shot"]),
+    );
+    expect(generator.generate).toHaveBeenCalledTimes(6);
+    expect(draft.title).not.toBe("Moonlit Seal: A Classic Fantasy One-Shot");
+    expect(draft.title.toLowerCase()).not.toContain("moonlit seal");
+  });
+
+  it("throws a clear error instead of returning a colliding title when all bounded one-shot candidates are banned", () => {
+    const collidingTitle = "Moonlit Seal: A Classic Fantasy One-Shot";
+    const generator = {
+      generate: vi.fn(() => ({
+        title: collidingTitle,
+        summary: "Summary",
+        lore: "Old lore",
+        labels: ["one-shot"],
+      })),
+      mapOutputToDraft: vi.fn(draftOf),
+    } as any;
+    const allFallbacksBanned = new Set([
+      collidingTitle,
+      "An Uncharted Venture",
+      "The Eleventh Hour",
+      "Across the Quiet Frontier",
+      "Matters Left Unsettled",
+      "A Turn of Fortune",
+      "The Unspoken Bargain",
+      "Adventure Case",
+    ]);
+
+    expect(() =>
+      generateLocalDraft(generator, req("one-shot"), allFallbacksBanned),
+    ).toThrow(/Unable to generate a unique one-shot title/);
+  });
+
   it("explains a language generator failure in plain words", () => {
     const generator = {
       generate: () => {

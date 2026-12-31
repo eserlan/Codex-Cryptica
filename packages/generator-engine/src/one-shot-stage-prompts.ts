@@ -59,13 +59,17 @@ const prompt = (userMessage: string): StagePrompt => ({
   userMessage,
 });
 
+const vaultSection = (vaultBlock: string) =>
+  vaultBlock.trim() ? `\n\n${vaultBlock.trim()}` : "";
+
 /** Stage 1: the premise, the antagonist and the patron. */
 export function corePrompt(
   resolved: ResolvedOneShot,
   sessionContext = "",
+  vaultBlock = "",
 ): StagePrompt {
   return prompt(`Plan the core of a single-session RPG one-shot.
-${describeOneShotOptions(resolved)}
+${describeOneShotOptions(resolved)}${vaultSection(vaultBlock)}
 
 Decide the premise, the hidden truth, what set it off now, the stakes, the antagonist driving the threat and the patron who brings the party in. Answer 3–5 questions players will obviously ask (why now, why us, why doesn't the patron handle it, why would the antagonist do this). If the truth involves a count (three rings, seven seals), it is the same count the whole adventure uses.
 ${SURNAME_RULE}
@@ -88,12 +92,13 @@ ${JSON_ONLY}`);
 export function structurePrompt(
   resolved: ResolvedOneShot,
   core: unknown,
+  vaultBlock = "",
 ): StagePrompt {
   const count = sceneCountFor(resolved.structure, resolved.durationMinutes);
   const buffer = bufferFor(resolved.durationMinutes);
   return prompt(`Plan the scenes of this one-shot. The core is decided:
 ${JSON.stringify(core)}
-${describeOneShotOptions(resolved)}
+${describeOneShotOptions(resolved)}${vaultSection(vaultBlock)}
 
 Rules:
 - Exactly ${count} scenes, ids "scene-1".."scene-${count}". The first has kind "opening", the last "climax", the rest "middle". "next" lists the scene ids each leads to.
@@ -131,10 +136,14 @@ ${JSON_ONLY}`);
 }
 
 /** Stage 3: how the finale resolves, and the endings. */
-export function finalePrompt(core: unknown, structure: unknown): StagePrompt {
+export function finalePrompt(
+  core: unknown,
+  structure: unknown,
+  vaultBlock = "",
+): StagePrompt {
   return prompt(`Work out how this one-shot's finale is resolved.
 Core: ${JSON.stringify(core)}
-Plan: ${JSON.stringify(structure)}
+Plan: ${JSON.stringify(structure)}${vaultSection(vaultBlock)}
 
 The solution names everything the finale needs with its real content and the scenes where each is found or done (clues in earlier essential scenes), the steps the party takes, at least one other way through, and what each kind of mistake costs. If the plan has a "turn", the finale is about what it changed: a step and a decision depend on it.
 ${REQUIREMENT_RULE}
@@ -197,11 +206,13 @@ export function scenePrompt(
   context: { core: unknown; structure: unknown; finale: unknown },
   brief: SceneBrief,
   earlierRoutes: unknown[][] = [],
+  vaultBlock = "",
 ): StagePrompt {
   const establishedRoutes = earlierRoutes.filter((route) => route.length);
   const before = establishedRoutes.length
     ? `\nEarlier scenes on each route that can reach this scene. Each list is one route; do not combine facts from different routes. This scene starts from the exit at the end of its applicable route: ${JSON.stringify(establishedRoutes)}\n`
     : "";
+  const vault = vaultBlock.trim() ? `\n${vaultBlock.trim()}\n` : "";
   const opening = brief.isOpening
     ? `,
   "opening": { "readAloud": "", "firstDecision": "", "involvement": ["ways the characters get involved"] }`
@@ -215,7 +226,7 @@ The scene to write: ${JSON.stringify(brief.scene)}
 Clues it must offer (with how they are found): ${JSON.stringify(brief.clues)}
 Threads it carries: ${JSON.stringify(brief.threads)}
 NPCs present: ${JSON.stringify(brief.npcs)}
-${before}
+${before}${vault}
 Rules:
 - Keep its title, location, NPCs and place in the plan. If an NPC appears in several scenes, say why they are here; respect every NPC's limits.
 - The challenge says what the party must actually achieve ("success"), how force, lies, magic or an unexpected plan play out ("otherApproaches") and what happens on failure ("failForward"; failure never stops the adventure).
@@ -245,11 +256,12 @@ ${JSON_ONLY}`);
 export function npcsPrompt(
   context: { core: unknown; structure: unknown },
   npcs: unknown[],
+  vaultBlock = "",
 ): StagePrompt {
   return prompt(`Give the supporting NPCs of this one-shot playable profiles.
 Core: ${JSON.stringify(context.core)}
 Plan: ${JSON.stringify(context.structure)}
-NPCs: ${JSON.stringify(npcs)}
+NPCs: ${JSON.stringify(npcs)}${vaultSection(vaultBlock)}
 
 Motivations must explain what each NPC does in their scenes. No biographies.
 

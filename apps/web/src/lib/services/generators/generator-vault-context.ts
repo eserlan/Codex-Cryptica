@@ -7,9 +7,9 @@ import {
   findOverusedNamePatterns,
   sampleNameExamples,
 } from "generator-engine";
-import type { Entity } from "schema";
+import { isPlayerSafeEntity, type Entity } from "schema";
 import {
-  buildCultureGuidance,
+  resolveCultureContext,
   type CultureNamingSources,
 } from "./generator-culture-naming";
 
@@ -150,9 +150,9 @@ function excerpt(text: string | undefined): string {
 
 function entityToExcerpt(
   entity: Entity,
-  relationship?: string,
-  /** Source entity: include a generous (but bounded) excerpt as the anchor. */
   full = false,
+  defaultVisibility: "visible" | "hidden" = "visible",
+  stripLore = false,
 ): VaultContextEntityExcerpt {
   const render = full
     ? (t: string | undefined) => clampFlat(t, MAX_SOURCE_CHARS)
@@ -161,11 +161,21 @@ function entityToExcerpt(
     id: entity.id,
     title: entity.title,
     type: entity.type,
-    relationship,
     contentExcerpt: render(entity.content),
-    loreExcerpt: render(entity.lore),
+    loreExcerpt: stripLore ? "" : render(entity.lore),
     labels: entity.labels ?? [],
+    visibility: isPlayerSafeEntity(entity, defaultVisibility)
+      ? "visible"
+      : "hidden",
   };
+}
+
+function isContextEntityAllowed(
+  e: Entity | undefined,
+  restricted: boolean,
+  defaultVisibility: "visible" | "hidden",
+): e is Entity {
+  return !!e && (!restricted || isPlayerSafeEntity(e, defaultVisibility));
 }
 
 export interface BuildVaultContextOptions {
@@ -174,6 +184,7 @@ export interface BuildVaultContextOptions {
    * `docIds` must already have their content loaded.
    */
   cultureNaming?: CultureNamingSources;
+  cultureNamingVisibility?: "visible" | "hidden";
   themeId: string;
   themeName?: string;
   /** The theme's own genre/tone description. */
@@ -204,6 +215,9 @@ export interface BuildVaultContextOptions {
   relevantIds?: string[];
   /** Explicit user choice; absent means no authoritative saved language. */
   primaryLanguageId?: string;
+  /** True in guest/shared mode: exclude hidden entities and strip loreExcerpt. */
+  restricted?: boolean;
+  defaultVisibility?: "visible" | "hidden";
 }
 
 export interface DetectedVaultLanguage {
@@ -271,31 +285,6 @@ export function suggestPrimaryLanguageId(
 }
 
 /**
- * A recognised culture swaps the vault-wide name examples for its own members'
- * names, and contributes the naming conventions its notes record.
- */
-function resolveCultureContext(
-  sources: CultureNamingSources | undefined,
-  allEntities: Record<string, Entity>,
-  vaultWideExamples: string[],
-): Pick<GeneratorVaultContext, "nameExamples" | "cultureNaming"> {
-  if (!sources) return { nameExamples: vaultWideExamples };
-  const guidance = buildCultureGuidance(
-    allEntities,
-    sources.docIds,
-    sources.culture,
-  );
-  return {
-    nameExamples: sources.examples.length
-      ? sources.examples
-      : vaultWideExamples,
-    cultureNaming: guidance.length
-      ? { culture: sources.culture, guidance }
-      : undefined,
-  };
-}
-
-/**
  * Builds a bounded {@link GeneratorVaultContext} packet from live vault state.
  * Caps neighbors at {@link MAX_NEIGHBORS} and excerpts to {@link MAX_EXCERPT_CHARS}
  * to avoid sending full vault contents to the generator.
@@ -318,7 +307,14 @@ export function buildVaultContext(
     targetEntityType,
     relevantIds,
     primaryLanguageId,
+    restricted = false,
+    defaultVisibility = "visible",
   } = opts;
+  const canUse = (e: Entity | undefined): e is Entity =>
+    isContextEntityAllowed(e, restricted, defaultVisibility);
+  const toExcerpt = (e: Entity, full = false) =>
+    entityToExcerpt(e, full, defaultVisibility, restricted);
+  const safeSource = canUse(sourceEntity) ? sourceEntity : undefined;
 
   // Name ban list: only titles of the SAME type being generated. Banning a new
   // character against existing character names is useful; banning it against
@@ -328,16 +324,27 @@ export function buildVaultContext(
   // ⚡ Bolt Optimization: Use imperative loop with early exit to avoid intermediate
   // arrays from Object.values().filter().map().slice()
   const existingTitles: string[] = [];
+  const hiddenTitles: string[] = [];
+  const hiddenNameKeys = new Set<string>();
   // Pattern detection needs every same-type title (the ban list above is
   // capped), so collect them in the same pass.
   const patternTitles: string[] = [];
   for (const id in allEntities) {
     if (!Object.hasOwn(allEntities, id)) continue;
     const e = allEntities[id];
-    if (targetEntityType && e.type !== targetEntityType) continue;
-    if (!e.title) continue;
+    if (
+      !canUse(e) ||
+      (targetEntityType && e.type !== targetEntityType) ||
+      !e.title
+    )
+      continue;
     patternTitles.push(e.title);
-    if (existingTitles.length < MAX_TITLES) existingTitles.push(e.title);
+    const hidden = !isPlayerSafeEntity(e, defaultVisibility);
+    if (hidden) hiddenNameKeys.add(e.title.trim().toLowerCase());
+    if (existingTitles.length < MAX_TITLES) {
+      existingTitles.push(e.title);
+      if (hidden) hiddenTitles.push(e.title);
+    }
   }
   // Invented-name types get openings/endings and example names; descriptive
   // types (events, notes…) share affixes by chance, so only repeated words count.
@@ -349,20 +356,21 @@ export function buildVaultContext(
     opts.cultureNaming,
     allEntities,
     nameLike ? sampleNameExamples(patternTitles) : [],
+    hiddenNameKeys,
+    defaultVisibility,
+    opts.cultureNamingVisibility,
   );
 
   // Neighbors: first-degree graph connections when available, otherwise
   // same-type entities as a fallback for vaults without connection data.
   const neighbors: VaultContextEntityExcerpt[] = [];
-  if (sourceEntity) {
+  if (safeSource) {
     if (connectedIds && connectedIds.size > 0) {
       // ⚡ Bolt Optimization: Replace chained .map().filter().slice().map() with an imperative loop
       for (const id of connectedIds) {
         if (neighbors.length >= MAX_NEIGHBORS) break;
         const e = allEntities[id];
-        if (e) {
-          neighbors.push(entityToExcerpt(e));
-        }
+        if (canUse(e)) neighbors.push(toExcerpt(e));
       }
     } else {
       // ⚡ Bolt Optimization: Replace inline Object.values().filter().slice().map()
@@ -371,8 +379,8 @@ export function buildVaultContext(
         if (neighbors.length >= MAX_NEIGHBORS) break;
         if (!Object.hasOwn(allEntities, id)) continue;
         const e = allEntities[id];
-        if (e.id !== sourceEntity.id && e.type === sourceEntity.type) {
-          neighbors.push(entityToExcerpt(e));
+        if (canUse(e) && e.id !== safeSource.id && e.type === safeSource.type) {
+          neighbors.push(toExcerpt(e));
         }
       }
     }
@@ -386,13 +394,13 @@ export function buildVaultContext(
   //   5. notes (lowest priority — usually meta, not world canon)
   // Excludes the source and already-listed neighbors. Order is significant.
   const seen = new Set<string>();
-  if (sourceEntity) seen.add(sourceEntity.id);
+  if (safeSource) seen.add(safeSource.id);
   for (const n of neighbors) seen.add(n.id);
   const ordered: Entity[] = [];
   const consider = (e: Entity | undefined) => {
     // ⚡ Bolt Optimization: Early exit if we have enough items
     if (ordered.length >= MAX_WORLD_SAMPLE) return;
-    if (e && !seen.has(e.id)) {
+    if (canUse(e) && !seen.has(e.id)) {
       seen.add(e.id);
       ordered.push(e);
     }
@@ -400,45 +408,32 @@ export function buildVaultContext(
 
   for (const id of relevantIds ?? []) consider(allEntities[id]);
 
-  // ⚡ Bolt Optimization: Iterate over keys rather than Object.values() array allocation
-  if (targetEntityType) {
+  const passes: Array<(e: Entity) => boolean> = [
+    ...(targetEntityType ? [(e: Entity) => e.type === targetEntityType] : []),
+    (e) => e.type === EVENT_TYPE,
+    (e) => e.type !== NOTE_TYPE,
+    () => true,
+  ];
+  for (const matches of passes) {
     for (const id in allEntities) {
       if (ordered.length >= MAX_WORLD_SAMPLE) break;
       if (!Object.hasOwn(allEntities, id)) continue;
       const e = allEntities[id];
-      if (e.type === targetEntityType) consider(e);
+      if (matches(e)) consider(e);
     }
   }
-  for (const id in allEntities) {
-    if (ordered.length >= MAX_WORLD_SAMPLE) break;
-    if (!Object.hasOwn(allEntities, id)) continue;
-    const e = allEntities[id];
-    if (e.type === EVENT_TYPE) consider(e);
-  }
-  for (const id in allEntities) {
-    if (ordered.length >= MAX_WORLD_SAMPLE) break;
-    if (!Object.hasOwn(allEntities, id)) continue;
-    const e = allEntities[id];
-    if (e.type !== NOTE_TYPE) consider(e);
-  }
-  for (const id in allEntities) {
-    if (ordered.length >= MAX_WORLD_SAMPLE) break;
-    if (!Object.hasOwn(allEntities, id)) continue;
-    consider(allEntities[id]); // notes last
-  }
 
-  const worldSample = ordered
-    // ordered is already max bounded by consider logic
-    .map((e) => entityToExcerpt(e));
+  const worldSample = ordered.map((e) => toExcerpt(e));
 
   const languageEntity = primaryLanguageId
     ? allEntities[primaryLanguageId]
     : undefined;
   const languageCategories = languageCategoryIds(categoryLabels);
   const selectedLanguage =
-    languageEntity && isLanguageEntity(languageEntity, languageCategories)
+    canUse(languageEntity) &&
+    isLanguageEntity(languageEntity, languageCategories)
       ? {
-          ...entityToExcerpt(languageEntity, undefined, true),
+          ...toExcerpt(languageEntity, true),
           languageProfile: languageEntity.languageProfile,
           languageProfileVersion: languageEntity.languageProfileVersion,
           legacy: !(
@@ -452,7 +447,7 @@ export function buildVaultContext(
     "categories",
   ];
   if (themeId && themeId !== "workspace") includedContext.push("theme");
-  if (sourceEntity) includedContext.push("source");
+  if (safeSource) includedContext.push("source");
   if (neighbors.length) includedContext.push("neighbors");
   if (worldSample.length) includedContext.push("world");
   if (existingTitles.length) includedContext.push("titles");
@@ -466,15 +461,20 @@ export function buildVaultContext(
     currentDate,
     targetEntityType,
     categoryLabels,
-    sourceEntity: sourceEntity
-      ? entityToExcerpt(sourceEntity, undefined, true)
-      : undefined,
+    sourceEntity: safeSource ? toExcerpt(safeSource, true) : undefined,
     neighbors,
     worldSample,
     existingTitles,
+    ...(hiddenTitles.length ? { hiddenTitles } : {}),
     overusedNamePatterns,
     nameExamples: culture.nameExamples,
+    ...(culture.nameExamplesVisibility
+      ? { nameExamplesVisibility: culture.nameExamplesVisibility }
+      : {}),
     cultureNaming: culture.cultureNaming,
+    ...(culture.cultureNamingVisibility
+      ? { cultureNamingVisibility: culture.cultureNamingVisibility }
+      : {}),
     bannedNames: [...BANNED_NAMES],
     labelSuggestions,
     applyTemplate,

@@ -95,6 +95,7 @@ export function initializeLayoutBootstrap(
           return;
         }
         if (event.type === "VAULT_SWITCHED") {
+          explorerUIStore.clearLabelFilters();
           pendingConnectionRemovals = pendingConnectionRemovals.filter(
             (queued) => queued.vaultId === event.vaultId,
           );

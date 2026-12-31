@@ -4,6 +4,13 @@
   import { isEntityVisible, resolveStatureFromLabels } from "schema";
   import { fade } from "svelte/transition";
   import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
+  import {
+    applyEntityLabelFilter,
+    canFilterLabelsInCurrentView,
+    isLabelFilterActive,
+  } from "#lib/components/labels/label-filter-action.js";
+  import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
+  import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import LabelInput from "#lib/components/labels/LabelInput.svelte";
   import EntityLabelSuggestions from "#lib/components/labels/EntityLabelSuggestions.svelte";
   import AliasInput from "#lib/components/labels/AliasInput.svelte";
@@ -52,6 +59,18 @@
   const isGraphView = $derived(
     page.url.pathname === "/" || page.url.pathname === "",
   );
+  const canFilterLabels = $derived(
+    canFilterLabelsInCurrentView({
+      pathname: page.url.pathname,
+      isExplorerOpen:
+        layoutUIStore.leftSidebarOpen &&
+        layoutUIStore.activeSidebarTool === "explorer",
+      isExplorerWorkspace: layoutUIStore.isEntityExplorerWorkspace,
+    }),
+  );
+  const handleFilterLabel = (label: string, event: MouseEvent) => {
+    applyEntityLabelFilter(label, event);
+  };
 
   let isObscured = $derived.by(() => {
     if (!entity || !vault.isGuest) return false;
@@ -352,6 +371,10 @@
           <LabelBadge
             {label}
             removable={!vault.isGuest}
+            active={canFilterLabels &&
+              isLabelFilterActive(explorerUIStore.labelFilters, label)}
+            activeCount={explorerUIStore.labelFilters.size}
+            onFilter={canFilterLabels ? handleFilterLabel : undefined}
             onRemove={async () => await vault.removeLabel(entity.id, label)}
           />
         {/each}

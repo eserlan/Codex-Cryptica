@@ -10,10 +10,22 @@
   import { openEntityPopout } from "#lib/utils/zen-popout.js";
   import ZenView from "../zen/ZenView.svelte";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+  import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
+  import { canFilterLabelsInCurrentView } from "#lib/components/labels/label-filter-action.js";
 
   const ENTITY_ROUTE = /\/vault\/[^/]+\/entity\/[^/]+$/;
 
   const isPopout = $derived(ENTITY_ROUTE.test(page.url.pathname));
+  const canFilterLabels = $derived(
+    canFilterLabelsInCurrentView({
+      pathname: page.url.pathname,
+      isPopout,
+      isExplorerOpen:
+        layoutUIStore.leftSidebarOpen &&
+        layoutUIStore.activeSidebarTool === "explorer",
+      isExplorerWorkspace: layoutUIStore.isEntityExplorerWorkspace,
+    }),
+  );
 
   // Remember the last in-app view we were on before landing on a standalone
   // entity route. Closing the entity returns the user there (e.g. the Table
@@ -148,6 +160,8 @@
         bind:this={zenViewComponent}
         {entityId}
         {isPopout}
+        {canFilterLabels}
+        notifyOnFilterLabel={true}
         onClose={handleClose}
         onPopOut={isPopout ? undefined : handlePopOut}
       />

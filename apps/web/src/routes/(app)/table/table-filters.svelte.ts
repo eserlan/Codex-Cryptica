@@ -13,6 +13,10 @@ import {
   type SortKey,
   type SortState,
 } from "#lib/components/table/entityTableSort.js";
+import {
+  explorerUIStore,
+  type ExplorerUIStore,
+} from "#lib/stores/ui/explorer-ui.svelte.js";
 import type { PerformanceOperation } from "@codex/performance-observability";
 
 function parseStoredSort(raw: string): SortState {
@@ -40,7 +44,6 @@ function toggleSingleValue(values: Set<string>, value: string) {
 export class TableFilters {
   searchQuery = $state("");
   typeFilters = $state<Set<string>>(new Set());
-  labelFilters = $state<Set<string>>(new Set());
   showIncompleteOnly = $state(false);
   columnFilters = $state<TableColumnFilters>({});
   showAuditPanel = $state(false);
@@ -48,12 +51,27 @@ export class TableFilters {
   auditPanelTab = $state<"findings" | "distribution">("findings");
   sort = $state<SortState>({ ...DEFAULT_SORT_STATE });
 
+  get labelFilters(): Set<string> {
+    return this.explorerUI.labelFilters;
+  }
+
+  set labelFilters(value: Set<string>) {
+    this.explorerUI.labelFilters = value;
+  }
+
   constructor(
     private readonly measure: (
       operation: PerformanceOperation,
       update: () => void,
     ) => void = (_operation, update) => update(),
     private readonly persistence: UIPersistence = new DefaultPersistence(),
+    private readonly explorerUI: Pick<
+      ExplorerUIStore,
+      | "labelFilters"
+      | "toggleLabelFilter"
+      | "removeLabelFilter"
+      | "clearLabelFilters"
+    > = explorerUIStore,
   ) {
     this.sort = this.loadSort();
   }
@@ -106,9 +124,15 @@ export class TableFilters {
     });
   };
 
-  toggleLabel = (label: string) => {
+  toggleLabel = (label: string, isMulti = false) => {
     this.measure("table_filter", () => {
-      this.labelFilters = toggleValue(this.labelFilters, label);
+      this.explorerUI.toggleLabelFilter(label, isMulti);
+    });
+  };
+
+  removeLabel = (label: string) => {
+    this.measure("table_filter", () => {
+      this.explorerUI.removeLabelFilter(label);
     });
   };
 
@@ -276,11 +300,15 @@ export class TableFilters {
     this.persistence.remove(UI_STORAGE_KEYS.TABLE_SORT);
   };
 
+  resetForVaultChange = () => {
+    this.resetFilterValues();
+  };
+
   private resetFilterValues() {
     this.activeAuditPresetId = null;
     this.searchQuery = "";
     this.typeFilters = new Set();
-    this.labelFilters = new Set();
+    this.explorerUI.clearLabelFilters();
     this.showIncompleteOnly = false;
     this.columnFilters = {};
   }

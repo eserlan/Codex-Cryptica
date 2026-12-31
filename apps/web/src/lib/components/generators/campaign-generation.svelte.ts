@@ -6,7 +6,9 @@ import type {
   GenerationEvent,
   GeneratorRunRequest,
 } from "generator-engine/campaign-generator-types";
+import type { StagedProgressStep } from "generator-engine/staged-progress";
 import { publishGeneratedCapture } from "#lib/services/generator-journal-capture.js";
+import { vault } from "#lib/stores/vault.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import {
   campaignGeneratorRequestBuilder,
@@ -21,7 +23,16 @@ export interface CampaignRunContext {
   options: Record<string, unknown>;
 }
 
-const defaultDeps = {
+export interface CampaignGenerationDeps {
+  service: Pick<CampaignGeneratorService, "generateDraftStream">;
+  requestBuilder: Pick<typeof campaignGeneratorRequestBuilder, "build">;
+  publishGeneratedCapture: typeof publishGeneratedCapture;
+  clock: typeof systemClock;
+  idGenerator?: () => string;
+  getActiveVaultId?: () => string | null;
+}
+
+const defaultDeps: CampaignGenerationDeps = {
   service: campaignGeneratorService as Pick<
     CampaignGeneratorService,
     "generateDraftStream"
@@ -30,6 +41,7 @@ const defaultDeps = {
   publishGeneratedCapture,
   clock: systemClock,
   idGenerator: () => crypto.randomUUID(),
+  getActiveVaultId: () => vault.activeVaultId,
 };
 
 /** Per-modal generation lifecycle, including cancellation and progressive preview. */
@@ -40,11 +52,13 @@ export class CampaignGeneration {
   streamedFields = $state<Record<string, string>>({});
   streamedJson = $state("");
   currentPhase = $state<string | null>(null);
+  progressSteps = $state<StagedProgressStep[] | null>(null);
+  requestVaultId = $state<string | null>(null);
   errorMsg = $state<string | null>(null);
   private abortController: AbortController | null = null;
   private pendingRunContext: CampaignRunContext | null = null;
 
-  constructor(private readonly deps = defaultDeps) {}
+  constructor(private readonly deps: CampaignGenerationDeps = defaultDeps) {}
 
   private clearPreview() {
     this.streamedFields = {};
@@ -52,11 +66,28 @@ export class CampaignGeneration {
     this.currentPhase = null;
   }
 
+  private hasVaultSwitched(runVaultId: string | null): boolean {
+    if (!this.deps.getActiveVaultId) return false;
+    return (this.deps.getActiveVaultId() ?? null) !== runVaultId;
+  }
+
+  private discardForVaultSwitch(controller: AbortController) {
+    controller.abort();
+    if (this.abortController === controller) {
+      this.abortController = null;
+    }
+    this.draft = null;
+    this.clearPreview();
+    this.configure();
+  }
+
   configure() {
     this.stage = "configure";
     this.errorMsg = null;
     this.lastRunContext = null;
     this.pendingRunContext = null;
+    this.progressSteps = null;
+    this.requestVaultId = null;
   }
 
   cancel() {
@@ -77,6 +108,7 @@ export class CampaignGeneration {
   restoreDraft(draft: GeneratedDraft) {
     this.cancel();
     this.draft = this.withRumourBatchId(draft);
+    this.requestVaultId = this.deps.getActiveVaultId?.() ?? null;
     this.lastRunContext = null;
     this.errorMsg = null;
     this.stage = "review";
@@ -87,6 +119,7 @@ export class CampaignGeneration {
     this.draft = this.withRumourBatchId(draft);
     this.lastRunContext = this.pendingRunContext;
     this.pendingRunContext = null;
+    this.progressSteps = null;
     this.errorMsg = null;
     this.stage = "review";
     try {
@@ -137,11 +170,16 @@ export class CampaignGeneration {
 
   private receive(
     event: GenerationEvent | { type: "draft"; draft: GeneratedDraft },
+    runVaultId: string | null,
+    controller: AbortController,
   ) {
     switch (event.type) {
       case "phase":
         this.clearPreview();
         this.currentPhase = event.label;
+        if (event.steps) {
+          this.progressSteps = event.steps;
+        }
         break;
       case "delta":
         this.receiveDelta(event.text);
@@ -150,6 +188,10 @@ export class CampaignGeneration {
         this.receiveField(event.key, event.value);
         break;
       case "draft":
+        if (this.hasVaultSwitched(runVaultId)) {
+          this.discardForVaultSwitch(controller);
+          return;
+        }
         this.receiveDraft(event.draft);
         break;
       default:
@@ -162,13 +204,70 @@ export class CampaignGeneration {
   private async consumeStream(
     runRequest: GeneratorRunRequest,
     signal: AbortSignal,
+    runVaultId: string | null,
+    controller: AbortController,
   ) {
     for await (const event of this.deps.service.generateDraftStream(
       runRequest,
       signal,
     )) {
       if (signal.aborted) break;
-      this.receive(event);
+      if (this.hasVaultSwitched(runVaultId)) {
+        this.discardForVaultSwitch(controller);
+        break;
+      }
+      this.receive(event, runVaultId, controller);
+    }
+  }
+
+  private handleGenerateError(err: unknown, controller: AbortController) {
+    if (controller.signal.aborted) return;
+    if (isAbortError(err)) {
+      if (this.abortController === controller) {
+        this.clearPreview();
+        this.configure();
+      }
+      return;
+    }
+    this.pendingRunContext = null;
+    this.lastRunContext = null;
+    this.progressSteps = null;
+    this.requestVaultId = null;
+    this.errorMsg = err instanceof Error ? err.message : String(err);
+    this.stage = "error";
+  }
+
+  private async runGeneration(
+    req: CampaignGenerateInput,
+    sourceEntityId: string | null,
+    getAIPolicy: () => { isEnabled: boolean; isAvailable: boolean },
+    runVaultId: string | null,
+    controller: AbortController,
+  ) {
+    const runRequest = await this.deps.requestBuilder.build(
+      req,
+      sourceEntityId,
+      getAIPolicy,
+    );
+    if (controller.signal.aborted) return;
+    if (this.hasVaultSwitched(runVaultId)) {
+      this.discardForVaultSwitch(controller);
+      return;
+    }
+    if (import.meta.env.DEV)
+      console.debug("[Generator stream] modal generation started", {
+        generatorId: req.generatorId,
+        useAI: runRequest.useAI,
+        usesInteraction: !!runRequest.interaction,
+      });
+    await this.consumeStream(
+      runRequest,
+      controller.signal,
+      runVaultId,
+      controller,
+    );
+    if (this.hasVaultSwitched(runVaultId)) {
+      this.discardForVaultSwitch(controller);
     }
   }
 
@@ -179,9 +278,12 @@ export class CampaignGeneration {
     themeId?: string,
   ) {
     if (this.stage === "generating" || this.stage === "saving") return;
+    const runVaultId = this.deps.getActiveVaultId?.() ?? null;
     this.stage = "generating";
     this.errorMsg = null;
     this.lastRunContext = null;
+    this.progressSteps = null;
+    this.requestVaultId = runVaultId;
     this.pendingRunContext = {
       generatorId: req.generatorId,
       themeId,
@@ -191,26 +293,25 @@ export class CampaignGeneration {
     const controller = new AbortController();
     this.abortController = controller;
     try {
-      const runRequest = await this.deps.requestBuilder.build(
+      await this.runGeneration(
         req,
         sourceEntityId,
         getAIPolicy,
+        runVaultId,
+        controller,
       );
-      if (import.meta.env.DEV)
-        console.debug("[Generator stream] modal generation started", {
-          generatorId: req.generatorId,
-          useAI: runRequest.useAI,
-          usesInteraction: !!runRequest.interaction,
-        });
-      await this.consumeStream(runRequest, controller.signal);
     } catch (err) {
-      if (controller.signal.aborted) return;
-      this.pendingRunContext = null;
-      this.lastRunContext = null;
-      this.errorMsg = err instanceof Error ? err.message : String(err);
-      this.stage = "error";
+      this.handleGenerateError(err, controller);
     } finally {
       if (this.abortController === controller) this.abortController = null;
     }
   }
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { name?: unknown }).name === "AbortError"
+  );
 }

@@ -39,6 +39,27 @@ describe("TableFilterBar", () => {
     expect(filters.hasActiveFilters).toBe(false);
   });
 
+  it("removes only the clicked label pill when multiple labels are active", async () => {
+    const filters = new TableFilters();
+    filters.labelFilters = new Set(["hero", "noble"]);
+    filters.setSearchQuery("aldric");
+    filters.toggleType("character");
+
+    render(TableFilterBar, {
+      filters,
+      typeCounts: new Map([["character", 1]]),
+      incompleteCount: 0,
+      hasFilterPanel: true,
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove hero filter" }),
+    );
+    expect([...filters.labelFilters]).toEqual(["noble"]);
+    expect(filters.searchQuery).toBe("aldric");
+    expect([...filters.typeFilters]).toEqual(["character"]);
+  });
+
   it("renders nothing when there is no filter panel", () => {
     const { container } = render(TableFilterBar, {
       filters: new TableFilters(),

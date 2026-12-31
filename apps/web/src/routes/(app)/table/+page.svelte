@@ -115,6 +115,14 @@
       page.url.searchParams.get("audit"),
     ),
   );
+  let previousVaultId: string | null = null;
+  $effect(() => {
+    const currentVaultId = vaultId ?? null;
+    if (previousVaultId !== null && previousVaultId !== currentVaultId) {
+      filters.resetForVaultChange();
+    }
+    previousVaultId = currentVaultId;
+  });
   $effect(() => {
     if (vault.isInitialized && vaultId) performance.recordOpen();
   });
@@ -131,6 +139,62 @@
 
 <svelte:head><title>Entity Table</title></svelte:head>
 <svelte:window onkeydown={selection.handleKeyDown} />
+
+{#snippet readyContent(activeVaultId: string)}
+  <TableControls
+    {filters}
+    vaultId={activeVaultId}
+    {graphHref}
+    {typeCounts}
+    {incompleteCount}
+    {auditCounts}
+    {distributionSummary}
+    searchStatusMessage={contentSearch.statusMessage}
+  />
+
+  <!-- Results. On a phone the whole page scrolls, so the search row makes
+       way for entries; on a desktop only the results do. -->
+  <div class="shrink-0 md:min-h-0 md:shrink md:flex-1 md:overflow-auto">
+    {#if rows.length === 0}
+      <EmptyState
+        icon="icon-[lucide--search-x]"
+        headline="No matching entities"
+        body="Try a different search or clear your filters."
+        cta="Clear filters"
+        onCta={filters.clearFilters}
+      />
+    {:else}
+      <TableSelectionToolbar
+        selectedCount={selection.selectedVisible.length}
+        resultCount={rows.length}
+        isGuest={vault.isGuest}
+        onLabels={selection.openBulkLabels}
+        onReport={selection.openBulkReport}
+        onClear={selection.clearSelection}
+      />
+      <EntityTable
+        entities={rows}
+        vaultId={activeVaultId}
+        sort={filters.sort}
+        {connectionCounts}
+        showIncompleteOnly={filters.showIncompleteOnly}
+        columnFilters={filters.columnFilters}
+        activeLabels={filters.labelFilters}
+        onUpdateColumnFilters={filters.handleUpdateColumnFilters}
+        onSort={filters.handleSort}
+        selectedIds={selection.selectedIds}
+        allSelected={selection.allSelected}
+        someSelected={selection.someSelected}
+        onToggleRow={selection.toggleRow}
+        onToggleAll={selection.toggleAll}
+        onFilterType={filters.toggleType}
+        onFilterLabel={(label, event) =>
+          filters.toggleLabel(label, Boolean(event?.ctrlKey || event?.metaKey))}
+        onRowContextMenu={selection.handleRowContextMenu}
+      />
+    {/if}
+  </div>
+{/snippet}
 
 <div
   class="flex h-full flex-col gap-3 overflow-y-auto bg-theme-bg p-3 sm:p-4 md:gap-4 md:overflow-visible md:p-6"
@@ -201,58 +265,7 @@
       body="Create entities in this vault and they'll show up here as rows."
     />
   {:else if vaultId}
-    <TableControls
-      {filters}
-      {vaultId}
-      {graphHref}
-      {typeCounts}
-      {incompleteCount}
-      {auditCounts}
-      {distributionSummary}
-      searchStatusMessage={contentSearch.statusMessage}
-    />
-
-    <!-- Results. On a phone the whole page scrolls, so the search row makes
-         way for entries; on a desktop only the results do. -->
-    <div class="shrink-0 md:min-h-0 md:shrink md:flex-1 md:overflow-auto">
-      {#if rows.length === 0}
-        <EmptyState
-          icon="icon-[lucide--search-x]"
-          headline="No matching entities"
-          body="Try a different search or clear your filters."
-          cta="Clear filters"
-          onCta={filters.clearFilters}
-        />
-      {:else}
-        <TableSelectionToolbar
-          selectedCount={selection.selectedVisible.length}
-          resultCount={rows.length}
-          isGuest={vault.isGuest}
-          onLabels={selection.openBulkLabels}
-          onReport={selection.openBulkReport}
-          onClear={selection.clearSelection}
-        />
-        <EntityTable
-          entities={rows}
-          {vaultId}
-          sort={filters.sort}
-          {connectionCounts}
-          showIncompleteOnly={filters.showIncompleteOnly}
-          columnFilters={filters.columnFilters}
-          activeLabels={filters.labelFilters}
-          onUpdateColumnFilters={filters.handleUpdateColumnFilters}
-          onSort={filters.handleSort}
-          selectedIds={selection.selectedIds}
-          allSelected={selection.allSelected}
-          someSelected={selection.someSelected}
-          onToggleRow={selection.toggleRow}
-          onToggleAll={selection.toggleAll}
-          onFilterType={filters.toggleType}
-          onFilterLabel={filters.toggleLabel}
-          onRowContextMenu={selection.handleRowContextMenu}
-        />
-      {/if}
-    </div>
+    {@render readyContent(vaultId)}
   {/if}
 </div>
 

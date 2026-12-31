@@ -42,6 +42,7 @@ export const GENERATOR_ENTITY_TYPE: Record<GeneratorId, string> = {
   holiday: "note",
   tome: "item",
   "point-crawl": "note",
+  "one-shot": "note",
 };
 
 /** Fallback category used when a mapped category is absent from the campaign. */

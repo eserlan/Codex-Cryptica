@@ -11,6 +11,10 @@ import {
   UI_STORAGE_KEYS,
   type StorageLike,
 } from "#lib/stores/ui/persistence.js";
+import {
+  ExplorerUIStore,
+  explorerUIStore,
+} from "#lib/stores/ui/explorer-ui.svelte.js";
 import { TableFilters } from "./table-filters.svelte.js";
 
 function createMemoryStorage(initial: Record<string, string> = {}): {
@@ -32,10 +36,12 @@ function createMemoryStorage(initial: Record<string, string> = {}): {
 
 describe("TableFilters", () => {
   beforeEach(() => {
+    explorerUIStore.clearLabelFilters();
     window.localStorage.removeItem(UI_STORAGE_KEYS.TABLE_SORT);
   });
 
   afterEach(() => {
+    explorerUIStore.clearLabelFilters();
     window.localStorage.removeItem(UI_STORAGE_KEYS.TABLE_SORT);
     vi.restoreAllMocks();
   });
@@ -369,6 +375,59 @@ describe("TableFilters", () => {
       expect(
         window.localStorage.getItem(UI_STORAGE_KEYS.TABLE_SORT),
       ).toBeNull();
+    });
+  });
+
+  describe("explorerUIStore label filter parity", () => {
+    it("proxies labelFilters to the injected ExplorerUIStore and supports replace, multi-toggle, and removeLabel", () => {
+      const uiStore = new ExplorerUIStore();
+      const filters = new TableFilters(undefined, undefined, uiStore);
+
+      filters.toggleLabel("noble");
+      expect([...uiStore.labelFilters]).toEqual(["noble"]);
+      expect([...filters.labelFilters]).toEqual(["noble"]);
+
+      // Normal click replaces
+      filters.toggleLabel("merchant");
+      expect([...uiStore.labelFilters]).toEqual(["merchant"]);
+
+      // Multi-toggle adds
+      filters.toggleLabel("noble", true);
+      expect(uiStore.labelFilters).toEqual(new Set(["merchant", "noble"]));
+
+      // removeLabel deletes only the specified label
+      filters.removeLabel("merchant");
+      expect([...uiStore.labelFilters]).toEqual(["noble"]);
+
+      // Normal click on sole active label clears it
+      filters.toggleLabel("noble");
+      expect(uiStore.labelFilters.size).toBe(0);
+    });
+
+    it("clears shared labels and table-local filters on resetForVaultChange while keeping persisted sort", () => {
+      const { storage } = createMemoryStorage({
+        [UI_STORAGE_KEYS.TABLE_SORT]: JSON.stringify({
+          key: "modified",
+          direction: "desc",
+        }),
+      });
+      const persistence = new UIPersistence({ storage });
+      const uiStore = new ExplorerUIStore();
+      const filters = new TableFilters(undefined, persistence, uiStore);
+
+      filters.setSearchQuery("dragon");
+      filters.toggleType("character");
+      filters.toggleLabel("merchant");
+      filters.toggleIncompleteOnly();
+
+      filters.resetForVaultChange();
+
+      expect(uiStore.labelFilters.size).toBe(0);
+      expect(filters.labelFilters.size).toBe(0);
+      expect(filters.typeFilters.size).toBe(0);
+      expect(filters.searchQuery).toBe("");
+      expect(filters.showIncompleteOnly).toBe(false);
+      expect(filters.sort).toEqual({ key: "modified", direction: "desc" });
     });
   });
 });

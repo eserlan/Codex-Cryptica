@@ -80,6 +80,7 @@ describe("registry lookup", () => {
       "point-crawl",
       "business",
       "mystery-investigation",
+      "one-shot",
     ]);
   });
 
@@ -1096,6 +1097,71 @@ describe("draft mapping", () => {
     ]);
   });
 
+  it("propagates visibility on contextProvenance entries when present", () => {
+    const gen = getGenerator("one-shot");
+    const draft = gen.mapOutputToDraft(
+      { title: "X", summary: "s", lore: "l", labels: [] },
+      run("one-shot", {
+        vaultContext: {
+          categoryLabels: [],
+          applyTemplate: false,
+          sourceEntity: {
+            id: "source-1",
+            title: "Silver Keep",
+            type: "location",
+            contentExcerpt: "",
+            visibility: "visible",
+          },
+          neighbors: [
+            {
+              id: "neighbor-1",
+              title: "Secret Cult Leader",
+              type: "character",
+              contentExcerpt: "",
+              visibility: "hidden",
+            },
+          ],
+          worldSample: [],
+          existingTitles: [],
+          labelSuggestions: [],
+          includedContext: [],
+        },
+      }),
+    );
+    expect(draft.contextProvenance).toEqual([
+      { id: "source-1", title: "Silver Keep", visibility: "visible" },
+      { id: "neighbor-1", title: "Secret Cult Leader", visibility: "hidden" },
+    ]);
+  });
+
+  it("propagates selectedLanguage visibility into primaryLanguageVisibility on the draft", () => {
+    const gen = getGenerator("one-shot");
+    const draft = gen.mapOutputToDraft(
+      { title: "X", summary: "s", lore: "l", labels: [] },
+      run("one-shot", {
+        vaultContext: {
+          categoryLabels: [],
+          applyTemplate: false,
+          neighbors: [],
+          worldSample: [],
+          existingTitles: [],
+          labelSuggestions: [],
+          includedContext: ["languages"],
+          selectedLanguage: {
+            id: "lang-hidden",
+            title: "Cipher Tongue",
+            type: "note",
+            contentExcerpt: "Secret cant.",
+            visibility: "hidden",
+            legacy: true,
+          },
+        },
+      }),
+    );
+    expect(draft.primaryLanguageTitle).toBe("Cipher Tongue");
+    expect(draft.primaryLanguageVisibility).toBe("hidden");
+  });
+
   it("leaves contextProvenance undefined when vaultContext has no sourceEntity or neighbors", () => {
     const gen = getGenerator("npc");
     const draft = gen.mapOutputToDraft(
@@ -1822,6 +1888,7 @@ describe("generator id -> vault category mapping (FR-041)", () => {
       holiday: "note",
       tome: "item",
       "point-crawl": "note",
+      "one-shot": "note",
     });
   });
 
@@ -2163,5 +2230,66 @@ describe("in-app NPC background and human-only race omission", () => {
     expect(local.summary.toLowerCase()).toContain("android");
     expect(local.summary.toLowerCase()).toContain("colony-born");
     expect(local.labels).toEqual(["Android", "Free Trader", "Colony-Born"]);
+  });
+});
+
+describe("one-shot registry definition", () => {
+  it("registers one-shot mapped to note with OneShotFormFields options", () => {
+    expect(isSupportedGenerator("one-shot")).toBe(true);
+    expect(GENERATOR_ENTITY_TYPE["one-shot"]).toBe("note");
+    const def = getGenerator("one-shot");
+    expect(def.id).toBe("one-shot");
+    expect(def.entityType).toBe("note");
+    expect(def.options.map((o) => o.id)).toEqual([
+      "genre",
+      "durationHours",
+      "partySize",
+      "emphasis",
+      "structure",
+      "system",
+      "partyLevel",
+      "tone",
+      "premise",
+      "boundaries",
+    ]);
+    const partyLevel = def.options.find((o) => o.id === "partyLevel");
+    expect(partyLevel?.visibleWhen).toEqual({
+      optionId: "system",
+      notValues: ["System-neutral"],
+    });
+    expect(def.defaults).toMatchObject({
+      genre: "",
+      durationHours: "3",
+      partySize: "4",
+      emphasis: "Investigation / mystery",
+      structure: "Three-act",
+      system: "System-neutral",
+    });
+  });
+
+  it("generates a local one-shot and preserves structured oneShot and oneShotMeta in draft mapping", () => {
+    const def = getGenerator("one-shot");
+    const request = run("one-shot", {
+      themeId: "scifi",
+      options: {
+        durationHours: "2",
+        partySize: "5",
+        emphasis: "Action",
+        structure: "Three-act",
+        system: "System-neutral",
+      },
+    });
+    const output = def.generate(request);
+    expect(output.oneShot).toBeDefined();
+    expect(output.oneShot?.genre).toBe("Sci-Fi / Space Opera");
+    expect(output.oneShot?.durationMinutes).toBe(120);
+    expect(output.oneShot?.partySize).toBe(5);
+    expect(output.oneShotMeta?.aiFallback).toBe(true);
+
+    const draft = def.mapOutputToDraft(output, request);
+    expect(draft.entityType).toBe("note");
+    expect(draft.oneShot).toEqual(output.oneShot);
+    expect(draft.oneShotMeta).toEqual(output.oneShotMeta);
+    expect(def.buildPrompt(request)).toContain("Sci-Fi / Space Opera");
   });
 });

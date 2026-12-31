@@ -204,4 +204,20 @@ describe("GraphHUD", () => {
     expect(screen.queryByText(/Chronological Synchrony/i)).toBeNull();
     expect(screen.queryByText(/Neural Layout Synthesis/i)).toBeNull();
   });
+
+  it("portals the opened LabelFilter panel outside GraphHUD's stacking context", async () => {
+    const { container } = render(GraphHUD, {
+      selectedEntity: null,
+      parentEntity: null,
+      selectedId: null,
+      isLayoutRunning: false,
+      cy: undefined,
+    });
+
+    await fireEvent.click(screen.getByTestId("label-filter-trigger"));
+    const panel = screen.getByTestId("label-filter-panel");
+
+    expect(panel.parentElement).toBe(document.body);
+    expect(container.contains(panel)).toBe(false);
+  });
 });

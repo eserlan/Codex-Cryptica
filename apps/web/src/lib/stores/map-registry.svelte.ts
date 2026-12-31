@@ -9,6 +9,9 @@ import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { guestVault } from "./guest-vault.svelte";
 import { updateLastInternalChange } from "./vault/registry";
 
+/** Every write of the map list shares one queue, so the newest list wins. */
+const MAP_LIST_QUEUE = "maps-metadata";
+
 class MapRegistryStore {
   _maps = $state<Record<string, Map>>({});
   get maps() {
@@ -64,14 +67,16 @@ class MapRegistryStore {
     )
       return false;
     const vaultId = vaultRegistry.activeVaultId;
+    // `maps` may hold another vault's maps, or none, by the time this runs.
+    const maps = $state.snapshot(this.maps) as Record<string, Map>;
 
     this.pendingSaveCount++;
     this.status = "saving";
-    return this.saveQueue.enqueue("maps-metadata", async () => {
+    return this.saveQueue.enqueue(MAP_LIST_QUEUE, async () => {
       let saved = false;
       try {
         const vaultDir = await getVaultDir(vaultRegistry.rootHandle!, vaultId);
-        await saveMapsToDisk(vaultDir, this.maps);
+        await saveMapsToDisk(vaultDir, maps);
         saved = true;
 
         try {
@@ -117,8 +122,9 @@ class MapRegistryStore {
     const newMaps = { ...this.maps };
     delete newMaps[id];
     this.maps = newMaps;
+    const remaining = $state.snapshot(newMaps) as Record<string, Map>;
 
-    return this.saveQueue.enqueue(`delete-map-${id}`, async () => {
+    return this.saveQueue.enqueue(MAP_LIST_QUEUE, async () => {
       try {
         if (map.assetPath && isMapMediaPath(map.assetPath)) {
           const pathSegments = map.assetPath.split("/");
@@ -138,7 +144,7 @@ class MapRegistryStore {
           );
         }
 
-        await saveMapsToDisk(vaultDir, this.maps);
+        await saveMapsToDisk(vaultDir, remaining);
 
         await updateLastInternalChange(activeVaultId, { kind: "maps" });
       } catch (err: any) {

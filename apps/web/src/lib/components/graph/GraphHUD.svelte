@@ -151,11 +151,11 @@
 
       <!-- Desktop Filters / Expanded Mobile Filters -->
       <div
-        class="flex flex-col items-start gap-2 {isFiltersExpanded
+        class="flex max-w-full flex-col items-start gap-2 {isFiltersExpanded
           ? 'flex'
           : 'hidden md:flex'}"
       >
-        <div class="flex items-center gap-2">
+        <div class="flex max-w-full flex-wrap items-center gap-2">
           <CategoryFilter
             activeCategories={graph.activeCategories}
             onToggle={(id) => graph.toggleCategoryFilter(id)}
