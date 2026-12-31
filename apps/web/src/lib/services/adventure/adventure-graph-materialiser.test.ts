@@ -1,281 +1,19 @@
 import { describe, it, expect, vi } from "vitest";
-import type {
-  AdventureMaterialisationPlan,
-  PlannedConnectionEdge,
-  PlannedEntityNode,
-  ReusedEntityPlan,
-} from "@codex/adventure-engine/materialiser";
 import {
   AdventureGraphMaterialiser,
   IncompleteMaterialisationRollbackError,
   adventureGraphMaterialiser,
-  applyAdventureMaterialisationPlan,
-  type AdventureMaterialiserVaultGateway,
-  type MaterialiserEntitySnapshot,
+  createDefaultVaultGateway,
 } from "./adventure-graph-materialiser";
-
-const LBL = "adventure:the-sunken-keep";
-const EMPTY: string[] = [];
-const SRC = {
-  packageId: "pkg-1",
-  packageVersion: "1.0.0",
-  packageHash: "hash-1",
-  actorIds: EMPTY,
-  encounterIds: EMPTY,
-  sourceTitle: "Keep",
-  sourceFormat: "adventure-json/v1" as const,
-  adventureLabel: LBL,
-};
-
-const mkEntity = (
-  id: string,
-  title: string,
-  labels: string[],
-  extra: Partial<MaterialiserEntitySnapshot> = {},
-): MaterialiserEntitySnapshot => ({
-  id,
-  type: "character",
-  title,
-  labels,
-  ...extra,
-});
-
-function mkNode(
-  nodeKey: string,
-  title: string,
-  extra: Partial<PlannedEntityNode> = {},
-): PlannedEntityNode {
-  const [rawRole, sourceId = nodeKey] = nodeKey.split(":");
-  const role = rawRole as PlannedEntityNode["role"];
-  return {
-    nodeKey,
-    sourceId,
-    role,
-    type: extra.type ?? (role === "location" ? "location" : "note"),
-    title,
-    content: "Body",
-    lore: "",
-    labels: [LBL],
-    aliases: EMPTY,
-    visibility: "visible",
-    adventureSource: { ...SRC, sourceId, sourceRole: role },
-    ...extra,
-  };
-}
-
-const mkEdge = (
-  sourceNodeKey: string,
-  targetNodeKey: string,
-  type: PlannedConnectionEdge["type"],
-  label: string,
-  hidden = false,
-  targetEntityId?: string,
-): PlannedConnectionEdge => ({
-  sourceNodeKey,
-  targetNodeKey,
-  targetSourceId: targetNodeKey.split(":")[1] ?? targetNodeKey,
-  ...(targetEntityId ? { targetEntityId } : {}),
-  type,
-  label,
-  hidden,
-  dedupeKey: `${targetNodeKey}::${type}::${label}`,
-});
-
-const mkReused = (
-  entityId: string,
-  sourceId: string,
-  title: string,
-): ReusedEntityPlan => ({
-  sourceId,
-  nodeKey: `actor:${sourceId}`,
-  role: "actor",
-  entityId,
-  title,
-  type: "character",
-  matchStatus: "reuse-confirmed",
-  needsAdventureLabel: true,
-  labelsToAdd: [LBL],
-  isHidden: false,
-});
-
-const BASE_NODES: PlannedEntityNode[] = [
-  mkNode("root:root", "Keep", {
-    kind: "adventure",
-    lore: "GM",
-    labels: [LBL, "hidden"],
-    visibility: "hidden",
-  }),
-  mkNode("scene:s1", "Gate", {
-    kind: "scene",
-    parentNodeKey: "root:root",
-    labels: [LBL, "hidden"],
-    visibility: "hidden",
-  }),
-  mkNode("location:in", "Inner", { parentNodeKey: "location:out" }),
-  mkNode("location:out", "Outer", { parentNodeKey: "root:root" }),
-];
-const BASE_EDGES: PlannedConnectionEdge[] = [
-  mkEdge("root:root", "scene:s1", "related_to", "starts with", true),
-  mkEdge("scene:s1", "location:in", "located_in", "set in", false),
-];
-const BASE_SUMMARY = {
-  createdCount: 4,
-  reusedCount: 0,
-  edgeCount: 2,
-  ambiguityCount: 0,
-  warningCount: 0,
-  hiddenCount: 2,
-};
-
-const makePlan = (
-  ov: Partial<AdventureMaterialisationPlan> = {},
-): AdventureMaterialisationPlan => ({
-  ...SRC,
-  rootNodeKey: "root:root",
-  snapshotMode: "embedded",
-  nodes: BASE_NODES,
-  edges: BASE_EDGES,
-  reusedEntities: [],
-  matchDecisions: [],
-  ambiguities: [],
-  warnings: [],
-  summary: BASE_SUMMARY,
-  ...ov,
-});
-
-function createVault(
-  initialVaultId: string | null = "vault-a",
-  initialEntities: Record<string, MaterialiserEntitySnapshot> = {},
-) {
-  let activeVaultId = initialVaultId;
-  const vaults: Record<string, Record<string, MaterialiserEntitySnapshot>> = {
-    [initialVaultId ?? "default"]: { ...initialEntities },
-  };
-  let seq = 0;
-  const ensure = (id: string | null) => (vaults[id ?? "default"] ??= {});
-  const spies = {
-    createEntity: vi.fn(async (type, title, d = {}) => {
-      const id = `created-${++seq}-${type}`;
-      ensure(activeVaultId)[id] = {
-        ...d,
-        id,
-        type,
-        title,
-        labels: [...(d.labels ?? [])],
-        aliases: [...(d.aliases ?? [])],
-        connections: [],
-        _path: [`folder/${id}.md`],
-      };
-      return id;
-    }),
-    addConnection: vi.fn(
-      async (sId, tId, type, label, _s, opts?: { hidden?: boolean }) => {
-        const src = ensure(activeVaultId)[sId];
-        if (!src) return false;
-        const edge = {
-          target: tId,
-          type,
-          label,
-          ...(opts?.hidden ? { hidden: true } : {}),
-        };
-        src.connections = [...(src.connections ?? []), edge];
-        return true;
-      },
-    ),
-    bulkDelete: vi.fn(async (ids: string[]) => {
-      const store = ensure(activeVaultId);
-      for (const id of ids) delete store[id];
-      return { failedIds: [], cancelledIds: [] };
-    }),
-    updateEntity: vi.fn(async (id: string, updates: { labels?: string[] }) => {
-      const store = ensure(activeVaultId);
-      if (!store[id]) return false;
-      store[id] = { ...store[id], ...updates };
-      return true;
-    }),
-    flushPendingSaves: vi.fn(async () => {}),
-  };
-  const gateway: AdventureMaterialiserVaultGateway = {
-    get activeVaultId() {
-      return activeVaultId;
-    },
-    get entities() {
-      return ensure(activeVaultId);
-    },
-    ...spies,
-  };
-  const setVault = (next: string | null) => {
-    activeVaultId = next;
-    ensure(next);
-  };
-  const enableDeleteInVault = () => {
-    const fn = vi.fn(async (vaultId: string, ids: string[]) => {
-      for (const id of ids) delete vaults[vaultId]?.[id];
-      return { failedIds: [], cancelledIds: [] };
-    });
-    gateway.deleteInVault = fn;
-    return fn;
-  };
-  const enableConditionalCommit = () => {
-    type CommitFn = NonNullable<
-      AdventureMaterialiserVaultGateway["commitEntityConditionally"]
-    >;
-    const fn = vi.fn<CommitFn>(async (params) => {
-      const res = await params.prepare(ensure(activeVaultId)[params.entityId]);
-      if (!res.ok) return { status: "aborted", reason: res.reason };
-      ensure(activeVaultId)[params.entityId] = res.next;
-      return { status: "saved", entity: res.next };
-    });
-    gateway.getSpecificVaultHandle = vi.fn(
-      async () => ({}) as FileSystemDirectoryHandle,
-    );
-    gateway.commitEntityConditionally = fn;
-    return fn;
-  };
-  const interceptSecondCreate = (afterSecond: () => void) => {
-    const orig = spies.createEntity.getMockImplementation()!;
-    spies.createEntity
-      .mockImplementationOnce(orig)
-      .mockImplementationOnce(async (t, title, d) => {
-        const id = await orig(t, title, d);
-        afterSecond();
-        return id;
-      });
-  };
-  const setupOneLabelThen = (onSecond: () => boolean) => {
-    spies.updateEntity
-      .mockImplementationOnce(async (id, updates) => {
-        vaults["vault-a"]![id] = { ...vaults["vault-a"]![id], ...updates };
-        return true;
-      })
-      .mockImplementationOnce(async () => onSecond());
-  };
-  return {
-    gateway,
-    vaults,
-    setVault,
-    enableDeleteInVault,
-    enableConditionalCommit,
-    interceptSecondCreate,
-    setupOneLabelThen,
-    spies,
-  };
-}
-
-const makeReusedPlan = (nCount: number, eCount: number, extraReused = true) =>
-  makePlan({
-    nodes: BASE_NODES.slice(0, nCount),
-    edges: BASE_EDGES.slice(0, eCount),
-    reusedEntities: extraReused
-      ? [mkReused("r1", "n1", "Mara"), mkReused("r2", "l1", "Dock")]
-      : [mkReused("r1", "n1", "Mara")],
-  });
-
-const apply = (
-  plan: AdventureMaterialisationPlan,
-  v: ReturnType<typeof createVault>,
-  signal?: AbortSignal,
-) => applyAdventureMaterialisationPlan(plan, { vault: v.gateway, signal });
+import {
+  LBL,
+  apply,
+  createVault,
+  makePlan,
+  makeReusedPlan,
+  mkEdge,
+  mkEntity,
+} from "./adventure-graph-materialiser.fixtures";
 
 describe("AdventureGraphMaterialiser (#6807b)", () => {
   it("creates root first, orders nested locations parent-before-child, and wires typed edges", async () => {
@@ -308,6 +46,112 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
       1,
       undefined,
     );
+  });
+
+  it("batches edges by source via addConnectionsForSource (once per source) and rolls back on false", async () => {
+    const v = createVault("vault-a");
+    const addConnectionsForSource = vi.fn(async () => true);
+    v.gateway.addConnectionsForSource = addConnectionsForSource;
+
+    const multiEdgePlan = makePlan({
+      edges: [
+        mkEdge("root:root", "scene:s1", "related_to", "starts with", true),
+        mkEdge("root:root", "location:out", "located_in", "set at", false),
+        mkEdge("root:root", "location:in", "part_of", "contains", true),
+        mkEdge("root:root", "location:in", "part_of", "contains", true),
+        mkEdge("scene:s1", "location:in", "located_in", "set in", false),
+      ],
+    });
+
+    const res = await apply(multiEdgePlan, v);
+    expect([res.edgesCreated, res.edgesSkipped]).toEqual([4, 1]);
+    expect(v.spies.addConnection).not.toHaveBeenCalled();
+    expect(addConnectionsForSource).toHaveBeenCalledTimes(2);
+    expect(addConnectionsForSource).toHaveBeenNthCalledWith(
+      1,
+      "created-1-note",
+      [
+        {
+          targetId: "created-2-note",
+          type: "related_to",
+          label: "starts with",
+          hidden: true,
+        },
+        { targetId: "created-3-location", type: "located_in", label: "set at" },
+        {
+          targetId: "created-4-location",
+          type: "part_of",
+          label: "contains",
+          hidden: true,
+        },
+      ],
+    );
+    expect(addConnectionsForSource).toHaveBeenNthCalledWith(
+      2,
+      "created-2-note",
+      [{ targetId: "created-4-location", type: "located_in", label: "set in" }],
+    );
+
+    const failing = createVault("vault-a");
+    failing.gateway.addConnectionsForSource = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    await expect(apply(multiEdgePlan, failing)).rejects.toThrow(
+      /Failed to add 1 connection\(s\) for source/,
+    );
+    expect(failing.spies.bulkDelete).toHaveBeenCalledTimes(1);
+    expect(Object.keys(failing.vaults["vault-a"]!)).toHaveLength(0);
+  });
+
+  it("createDefaultVaultGateway validates source/targets and merges connections in one updateEntity call", async () => {
+    const v = createVault("vault-a", {
+      s1: mkEntity("s1", "Scene", [LBL], {
+        connections: [
+          { target: "t1", type: "located_in", label: "set in", strength: 1 },
+        ],
+      }),
+      t1: mkEntity("t1", "Dock", [LBL]),
+      t2: mkEntity("t2", "Keep", [LBL]),
+    });
+    const gw = createDefaultVaultGateway(
+      v.gateway as Parameters<typeof createDefaultVaultGateway>[0],
+    );
+
+    expect(
+      await gw.addConnectionsForSource!("missing-src", [
+        { targetId: "t1", type: "related_to", label: "link" },
+      ]),
+    ).toBe(false);
+    expect(
+      await gw.addConnectionsForSource!("s1", [
+        { targetId: "t2", type: "related_to", label: "leads to" },
+        { targetId: "missing-target", type: "part_of", label: "broken" },
+      ]),
+    ).toBe(false);
+    expect(v.spies.updateEntity).not.toHaveBeenCalled();
+
+    const ok = await gw.addConnectionsForSource!("s1", [
+      { targetId: "t1", type: "located_in", label: "set in" },
+      { targetId: "t2", type: "related_to", label: "leads to", hidden: true },
+      { targetId: "t2", type: "related_to", label: "leads to", hidden: true },
+      { targetId: "t2", type: "part_of", label: "within" },
+    ]);
+    expect(ok).toBe(true);
+    expect(v.spies.updateEntity).toHaveBeenCalledTimes(1);
+    expect(v.spies.updateEntity).toHaveBeenCalledWith("s1", {
+      connections: [
+        { target: "t1", type: "located_in", label: "set in", strength: 1 },
+        {
+          target: "t2",
+          type: "related_to",
+          label: "leads to",
+          strength: 1,
+          hidden: true,
+        },
+        { target: "t2", type: "part_of", label: "within", strength: 1 },
+      ],
+    });
   });
 
   it("attaches adventureLabel to reused entities non-destructively and skips existing labels", async () => {
@@ -447,6 +291,42 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
       unrevertedLabelEntityIds: ["r1", "r2"],
     });
     expect(v.vaults["vault-b"]!.r1).toBeUndefined();
+  });
+
+  it("does not fall back to updateEntity on Vault B when getSpecificVaultHandle returns null after mid-await vault switch", async () => {
+    const v = createVault("vault-a", {
+      r1: mkEntity("r1", "Mara", ["ally"]),
+      r2: mkEntity("r2", "Dock", ["port"], { type: "location" }),
+    });
+    v.vaults["vault-b"] = {
+      r1: mkEntity("r1", "Vault B Mara", ["keep-b", LBL]),
+    };
+    v.enableDeleteInVault();
+    const commitFn = v.enableConditionalCommit();
+    const origCommit = commitFn.getMockImplementation()!;
+    commitFn
+      .mockImplementationOnce(origCommit)
+      .mockImplementationOnce(async () => ({
+        status: "write-failed" as const,
+      }));
+
+    // Calls 1 & 2 are for attaching r1 & r2 labels; call 3 is rollback for r1.
+    v.gateway.getSpecificVaultHandle = vi
+      .fn()
+      .mockResolvedValueOnce({} as FileSystemDirectoryHandle)
+      .mockResolvedValueOnce({} as FileSystemDirectoryHandle)
+      .mockImplementationOnce(async () => {
+        v.setVault("vault-b");
+        return null as unknown as FileSystemDirectoryHandle;
+      });
+
+    await expect(apply(makeReusedPlan(1, 0), v)).rejects.toMatchObject({
+      name: IncompleteMaterialisationRollbackError.name,
+      expectedVaultId: "vault-a",
+      unrevertedLabelEntityIds: ["r1"],
+    });
+    expect(v.spies.updateEntity).not.toHaveBeenCalled();
+    expect(v.vaults["vault-b"]!.r1!.labels).toEqual(["keep-b", LBL]);
   });
 
   it("aborts cleanly before writes on pre-aborted signal, and rolls back on mid-flight abort", async () => {

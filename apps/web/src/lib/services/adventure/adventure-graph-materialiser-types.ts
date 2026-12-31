@@ -1,4 +1,4 @@
-import type { Entity } from "schema";
+import type { Connection, Entity } from "schema";
 import type {
   AdventureMaterialisationPlan,
   MaterialisationError,
@@ -16,6 +16,13 @@ export interface AddedLabelRecord {
   labels: string[];
 }
 
+export interface BatchConnectionInput {
+  targetId: string;
+  type: string;
+  label?: string;
+  hidden?: boolean;
+}
+
 export interface MaterialiserEntitySnapshot {
   id?: string;
   type?: string;
@@ -30,6 +37,7 @@ export interface MaterialiserEntitySnapshot {
     target: string;
     type: string;
     label?: string;
+    strength?: number;
     hidden?: boolean;
   }>;
   adventureSource?: Entity["adventureSource"];
@@ -57,6 +65,10 @@ export interface AdventureMaterialiserVaultGateway {
     strength?: number,
     options?: { hidden?: boolean },
   ): Promise<unknown>;
+  addConnectionsForSource?: (
+    sourceId: string,
+    connections: readonly BatchConnectionInput[],
+  ) => Promise<boolean>;
   bulkDelete(
     ids: string[],
     expectedVaultId?: string,
@@ -73,7 +85,7 @@ export interface AdventureMaterialiserVaultGateway {
   ) => Promise<VaultScopedEntityCommitResult>;
   updateEntity?: (
     id: string,
-    updates: { labels?: string[] },
+    updates: { labels?: string[]; connections?: Connection[] },
   ) => Promise<boolean>;
   removeLabel?: (id: string, label: string) => Promise<boolean>;
   flushPendingSaves?: (timeoutMs?: number) => Promise<void>;

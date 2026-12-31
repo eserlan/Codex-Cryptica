@@ -2,10 +2,15 @@ import type { Entity } from "schema";
 import type {
   AdventureMaterialisationInput,
   AdventureMaterialisationPlan,
-  ExistingEntitySummary,
   PlannedConnectionEdge,
   PlannedEntityNode,
 } from "@codex/adventure-engine/materialiser";
+import {
+  buildExistingEdgeKeys,
+  createDefaultVaultGateway,
+  makeEdgeKey,
+  toExistingEntitySummaries,
+} from "./adventure-graph-materialiser-gateway";
 import {
   assertSameVaultAndSignal,
   attachLabelsToReusedEntities,
@@ -18,12 +23,14 @@ import type {
   AdventureMaterialiserVaultGateway,
   ApplyMaterialisationOptions,
   ApplyMaterialisationResult,
+  BatchConnectionInput,
   MaterialiseAdventureOptions,
   MaterialiseAdventureResult,
   MaterialiserEntitySnapshot,
 } from "./adventure-graph-materialiser-types";
 
 export * from "./adventure-graph-materialiser-types";
+export { createDefaultVaultGateway } from "./adventure-graph-materialiser-gateway";
 
 interface ApplyExecutionContext {
   gateway: AdventureMaterialiserVaultGateway;
@@ -130,29 +137,6 @@ function buildProvenanceRetryMap(
   return bySourceId;
 }
 
-function makeEdgeKey(
-  sourceId: string,
-  targetId: string,
-  type: string,
-  label = "",
-): string {
-  return `${sourceId}\0${targetId}\0${type.trim().toLowerCase()}\0${label.trim().toLowerCase()}`;
-}
-
-function buildExistingEdgeKeys(
-  entities: Record<string, MaterialiserEntitySnapshot> | undefined,
-): Set<string> {
-  const keys = new Set<string>();
-  if (!entities) return keys;
-  for (const [id, entity] of Object.entries(entities)) {
-    const sourceId = entity.id ?? id;
-    for (const c of entity.connections ?? []) {
-      keys.add(makeEdgeKey(sourceId, c.target, c.type, c.label));
-    }
-  }
-  return keys;
-}
-
 function buildCreateInitialData(
   node: PlannedEntityNode,
   resolvedParentId: string | undefined,
@@ -241,39 +225,82 @@ function resolveEdgeEndpoints(
   return { sourceId, targetId };
 }
 
-async function wireSingleEdge(
+interface ResolvedSourceEdge {
+  targetId: string;
+  edge: PlannedConnectionEdge;
+}
+
+function groupEdgesBySource(
   ctx: ApplyExecutionContext,
-  edge: PlannedConnectionEdge,
-  existing: ReadonlySet<string>,
-  seen: Set<string>,
+  plan: AdventureMaterialisationPlan,
   reusedPlanEntityIds: ReadonlySet<string>,
-): Promise<"created" | "skipped"> {
-  const { sourceId, targetId } = resolveEdgeEndpoints(ctx, edge);
-  const edgeKey = makeEdgeKey(sourceId, targetId, edge.type, edge.label);
-  if (
-    reusedPlanEntityIds.has(sourceId) ||
-    existing.has(edgeKey) ||
-    seen.has(edgeKey)
-  ) {
-    return "skipped";
+): { grouped: Map<string, ResolvedSourceEdge[]>; edgesSkipped: number } {
+  const existing = buildExistingEdgeKeys(ctx.gateway.entities);
+  const seen = new Set<string>();
+  const grouped = new Map<string, ResolvedSourceEdge[]>();
+  let edgesSkipped = 0;
+
+  for (const edge of plan.edges) {
+    const { sourceId, targetId } = resolveEdgeEndpoints(ctx, edge);
+    const edgeKey = makeEdgeKey(sourceId, targetId, edge.type, edge.label);
+    if (
+      reusedPlanEntityIds.has(sourceId) ||
+      existing.has(edgeKey) ||
+      seen.has(edgeKey)
+    ) {
+      edgesSkipped += 1;
+      continue;
+    }
+    seen.add(edgeKey);
+    const list = grouped.get(sourceId);
+    if (list) list.push({ targetId, edge });
+    else grouped.set(sourceId, [{ targetId, edge }]);
   }
+  return { grouped, edgesSkipped };
+}
+
+async function applySourceEdgeBatch(
+  ctx: ApplyExecutionContext,
+  sourceId: string,
+  batch: readonly ResolvedSourceEdge[],
+): Promise<number> {
   assertSameVaultAndSignal(ctx);
-  const added = await ctx.gateway.addConnection(
-    sourceId,
-    targetId,
-    edge.type,
-    edge.label,
-    1.0,
-    edge.hidden ? { hidden: true } : undefined,
-  );
-  assertSameVaultAndSignal(ctx);
-  if (added === false) {
-    throw new Error(
-      `Failed to add connection "${edge.label}" (${edge.type}) from "${sourceId}" to "${targetId}".`,
+  if (ctx.gateway.addConnectionsForSource) {
+    const payload: BatchConnectionInput[] = batch.map(({ targetId, edge }) => ({
+      targetId,
+      type: edge.type,
+      ...(edge.label !== undefined ? { label: edge.label } : {}),
+      ...(edge.hidden ? { hidden: true } : {}),
+    }));
+    const added = await ctx.gateway.addConnectionsForSource(sourceId, payload);
+    assertSameVaultAndSignal(ctx);
+    if (added === false) {
+      throw new Error(
+        `Failed to add ${batch.length} connection(s) for source "${sourceId}".`,
+      );
+    }
+    return batch.length;
+  }
+
+  for (const { targetId, edge } of batch) {
+    assertSameVaultAndSignal(ctx);
+    const added = await ctx.gateway.addConnection(
+      sourceId,
+      targetId,
+      edge.type,
+      edge.label,
+      1.0,
+      edge.hidden ? { hidden: true } : undefined,
     );
+    assertSameVaultAndSignal(ctx);
+    if (added === false) {
+      throw new Error(
+        `Failed to add connection "${edge.label}" (${edge.type}) from "${sourceId}" to "${targetId}".`,
+      );
+    }
   }
-  seen.add(edgeKey);
-  return "created";
+  assertSameVaultAndSignal(ctx);
+  return batch.length;
 }
 
 async function applyPlannedEdges(
@@ -281,72 +308,16 @@ async function applyPlannedEdges(
   plan: AdventureMaterialisationPlan,
   reusedPlanEntityIds: ReadonlySet<string>,
 ): Promise<{ edgesCreated: number; edgesSkipped: number }> {
-  const existing = buildExistingEdgeKeys(ctx.gateway.entities);
-  const seen = new Set<string>();
+  const { grouped, edgesSkipped } = groupEdgesBySource(
+    ctx,
+    plan,
+    reusedPlanEntityIds,
+  );
   let edgesCreated = 0;
-  let edgesSkipped = 0;
-
-  for (const edge of plan.edges) {
-    const status = await wireSingleEdge(
-      ctx,
-      edge,
-      existing,
-      seen,
-      reusedPlanEntityIds,
-    );
-    if (status === "created") edgesCreated += 1;
-    else edgesSkipped += 1;
+  for (const [sourceId, batch] of grouped) {
+    edgesCreated += await applySourceEdgeBatch(ctx, sourceId, batch);
   }
   return { edgesCreated, edgesSkipped };
-}
-
-function toSummaryAdventureSource(
-  src: MaterialiserEntitySnapshot["adventureSource"],
-): ExistingEntitySummary["adventureSource"] | undefined {
-  if (!src) return undefined;
-  return {
-    packageId: src.packageId,
-    packageVersion: src.packageVersion,
-    packageHash: src.packageHash,
-    ...(src.sourceId ? { sourceId: src.sourceId } : {}),
-    ...(src.adventureLabel ? { adventureLabel: src.adventureLabel } : {}),
-  };
-}
-
-function toSummaryItem(
-  id: string,
-  entity: MaterialiserEntitySnapshot,
-): ExistingEntitySummary {
-  const adventureSource = toSummaryAdventureSource(entity.adventureSource);
-  const optional = {
-    kind: entity.kind,
-    parent: entity.parent,
-    visibility: entity.visibility,
-    aliases: entity.aliases ? [...entity.aliases] : undefined,
-    labels: entity.labels ? [...entity.labels] : undefined,
-    connections: entity.connections?.map((c) => ({ ...c })),
-    adventureSource,
-  };
-  const summary: ExistingEntitySummary = {
-    id: entity.id ?? id,
-    type: entity.type ?? "note",
-    title: entity.title ?? id,
-  };
-  for (const [k, v] of Object.entries(optional)) {
-    if (v !== undefined) {
-      (summary as unknown as Record<string, unknown>)[k] = v;
-    }
-  }
-  return summary;
-}
-
-function toExistingEntitySummaries(
-  entities: Record<string, MaterialiserEntitySnapshot> | undefined,
-): ExistingEntitySummary[] {
-  if (!entities) return [];
-  return Object.entries(entities).map(([id, entity]) =>
-    toSummaryItem(id, entity),
-  );
 }
 
 export class AdventureGraphMaterialiser {
@@ -359,7 +330,7 @@ export class AdventureGraphMaterialiser {
     if (this.deps.vault) return this.deps.vault;
     if (this.deps.getDefaultVault) return this.deps.getDefaultVault();
     const { vault } = await import("#lib/stores/vault.svelte.js");
-    return vault;
+    return createDefaultVaultGateway(vault);
   }
 
   private loadMaterialiserModule() {

@@ -238,8 +238,8 @@ async function revertViaConditionalCommit(
     return "unavailable";
   }
   const vaultHandle = await gateway.getSpecificVaultHandle(expectedVaultId);
-  if (!vaultHandle) return "unavailable";
   if (getActiveVaultId() !== expectedVaultId) return "failed";
+  if (!vaultHandle) return "unavailable";
 
   const commitRes = await gateway.commitEntityConditionally({
     entityId,
@@ -274,9 +274,11 @@ async function revertViaUpdate(
   entityId: string,
   labels: readonly string[],
 ): Promise<boolean> {
+  if (getActiveVaultId() !== expectedVaultId) return false;
   const live = gateway.entities?.[entityId];
   if (!gateway.updateEntity || !live) return false;
   const nextLabels = stripAddedLabels(live.labels, labels);
+  if (getActiveVaultId() !== expectedVaultId) return false;
   const updated = await gateway.updateEntity(entityId, { labels: nextLabels });
   if (!updated) return false;
   await flushIfSameVault(gateway, expectedVaultId, getActiveVaultId);
@@ -315,6 +317,7 @@ async function revertActiveVaultEntityLabels(
     );
     if (conditional !== "unavailable") return conditional === "done";
   }
+  if (getActiveVaultId() !== expectedVaultId) return false;
   if (gateway.updateEntity && gateway.entities?.[record.entityId]) {
     return revertViaUpdate(
       gateway,
