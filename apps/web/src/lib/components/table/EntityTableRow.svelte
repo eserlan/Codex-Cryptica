@@ -8,6 +8,8 @@
   import { categories } from "#lib/stores/categories.svelte.js";
   import { getIconClass } from "#lib/utils/icon.js";
   import { buildGuestEntityUrl } from "#lib/services/publishing/guest-link.js";
+  import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
+  import { isLabelFilterActive } from "#lib/components/labels/label-filter-action.js";
   import { entitySnippet } from "./entityTableSnippet";
   import {
     getEntityCreatedAt,
@@ -38,8 +40,8 @@
     ) => void;
     connectionSummary: ConnectionSummary;
     onFilterType?: (type: string) => void;
-    onFilterLabel?: (label: string) => void;
-    activeLabels?: Set<string>;
+    onFilterLabel?: (label: string, event?: MouseEvent) => void;
+    activeLabels?: ReadonlySet<string>;
     onContextMenu?: (id: string, x: number, y: number) => void;
   } = $props();
 
@@ -59,10 +61,9 @@
   );
 
   const snippet = $derived(entitySnippet(entity));
-  const chips = $derived(getEntityLabels(entity).slice(0, 3));
-  const extraChips = $derived(
-    Math.max(0, getEntityLabels(entity).length - chips.length),
-  );
+  const entityLabels = $derived(getEntityLabels(entity));
+  const chips = $derived(entityLabels.slice(0, 3));
+  const extraChips = $derived(Math.max(0, entityLabels.length - chips.length));
   const createdAt = $derived(getEntityCreatedAt(entity));
   const modifiedAt = $derived(getEntityModifiedAt(entity));
 
@@ -277,31 +278,14 @@
     {#if chips.length}
       <span class="flex flex-wrap gap-1.5">
         {#each chips as chip (chip)}
-          {#if onFilterLabel}
-            <button
-              type="button"
-              onclick={() => onFilterLabel(chip)}
-              title="Filter by {chip}"
-              data-testid="entity-table-row-label-filter"
-              class="inline-flex min-h-6 items-center text-xs px-2 py-0.5 rounded-md font-semibold transition-all border cursor-pointer {activeLabels?.has(
-                chip,
-              )
-                ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
-                : chip.toLowerCase() === 'chatty'
-                  ? 'bg-theme-secondary/20 text-theme-secondary border-theme-secondary/35 hover:border-theme-secondary/60 hover:bg-theme-secondary/30'
-                  : 'bg-theme-primary/20 text-theme-primary border-theme-primary/35 hover:border-theme-primary/60 hover:bg-theme-primary/30'} focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-theme-accent/40"
-              >{chip}</button
-            >
-          {:else}
-            <span
-              class="inline-flex min-h-6 items-center text-xs px-2 py-0.5 rounded-md font-semibold border {activeLabels?.has(
-                chip,
-              )
-                ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
-                : 'border-theme-primary/35 bg-theme-primary/20 text-theme-primary'}"
-              >{chip}</span
-            >
-          {/if}
+          <LabelBadge
+            label={chip}
+            active={isLabelFilterActive(activeLabels, chip)}
+            activeCount={activeLabels?.size ?? 0}
+            onFilter={onFilterLabel
+              ? (label, event) => onFilterLabel(label, event)
+              : undefined}
+          />
         {/each}
         {#if extraChips > 0}
           <span class="text-xs text-theme-text font-semibold flex items-center"

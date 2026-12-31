@@ -41,16 +41,17 @@ export function canFilterLabelsInCurrentView({
   isExplorerWorkspace = false,
 }: LabelFilterViewContext): boolean {
   if (isPopout) return false;
-  if (
-    pathname === "/table" ||
-    pathname.startsWith("/table/") ||
-    pathname === "/timeline" ||
-    pathname.startsWith("/timeline/")
-  ) {
+  if (pathname === "/timeline" || pathname.startsWith("/timeline/")) {
     return false;
   }
   if (isExplorerWorkspace || isExplorerOpen) return true;
-  if (pathname === "/" || pathname === "" || pathname.startsWith("/guest/")) {
+  if (
+    pathname === "/" ||
+    pathname === "" ||
+    pathname === "/table" ||
+    pathname.startsWith("/table/") ||
+    pathname.startsWith("/guest/")
+  ) {
     return true;
   }
   return false;

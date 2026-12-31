@@ -766,4 +766,86 @@ describe("/table page", () => {
       expect.stringContaining("Aldric"),
     ]);
   });
+
+  it("shares clickable row label filters with explorerUIStore and graph while keeping typeFilters isolated", async () => {
+    mutableVault.allEntities = [
+      entity({
+        id: "e1",
+        title: "Aldric",
+        type: "character",
+        labels: ["hero", "noble"],
+      }),
+      entity({
+        id: "e2",
+        title: "Bram",
+        type: "character",
+        labels: ["merchant"],
+      }),
+      entity({
+        id: "e3",
+        title: "Citadel",
+        type: "location",
+        labels: ["noble"],
+      }),
+    ];
+    // Pre-existing Graph/Explorer label filter carries into Table on mount.
+    explorerUIStore.toggleLabelFilter("merchant", false);
+    render(RoutePage);
+
+    expect(screen.getAllByTestId("entity-table-row")).toHaveLength(1);
+    expect(screen.getByText("Bram")).toBeTruthy();
+    expect([...graph.activeLabels]).toEqual(["merchant"]);
+
+    // Clear merchant by clicking its active chip.
+    await fireEvent.click(screen.getByTestId("label-badge-filter"));
+    expect(explorerUIStore.labelFilters.size).toBe(0);
+    expect(screen.getAllByTestId("entity-table-row")).toHaveLength(3);
+
+    // Click #noble on Aldric: replaces selection and updates graph.activeLabels.
+    const nobleBadges = screen
+      .getAllByTestId("label-badge-filter")
+      .filter((el) => el.textContent?.trim() === "noble");
+    await fireEvent.click(nobleBadges[0]);
+    expect([...explorerUIStore.labelFilters]).toEqual(["noble"]);
+    expect([...graph.activeLabels]).toEqual(["noble"]);
+    expect(screen.getAllByTestId("entity-table-row")).toHaveLength(2);
+
+    // Ctrl+Click #hero on Aldric adds a second active label (multi-label AND).
+    const heroBadge = screen
+      .getAllByTestId("label-badge-filter")
+      .find((el) => el.textContent?.trim() === "hero")!;
+    await fireEvent.click(heroBadge, { ctrlKey: true });
+    expect(explorerUIStore.labelFilters).toEqual(new Set(["noble", "hero"]));
+    expect(screen.getAllByTestId("entity-table-row")).toHaveLength(1);
+    expect(screen.getByText("Aldric")).toBeTruthy();
+
+    // Removing #hero via TableFilterBar keeps #noble active.
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove hero filter" }),
+    );
+    expect([...explorerUIStore.labelFilters]).toEqual(["noble"]);
+    expect(screen.getAllByTestId("entity-table-row")).toHaveLength(2);
+    expect(graph.activeCategories.size).toBe(0);
+  });
+
+  it("clears shared labels from EmptyState when no entities match", async () => {
+    mutableVault.allEntities = [
+      entity({
+        id: "e1",
+        title: "Aldric",
+        type: "character",
+        labels: ["hero"],
+      }),
+    ];
+    explorerUIStore.toggleLabelFilter("nonexistent", false);
+    render(RoutePage);
+    expect(screen.getByText("No matching entities")).toBeTruthy();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Clear filters" }),
+    );
+
+    expect(explorerUIStore.labelFilters.size).toBe(0);
+    expect(screen.getAllByTestId("entity-table-row")).toHaveLength(1);
+  });
 });

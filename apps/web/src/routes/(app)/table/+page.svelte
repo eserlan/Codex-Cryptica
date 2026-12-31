@@ -115,6 +115,14 @@
       page.url.searchParams.get("audit"),
     ),
   );
+  let previousVaultId: string | null = null;
+  $effect(() => {
+    const currentVaultId = vaultId ?? null;
+    if (previousVaultId !== null && previousVaultId !== currentVaultId) {
+      filters.resetForVaultChange();
+    }
+    previousVaultId = currentVaultId;
+  });
   $effect(() => {
     if (vault.isInitialized && vaultId) performance.recordOpen();
   });
@@ -248,7 +256,11 @@
           onToggleRow={selection.toggleRow}
           onToggleAll={selection.toggleAll}
           onFilterType={filters.toggleType}
-          onFilterLabel={filters.toggleLabel}
+          onFilterLabel={(label, event) =>
+            filters.toggleLabel(
+              label,
+              Boolean(event?.ctrlKey || event?.metaKey),
+            )}
           onRowContextMenu={selection.handleRowContextMenu}
         />
       {/if}

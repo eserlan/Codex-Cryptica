@@ -52,8 +52,8 @@
     ) => void;
     onToggleAll?: () => void;
     onFilterType?: (type: string) => void;
-    onFilterLabel?: (label: string) => void;
-    activeLabels?: Set<string>;
+    onFilterLabel?: (label: string, event?: MouseEvent) => void;
+    activeLabels?: ReadonlySet<string>;
     onRowContextMenu?: (id: string, x: number, y: number) => void;
   } = $props();
 
