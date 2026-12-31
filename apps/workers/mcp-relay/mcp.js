@@ -44,6 +44,10 @@ import {
 import { moveEntityTool, encodeMove } from "./move.js";
 import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
 import {
+  diagnosticsReadTools,
+  encodeDiagnosticArgument,
+} from "./diagnostics-tools.js";
+import {
   directTransferThrough,
   outboundExportThrough,
   outboundPreviewThrough,
@@ -296,6 +300,7 @@ const tools = [
   listEntityImagesTool,
   ...imageTransferReadTools,
   ...outboundImageReadTools,
+  ...diagnosticsReadTools,
 ];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
@@ -522,6 +527,9 @@ function searchArgument(schema, args) {
 function readArgument(tool, args) {
   if (tool.name === "search_entities") {
     return searchArgument(tool.inputSchema, args);
+  }
+  if (tool.name === "audit_vault" || tool.name === "analyze_graph") {
+    return encodeDiagnosticArgument(tool.name, args, objectArgument);
   }
   if (tool.name === "get_image_transfer_status") {
     const parsed = parseImageTransferStatusQuery(args);

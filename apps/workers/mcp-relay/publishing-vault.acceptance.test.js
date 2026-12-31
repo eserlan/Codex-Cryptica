@@ -43,6 +43,8 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "get_image_transfer_status",
         "get_entity_image_preview",
         "export_entity_image",
+        "audit_vault",
+        "analyze_graph",
         "update_entity",
         "update_entity_labels",
         "update_entity_aliases",
@@ -64,6 +66,8 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "get_image_transfer_status",
         "get_entity_image_preview",
         "export_entity_image",
+        "audit_vault",
+        "analyze_graph",
       ]);
 
       expect((await h.callTool("list_labels", {}, roCtx)).body.labels).toEqual(
@@ -81,6 +85,22 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
       expect(roSearch.body.results.map((r) => r.id)).toEqual(
         fixture.plan.expected.initialDraftCopyIds,
       );
+      const roAudit = await h.callTool("audit_vault", {}, roCtx);
+      expect(roAudit.isError).toBe(false);
+      expect(roAudit.body.counts.totalEntities).toBeGreaterThan(0);
+      const roGraph = await h.callTool(
+        "analyze_graph",
+        { sections: ["orphans", "degreeDistribution"] },
+        roCtx,
+      );
+      expect(roGraph.isError).toBe(false);
+      expect(roGraph.body.snapshotEntityCount).toBe(
+        roAudit.body.snapshotEntityCount,
+      );
+      expect(
+        (await h.callTool("audit_vault", { labelMatch: "any" }, roCtx)).rpcError
+          .code,
+      ).toBe(-32602);
 
       for (const [name, args] of [
         [
@@ -560,6 +580,23 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         labels: fixture.plan.expected.finalLabels,
         truncated: false,
       });
+      const bgAudit = await h.callTool(
+        "audit_vault",
+        { categories: ["zeroConnections"], limit: 10 },
+        ctx,
+      );
+      expect(bgAudit.isError).toBe(false);
+      expect(bgAudit.body.counts.totalEntities).toBeGreaterThan(0);
+      expect(JSON.stringify(bgAudit.body)).not.toContain("smuggler");
+      const bgGraph = await h.callTool(
+        "analyze_graph",
+        { sections: ["orphans", "hubs"], limit: 5 },
+        ctx,
+      );
+      expect(bgGraph.isError).toBe(false);
+      expect(bgGraph.body.snapshotEntityCount).toBe(
+        bgAudit.body.snapshotEntityCount,
+      );
     } finally {
       stop.abort();
       await expect(running).rejects.toThrow(/abort/i);

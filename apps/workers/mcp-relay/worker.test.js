@@ -308,6 +308,8 @@ describe("/mcp", () => {
       "get_image_transfer_status",
       "get_entity_image_preview",
       "export_entity_image",
+      "audit_vault",
+      "analyze_graph",
     ]);
     const deniedImg = await legacy("tools/call", {
       name: "add_entity_image",
@@ -393,7 +395,7 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers all sixteen tools after consent", async () => {
+  it("offers all nineteen tools after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
@@ -403,6 +405,8 @@ describe("/mcp", () => {
       "get_image_transfer_status",
       "get_entity_image_preview",
       "export_entity_image",
+      "audit_vault",
+      "analyze_graph",
       "update_entity",
       "update_entity_labels",
       "update_entity_aliases",
@@ -427,6 +431,8 @@ describe("/mcp", () => {
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
+      "audit_vault",
+      "analyze_graph",
     ]) {
       const { inputSchema } = result.tools.find((tool) => tool.name === name);
       for (const [input, schema] of Object.entries(inputSchema.properties))
@@ -500,6 +506,47 @@ describe("/mcp", () => {
       "missingLabels",
       "incomplete",
       "draftPolicy",
+    ]);
+    const auditTool = result.tools.find((tool) => tool.name === "audit_vault");
+    expect(auditTool.annotations).toEqual({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    expect(auditTool.inputSchema.additionalProperties).toBe(false);
+    expect(Object.keys(auditTool.inputSchema.properties)).toEqual([
+      "draftPolicy",
+      "includeContainment",
+      "countMode",
+      "type",
+      "labels",
+      "labelMatch",
+      "categories",
+      "limit",
+      "cursor",
+    ]);
+    const graphTool = result.tools.find(
+      (tool) => tool.name === "analyze_graph",
+    );
+    expect(graphTool.annotations).toEqual({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    expect(graphTool.inputSchema.additionalProperties).toBe(false);
+    expect(Object.keys(graphTool.inputSchema.properties)).toEqual([
+      "draftPolicy",
+      "includeContainment",
+      "countMode",
+      "sections",
+      "limit",
+      "cursor",
+      "underconnectedMaxDegree",
+      "componentSort",
+      "includeIsolatedComponents",
+      "reachabilityFrom",
     ]);
     const aliasesTool = result.tools.find(
       (tool) => tool.name === "update_entity_aliases",
@@ -697,6 +744,96 @@ describe("/mcp", () => {
         { maxConnections: 0, ignoreSelfLoops: true },
       ].map(async (args) => {
         expect((await call("search_entities", args)).error.code).toBe(-32602);
+      }),
+    );
+
+    await Promise.all(
+      [
+        null,
+        [],
+        "invalid",
+        { vault: "other" },
+        { vaultId: "other" },
+        { visibility: "visible" },
+        { includeHiddenConnections: false },
+        { ignoreSelfLoops: true },
+        { draftPolicy: "all" },
+        { includeContainment: "yes" },
+        { countMode: "nodes" },
+        { type: "" },
+        { type: "   " },
+        { type: "bad\ntype" },
+        { type: "x".repeat(65) },
+        { labels: [] },
+        { labels: "npc" },
+        { labels: [""] },
+        { labels: ["bad\nlabel"] },
+        { labels: ["x".repeat(65)] },
+        { labels: Array.from({ length: 21 }, () => "a") },
+        { labelMatch: "any" },
+        { labels: ["a"], labelMatch: "some" },
+        { categories: [] },
+        { categories: "zeroConnections" },
+        { categories: ["unknownCategory"] },
+        { categories: ["zeroConnections", "zeroConnections"] },
+        { limit: -1 },
+        { limit: 51 },
+        { limit: 1.5 },
+        { limit: "10" },
+        { cursor: "0" },
+        { categories: ["zeroConnections", "unlabelled"], cursor: "0" },
+        { categories: ["zeroConnections"], limit: 0, cursor: "0" },
+        { categories: ["zeroConnections"], cursor: "01" },
+        { categories: ["zeroConnections"], cursor: "-1" },
+        { categories: ["zeroConnections"], cursor: "abc" },
+        { categories: ["zeroConnections"], cursor: "v2:" },
+      ].map(async (args) => {
+        expect((await call("audit_vault", args)).error.code).toBe(-32602);
+      }),
+    );
+
+    await Promise.all(
+      [
+        null,
+        [],
+        "invalid",
+        { vault: "other" },
+        { vaultId: "other" },
+        { visibility: "visible" },
+        { includeHiddenConnections: false },
+        { ignoreSelfLoops: true },
+        { draftPolicy: "all" },
+        { includeContainment: "yes" },
+        { countMode: "nodes" },
+        { sections: [] },
+        { sections: "orphans" },
+        { sections: ["unknownSection"] },
+        { sections: ["orphans", "orphans"] },
+        { limit: 0 },
+        { limit: 51 },
+        { limit: 1.5 },
+        { limit: "10" },
+        { cursor: "0" },
+        { sections: ["orphans", "hubs"], cursor: "0" },
+        { sections: ["degreeDistribution"], cursor: "0" },
+        { sections: ["directedStats"], cursor: "0" },
+        { sections: ["orphans"], cursor: "01" },
+        { sections: ["orphans"], cursor: "abc" },
+        { underconnectedMaxDegree: 0 },
+        { underconnectedMaxDegree: 100001 },
+        { underconnectedMaxDegree: 1.5 },
+        { sections: ["orphans"], underconnectedMaxDegree: 2 },
+        { componentSort: "medium" },
+        { sections: ["orphans"], componentSort: "smallest" },
+        { includeIsolatedComponents: "true" },
+        { sections: ["orphans"], includeIsolatedComponents: true },
+        { reachabilityFrom: "" },
+        { reachabilityFrom: "   " },
+        { reachabilityFrom: "bad\nid" },
+        { reachabilityFrom: "x".repeat(301) },
+        { sections: ["orphans"], reachabilityFrom: "king" },
+      ].map(async (args) => {
+        expect((await call("analyze_graph", args)).error.code).toBe(-32602);
       }),
     );
 
@@ -1275,6 +1412,53 @@ describe("the browser tab", () => {
     });
     const missing = await call("get_entity", { id: "missing" }, bearer);
     expect(textOf(missing)).toMatch(/No entry/);
+
+    const fgAuditRaw = textOf(
+      await call(
+        "audit_vault",
+        { categories: ["missingImages", "unlabelled"], limit: 10 },
+        bearer,
+      ),
+    );
+    const fgAudit = JSON.parse(fgAuditRaw);
+    expect(fgAudit).toMatchObject({
+      draftPolicy: "exclude",
+      includeContainment: false,
+      countMode: "edges",
+      snapshotEntityCount: 2,
+      scopedEntityCount: 2,
+      counts: {
+        totalEntities: 2,
+        missingImages: 2,
+        missingDescriptions: 0,
+        unlabelled: 1,
+      },
+      truncated: false,
+    });
+    expect(fgAudit.findings.missingImages.items.map((i) => i.id)).toEqual([
+      "guide",
+      "king",
+    ]);
+    expect(fgAuditRaw).not.toContain("He poisoned his brother");
+    expect(fgAuditRaw).not.toContain("Nothing to see");
+    expect(fgAuditRaw).not.toContain("images/king_");
+
+    const fgGraphRaw = textOf(
+      await call(
+        "analyze_graph",
+        { sections: ["orphans", "degreeDistribution"], limit: 10 },
+        bearer,
+      ),
+    );
+    const fgGraph = JSON.parse(fgGraphRaw);
+    expect(fgGraph).toMatchObject({
+      snapshotEntityCount: 2,
+      edgeCount: 0,
+      truncated: false,
+      orphans: { total: 2, returned: 2, truncated: false },
+    });
+    expect(fgGraphRaw).not.toContain("He poisoned his brother");
+    expect(fgGraphRaw).not.toContain("images/king_");
 
     expect(
       (await rpc("tools/list", {}, bearer)).result.tools.map((t) => t.name),
@@ -2519,6 +2703,64 @@ describe("the browser tab", () => {
       truncated: false,
     });
 
+    const bgAuditRaw = textOf(
+      await call(
+        "audit_vault",
+        { categories: ["zeroConnections"], limit: 10 },
+        bearer,
+      ),
+    );
+    expect(JSON.parse(bgAuditRaw)).toMatchObject({
+      snapshotEntityCount: 1,
+      scopedEntityCount: 1,
+      counts: {
+        totalEntities: 1,
+        missingImages: 0,
+        missingDescriptions: 0,
+        zeroConnections: 1,
+        unlabelled: 0,
+        incomplete: 1,
+      },
+      findings: {
+        zeroConnections: {
+          total: 1,
+          returned: 1,
+          truncated: false,
+          items: [
+            {
+              id: "voice",
+              title: "Writing Voice",
+              type: "note",
+              hiddenFromPlayers: true,
+            },
+          ],
+        },
+      },
+    });
+    expect(bgAuditRaw).not.toContain("Humour is dry");
+    expect(bgAuditRaw).not.toContain("Secret.");
+    expect(bgAuditRaw).not.toContain("images/voice_cover.webp");
+
+    const bgGraphRaw = textOf(
+      await call(
+        "analyze_graph",
+        { sections: ["orphans", "disconnectedComponents"] },
+        bearer,
+      ),
+    );
+    expect(JSON.parse(bgGraphRaw)).toMatchObject({
+      snapshotEntityCount: 1,
+      edgeCount: 0,
+      orphans: { total: 1, returned: 1 },
+      disconnectedComponents: {
+        componentCount: 1,
+        isolatedNodeCount: 1,
+        clusterCount: 0,
+      },
+    });
+    expect(bgGraphRaw).not.toContain("Humour is dry");
+    expect(bgGraphRaw).not.toContain("images/voice_cover.webp");
+
     entries = [];
     expect(JSON.parse(textOf(await call("list_labels", {}, bearer)))).toEqual({
       labels: [],
@@ -3125,7 +3367,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(17);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(19);
   });
 
   it("limits the password and pairing pages as well", async () => {
