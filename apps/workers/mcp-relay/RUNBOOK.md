@@ -141,6 +141,7 @@ connections and what is stored. Three things to know:
 | Allow says "could not run"                     | The user's browser blocks `challenges.cloudflare.com`.                                                                   |
 | "No more new connections can be made today"    | `MAX_NEW_PER_DAY` is reached. It starts again at midnight UTC. Look for abuse before raising it.                         |
 | ChatGPT cannot start the sign-in               | More than 10 registrations a minute, or ChatGPT uses a new callback address. Run the live checks.                        |
+| Graph or audit tools work only now and then    | An old tab or worker answers some of the calls. The user must reload every Codex Cryptica tab and accept the update.     |
 | `app_outdated` in an answer                    | The browser still runs an app from before the tool. The user must reload every Codex Cryptica tab and accept the update. |
 | Answers stop when the tab is in the background | `PUSH_KEY` is missing or was changed. Users must choose **Allow notifications** in Settings → AI again.                  |
 

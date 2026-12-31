@@ -5,11 +5,13 @@ import { answerIfOutdated } from "chat-bridge-engine";
 import { apiHandler } from "./mcp.js";
 
 /** A relay session where the app answers everything with `answer`. */
-async function rpc(method, params, answer = null) {
+async function rpc(method, params, answer = null, status = 200) {
   const env = {
     SESSIONS: {
       idFromName: (name) => name,
-      get: () => ({ fetch: async () => new Response(JSON.stringify(answer)) }),
+      get: () => ({
+        fetch: async () => new Response(JSON.stringify(answer), { status }),
+      }),
     },
   };
   const request = new Request("https://relay.test/mcp", {
@@ -49,4 +51,32 @@ describe("an app that is older than the relay", () => {
     expect(result.isError).toBe(true);
     expect(JSON.parse(result.content[0].text)).toEqual(answer);
   });
+
+  // Versions from before `app_outdated` only refuse, which the relay sees as 404.
+  const refusal = async (name, args) => {
+    const params = { name, arguments: args };
+    const { isError, content } = await rpc("tools/call", params, null, 404);
+    expect(isError).toBe(true);
+    return content[0].text;
+  };
+
+  it.each([
+    ["analyze_graph", { sections: ["orphans"], limit: 50 }],
+    ["audit_vault", { categories: ["zeroConnections"], limit: 25 }],
+    ["search_entities", { maxConnections: 0, draftPolicy: "exclude" }],
+    ["list_labels", {}],
+  ])("suggests a reload when %s is refused", async (name, args) => {
+    const text = await refusal(name, args);
+    expect(text).toContain("reload every open Codex Cryptica tab");
+    expect(text).not.toContain("No entry with that ID");
+  });
+
+  it.each(["get_entity", "list_entity_images"])(
+    "still says that the entry is missing when %s is refused",
+    async (name) => {
+      expect(await refusal(name, { id: "nobody" })).toBe(
+        "No entry with that ID, or it could not be read.",
+      );
+    },
+  );
 });
