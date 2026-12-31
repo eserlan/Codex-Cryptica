@@ -1,14 +1,18 @@
 <script lang="ts">
   import { getThemeLoadingMessages } from "generator-engine/loading-messages";
+  import type { StagedProgressStep } from "generator-engine/staged-progress";
+  import GenerationProgressList from "#lib/components/seo/GenerationProgressList.svelte";
   let {
     themeId,
     currentPhase,
+    progressSteps = null,
     streamedFields,
     spoilerShield = false,
     oncancel,
   }: {
     themeId: string;
     currentPhase: string | null;
+    progressSteps?: StagedProgressStep[] | null;
     streamedFields: Record<string, string>;
     spoilerShield?: boolean;
     oncancel: () => void;
@@ -24,14 +28,18 @@
 </script>
 
 <div class="py-4">
-  <div class="flex items-center gap-3 text-sm text-chrome-muted">
-    <span
-      class="icon-[lucide--loader-circle] h-4 w-4 animate-spin text-chrome-accent"
-    ></span>
-    {currentPhase ??
-      loadingMessages[loadingIndex] ??
-      "Generating your content…"}
-  </div>
+  {#if progressSteps?.length}
+    <GenerationProgressList steps={progressSteps} variant="chrome" />
+  {:else}
+    <div class="flex items-center gap-3 text-sm text-chrome-muted">
+      <span
+        class="icon-[lucide--loader-circle] h-4 w-4 animate-spin text-chrome-accent"
+      ></span>
+      {currentPhase ??
+        loadingMessages[loadingIndex] ??
+        "Generating your content…"}
+    </div>
+  {/if}
   {#if streamedFields.title || streamedFields.summary || streamedFields.lore}
     <div
       class="mt-4 space-y-2 rounded-lg border border-chrome-border bg-chrome-bg/40 p-3"

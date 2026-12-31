@@ -367,6 +367,18 @@ export {
   streamCampaignOneShot,
   type StreamOneShotDeps,
 } from "./campaign-one-shot-generation";
+export {
+  buildOneShotSavePlan,
+  type BuildOneShotSavePlanOptions,
+  type OneShotCreateEntityItem,
+  type OneShotEntityDraft,
+  type OneShotExistingEntityRef,
+  type OneShotMatchAction,
+  type OneShotMatchedEntityItem,
+  type OneShotNotePlan,
+  type OneShotPlanItem,
+  type OneShotSavePlan,
+} from "./one-shot-save";
 export type {
   StagedProgressStep,
   StagedStepId,
