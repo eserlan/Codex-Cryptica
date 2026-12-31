@@ -382,11 +382,19 @@ export function rollIssueIncidents(
     count: (min, max) => min + Math.floor(rng() * (max - min + 1)),
   };
   const event = headlineEvent?.replace(/\s+/g, " ").trim();
-  const templates = INCIDENT_TEMPLATES.filter(
+  const unrelated = INCIDENT_TEMPLATES.filter(
     ({ subject }) => !event || !subject.test(event),
   );
-  const incidents = pickRandomItems(templates, event ? 2 : 3, rng).map(
-    ({ build }) => build(context),
-  );
+  const wanted = event ? 2 : 3;
+  const templates = pickRandomItems(unrelated, wanted, rng);
+  // An event naming nearly every subject still needs its two shorter stories,
+  // or the issue is thin and short of the promised hooks.
+  if (templates.length < wanted) {
+    const related = INCIDENT_TEMPLATES.filter(
+      (template) => !unrelated.includes(template),
+    );
+    templates.push(...pickRandomItems(related, wanted - templates.length, rng));
+  }
+  const incidents = templates.map(({ build }) => build(context));
   return event ? [suppliedIncident(event, context), ...incidents] : incidents;
 }
