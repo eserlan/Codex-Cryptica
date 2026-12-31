@@ -142,6 +142,86 @@ export function computeEntityTruncationLimit(
   }
 }
 
+export type TruncatedFieldMask = "c" | "l" | "cl";
+
+const TRUNCATED_SUFFIX_RE = /:t=(cl|c|l)$/;
+
+/** Computes the read-time truncation mask for a given per-field slice limit. */
+export function truncatedFieldMaskForLimit(
+  note: Pick<SharedNote, "content" | "lore">,
+  limit: number,
+): TruncatedFieldMask | null {
+  return buildTruncatedMask(
+    note.content.length > limit,
+    note.lore.length > limit,
+  );
+}
+
+/** Computes the read-time truncation mask by comparing a reply against its full note. */
+export function truncatedFieldMaskForReply(
+  note: Pick<SharedNote, "content" | "lore">,
+  reply: { text?: unknown; gmOnlyLore?: unknown },
+): TruncatedFieldMask | null {
+  const sentContentLen = typeof reply.text === "string" ? reply.text.length : 0;
+  const sentLoreLen =
+    typeof reply.gmOnlyLore === "string" ? reply.gmOnlyLore.length : 0;
+  return buildTruncatedMask(
+    note.content.length > sentContentLen,
+    note.lore.length > sentLoreLen,
+  );
+}
+
+function buildTruncatedMask(
+  contentTruncated: boolean,
+  loreTruncated: boolean,
+): TruncatedFieldMask | null {
+  if (contentTruncated && loreTruncated) return "cl";
+  if (contentTruncated) return "c";
+  if (loreTruncated) return "l";
+  return null;
+}
+
+/**
+ * Derives a domain-separated SHA-256 digest binding the full-note content hash
+ * to the read-time truncation mask so a client cannot strip or alter `:t=...`.
+ */
+export async function deriveTruncatedRevisionSha(
+  contentSha256: string,
+  mask: TruncatedFieldMask,
+): Promise<string> {
+  const bytes = new TextEncoder().encode(
+    `cc-trunc:${mask}:${contentSha256.toLowerCase()}`,
+  );
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+/** Splits an optional `:t=(c|l|cl)` read-truncation suffix from a revision token. */
+export function splitRevisionTruncationMask(presented: string): {
+  base: string;
+  mask: TruncatedFieldMask | null;
+} {
+  const match = TRUNCATED_SUFFIX_RE.exec(presented);
+  if (!match) return { base: presented, mask: null };
+  return {
+    base: presented.slice(0, match.index),
+    mask: match[1] as TruncatedFieldMask,
+  };
+}
+
+/** True when the given body field was truncated in the read that issued `mask`. */
+export function isFieldTruncatedInMask(
+  mask: TruncatedFieldMask | null,
+  field: "content" | "gmOnlyLore",
+): boolean {
+  if (!mask) return false;
+  return field === "content"
+    ? mask === "c" || mask === "cl"
+    : mask === "l" || mask === "cl";
+}
+
 /**
  * True when `get_entity` would truncate the given body field (`content` or
  * `gmOnlyLore`) — either because it exceeds `MAX_CONTENT_CHARS` or because
@@ -150,12 +230,11 @@ export function computeEntityTruncationLimit(
 export function isNoteFieldTruncated(
   note: SharedNote,
   field: "content" | "gmOnlyLore",
-  connections?: SharedConnection[],
+  connections: SharedConnection[] = [],
   vaultId?: string,
 ): boolean {
   const value = field === "content" ? note.content : note.lore;
   if (value.length > MAX_CONTENT_CHARS) return true;
-  if (connections === undefined) return false;
   const limit = computeEntityTruncationLimit(note, connections, vaultId);
   if (limit === null) return value.length > 0;
   return value.length > limit;

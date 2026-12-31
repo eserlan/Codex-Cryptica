@@ -1,12 +1,16 @@
 import { expect, it, vi } from "vitest";
 import {
   addRevision,
+  makeEntityRevision,
   normalizeParentId,
   NoteEdits,
   Receipts,
   revisionOf,
   type CommitNote,
 } from "../src/edits";
+import { storeChange, type StoredVault } from "../src/changes";
+import { answerCommand } from "../src/answer";
+import type { SharedConnection, SharedNote } from "../src/types";
 const note = {
   id: "voice",
   type: "note",
@@ -270,7 +274,9 @@ it("attaches full-note revision when fullNote is passed to addRevision, and fail
   const withFull = JSON.parse(
     await addRevision(truncatedReply, undefined, longNote),
   );
-  expect(withFull.revision).toBe(await revisionOf(longNote));
+  expect(withFull.revision).toBe(
+    await makeEntityRevision(longNote, undefined, "cl"),
+  );
 });
 
 it("allows title rename on truncated notes and rejects body overwrites with field_truncated (#6799)", async () => {
@@ -329,6 +335,210 @@ it("allows title rename on truncated notes and rejects body overwrites with fiel
         field: "title",
         body: "The Upstream Bell (Revised)",
         requestId: "r-title",
+      }),
+      () => true,
+    ),
+  );
+  expect(titleRes).toEqual({ status: "saved" });
+  expect(commit).toHaveBeenCalledOnce();
+});
+
+it("rejects sub-32k heavily escaped text with field_truncated in both NoteEdits and planEdit (#6799)", async () => {
+  const escapedNote: SharedNote = {
+    id: "escaped-quotes",
+    title: "Escaped Quotes",
+    type: "note",
+    content: '"'.repeat(20_000),
+    lore: "",
+    labels: [],
+    aliases: [],
+    parentId: null,
+    hidden: false,
+  };
+  const plainRev = await revisionOf(escapedNote);
+  const commit = vi.fn(async () => "saved" as const);
+  const edits = new NoteEdits(commit, {
+    readNote: async () => escapedNote,
+    connectionsOf: () => [],
+  });
+  const fgRes = JSON.parse(
+    await edits.apply(
+      JSON.stringify({
+        id: escapedNote.id,
+        revision: plainRev,
+        field: "content",
+        body: "partial replacement",
+        requestId: "r-esc-fg",
+      }),
+      () => true,
+    ),
+  );
+  expect(fgRes).toEqual({ status: "invalid", errorCode: "field_truncated" });
+  expect(commit).not.toHaveBeenCalled();
+
+  const bgVault: StoredVault = {
+    entries: [
+      {
+        id: escapedNote.id,
+        title: escapedNote.title,
+        type: escapedNote.type,
+      },
+    ],
+    texts: new Map([
+      [escapedNote.id, { content: escapedNote.content, lore: "" }],
+    ]),
+    changes: [],
+  };
+  const bgRes = await storeChange(
+    {
+      name: "update_entity",
+      value: JSON.stringify({
+        id: escapedNote.id,
+        revision: plainRev,
+        field: "content",
+        body: "partial replacement",
+        requestId: "r-esc-bg",
+      }),
+    },
+    {
+      open: async () => bgVault,
+      add: async () => "added",
+    },
+  );
+  expect(JSON.parse(bgRes!.text)).toMatchObject({
+    status: "invalid",
+    errorCode: "field_truncated",
+  });
+});
+
+it("keeps rejecting truncated body writes after connections are removed and blocks suffix tampering (#6799)", async () => {
+  const note: SharedNote = {
+    id: "connected-note",
+    title: "Connected Note",
+    type: "note",
+    content: "X".repeat(30_000),
+    lore: "Y".repeat(15_000),
+    labels: ["arc-1"],
+    aliases: [],
+    parentId: null,
+    hidden: false,
+  };
+  // Enough connections to push computeEntityTruncationLimit from 32k down to 16k.
+  let connections: SharedConnection[] = Array.from({ length: 120 }, (_, i) => ({
+    id: `linked-entity-${i}`,
+    title: `Linked Entity ${i} with a descriptive title`,
+    type: "character",
+    direction: "to",
+    relation: "knows_about",
+    label: `connection-label-${i}`,
+    hidden: false,
+  }));
+  const readRaw = await answerCommand(
+    { name: "get_entity", value: note.id },
+    { vaultId: "v1", expiresAt: 60_000 },
+    {
+      activeVaultId: () => "v1",
+      readNote: async (id) => (id === note.id ? note : null),
+      findNotes: async () => [],
+      connectionsOf: () => connections,
+    },
+    () => 1_000,
+    () => true,
+    { includeRevision: true },
+  );
+  const read = JSON.parse(readRaw!);
+  expect(read.truncated).toBe(true);
+  expect(read.text.length).toBeLessThan(note.content.length);
+  expect(read.revision).toMatch(/:t=c$/);
+
+  // Remove all connections — now 30k content fits within 32k cap.
+  connections = [];
+  const commit = vi.fn(async () => "saved" as const);
+  const edits = new NoteEdits(commit, {
+    readNote: async () => note,
+    connectionsOf: () => connections,
+  });
+
+  // Earlier truncated revision MUST still refuse overwriting content.
+  const fgContentRes = JSON.parse(
+    await edits.apply(
+      JSON.stringify({
+        id: note.id,
+        revision: read.revision,
+        field: "content",
+        body: read.text,
+        requestId: "r-removed-conn-fg",
+      }),
+      () => true,
+    ),
+  );
+  expect(fgContentRes).toEqual({
+    status: "invalid",
+    errorCode: "field_truncated",
+  });
+  expect(commit).not.toHaveBeenCalled();
+
+  // Stripping `:t=c` or altering it to `:t=l` fails closed with conflict.
+  const strippedRev = read.revision.replace(/:t=c$/, "");
+  const swappedRev = read.revision.replace(/:t=c$/, ":t=l");
+  for (const [idx, tampered] of [strippedRev, swappedRev].entries()) {
+    const tamperedRes = JSON.parse(
+      await edits.apply(
+        JSON.stringify({
+          id: note.id,
+          revision: tampered,
+          field: "content",
+          body: read.text,
+          requestId: `r-tamper-${idx}`,
+        }),
+        () => true,
+      ),
+    );
+    expect(tamperedRes).toEqual({ status: "conflict" });
+  }
+
+  // Background queue also rejects content overwrite with that earlier revision.
+  const bgRes = await storeChange(
+    {
+      name: "update_entity",
+      value: JSON.stringify({
+        id: note.id,
+        revision: read.revision,
+        field: "content",
+        body: read.text,
+        requestId: "r-removed-conn-bg",
+      }),
+    },
+    {
+      open: async () => ({
+        entries: [
+          {
+            id: note.id,
+            title: note.title,
+            type: note.type,
+            labels: note.labels,
+          },
+        ],
+        texts: new Map([[note.id, { content: note.content, lore: note.lore }]]),
+        changes: [],
+      }),
+      add: async () => "added",
+    },
+  );
+  expect(JSON.parse(bgRes!.text)).toMatchObject({
+    status: "invalid",
+    errorCode: "field_truncated",
+  });
+
+  // Title rename with that same earlier revision STILL succeeds!
+  const titleRes = JSON.parse(
+    await edits.apply(
+      JSON.stringify({
+        id: note.id,
+        revision: read.revision,
+        field: "title",
+        body: "Connected Note (Renamed)",
+        requestId: "r-removed-conn-title",
       }),
       () => true,
     ),

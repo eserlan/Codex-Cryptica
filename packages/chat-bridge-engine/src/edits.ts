@@ -14,7 +14,14 @@ import {
   verifyScopedRevision,
   type ScopeContext,
 } from "./scope";
-import { isNoteFieldTruncated } from "./entity-revision";
+import {
+  deriveTruncatedRevisionSha,
+  isFieldTruncatedInMask,
+  isNoteFieldTruncated,
+  splitRevisionTruncationMask,
+  truncatedFieldMaskForReply,
+  type TruncatedFieldMask,
+} from "./entity-revision";
 import { MAX_REPLY_CHARS, type NoteSource, type SharedNote } from "./types";
 
 const MAX_ENTITY_ALIASES = 16;
@@ -267,6 +274,30 @@ export async function revisionOfScoped(
   return makeScopedRevision(vaultId, await revisionOf(note));
 }
 
+/**
+ * Builds the revision token for an entity read. When `truncatedMask` is set,
+ * the hash is domain-separated and tagged with `:t=<mask>` so a truncated read
+ * can never later authorize overwriting a truncated field (even if connections
+ * are removed) and cannot be forged by stripping the suffix.
+ */
+export async function makeEntityRevision(
+  note: Pick<
+    SharedNote,
+    "id" | "title" | "content" | "lore" | "labels" | "aliases" | "parentId"
+  >,
+  vaultId?: string,
+  truncatedMask?: TruncatedFieldMask | null,
+): Promise<string> {
+  const baseSha = await revisionOf(note);
+  const effectiveSha = truncatedMask
+    ? await deriveTruncatedRevisionSha(baseSha, truncatedMask)
+    : baseSha;
+  const token = vaultId
+    ? await makeScopedRevision(vaultId, effectiveSha)
+    : effectiveSha;
+  return truncatedMask ? `${token}:t=${truncatedMask}` : token;
+}
+
 /** Adds the revision that an edit of the entry in this answer has to name. */
 export async function addRevision(
   text: string,
@@ -278,9 +309,8 @@ export async function addRevision(
     if (typeof answer?.id !== "string" || typeof answer?.text !== "string") {
       return text;
     }
-    const revision = vaultId
-      ? await revisionOfScoped(vaultId, fullNote)
-      : await revisionOf(fullNote);
+    const truncatedMask = truncatedFieldMaskForReply(fullNote, answer);
+    const revision = await makeEntityRevision(fullNote, vaultId, truncatedMask);
     const withRevision = JSON.stringify({ ...answer, revision });
     return JSON.stringify(withRevision).length <= MAX_REPLY_CHARS
       ? withRevision
@@ -497,16 +527,19 @@ export class NoteEdits {
     });
     if (!revOk) return "conflict";
     const { id, title, content, lore, labels, aliases, parentId } = note;
-    if (
-      (edit.field === "content" || edit.field === "gmOnlyLore") &&
-      isNoteFieldTruncated(
-        note,
-        edit.field,
-        this.source.connectionsOf?.(edit.id),
-        isScoped ? targetVaultId : undefined,
-      )
-    ) {
-      return { outcome: "invalid" as const, errorCode: "field_truncated" };
+    if (edit.field === "content" || edit.field === "gmOnlyLore") {
+      const { mask } = splitRevisionTruncationMask(edit.revision);
+      if (
+        isFieldTruncatedInMask(mask, edit.field) ||
+        isNoteFieldTruncated(
+          note,
+          edit.field,
+          this.source.connectionsOf?.(edit.id) ?? [],
+          isScoped ? targetVaultId : undefined,
+        )
+      ) {
+        return { outcome: "invalid" as const, errorCode: "field_truncated" };
+      }
     }
     const normalizedAliases = normalizeEntityAliases(aliases);
     if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {

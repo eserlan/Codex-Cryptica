@@ -2131,7 +2131,7 @@ describe("answerCommand", () => {
   });
 
   it("returns full-note revision on truncated get_entity replies and stays within MAX_REPLY_CHARS (#6799)", async () => {
-    const { revisionOf } = await import("../src/edits");
+    const { makeEntityRevision } = await import("../src/edits");
     const longNote: SharedNote = {
       id: "the-upstream-bell",
       title: "The Upstream Bell",
@@ -2165,7 +2165,9 @@ describe("answerCommand", () => {
     expect(JSON.stringify(raw!).length).toBeLessThanOrEqual(MAX_REPLY_CHARS);
     const parsed = JSON.parse(raw!);
     expect(parsed.truncated).toBe(true);
-    expect(parsed.revision).toBe(await revisionOf(longNote));
+    expect(parsed.revision).toBe(
+      await makeEntityRevision(longNote, undefined, "c"),
+    );
     expect(parsed.id).toBe("the-upstream-bell");
     expect(parsed.title).toBe("The Upstream Bell");
     expect(parsed.text.length).toBeLessThan(longNote.content.length);

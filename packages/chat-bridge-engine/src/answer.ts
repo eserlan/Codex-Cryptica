@@ -15,10 +15,11 @@ import {
   scoreNameOrAlias,
   type ExactNameMatch,
 } from "./aliases";
-import { normalizeParentId, revisionOf, revisionOfScoped } from "./edits";
+import { makeEntityRevision, normalizeParentId } from "./edits";
 import {
   computeEntityTruncationLimit,
   ENTITY_REPLY_BUDGET_CHARS,
+  truncatedFieldMaskForLimit,
 } from "./entity-revision";
 import {
   formatListEntityImagesPage,
@@ -906,10 +907,9 @@ async function describe(
     imageCount,
     ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),
   };
+  const truncatedMask = truncatedFieldMaskForLimit(note, limit);
   const revision = options?.includeRevision
-    ? vaultId
-      ? await revisionOfScoped(vaultId, note)
-      : await revisionOf(note)
+    ? await makeEntityRevision(note, vaultId, truncatedMask)
     : undefined;
   const answer = JSON.stringify({
     ...fixed,

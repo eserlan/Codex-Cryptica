@@ -10,6 +10,10 @@ import {
 } from "schema";
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
+import {
+  deriveTruncatedRevisionSha,
+  splitRevisionTruncationMask,
+} from "./entity-revision";
 import { effectiveGrantScope } from "./grants";
 import type { CommitAliases } from "./alias-edits";
 import type { CommitLabels } from "./label-edits";
@@ -298,8 +302,11 @@ export async function verifyScopedRevision(options: {
     expectedContentSha256,
     allowLegacyV1 = false,
   } = options;
-  const expectedSha = expectedContentSha256.toLowerCase();
-  const v2Match = SCOPED_REVISION_RE.exec(presented);
+  const { base, mask } = splitRevisionTruncationMask(presented);
+  const expectedSha = mask
+    ? await deriveTruncatedRevisionSha(expectedContentSha256, mask)
+    : expectedContentSha256.toLowerCase();
+  const v2Match = SCOPED_REVISION_RE.exec(base);
   if (v2Match) {
     const [, presentedTag, presentedSha] = v2Match;
     if (!vaultId) return false;
@@ -309,8 +316,8 @@ export async function verifyScopedRevision(options: {
       presentedSha.toLowerCase() === expectedSha
     );
   }
-  if (allowLegacyV1 && isV1RevisionFormat(presented)) {
-    return presented.toLowerCase() === expectedSha;
+  if (allowLegacyV1 && isV1RevisionFormat(base)) {
+    return base.toLowerCase() === expectedSha;
   }
   return false;
 }
