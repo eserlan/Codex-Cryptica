@@ -483,4 +483,13 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
       connections: conns,
     });
   });
+
+  it("rolls back cleanly without IncompleteMaterialisationRollbackError if reused entity disappears", async () => {
+    const v = createVault("vault-a", {});
+    await expect(apply(makeReusedPlan(1, 0, false), v)).rejects.toThrow(
+      /no longer exists/,
+    );
+    expect(v.spies.updateEntity).not.toHaveBeenCalled();
+    expect(Object.keys(v.vaults["vault-a"]!)).toHaveLength(0);
+  });
 });

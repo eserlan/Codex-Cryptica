@@ -152,13 +152,31 @@ async function attachLabelsConditionally(
   );
 }
 
+function recordAppliedFallbackLabels(
+  ctx: LabelAttachContext,
+  entityId: string,
+  candidates: readonly string[],
+): void {
+  const current = ctx.gateway.entities?.[entityId]?.labels;
+  if (!current?.length) return;
+  const present = new Set(current.map((l) => l.toLowerCase()));
+  const applied = candidates.filter((l) => present.has(l.toLowerCase()));
+  if (applied.length > 0) {
+    ctx.addedLabels.push({ entityId, labels: applied });
+  }
+}
+
 async function attachViaFallbackUpdate(
   ctx: LabelAttachContext,
   entityId: string,
   missing: readonly string[],
 ): Promise<string[]> {
   assertSameVaultAndSignal(ctx);
-  const freshExisting = ctx.gateway.entities?.[entityId]?.labels ?? [];
+  const live = ctx.gateway.entities?.[entityId];
+  if (!live) {
+    throw new Error(`Reused entity "${entityId}" no longer exists in vault.`);
+  }
+  const freshExisting = live.labels ?? [];
   const freshMissing = findMissingLabels(freshExisting, missing);
   if (freshMissing.length === 0) return [];
   if (!ctx.gateway.updateEntity) {
@@ -166,10 +184,17 @@ async function attachViaFallbackUpdate(
       `Cannot attach adventure label to reused entity "${entityId}": gateway lacks updateEntity.`,
     );
   }
-  ctx.addedLabels.push({ entityId, labels: freshMissing });
-  const updated = await ctx.gateway.updateEntity(entityId, {
-    labels: [...freshExisting, ...freshMissing],
-  });
+  let updated: boolean;
+  try {
+    updated = await ctx.gateway.updateEntity(entityId, {
+      labels: [...freshExisting, ...freshMissing],
+    });
+  } catch (err) {
+    recordAppliedFallbackLabels(ctx, entityId, freshMissing);
+    throw err;
+  }
+  if (updated) ctx.addedLabels.push({ entityId, labels: freshMissing });
+  else recordAppliedFallbackLabels(ctx, entityId, freshMissing);
   assertSameVaultAndSignal(ctx);
   if (!updated) {
     throw new Error(
