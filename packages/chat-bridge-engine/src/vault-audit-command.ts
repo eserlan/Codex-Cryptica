@@ -1,11 +1,10 @@
 import {
-  buildVaultConnectionIndex,
+  buildBoundedVaultConnectionIndex,
   evaluateEntityMissingFields,
   hasEntityDescription,
   MAX_GRAPH_ANALYSIS_EDGES,
   MAX_GRAPH_ANALYSIS_ENTITIES,
   MAX_GRAPH_NODE_TITLE_CHARS,
-  projectAuditableEntities,
   VaultGraphAnalysisLimitError,
   type AuditableEntity,
   type ConnectionCountMode,
@@ -283,76 +282,30 @@ function buildFindings(
   return { findings, anyTruncated };
 }
 
-function countEntityIncidentEdges(
-  entity: VaultNoteSummary,
-  entityIds: ReadonlySet<string>,
-  includeContainment: boolean,
-  includeHiddenConnections: boolean,
-): number {
-  let count = 0;
-  for (const conn of entity.connections ?? []) {
-    if (!conn.target || !entityIds.has(conn.target)) continue;
-    if (!includeHiddenConnections && conn.hidden) continue;
-    count++;
-  }
-  if (includeContainment && typeof entity.parent === "string") {
-    const parentId = entity.parent.trim();
-    if (parentId && entityIds.has(parentId)) count++;
-  }
-  return count;
-}
-
-function countProjectedEdgesBounded(
-  projected: readonly VaultNoteSummary[],
-  includeContainment: boolean,
-  includeHiddenConnections: boolean,
-): void {
-  const entityIds = new Set(projected.map((entity) => entity.id));
-  let count = 0;
-  for (const entity of projected) {
-    count += countEntityIncidentEdges(
-      entity,
-      entityIds,
-      includeContainment,
-      includeHiddenConnections,
-    );
-    if (count > MAX_GRAPH_ANALYSIS_EDGES) {
-      throw new VaultGraphAnalysisLimitError(
-        "edges",
-        count,
-        MAX_GRAPH_ANALYSIS_EDGES,
-      );
-    }
-  }
-}
-
 function buildScopedVaultIndex(
   summaries: readonly VaultNoteSummary[],
   req: AuditVaultRequest,
   ops: DiagnosticCommandOps,
 ): { projected: VaultNoteSummary[]; index: VaultConnectionIndex } {
-  const projected = projectAuditableEntities(summaries, {
-    draftPolicy: req.draftPolicy,
-    visibility: ops.visibility,
-  });
-  if (projected.length > MAX_GRAPH_ANALYSIS_ENTITIES) {
-    throw new VaultGraphAnalysisLimitError(
-      "entities",
-      projected.length,
-      MAX_GRAPH_ANALYSIS_ENTITIES,
-    );
-  }
-  const includeHidden = ops.includeHiddenConnections ?? true;
-  countProjectedEdgesBounded(projected, req.includeContainment, includeHidden);
-  const index = buildVaultConnectionIndex(projected, {
-    draftPolicy: "include",
-    includeContainment: req.includeContainment,
-    includeHiddenConnections: includeHidden,
-    ignoreDanglingTargets: true,
-    ignoreSelfLoops: false,
-    countMode: req.countMode,
-  });
-  return { projected, index };
+  return buildBoundedVaultConnectionIndex(
+    summaries,
+    {
+      draftPolicy: req.draftPolicy,
+      visibility: ops.visibility,
+      includeContainment: req.includeContainment,
+      includeHiddenConnections: ops.includeHiddenConnections ?? true,
+      ignoreDanglingTargets: true,
+      ignoreSelfLoops: false,
+      countMode: req.countMode,
+    },
+    {
+      maxEntities: MAX_GRAPH_ANALYSIS_ENTITIES,
+      maxEdges: MAX_GRAPH_ANALYSIS_EDGES,
+      onLimitExceeded: (resource, actual, limit) => {
+        throw new VaultGraphAnalysisLimitError(resource, actual, limit);
+      },
+    },
+  );
 }
 
 function buildAuditReplyPayload(
@@ -430,6 +383,7 @@ export async function executeAuditVault(
     ops.grant,
     ops.envelope,
   );
+  if (!ops.isCurrent()) return null;
   if (!resolved.ok) return resolved.reply;
 
   const summaries = await ops.source.listNotes();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   auditVault,
+  MAX_GRAPH_ANALYSIS_ENTITIES,
   MAX_GRAPH_NODE_TITLE_CHARS,
   type RequestEnvelope,
 } from "schema";
@@ -677,5 +678,115 @@ describe("audit_vault command execution", () => {
     // Verify default MAX_REPLY_CHARS budget check via executeAuditVault
     expect(MAX_REPLY_CHARS).toBe(64_000);
     expect(executeAuditVault).toBeTypeOf("function");
+  });
+
+  it("terminates entity projection early at MAX_GRAPH_ANALYSIS_ENTITIES + 1 without reading later elements", async () => {
+    const filtered: VaultNoteSummary[] = [
+      {
+        id: "draft-filtered",
+        title: "Draft Filtered",
+        type: "note",
+        status: "draft",
+        labels: [],
+        hidden: false,
+        textLoaded: true,
+        content: "x",
+      },
+    ];
+    const atCap: VaultNoteSummary[] = new Array(MAX_GRAPH_ANALYSIS_ENTITIES);
+    for (let i = 0; i < MAX_GRAPH_ANALYSIS_ENTITIES; i++) {
+      atCap[i] = {
+        id: `e-${i}`,
+        title: `Entity ${i}`,
+        type: "note",
+        labels: [],
+        hidden: false,
+        textLoaded: true,
+        content: "x",
+      };
+    }
+    const overflow: VaultNoteSummary = {
+      id: "e-overflow",
+      title: "Overflow",
+      type: "note",
+      labels: [],
+      hidden: false,
+      textLoaded: true,
+      content: "x",
+    };
+
+    const summaries: VaultNoteSummary[] = [...filtered, ...atCap, overflow];
+    let laterElementAccessed = false;
+    const trapIndex = summaries.length;
+    summaries.length += 1;
+    Object.defineProperty(summaries, trapIndex, {
+      enumerable: true,
+      get() {
+        laterElementAccessed = true;
+        return overflow;
+      },
+    });
+
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      readNote: async () => null,
+      connectionsOf: () => [],
+      listNotes: async () => summaries,
+    };
+
+    const reply = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+    expect(reply).toMatchObject({
+      status: "unavailable",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: MAX_GRAPH_ANALYSIS_ENTITIES + 1,
+      limit: MAX_GRAPH_ANALYSIS_ENTITIES,
+    });
+    expect(laterElementAccessed).toBe(false);
+  });
+
+  it("returns null without calling listNotes if isCurrent() flips false during or after cursor resolution", async () => {
+    const fixtures = [makeEntity("e1", "Alpha", {})];
+    const { ask, source, grant, v2Envelope } = setupAuditVault(fixtures);
+    let listNotesCalls = 0;
+    source.listNotes = async () => {
+      listNotesCalls++;
+      return fixtures.map((f) => f.summary);
+    };
+
+    let activeChecks = 0;
+    source.activeVaultId = () => {
+      activeChecks++;
+      return activeChecks === 1 ? "vault-a" : "vault-b";
+    };
+    const reply = await ask({}, v2Envelope("vault-a"));
+    expect(reply).toBeNull();
+    expect(listNotesCalls).toBe(0);
+
+    const directReply = await executeAuditVault(
+      JSON.stringify({
+        categories: ["missingImages"],
+        limit: 5,
+        cursor: "v2:bad_token",
+      }),
+      {
+        grant,
+        source,
+        now: () => 100,
+        envelope: v2Envelope("vault-a"),
+        isCurrent: () => false,
+        readNote: source.readNote,
+      },
+    );
+    expect(directReply).toBeNull();
+    expect(listNotesCalls).toBe(0);
   });
 });

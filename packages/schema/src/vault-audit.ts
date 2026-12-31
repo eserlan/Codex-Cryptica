@@ -1,11 +1,13 @@
 import { isPlaceholderImageUrl } from "./placeholder-images";
 import {
+  buildBoundedVaultConnectionIndex,
   buildVaultConnectionIndex,
   computeConnectionCountsFromInbound,
   computeVaultConnectionCounts,
   matchesConnectionPredicate,
   matchesDraftPolicy,
   projectAuditableEntities,
+  type VaultGraphBounds,
 } from "./vault-audit-graph";
 import type {
   AuditableEntity,
@@ -18,12 +20,14 @@ import type {
 
 export * from "./vault-audit-types";
 export {
+  buildBoundedVaultConnectionIndex,
   buildVaultConnectionIndex,
   computeConnectionCountsFromInbound,
   computeVaultConnectionCounts,
   matchesConnectionPredicate,
   matchesDraftPolicy,
   projectAuditableEntities,
+  type VaultGraphBounds,
 };
 
 /** True when the entity has a real (non-placeholder, non-silhouette) image reference. */

@@ -129,42 +129,43 @@ function attachDistributionSections(
 ): boolean {
   let truncated = false;
   if (result.orphans) {
-    truncated ||= attach(
-      "orphans",
-      { total: result.orphans.total },
-      result.orphans.items,
-    );
+    truncated =
+      attach(
+        "orphans",
+        { total: result.orphans.total },
+        result.orphans.items,
+      ) || truncated;
   }
   if (result.hubs) {
-    truncated ||= attach(
-      "hubs",
-      { total: result.hubs.total },
-      result.hubs.items,
-    );
+    truncated =
+      attach("hubs", { total: result.hubs.total }, result.hubs.items) ||
+      truncated;
   }
   if (result.degreeDistribution) {
     payload.degreeDistribution = result.degreeDistribution;
   }
   if (result.relationshipDistribution) {
     const rd = result.relationshipDistribution;
-    truncated ||= attach(
-      "relationshipDistribution",
-      {
-        totalTypes: rd.totalTypes,
-        totalEdges: rd.totalEdges,
-        hiddenEdgeCount: rd.hiddenEdgeCount,
-        containmentEdgeCount: rd.containmentEdgeCount,
-      },
-      rd.items,
-    );
+    truncated =
+      attach(
+        "relationshipDistribution",
+        {
+          totalTypes: rd.totalTypes,
+          totalEdges: rd.totalEdges,
+          hiddenEdgeCount: rd.hiddenEdgeCount,
+          containmentEdgeCount: rd.containmentEdgeCount,
+        },
+        rd.items,
+      ) || truncated;
   }
   if (result.underconnected) {
     const uc = result.underconnected;
-    truncated ||= attach(
-      "underconnected",
-      { maxDegree: uc.maxDegree, total: uc.total },
-      uc.items,
-    );
+    truncated =
+      attach(
+        "underconnected",
+        { maxDegree: uc.maxDegree, total: uc.total },
+        uc.items,
+      ) || truncated;
   }
   return truncated;
 }
@@ -179,34 +180,37 @@ function attachTopologySections(
   let truncated = false;
   if (result.disconnectedComponents) {
     const dc = result.disconnectedComponents;
-    truncated ||= attach(
-      "disconnectedComponents",
-      {
-        componentCount: dc.componentCount,
-        isolatedNodeCount: dc.isolatedNodeCount,
-        clusterCount: dc.clusterCount,
-        largestComponentSize: dc.largestComponentSize,
-        isConnected: dc.isConnected,
-        componentSort: dc.componentSort,
-        includeIsolatedComponents: dc.includeIsolatedComponents,
-        totalListed: dc.totalListed,
-      },
-      dc.items,
-    );
+    truncated =
+      attach(
+        "disconnectedComponents",
+        {
+          componentCount: dc.componentCount,
+          isolatedNodeCount: dc.isolatedNodeCount,
+          clusterCount: dc.clusterCount,
+          largestComponentSize: dc.largestComponentSize,
+          isConnected: dc.isConnected,
+          componentSort: dc.componentSort,
+          includeIsolatedComponents: dc.includeIsolatedComponents,
+          totalListed: dc.totalListed,
+        },
+        dc.items,
+      ) || truncated;
   }
   if (result.bridges) {
-    truncated ||= attach(
-      "bridges",
-      { total: result.bridges.total },
-      result.bridges.items,
-    );
+    truncated =
+      attach(
+        "bridges",
+        { total: result.bridges.total },
+        result.bridges.items,
+      ) || truncated;
   }
   if (result.articulationPoints) {
-    truncated ||= attach(
-      "articulationPoints",
-      { total: result.articulationPoints.total },
-      result.articulationPoints.items,
-    );
+    truncated =
+      attach(
+        "articulationPoints",
+        { total: result.articulationPoints.total },
+        result.articulationPoints.items,
+      ) || truncated;
   }
   if (result.directedStats) {
     const ds = formatDirectedStats(
@@ -330,6 +334,7 @@ export async function executeAnalyzeGraph(
     ops.grant,
     ops.envelope,
   );
+  if (!ops.isCurrent()) return null;
   if (!resolved.ok) return resolved.reply;
 
   const summaries = await ops.source.listNotes();

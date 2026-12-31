@@ -6,7 +6,10 @@ import {
   type VaultGraphAnalysisResult,
 } from "schema";
 import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
-import { formatAnalyzeGraphReply } from "../src/graph-analysis-command";
+import {
+  executeAnalyzeGraph,
+  formatAnalyzeGraphReply,
+} from "../src/graph-analysis-command";
 import { parseAnalyzeGraphArgs } from "../src/graph-analysis-parser";
 import type {
   NoteSource,
@@ -457,5 +460,107 @@ describe("analyze_graph command execution", () => {
     expect(tiny.orphans.items).toHaveLength(0);
     expect(tiny.orphans).not.toHaveProperty("nextCursor");
     expect(MAX_REPLY_CHARS).toBe(64_000);
+  });
+
+  it("still attaches all remaining sections when orphans truncates at default limit 10", async () => {
+    const orphans = Array.from({ length: 11 }, (_, i) =>
+      makeSummary(
+        `orphan-${String(i + 1).padStart(2, "0")}`,
+        `Orphan ${i + 1}`,
+      ),
+    );
+    const hubComponent = [
+      makeSummary("h1", "Hub One", {
+        connections: [
+          { target: "h2", type: "ally" },
+          { target: "h3", type: "ally" },
+        ],
+      }),
+      makeSummary("h2", "Hub Two", {
+        connections: [{ target: "h3", type: "ally" }],
+      }),
+      makeSummary("h3", "Hub Three", {
+        connections: [{ target: "h4", type: "mentor" }],
+      }),
+      makeSummary("h4", "Hub Four", {}),
+    ];
+    const { ask } = setupGraphCommandVault([...orphans, ...hubComponent]);
+
+    const res = JSON.parse((await ask({}))!);
+    expect(res.truncated).toBe(true);
+    expect(res.orphans).toMatchObject({
+      total: 11,
+      returned: 10,
+      truncated: true,
+    });
+    expect(res.orphans.items).toHaveLength(10);
+
+    expect(res.hubs).toBeDefined();
+    expect(res.hubs.items.length).toBeGreaterThan(0);
+    expect(res.hubs.items[0].id).toBe("h3");
+
+    expect(res.disconnectedComponents).toBeDefined();
+    expect(res.disconnectedComponents.clusterCount).toBe(1);
+    expect(res.disconnectedComponents.items).toHaveLength(1);
+
+    expect(res.bridges).toBeDefined();
+    expect(res.bridges.total).toBe(1);
+    expect(res.bridges.items).toHaveLength(1);
+
+    expect(res.articulationPoints).toBeDefined();
+    expect(
+      res.articulationPoints.items.map((i: { id: string }) => i.id),
+    ).toEqual(["h3"]);
+
+    expect(res.underconnected).toBeDefined();
+    expect(res.underconnected.items.map((i: { id: string }) => i.id)).toContain(
+      "h4",
+    );
+
+    expect(res.relationshipDistribution).toBeDefined();
+    expect(res.relationshipDistribution.totalEdges).toBe(4);
+    expect(res.relationshipDistribution.items).toHaveLength(2);
+
+    expect(res.degreeDistribution).toBeDefined();
+    expect(res.degreeDistribution.zeroCount).toBe(11);
+
+    expect(res.directedStats).toBeDefined();
+    expect(res.directedStats.directedEdgeCount).toBe(4);
+  });
+
+  it("returns null without calling listNotes if isCurrent() flips false during or after cursor resolution", async () => {
+    const summaries = [makeSummary("a", "Alpha")];
+    const { ask, source, grant, v2Envelope } =
+      setupGraphCommandVault(summaries);
+    let listNotesCalls = 0;
+    source.listNotes = async () => {
+      listNotesCalls++;
+      return summaries;
+    };
+
+    // Simulate vault switching while resolveDiagnosticsCursor awaits fingerprint computation.
+    let activeChecks = 0;
+    source.activeVaultId = () => {
+      activeChecks++;
+      return activeChecks === 1 ? "vault-a" : "vault-b";
+    };
+    const reply = await ask({}, v2Envelope("vault-a"));
+    expect(reply).toBeNull();
+    expect(listNotesCalls).toBe(0);
+
+    // Direct executeAnalyzeGraph check with an invalid v2 cursor when grant is no longer current.
+    const directReply = await executeAnalyzeGraph(
+      JSON.stringify({ sections: ["orphans"], cursor: "v2:bad_token" }),
+      {
+        grant,
+        source,
+        now: () => 100,
+        envelope: v2Envelope("vault-a"),
+        isCurrent: () => false,
+        readNote: source.readNote,
+      },
+    );
+    expect(directReply).toBeNull();
+    expect(listNotesCalls).toBe(0);
   });
 });
