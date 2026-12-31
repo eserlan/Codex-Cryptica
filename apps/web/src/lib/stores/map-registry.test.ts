@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { KeyedTaskQueue } from "@codex/vault-engine";
 import { mapRegistry } from "./map-registry.svelte";
 import { vaultRegistry } from "./vault-registry.svelte";
 import { loadMapsFromDisk, saveMapsToDisk } from "./vault/io";
@@ -295,6 +296,94 @@ describe("MapRegistryStore", () => {
 
       await mapRegistry.deleteMap("m1");
       expect(saveMapsToDisk).toHaveBeenCalled();
+    });
+  });
+
+  describe("a save that is stuck while the vault changes", () => {
+    const written = () =>
+      vi
+        .mocked(saveMapsToDisk)
+        .mock.calls.map(([dir, maps]) => [
+          (dir as unknown as { name: string }).name,
+          Object.keys(maps),
+        ]);
+
+    /** Holds the map list queue until released, as a slow disk would. */
+    const holdQueue = () => {
+      const queue = new KeyedTaskQueue();
+      mapRegistry.init(queue);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      void queue.enqueue("maps-metadata", () => held);
+      return { release, queue };
+    };
+
+    const switchTo = (vaultId: string, maps: Record<string, unknown>) => {
+      mapRegistry.maps = maps as any;
+      (vaultRegistry as any).activeVaultId = vaultId;
+    };
+
+    beforeEach(() => {
+      vi.mocked(saveMapsToDisk).mockResolvedValue(undefined);
+      vi.mocked(deleteOpfsEntry).mockResolvedValue(undefined);
+      vi.mocked(getVaultDir).mockImplementation(
+        async (_root, name) => ({ name }) as any,
+      );
+    });
+
+    it.each([
+      ["cleared", {}],
+      ["replaced by another vault's maps", { other: { id: "other" } }],
+    ])("writes the old vault's maps when the list is %s", async (_, next) => {
+      const { release, queue } = holdQueue();
+      mapRegistry.maps = { m1: { id: "m1", pins: [] } as any };
+      const saving = mapRegistry.saveMaps();
+      await Promise.resolve();
+
+      switchTo("v2", next);
+      release();
+
+      await expect(saving).resolves.toBe(true);
+      await queue.waitForAll();
+      expect(written()).toEqual([["v1", ["m1"]]]);
+    });
+
+    it("keeps the old vault's other maps after a deletion", async () => {
+      const { release } = holdQueue();
+      mapRegistry.maps = { m1: { id: "m1" }, m2: { id: "m2" } } as any;
+      const deleting = mapRegistry.deleteMap("m1");
+      await vi.waitFor(() => expect(mapRegistry.maps.m1).toBeUndefined());
+
+      switchTo("v2", {});
+      release();
+
+      await deleting;
+      expect(written()).toEqual([["v1", ["m2"]]]);
+    });
+
+    it("does not bring back a map deleted after the save was queued", async () => {
+      const { release, queue } = holdQueue();
+      mapRegistry.maps = { m1: { id: "m1" }, m2: { id: "m2" } } as any;
+      const saving = mapRegistry.saveMaps();
+      const deleting = mapRegistry.deleteMap("m1");
+      await vi.waitFor(() => expect(mapRegistry.maps.m1).toBeUndefined());
+      release();
+
+      await Promise.all([saving, deleting]);
+      await queue.waitForAll();
+      expect(written().at(-1)).toEqual(["v1", ["m2"]]);
+    });
+
+    it("saves the pins as they were when the save was asked for", async () => {
+      const { release } = holdQueue();
+      mapRegistry.maps = { m1: { id: "m1", pins: [{ id: "p1" }] } as any };
+      const saving = mapRegistry.saveMaps();
+      mapRegistry.maps.m1.pins.length = 0;
+      release();
+
+      await saving;
+      const [, maps] = vi.mocked(saveMapsToDisk).mock.calls[0];
+      expect(maps.m1.pins).toHaveLength(1);
     });
   });
 
