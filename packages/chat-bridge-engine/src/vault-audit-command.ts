@@ -4,6 +4,7 @@ import {
   hasEntityDescription,
   MAX_GRAPH_ANALYSIS_EDGES,
   MAX_GRAPH_ANALYSIS_ENTITIES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   MAX_GRAPH_NODE_TITLE_CHARS,
   VaultGraphAnalysisLimitError,
   type AuditableEntity,
@@ -301,6 +302,7 @@ function buildScopedVaultIndex(
     {
       maxEntities: MAX_GRAPH_ANALYSIS_ENTITIES,
       maxEdges: MAX_GRAPH_ANALYSIS_EDGES,
+      maxExaminedEdges: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
       onLimitExceeded: (resource, actual, limit) => {
         throw new VaultGraphAnalysisLimitError(resource, actual, limit);
       },

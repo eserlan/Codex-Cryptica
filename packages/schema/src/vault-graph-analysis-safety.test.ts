@@ -3,6 +3,7 @@ import {
   analyzeVaultGraph,
   MAX_GRAPH_ANALYSIS_EDGES,
   MAX_GRAPH_ANALYSIS_ENTITIES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   VaultGraphAnalysisLimitError,
   type AuditableEntity,
   type GraphAnalyzableEntity,
@@ -200,6 +201,58 @@ describe("analyzeVaultGraph safety, scale, and isolation", () => {
       );
       expect((err as VaultGraphAnalysisLimitError).limit).toBe(
         MAX_GRAPH_ANALYSIS_EDGES,
+      );
+    }
+    expect(laterConnectionsAccessed).toBe(false);
+    expect(laterParentAccessed).toBe(false);
+  });
+
+  it("terminates edge collection early at MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1 even when all connections are dangling", () => {
+    const danglingConnections = Array.from(
+      { length: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1 },
+      () => ({ target: "missing", type: "dangling" }),
+    );
+    const source = node("s1", { connections: danglingConnections });
+
+    let laterConnectionsAccessed = false;
+    let laterParentAccessed = false;
+    const laterTrap: GraphAnalyzableEntity = {
+      id: "later-trap",
+      title: "Later Trap",
+      type: "character",
+      status: "active",
+    };
+    Object.defineProperty(laterTrap, "connections", {
+      enumerable: true,
+      get() {
+        laterConnectionsAccessed = true;
+        return [{ target: "s1", type: "should_not_read" }];
+      },
+    });
+    Object.defineProperty(laterTrap, "parent", {
+      enumerable: true,
+      get() {
+        laterParentAccessed = true;
+        return "s1";
+      },
+    });
+
+    try {
+      analyzeVaultGraph([source, laterTrap], {
+        includeContainment: true,
+      });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect((err as VaultGraphAnalysisLimitError).errorCode).toBe(
+        "vault_too_large",
+      );
+      expect((err as VaultGraphAnalysisLimitError).resource).toBe("edges");
+      expect((err as VaultGraphAnalysisLimitError).actual).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1,
+      );
+      expect((err as VaultGraphAnalysisLimitError).limit).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
       );
     }
     expect(laterConnectionsAccessed).toBe(false);

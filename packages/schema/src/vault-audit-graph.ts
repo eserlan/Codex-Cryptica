@@ -24,6 +24,7 @@ export function matchesDraftPolicy(
 export interface VaultGraphBounds {
   maxEntities?: number;
   maxEdges?: number;
+  maxExaminedEdges?: number;
   onLimitExceeded?: (
     resource: "entities" | "edges",
     actual: number,
@@ -92,6 +93,7 @@ interface EdgeCollectionConfig {
   ignoreDanglingTargets: boolean;
   ignoreSelfLoops: boolean;
   maxEdges?: number;
+  maxExaminedEdges?: number;
   onLimitExceeded?: (
     resource: "entities" | "edges",
     actual: number,
@@ -102,9 +104,11 @@ interface EdgeCollectionConfig {
 function appendEntityEdges(
   entity: AuditableEntity,
   config: EdgeCollectionConfig,
+  recordExamined: () => void,
   pushEdge: (edge: VaultGraphEdge) => void,
 ): void {
   for (const conn of entity.connections ?? []) {
+    recordExamined();
     if (!conn.target) continue;
     const hidden = Boolean(conn.hidden);
     if (!config.includeHiddenConnections && hidden) continue;
@@ -120,6 +124,7 @@ function appendEntityEdges(
   if (!config.includeContainment || typeof entity.parent !== "string") return;
   const parentId = entity.parent.trim();
   if (parentId.length === 0) return;
+  recordExamined();
   pushEdge({
     sourceId: entity.id,
     targetId: parentId,
@@ -148,7 +153,15 @@ function collectVaultEdges(
 
   const edges: VaultGraphEdge[] = [];
   const maxEdges = config.maxEdges;
+  const maxExaminedEdges = config.maxExaminedEdges;
   const onLimitExceeded = config.onLimitExceeded ?? throwDefaultLimitError;
+  let examinedEdges = 0;
+  const recordExamined = () => {
+    examinedEdges++;
+    if (maxExaminedEdges !== undefined && examinedEdges > maxExaminedEdges) {
+      onLimitExceeded("edges", examinedEdges, maxExaminedEdges);
+    }
+  };
   const pushEdge = (edge: VaultGraphEdge) => {
     if (config.ignoreSelfLoops && edge.targetId === edge.sourceId) return;
     if (config.ignoreDanglingTargets && !entityIds.has(edge.targetId)) return;
@@ -163,7 +176,7 @@ function collectVaultEdges(
   };
 
   for (const entity of projected) {
-    appendEntityEdges(entity, config, pushEdge);
+    appendEntityEdges(entity, config, recordExamined, pushEdge);
   }
 
   return { edges, outboundByEntity, inboundByEntity };
@@ -229,6 +242,7 @@ export function buildBoundedVaultConnectionIndex<T extends AuditableEntity>(
       ignoreDanglingTargets: options.ignoreDanglingTargets ?? false,
       ignoreSelfLoops: options.ignoreSelfLoops ?? false,
       maxEdges: bounds?.maxEdges,
+      maxExaminedEdges: bounds?.maxExaminedEdges,
       onLimitExceeded: bounds?.onLimitExceeded,
     },
   );

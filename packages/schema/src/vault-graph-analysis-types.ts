@@ -8,6 +8,7 @@ import type { VisibilitySettings } from "./visibility";
 
 export const MAX_GRAPH_ANALYSIS_ENTITIES = 20_000;
 export const MAX_GRAPH_ANALYSIS_EDGES = 200_000;
+export const MAX_GRAPH_ANALYSIS_EXAMINED_EDGES = 500_000;
 export const MAX_GRAPH_NODE_TITLE_CHARS = 120;
 export const MAX_COMPONENT_SAMPLE_MEMBERS = 5;
 

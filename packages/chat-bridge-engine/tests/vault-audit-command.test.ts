@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   auditVault,
   MAX_GRAPH_ANALYSIS_ENTITIES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   MAX_GRAPH_NODE_TITLE_CHARS,
   type RequestEnvelope,
 } from "schema";
@@ -751,6 +752,48 @@ describe("audit_vault command execution", () => {
       limit: MAX_GRAPH_ANALYSIS_ENTITIES,
     });
     expect(laterElementAccessed).toBe(false);
+  });
+
+  it("returns vault_too_large when raw dangling connections exceed MAX_GRAPH_ANALYSIS_EXAMINED_EDGES", async () => {
+    const danglingConnections = Array.from(
+      { length: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1 },
+      () => ({ target: "missing", type: "dangling" }),
+    );
+    const oversized: VaultNoteSummary[] = [
+      {
+        id: "n-0",
+        title: "Node 0",
+        type: "note",
+        labels: [],
+        hidden: false,
+        textLoaded: true,
+        content: "x",
+        connections: danglingConnections,
+      },
+    ];
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      readNote: async () => null,
+      connectionsOf: () => [],
+      listNotes: async () => oversized,
+    };
+
+    const reply = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+    expect(reply).toMatchObject({
+      status: "unavailable",
+      errorCode: "vault_too_large",
+      resource: "edges",
+      actual: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1,
+      limit: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+    });
   });
 
   it("returns null without calling listNotes if isCurrent() flips false during or after cursor resolution", async () => {

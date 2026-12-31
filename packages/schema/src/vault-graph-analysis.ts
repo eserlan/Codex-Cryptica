@@ -14,6 +14,7 @@ import {
   GRAPH_ANALYSIS_SECTIONS,
   MAX_GRAPH_ANALYSIS_EDGES,
   MAX_GRAPH_ANALYSIS_ENTITIES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   VaultGraphAnalysisLimitError,
   type GraphAnalysisSection,
   type GraphAnalyzableEntity,
@@ -41,6 +42,7 @@ function throwVaultGraphLimitError(
 const GRAPH_ANALYSIS_BOUNDS: VaultGraphBounds = {
   maxEntities: MAX_GRAPH_ANALYSIS_ENTITIES,
   maxEdges: MAX_GRAPH_ANALYSIS_EDGES,
+  maxExaminedEdges: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   onLimitExceeded: throwVaultGraphLimitError,
 };
 
