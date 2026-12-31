@@ -1277,4 +1277,173 @@ describe("InactiveVaultAccessProvider contract", () => {
       whereSpy.mockRestore();
     }
   });
+
+  it("prunes images/ and .codex/ subdirectories before recursion without calling entries() on them", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    const townEntity = {
+      id: "town",
+      title: "Silverhollow",
+      type: "location",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "A misty port.",
+      lore: "",
+      visibility: "visible" as const,
+      _path: ["locations", "town.md"],
+      updatedAt: 100,
+    };
+
+    opfs.seedFile(
+      ["vaults", "vault-b", "images", "hero-b.webp"],
+      "image-bytes",
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "images", "nested", "map.webp"],
+      "nested-image-bytes",
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", ".codex", "adventures", "pkg.json"],
+      "{}",
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "locations", "town.md"],
+      stringifyEntity(townEntity as any),
+      100,
+    );
+
+    const imagesEntriesSpy = vi.fn();
+    const codexEntriesSpy = vi.fn();
+    const locationsEntriesSpy = vi.fn();
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                for await (const [entryName, handle] of origEntries()) {
+                  if (handle.kind === "directory") {
+                    const childHandle = handle as FileSystemDirectoryHandle;
+                    const origChildEntries =
+                      childHandle.entries.bind(childHandle);
+                    yield [
+                      entryName,
+                      {
+                        ...childHandle,
+                        entries: async function* () {
+                          if (entryName === "images") imagesEntriesSpy();
+                          if (entryName === ".codex") codexEntriesSpy();
+                          if (entryName === "locations") locationsEntriesSpy();
+                          yield* origChildEntries();
+                        },
+                      } as FileSystemDirectoryHandle,
+                    ];
+                    continue;
+                  }
+                  yield [entryName, handle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const instrumentedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await instrumentedProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+    const notes = await opened!.source.listNotes?.({ maxExamined: 5 });
+    expect(notes?.map((n) => n.id).sort()).toEqual(["hero", "keep", "town"]);
+    expect(imagesEntriesSpy).toHaveBeenCalledTimes(0);
+    expect(codexEntriesSpy).toHaveBeenCalledTimes(0);
+    expect(locationsEntriesSpy).toHaveBeenCalledTimes(1);
+    opened?.release();
+  });
+
+  it("throws VaultGraphAnalysisLimitError on an over-budget flood of non-Markdown files without visiting remaining entries", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+
+    for (let i = 1; i <= 20; i++) {
+      opfs.seedFile(
+        ["vaults", "vault-b", `noise-${String(i).padStart(2, "0")}.txt`],
+        `noise ${i}`,
+        100,
+      );
+    }
+
+    const visitedRootEntries: string[] = [];
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                for await (const [entryName, handle] of origEntries()) {
+                  visitedRootEntries.push(entryName);
+                  yield [entryName, handle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const instrumentedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await instrumentedProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+    try {
+      await opened!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 13,
+        limit: 12,
+      });
+    }
+    expect(visitedRootEntries).toHaveLength(13);
+    opened?.release();
+  });
 });

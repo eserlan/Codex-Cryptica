@@ -30,7 +30,7 @@ import {
   type VaultEntry,
 } from "chat-bridge-engine";
 import { withChanges } from "chat-bridge-engine/src/changes";
-import { isReservedVaultPath } from "@codex/vault-engine";
+import { isReservedVaultPath, RESERVED_VAULT_DIRS } from "@codex/vault-engine";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { resolveVaultLocalImageSegments } from "#lib/stores/chat-bridge-outbound-images.js";
 import {
@@ -342,18 +342,70 @@ function toLocalEntityFromView(
   } as LocalEntity;
 }
 
+const PRUNED_ENTITY_SCAN_ROOT_DIRS: ReadonlySet<string> = new Set([
+  ...RESERVED_VAULT_DIRS,
+  "images",
+  "audio",
+  ".codex",
+  ".cache",
+  ".cc",
+  ".git",
+]);
+
+interface IterateOpfsFilesOptions {
+  pruneDirs?: ReadonlySet<string>;
+  maxVisitedEntries?: number;
+}
+
+function shouldPruneEntityScanDir(
+  path: readonly string[],
+  name: string,
+  pruneDirs: ReadonlySet<string> | undefined,
+): boolean {
+  if (name.startsWith(".")) return true;
+  return path.length === 0 && Boolean(pruneDirs?.has(name));
+}
+
 function isMarkdownPath(segments: string[]): boolean {
   if (segments.length === 0 || isReservedVaultPath(segments)) return false;
   const name = segments[segments.length - 1].toLowerCase();
   return name.endsWith(".md") || name.endsWith(".markdown");
 }
 
+function recordVisitedOpfsEntry(
+  visited: { count: number },
+  maxVisitedEntries: number | undefined,
+): void {
+  visited.count++;
+  if (maxVisitedEntries !== undefined && visited.count > maxVisitedEntries) {
+    throw new VaultGraphAnalysisLimitError(
+      "entities",
+      visited.count,
+      maxVisitedEntries,
+    );
+  }
+}
+
+function handleOpfsWalkError(
+  error: unknown,
+  label: string,
+  rethrowOther: boolean,
+): void {
+  if (error instanceof VaultGraphAnalysisLimitError) throw error;
+  if (isNotFoundError(error)) return;
+  console.error(label, error);
+  if (rethrowOther) throw error;
+}
+
 async function* iterateOpfsFiles(
   dirHandle: FileSystemDirectoryHandle,
   path: string[] = [],
+  options: IterateOpfsFilesOptions = {},
+  visited: { count: number } = { count: 0 },
 ): AsyncGenerator<FileEntry> {
   try {
     for await (const [name, handle] of dirHandle.entries()) {
+      recordVisitedOpfsEntry(visited, options.maxVisitedEntries);
       const currentPath = [...path, name];
       try {
         if (handle.kind === "file") {
@@ -361,24 +413,31 @@ async function* iterateOpfsFiles(
             handle: handle as FileSystemFileHandle,
             path: currentPath,
           };
-        } else if (handle.kind === "directory") {
+        } else if (
+          handle.kind === "directory" &&
+          !shouldPruneEntityScanDir(path, name, options.pruneDirs)
+        ) {
           yield* iterateOpfsFiles(
             handle as FileSystemDirectoryHandle,
             currentPath,
+            options,
+            visited,
           );
         }
       } catch (error: unknown) {
-        if (isNotFoundError(error)) continue;
-        console.error(
-          `Error processing entry ${currentPath.join("/")}:`,
+        handleOpfsWalkError(
           error,
+          `Error processing entry ${currentPath.join("/")}:`,
+          false,
         );
       }
     }
   } catch (error: unknown) {
-    if (isNotFoundError(error)) return;
-    console.error(`Error walking directory ${path.join("/")}:`, error);
-    throw error;
+    handleOpfsWalkError(
+      error,
+      `Error walking directory ${path.join("/")}:`,
+      true,
+    );
   }
 }
 
@@ -706,7 +765,12 @@ async function collectBoundedOpfsEntityEntries(
   const entries: FileEntry[] = [];
   let examined = 0;
 
-  for await (const entry of iterateOpfsFiles(vaultDir)) {
+  for await (const entry of iterateOpfsFiles(vaultDir, [], {
+    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
+    ...(maxExamined !== undefined
+      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
+      : {}),
+  })) {
     if (!isMarkdownPath(entry.path)) continue;
     examined++;
     if (maxExamined !== undefined && examined > maxExamined) {
