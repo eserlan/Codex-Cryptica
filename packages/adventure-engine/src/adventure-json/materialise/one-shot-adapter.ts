@@ -2,6 +2,7 @@ import { z } from "zod";
 import { normalizePackageId } from "../compiler/id-allocator";
 import { normalizeMatchName } from "./entity-matcher";
 import { slugifyAdventurePart } from "./labels-and-ids";
+import { validateOneShot } from "./one-shot-validation";
 import type {
   MaterialisableOneShotInput,
   MaterialisationDocument,
@@ -148,96 +149,6 @@ const ONE_SHOT_SHAPE = shapeFromZodObject(
   OneShotSchema,
   new Set(["requires", "when"]),
 );
-
-function checkUniqueIds(
-  oneShot: MaterialisableOneShotInput,
-  errors: MaterialisationError[],
-) {
-  const seen = new Map<string, string>();
-  const reg = (id: string, path: string, target: Set<string>) => {
-    const prev = seen.get(id);
-    if (prev !== undefined)
-      errors.push({
-        code: "DUPLICATE_ID",
-        message: `Duplicate ID "${id}" (already at ${prev}).`,
-        path,
-        entityId: id,
-      });
-    else seen.set(id, path);
-    target.add(id);
-  };
-  const sceneIds = new Set<string>();
-  const npcIds = new Set<string>();
-  const clueIds = new Set<string>();
-  oneShot.scenes.forEach((sc, i) => reg(sc.id, `scenes[${i}].id`, sceneIds));
-  oneShot.npcs.forEach((n, i) => reg(n.id, `npcs[${i}].id`, npcIds));
-  oneShot.clues.forEach((c, i) => reg(c.id, `clues[${i}].id`, clueIds));
-  oneShot.endings.forEach((e, i) => reg(e.id, `endings[${i}].id`, new Set()));
-  return { sceneIds, npcIds, clueIds };
-}
-
-function validateOneShotRefs(
-  oneShot: MaterialisableOneShotInput,
-  errors: MaterialisationError[],
-): void {
-  const { sceneIds, npcIds, clueIds } = checkUniqueIds(oneShot, errors);
-  const chk = (
-    owner: string,
-    target: string,
-    allowed: Set<string>,
-    kind: string,
-    path: string,
-  ) => {
-    if (target === owner)
-      errors.push({
-        code: "SELF_REFERENCE",
-        message: `"${owner}" cannot reference itself.`,
-        path,
-        entityId: owner,
-      });
-    else if (!allowed.has(target))
-      errors.push({
-        code: "UNRESOLVED_REFERENCE",
-        message: `"${owner}" references missing ${kind} "${target}".`,
-        path,
-        entityId: owner,
-      });
-  };
-  const chkList = (
-    owner: string,
-    ids: readonly string[],
-    set: Set<string>,
-    kind: string,
-    pfx: string,
-  ) => ids.forEach((id, j) => chk(owner, id, set, kind, `${pfx}[${j}]`));
-  oneShot.scenes.forEach((sc, i) => {
-    chkList(sc.id, sc.next, sceneIds, "scene", `scenes[${i}].next`);
-    chkList(
-      sc.id,
-      (sc.routes ?? []).map((r) => r.to),
-      sceneIds,
-      "scene",
-      `scenes[${i}].routes`,
-    );
-    chkList(sc.id, sc.npcIds, npcIds, "NPC", `scenes[${i}].npcIds`);
-    chkList(sc.id, sc.clueIds, clueIds, "clue", `scenes[${i}].clueIds`);
-  });
-  if (oneShot.antagonistId)
-    chk("root", oneShot.antagonistId, npcIds, "NPC", "antagonistId");
-  if (oneShot.turn)
-    chk("turn", oneShot.turn.sceneId, sceneIds, "scene", "turn.sceneId");
-  oneShot.clues.forEach((c, i) =>
-    c.routes.forEach((r, j) =>
-      chk(
-        c.id,
-        r.sceneId,
-        sceneIds,
-        "scene",
-        `clues[${i}].routes[${j}].sceneId`,
-      ),
-    ),
-  );
-}
 
 type OS = MaterialisableOneShotInput;
 type OSScene = OS["scenes"][number];
@@ -434,8 +345,7 @@ export function adaptOneShotInput(
     return { ok: false, errors, warnings: extracted.warnings };
   }
   const os = parsed.data as unknown as OS;
-  const refErrors: MaterialisationError[] = [];
-  validateOneShotRefs(os, refErrors);
+  const refErrors = validateOneShot(os);
   if (refErrors.length)
     return { ok: false, errors: refErrors, warnings: extracted.warnings };
 

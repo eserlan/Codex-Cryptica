@@ -1,15 +1,14 @@
 import { adventureSourcePackageToAdventureJson } from "../adapter";
 import { sortKeysRecursively } from "../canonical";
-import {
-  compileAdventureJsonV1Sync,
-  MAX_COMPILER_LIST_ITEMS,
-  MAX_COMPILER_LOCATIONS,
-  MAX_COMPILER_NPCS,
-} from "../compiler/compile";
+import { compileAdventureJsonV1Sync } from "../compiler/compile";
 import type { AdventureJsonV1 } from "../schema";
 import { MAX_ADVENTURE_JSON_BYTES } from "../storage";
 import { AdventureSourcePackageSchema } from "../../source-package/schema";
 import { validateAdventureJson } from "../validator";
+import {
+  checkMaterialiseEdgeBudget,
+  checkPayloadAndCollectionBounds,
+} from "./bounds";
 import {
   buildExistingEntityIndex,
   validateConfirmedReuseTargets,
@@ -18,18 +17,18 @@ import { allocateAdventureLabel, findUnsafeKeyError } from "./labels-and-ids";
 import { adaptOneShotInput } from "./one-shot-adapter";
 import { planConnectionEdges } from "./plan-edges";
 import { MAX_SNAPSHOT_CHARS, planEntityNodes } from "./plan-nodes";
-import type {
-  AdventureMaterialisationInput,
-  AdventureMaterialisationPlan,
-  AdventureMaterialisationResult,
-  MaterialisationDocument,
-  MaterialisationError,
-  MaterialisationWarning,
-  MaterialisedClue,
-  MaterialisedEncounter,
-  PlannedEntityNode,
-  PlanOptions,
-  SourceFormat,
+import {
+  MAX_MATERIALISE_EDGES,
+  type AdventureMaterialisationInput,
+  type AdventureMaterialisationPlan,
+  type AdventureMaterialisationResult,
+  type MaterialisationDocument,
+  type MaterialisationWarning,
+  type MaterialisedClue,
+  type MaterialisedEncounter,
+  type PlannedEntityNode,
+  type PlanOptions,
+  type SourceFormat,
 } from "./types";
 import {
   extractAdventureJsonUnknownFields,
@@ -37,49 +36,9 @@ import {
   type ExtractedUnknownFields,
 } from "./unknown-fields";
 
-export { MAX_ADVENTURE_JSON_BYTES, MAX_SNAPSHOT_CHARS };
+export { MAX_ADVENTURE_JSON_BYTES, MAX_MATERIALISE_EDGES, MAX_SNAPSHOT_CHARS };
 
 const UTF8_ENCODER = new TextEncoder();
-
-const COLLECTION_LIMITS: ReadonlyArray<[string, number]> = [
-  ["locations", MAX_COMPILER_LOCATIONS],
-  ["actors", MAX_COMPILER_NPCS],
-  ["npcs", MAX_COMPILER_NPCS],
-  ["scenes", MAX_COMPILER_LIST_ITEMS],
-  ["factions", MAX_COMPILER_LIST_ITEMS],
-  ["items", MAX_COMPILER_LIST_ITEMS],
-  ["encounters", MAX_COMPILER_LIST_ITEMS],
-  ["clues", MAX_COMPILER_LIST_ITEMS],
-  ["endings", MAX_COMPILER_LIST_ITEMS],
-];
-
-function checkPayloadAndCollectionBounds(
-  rawData: unknown,
-): MaterialisationError | null {
-  if (!rawData || typeof rawData !== "object") return null;
-  const r = rawData as Record<string, unknown>;
-  for (const [key, max] of COLLECTION_LIMITS) {
-    const val = r[key];
-    if (Array.isArray(val) && val.length > max) {
-      return {
-        code: "PAYLOAD_TOO_LARGE",
-        message: `Collection "${key}" (${val.length}) exceeds limit (${max}).`,
-        path: key,
-      };
-    }
-  }
-  const serialized = JSON.stringify(rawData);
-  if (
-    serialized &&
-    UTF8_ENCODER.encode(serialized).byteLength > MAX_ADVENTURE_JSON_BYTES
-  ) {
-    return {
-      code: "PAYLOAD_TOO_LARGE",
-      message: `Payload exceeds MAX_ADVENTURE_JSON_BYTES (${MAX_ADVENTURE_JSON_BYTES} bytes).`,
-    };
-  }
-  return null;
-}
 
 function groupByKey<T>(
   items: readonly T[],
@@ -337,6 +296,47 @@ function appendReusedEdgeNotes(
   targetNode.lore = targetNode.lore ? `${targetNode.lore}\n\n${block}` : block;
 }
 
+function assemblePlan(
+  doc: MaterialisationDocument,
+  packageHash: string,
+  adventureLabel: string,
+  snapshotMode: "embedded" | "external-ref",
+  nodeResult: {
+    nodes: PlannedEntityNode[];
+    reusedEntities: AdventureMaterialisationPlan["reusedEntities"];
+    matchDecisions: AdventureMaterialisationPlan["matchDecisions"];
+    ambiguities: AdventureMaterialisationPlan["ambiguities"];
+  },
+  edges: AdventureMaterialisationPlan["edges"],
+  warnings: MaterialisationWarning[],
+): AdventureMaterialisationPlan {
+  const { nodes, reusedEntities, matchDecisions, ambiguities } = nodeResult;
+  return {
+    packageId: doc.packageId,
+    packageVersion: doc.packageVersion,
+    packageHash,
+    sourceFormat: doc.sourceFormat,
+    sourceTitle: doc.source.title,
+    adventureLabel,
+    rootNodeKey: "root:root",
+    snapshotMode,
+    nodes,
+    edges,
+    reusedEntities,
+    matchDecisions,
+    ambiguities,
+    warnings,
+    summary: {
+      createdCount: nodes.length,
+      reusedCount: reusedEntities.length,
+      edgeCount: edges.length,
+      ambiguityCount: ambiguities.length,
+      warningCount: warnings.length,
+      hiddenCount: nodes.filter((n) => n.visibility === "hidden").length,
+    },
+  };
+}
+
 function finalizePlan(
   doc: MaterialisationDocument,
   canonicalSnapshotJson: string,
@@ -344,6 +344,9 @@ function finalizePlan(
   baseWarnings: MaterialisationWarning[],
   options: PlanOptions,
 ): AdventureMaterialisationResult {
+  const edgeBudgetErr = checkMaterialiseEdgeBudget(doc);
+  if (edgeBudgetErr)
+    return { ok: false, errors: [edgeBudgetErr], warnings: baseWarnings };
   const existingEntities = options.existingEntities ?? [];
   const existingIndex = buildExistingEntityIndex(existingEntities);
   const reuseErrors = validateConfirmedReuseTargets(
@@ -362,7 +365,6 @@ function finalizePlan(
     forceNewCopy,
   });
   const snapshotMode = options.snapshotMode ?? "embedded";
-
   const nodeRes = planEntityNodes({
     doc,
     packageHash,
@@ -383,70 +385,68 @@ function finalizePlan(
   if (!nodeRes.ok)
     return { ok: false, errors: nodeRes.errors, warnings: baseWarnings };
 
-  const {
-    nodes,
-    reusedEntities,
-    reusedByNodeKey,
-    hiddenByNodeKey,
-    matchDecisions,
-    ambiguities,
-  } = nodeRes.result;
-  const hasBriefing =
-    nodes.some((n) => n.role === "gm-briefing") ||
-    reusedByNodeKey.has("gm-briefing:gm-briefing");
-  const hasEndings =
-    nodes.some((n) => n.role === "ending") ||
-    reusedByNodeKey.has("ending:endings");
+  const { nodes, reusedByNodeKey, hiddenByNodeKey } = nodeRes.result;
   const edgeRes = planConnectionEdges({
     doc,
-    hasBriefing,
-    hasEndings,
+    hasBriefing:
+      nodes.some((n) => n.role === "gm-briefing") ||
+      reusedByNodeKey.has("gm-briefing:gm-briefing"),
+    hasEndings:
+      nodes.some((n) => n.role === "ending") ||
+      reusedByNodeKey.has("ending:endings"),
     reusedByNodeKey,
     hiddenByNodeKey,
   });
-  appendReusedEdgeNotes(nodes, edgeRes.reusedEdgeNotes);
-
-  const warnings = [...baseWarnings, ...edgeRes.warnings];
-  const plan: AdventureMaterialisationPlan = {
-    packageId: doc.packageId,
-    packageVersion: doc.packageVersion,
-    packageHash,
-    sourceFormat: doc.sourceFormat,
-    sourceTitle: doc.source.title,
-    adventureLabel,
-    rootNodeKey: "root:root",
-    snapshotMode,
-    nodes,
-    edges: edgeRes.edges,
-    reusedEntities,
-    matchDecisions,
-    ambiguities,
-    warnings,
-    summary: {
-      createdCount: nodes.length,
-      reusedCount: reusedEntities.length,
-      edgeCount: edgeRes.edges.length,
-      ambiguityCount: ambiguities.length,
-      warningCount: warnings.length,
-      hiddenCount: nodes.filter((n) => n.visibility === "hidden").length,
-    },
+  if (!edgeRes.ok)
+    return { ok: false, errors: edgeRes.errors, warnings: baseWarnings };
+  appendReusedEdgeNotes(nodes, edgeRes.result.reusedEdgeNotes);
+  return {
+    ok: true,
+    plan: assemblePlan(
+      doc,
+      packageHash,
+      adventureLabel,
+      snapshotMode,
+      nodeRes.result,
+      edgeRes.result.edges,
+      [...baseWarnings, ...edgeRes.result.warnings],
+    ),
   };
-  return { ok: true, plan };
+}
+
+function resolveAndPrepareSnapshot(
+  input: AdventureMaterialisationInput,
+  options: PlanOptions,
+) {
+  const resolved = resolveDocument(input, options.allowUnknownFields === true);
+  if (!resolved.ok) return resolved;
+  const edgeBudgetErr = checkMaterialiseEdgeBudget(resolved.doc);
+  if (edgeBudgetErr)
+    return {
+      ok: false as const,
+      errors: [edgeBudgetErr],
+      warnings: resolved.warnings,
+    };
+  return {
+    ok: true as const,
+    doc: resolved.doc,
+    warnings: resolved.warnings,
+    canonicalSnapshotJson: JSON.stringify(
+      sortKeysRecursively(resolved.doc.snapshotPayload),
+    ),
+  };
 }
 
 export function buildAdventureMaterialisationPlan(
   input: AdventureMaterialisationInput,
   options: PlanOptions = {},
 ): AdventureMaterialisationResult {
-  const resolved = resolveDocument(input, options.allowUnknownFields === true);
-  if (!resolved.ok) return resolved;
-  const canonicalSnapshotJson = JSON.stringify(
-    sortKeysRecursively(resolved.doc.snapshotPayload),
-  );
+  const prep = resolveAndPrepareSnapshot(input, options);
+  if (!prep.ok) return prep;
   const packageHash =
     options.packageHash?.trim() ||
     input.packageHash?.trim() ||
-    options.computeDigest?.(canonicalSnapshotJson);
+    options.computeDigest?.(prep.canonicalSnapshotJson);
   if (!packageHash) {
     return {
       ok: false,
@@ -457,14 +457,14 @@ export function buildAdventureMaterialisationPlan(
             "Sync buildAdventureMaterialisationPlan requires packageHash or computeDigest.",
         },
       ],
-      warnings: resolved.warnings,
+      warnings: prep.warnings,
     };
   }
   return finalizePlan(
-    resolved.doc,
-    canonicalSnapshotJson,
+    prep.doc,
+    prep.canonicalSnapshotJson,
     packageHash,
-    resolved.warnings,
+    prep.warnings,
     options,
   );
 }
@@ -473,26 +473,23 @@ export async function createAdventureMaterialisationPlan(
   input: AdventureMaterialisationInput,
   options: PlanOptions = {},
 ): Promise<AdventureMaterialisationResult> {
-  const resolved = resolveDocument(input, options.allowUnknownFields === true);
-  if (!resolved.ok) return resolved;
-  const canonicalSnapshotJson = JSON.stringify(
-    sortKeysRecursively(resolved.doc.snapshotPayload),
-  );
+  const prep = resolveAndPrepareSnapshot(input, options);
+  if (!prep.ok) return prep;
   let packageHash = options.packageHash?.trim() || input.packageHash?.trim();
   if (!packageHash) {
     const digest = await globalThis.crypto.subtle.digest(
       "SHA-256",
-      UTF8_ENCODER.encode(canonicalSnapshotJson),
+      UTF8_ENCODER.encode(prep.canonicalSnapshotJson),
     );
     packageHash = [...new Uint8Array(digest)]
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
   }
   return finalizePlan(
-    resolved.doc,
-    canonicalSnapshotJson,
+    prep.doc,
+    prep.canonicalSnapshotJson,
     packageHash,
-    resolved.warnings,
+    prep.warnings,
     options,
   );
 }

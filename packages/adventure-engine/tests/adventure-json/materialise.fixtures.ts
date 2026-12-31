@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CompilableAdventureScenarioDocument } from "../../src/adventure-json/compiler/types";
+import type { AdventureJsonV1 } from "../../src/adventure-json/schema";
 import type * as M from "../../src/adventure-json/materialise";
 
 export const ROOT = resolve(import.meta.dir, "../../../..");
@@ -221,3 +222,222 @@ export const makeScenario = (): CompilableAdventureScenarioDocument => ({
     edges: empty,
   },
 });
+
+export function makeGmEncounterV1(): AdventureJsonV1 {
+  const base = loadJson<AdventureJsonV1>(MINIMAL_V1_PATH);
+  const scId = base.scenes[0]!.id;
+  const pub = {
+    visibility: "player-visible" as const,
+    epistemicStatus: "explicit" as const,
+  };
+  const gm = {
+    visibility: "gm-only" as const,
+    epistemicStatus: "explicit" as const,
+  };
+  return {
+    ...base,
+    actors: [
+      {
+        id: "act-gm",
+        name: "Secret Assassin",
+        kind: "character",
+        summary: "Spy",
+        ...pub,
+      },
+      {
+        id: "act-pub",
+        name: "Town Guard",
+        kind: "character",
+        summary: "Guard",
+        ...pub,
+      },
+    ],
+    scenes: [{ ...base.scenes[0]!, visibility: "player-visible" }],
+    encounters: [
+      {
+        id: "enc-gm",
+        title: "Hidden Ambush",
+        sceneId: scId,
+        actorIds: ["act-gm", "act-pub"],
+        description: "Ambush",
+        alternativeSolutions: [],
+        ...gm,
+      },
+      {
+        id: "enc-pub",
+        title: "Gate Watch",
+        sceneId: scId,
+        actorIds: ["act-pub"],
+        description: "Patrol",
+        alternativeSolutions: [],
+        ...pub,
+      },
+    ],
+  };
+}
+
+export function makeReuseBranchV1(): AdventureJsonV1 {
+  const base = loadJson<AdventureJsonV1>(MINIMAL_V1_PATH);
+  const s0 = base.scenes[0]!;
+  return {
+    ...base,
+    id: "pkg-reuse-branch",
+    scenes: [
+      {
+        ...s0,
+        id: "scene-a",
+        title: "Scene A",
+        branches: [{ targetSceneId: "scene-b", description: "Take the stair" }],
+      },
+      { ...s0, id: "scene-b", title: "Scene B", branches: [] },
+    ],
+  };
+}
+
+export function makeOverflowEdgeDoc(
+  edgeCount: number,
+): M.MaterialisationDocument {
+  const branches = Array.from({ length: edgeCount }, (_, i) => ({
+    targetSceneId: "scene-2",
+    description: `Edge ${i}`,
+  }));
+  return {
+    packageId: "p",
+    packageVersion: "1.0.0",
+    sourceFormat: "adventure-json/v1",
+    title: "T",
+    isOneShot: false,
+    premise: { background: "b", hook: "h" },
+    source: { title: "T" },
+    snapshotPayload: {},
+    gmBriefing: {
+      secrets: [],
+      rumours: [],
+      unattachedClues: [],
+      unattachedEncounters: [],
+      unresolved: [],
+    },
+    locations: [],
+    actors: [],
+    factions: [],
+    items: [],
+    scenes: [
+      {
+        sourceId: "s1",
+        order: 0,
+        title: "S1",
+        summary: "",
+        branches,
+        actorIds: [],
+        encounters: [],
+        clues: [],
+        visibility: "gm-only",
+        aliases: [],
+        labels: [],
+      },
+      {
+        sourceId: "scene-2",
+        order: 1,
+        title: "S2",
+        summary: "",
+        branches: [],
+        actorIds: [],
+        encounters: [],
+        clues: [],
+        visibility: "gm-only",
+        aliases: [],
+        labels: [],
+      },
+    ],
+    endings: [],
+  };
+}
+
+const gmVis = (...keys: string[]) =>
+  Object.fromEntries(keys.map((k) => [k, "gm-only" as const]));
+
+export function makeRichV1(): AdventureJsonV1 {
+  const base = loadJson<AdventureJsonV1>(MINIMAL_V1_PATH);
+  const locId = base.locations[0]!.id;
+  const scId = base.scenes[0]!.id;
+  const vis = {
+    visibility: "player-visible" as const,
+    epistemicStatus: "explicit" as const,
+  };
+  return {
+    ...base,
+    endings: [],
+    actors: [
+      {
+        id: "act-1",
+        name: "Iron Hound",
+        kind: "creature",
+        summary: "Bot",
+        motivation: "Protect vault",
+        aliases: ["Secret Hound"],
+        labels: ["badge"],
+        factionId: "fac-1",
+        locationId: locId,
+        fieldVisibility: gmVis("motivation", "aliases", "labels"),
+        ...vis,
+      },
+    ],
+    factions: [
+      {
+        id: "fac-1",
+        name: "Guild",
+        summary: "Artisans",
+        goals: ["Trade"],
+        ...vis,
+      },
+    ],
+    scenes: [
+      {
+        ...base.scenes[0]!,
+        readAloud: "Lanterns sway.",
+        body: "Trapdoor under rug.",
+        conditions: ["Night"],
+        fieldVisibility: gmVis("body", "conditions"),
+        visibility: "player-visible",
+      },
+    ],
+    encounters: [
+      {
+        id: "enc-1",
+        title: "Ambush",
+        sceneId: scId,
+        actorIds: ["act-1"],
+        description: "Leaps.",
+        alternativeSolutions: [
+          {
+            method: "Oil whistle",
+            description: "Calms",
+            socialBypassOfCombat: true,
+          },
+        ],
+        ...vis,
+      },
+    ],
+    clues: [
+      {
+        id: "clue-1",
+        text: "Oil stain",
+        reveals: "Vance fled north",
+        placedSceneId: scId,
+        leadTargetId: "act-1",
+        fieldVisibility: gmVis("reveals"),
+        ...vis,
+      },
+    ],
+    items: [
+      {
+        id: "item-1",
+        name: "Astrolabe",
+        summary: "Brass",
+        locationId: locId,
+        actorId: "act-1",
+        ...vis,
+      },
+    ],
+  };
+}

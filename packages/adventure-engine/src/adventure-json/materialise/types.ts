@@ -22,6 +22,8 @@ import type {
 } from "../schema";
 import type { AdventureJsonValidationErrorCode } from "../validator";
 
+export const MAX_MATERIALISE_EDGES = 4_000;
+
 export type SourceFormat =
   | "adventure-json/v1"
   | "one-shot/v1"

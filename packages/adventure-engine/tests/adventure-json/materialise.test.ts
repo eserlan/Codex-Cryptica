@@ -9,7 +9,11 @@ import {
 import * as M from "../../src/adventure-json/materialise";
 import {
   loadJson,
+  makeGmEncounterV1,
   makeOneShot,
+  makeOverflowEdgeDoc,
+  makeReuseBranchV1,
+  makeRichV1,
   makeScenario,
   MINIMAL_V1_PATH as MINIMAL,
   mkNpc,
@@ -41,8 +45,6 @@ const byRole = (p: M.AdventureMaterialisationPlan, r: string) =>
   p.nodes.find((n) => n.role === r)!;
 const byId = (p: M.AdventureMaterialisationPlan, id: string) =>
   p.nodes.find((n) => n.sourceId === id)!;
-const gmVis = (...keys: string[]) =>
-  Object.fromEntries(keys.map((k) => [k, "gm-only" as const]));
 
 describe("Adventure JSON to Vault Graph Materialisation Core", () => {
   it("materialises AdventureJsonV1 with nested locations, scenes, briefing, and endings", async () => {
@@ -74,89 +76,8 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
   });
 
   it("supports factions, items, creatures, and field-level GM secrecy splitting", async () => {
-    const base = loadJson<AdventureJsonV1>(MINIMAL);
-    const locId = base.locations[0]!.id;
-    const scId = base.scenes[0]!.id;
-    const vis = {
-      visibility: "player-visible" as const,
-      epistemicStatus: "explicit" as const,
-    };
-    const pkg: AdventureJsonV1 = {
-      ...base,
-      endings: [],
-      actors: [
-        {
-          id: "act-1",
-          name: "Iron Hound",
-          kind: "creature",
-          summary: "Bot",
-          motivation: "Protect vault",
-          aliases: ["Secret Hound"],
-          labels: ["badge"],
-          factionId: "fac-1",
-          locationId: locId,
-          fieldVisibility: gmVis("motivation", "aliases", "labels"),
-          ...vis,
-        },
-      ],
-      factions: [
-        {
-          id: "fac-1",
-          name: "Guild",
-          summary: "Artisans",
-          goals: ["Trade"],
-          ...vis,
-        },
-      ],
-      scenes: [
-        {
-          ...base.scenes[0]!,
-          readAloud: "Lanterns sway.",
-          body: "Trapdoor under rug.",
-          conditions: ["Night"],
-          fieldVisibility: gmVis("body", "conditions"),
-          visibility: "player-visible",
-        },
-      ],
-      encounters: [
-        {
-          id: "enc-1",
-          title: "Ambush",
-          sceneId: scId,
-          actorIds: ["act-1"],
-          description: "Leaps.",
-          alternativeSolutions: [
-            {
-              method: "Oil whistle",
-              description: "Calms",
-              socialBypassOfCombat: true,
-            },
-          ],
-          ...vis,
-        },
-      ],
-      clues: [
-        {
-          id: "clue-1",
-          text: "Oil stain",
-          reveals: "Vance fled north",
-          placedSceneId: scId,
-          leadTargetId: "act-1",
-          fieldVisibility: gmVis("reveals"),
-          ...vis,
-        },
-      ],
-      items: [
-        {
-          id: "item-1",
-          name: "Astrolabe",
-          summary: "Brass",
-          locationId: locId,
-          actorId: "act-1",
-          ...vis,
-        },
-      ],
-    };
+    const pkg = makeRichV1();
+    const scId = pkg.scenes[0]!.id;
     const plan = await v1Ok(pkg, { gmOnlyDefault: false });
     const actor = byId(plan, "act-1");
     expect([actor.type, actor.aliases]).toEqual(["creature", []]);
@@ -378,5 +299,151 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
         "`````json\n",
       ),
     ).toBe(true);
+  });
+
+  it("hides scene->actor edges when the actor appears only in GM-only encounters", async () => {
+    const pkg = makeGmEncounterV1();
+    const scId = pkg.scenes[0]!.id;
+    const plan = await v1Ok(pkg, { gmOnlyDefault: false });
+    const edgeTo = (aId: string) =>
+      plan.edges.find(
+        (e) =>
+          e.sourceNodeKey === `scene:${scId}` &&
+          e.targetNodeKey === `actor:${aId}`,
+      );
+    expect(edgeTo("act-gm")?.hidden).toBe(true);
+    expect(edgeTo("act-pub")?.hidden).toBe(false);
+  });
+
+  it("rejects unreachable orphan One-Shot scenes and mandatory dead-end cycles", async () => {
+    const orphan = makeOneShot();
+    orphan.scenes.push({
+      ...orphan.scenes[1]!,
+      id: "scene-orphan",
+      title: "Orphan",
+      next: [],
+    });
+    const orphanRes = await M.createAdventureMaterialisationPlan({
+      kind: "one-shot",
+      data: orphan,
+    });
+    expect(orphanRes.ok).toBe(false);
+    if (!orphanRes.ok) {
+      expect(
+        orphanRes.errors.some(
+          (e) =>
+            e.code === "UNREACHABLE_SCENE" && e.entityId === "scene-orphan",
+        ),
+      ).toBe(true);
+    }
+
+    const cycle = makeOneShot();
+    cycle.scenes[1] = { ...cycle.scenes[1]!, next: ["scene-1"] };
+    const cycleRes = await M.createAdventureMaterialisationPlan({
+      kind: "one-shot",
+      data: cycle,
+    });
+    expect(cycleRes.ok).toBe(false);
+    if (!cycleRes.ok) {
+      expect(cycleRes.errors.some((e) => e.code === "DEAD_END_CYCLE")).toBe(
+        true,
+      );
+    }
+
+    const exitLoop = makeOneShot();
+    exitLoop.scenes[1] = {
+      ...exitLoop.scenes[1]!,
+      kind: "middle",
+      next: ["scene-1", "scene-3"],
+    };
+    exitLoop.scenes.push({
+      ...exitLoop.scenes[1]!,
+      id: "scene-3",
+      title: "Finale",
+      kind: "climax",
+      next: [],
+    });
+    const okExit = await M.createAdventureMaterialisationPlan({
+      kind: "one-shot",
+      data: exitLoop,
+    });
+    expect(okExit.ok).toBe(true);
+  });
+
+  it("emits an inverse edge from a new target scene to a reused source scene without mutating the reused scene", async () => {
+    const existing: M.ExistingEntitySummary[] = [
+      {
+        id: "ent-scene-a",
+        type: "note",
+        title: "Scene A",
+        adventureSource: {
+          packageId: "pkg-reuse-branch",
+          packageHash: "old-hash-v1",
+          sourceId: "scene-a",
+        },
+      },
+    ];
+    const plan = await v1Ok(makeReuseBranchV1(), {
+      existingEntities: existing,
+      packageHash: "new-hash-v2",
+    });
+    expect(
+      plan.reusedEntities.some(
+        (r) => r.sourceId === "scene-a" && r.entityId === "ent-scene-a",
+      ),
+    ).toBe(true);
+    expect(plan.nodes.some((n) => n.sourceId === "scene-a")).toBe(false);
+    expect(plan.edges.some((e) => e.sourceNodeKey === "scene:scene-a")).toBe(
+      false,
+    );
+    expect(
+      plan.edges.some(
+        (e) =>
+          e.sourceNodeKey === "scene:scene-b" &&
+          e.targetNodeKey === "scene:scene-a" &&
+          e.targetEntityId === "ent-scene-a" &&
+          e.label === "follows from: Take the stair",
+      ),
+    ).toBe(true);
+  });
+
+  it("enforces MAX_MATERIALISE_EDGES cap with PAYLOAD_TOO_LARGE before formatting or edge allocation", async () => {
+    const base = loadJson<AdventureJsonV1>(MINIMAL);
+    const s0 = base.scenes[0]!;
+    const s1 = { ...s0, id: "scene-2", title: "Scene 2", branches: [] };
+    const mkBranches = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        targetSceneId: "scene-2",
+        description: `Branch ${i}`,
+      }));
+    expect(
+      await v1Err({
+        ...base,
+        scenes: [
+          { ...s0, branches: mkBranches(M.MAX_MATERIALISE_EDGES + 1) },
+          s1,
+        ],
+      }),
+    ).toBe("PAYLOAD_TOO_LARGE");
+    expect(
+      await v1Err({
+        ...base,
+        scenes: [
+          { ...s0, branches: mkBranches(M.MAX_MATERIALISE_EDGES - 3) },
+          s1,
+        ],
+      }),
+    ).toBe("PAYLOAD_TOO_LARGE");
+
+    const directRes = M.planConnectionEdges({
+      doc: makeOverflowEdgeDoc(M.MAX_MATERIALISE_EDGES + 1),
+      hasBriefing: false,
+      hasEndings: false,
+      reusedByNodeKey: new Map(),
+      hiddenByNodeKey: new Map(),
+    });
+    expect(directRes.ok).toBe(false);
+    if (!directRes.ok)
+      expect(directRes.errors[0]?.code).toBe("PAYLOAD_TOO_LARGE");
   });
 });

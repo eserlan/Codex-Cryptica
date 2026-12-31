@@ -1,13 +1,23 @@
 import { isRecordFieldGmOnly } from "../reference-contract";
-import { buildNodeKey, buildVaultConnectionDedupeKey } from "./labels-and-ids";
-import type {
-  MaterialisationDocument,
-  MaterialisationWarning,
-  MaterialisedClue,
-  MaterialisedScene,
-  PlannedConnectionEdge,
-  ReusedEntityPlan,
-  SourceRole,
+import {
+  createEdgeEmitter,
+  shortClueLabel,
+  type EdgeEmitter,
+  type EdgeType,
+  type ReverseSpec,
+  type VisRec,
+} from "./edge-emitter";
+import { buildNodeKey } from "./labels-and-ids";
+import {
+  MAX_MATERIALISE_EDGES,
+  type MaterialisationDocument,
+  type MaterialisationError,
+  type MaterialisationWarning,
+  type MaterialisedClue,
+  type MaterialisedScene,
+  type PlannedConnectionEdge,
+  type ReusedEntityPlan,
+  type SourceRole,
 } from "./types";
 
 export interface EdgePlanningInput {
@@ -24,143 +34,9 @@ export interface EdgePlanningResult {
   reusedEdgeNotes: string[];
 }
 
-type TargetRef = { nodeKey: string; sourceId: string; role: SourceRole };
-type EdgeType = PlannedConnectionEdge["type"];
-type ReverseSpec = { type: EdgeType; label: string };
-type VisRec = {
-  visibility?: "player-visible" | "gm-only";
-  fieldVisibility?: Partial<Record<string, "player-visible" | "gm-only">>;
-};
-
-interface EdgeEmitter {
-  isHidden: (key: string) => boolean;
-  emit: (
-    sKey: string,
-    sId: string,
-    tKey: string,
-    tId: string,
-    type: EdgeType,
-    label: string,
-    hidden: boolean,
-    rev?: ReverseSpec,
-  ) => void;
-  targetLookup: Map<string, TargetRef>;
-  reusedByNodeKey: Map<string, ReusedEntityPlan>;
-}
-
-function buildTargetLookup(
-  doc: MaterialisationDocument,
-): Map<string, TargetRef> {
-  const map = new Map<string, TargetRef>();
-  const addAll = (
-    items: ReadonlyArray<{ sourceId: string }>,
-    role: SourceRole,
-  ) => {
-    for (const item of items)
-      map.set(item.sourceId, {
-        nodeKey: buildNodeKey(role, item.sourceId),
-        sourceId: item.sourceId,
-        role,
-      });
-  };
-  addAll(doc.locations, "location");
-  addAll(doc.actors, "actor");
-  addAll(doc.factions, "faction");
-  addAll(doc.scenes, "scene");
-  addAll(doc.items, "item");
-  return map;
-}
-
-function shortClueLabel(clue: { label?: string; text: string }): string {
-  const raw = (clue.label || clue.text).trim().replace(/\s+/g, " ");
-  return raw.length > 48 ? `${raw.slice(0, 45)}...` : raw;
-}
-
-function createEdgeEmitter(
-  doc: MaterialisationDocument,
-  reusedByNodeKey: Map<string, ReusedEntityPlan>,
-  hiddenByNodeKey: Map<string, boolean>,
-) {
-  const edges: PlannedConnectionEdge[] = [];
-  const warnings: MaterialisationWarning[] = [];
-  const reusedEdgeNotes: string[] = [];
-  const seenBySource = new Map<string, Set<string>>();
-  const seenNotes = new Set<string>();
-
-  const addDirected = (
-    sKey: string,
-    tKey: string,
-    tId: string,
-    type: EdgeType,
-    label: string,
-    hidden: boolean,
-  ) => {
-    const tReused = reusedByNodeKey.get(tKey);
-    const dedupeKey = buildVaultConnectionDedupeKey(
-      tReused ? tReused.entityId : tKey,
-      type,
-      label,
-    );
-    let seen = seenBySource.get(sKey);
-    if (!seen) {
-      seen = new Set<string>();
-      seenBySource.set(sKey, seen);
-    }
-    if (seen.has(dedupeKey)) return;
-    seen.add(dedupeKey);
-    edges.push({
-      sourceNodeKey: sKey,
-      targetNodeKey: tKey,
-      ...(tReused ? { targetEntityId: tReused.entityId } : {}),
-      targetSourceId: tId,
-      type,
-      label,
-      hidden,
-      dedupeKey,
-    });
-  };
-
-  const emit: EdgeEmitter["emit"] = (
-    sKey,
-    sId,
-    tKey,
-    tId,
-    type,
-    label,
-    hidden,
-    rev,
-  ) => {
-    if (sKey === tKey) return;
-    const sReused = reusedByNodeKey.get(sKey);
-    const tReused = reusedByNodeKey.get(tKey);
-    if (!sReused) return addDirected(sKey, tKey, tId, type, label, hidden);
-    if (!tReused && rev)
-      return addDirected(tKey, sKey, sId, rev.type, rev.label, hidden);
-    if (sReused && tReused) {
-      const note = `${sReused.title} (${type}: ${label}) -> ${tReused.title}`;
-      if (!seenNotes.has(note)) {
-        seenNotes.add(note);
-        reusedEdgeNotes.push(note);
-        warnings.push({
-          code: "REUSED_ENTITY_EDGE_SKIPPED",
-          message: `Preserved reused relationship in GM notes: ${note}.`,
-        });
-      }
-    }
-  };
-
-  return {
-    emitter: {
-      isHidden: (k: string) => Boolean(hiddenByNodeKey.get(k)),
-      emit,
-      targetLookup: buildTargetLookup(doc),
-      reusedByNodeKey,
-    },
-    edges,
-    warnings,
-    reusedEdgeNotes,
-  };
-}
+export type EdgePlanningOutcome =
+  | { ok: true; result: EdgePlanningResult }
+  | { ok: false; errors: MaterialisationError[] };
 
 function emitRootEdges(
   doc: MaterialisationDocument,
@@ -211,6 +87,7 @@ function emitRootEdges(
     items: ReadonlyArray<{ sourceId: string }>,
     role: SourceRole,
     label: string,
+    rev: ReverseSpec,
   ) => {
     for (const item of items) {
       const k = buildNodeKey(role, item.sourceId);
@@ -222,13 +99,26 @@ function emitRootEdges(
         "related_to",
         label,
         em.isHidden(rKey) || em.isHidden(k),
+        rev,
       );
     }
   };
-  linkGroup(doc.actors, "actor", "features");
-  linkGroup(doc.locations, "location", "set in");
-  linkGroup(doc.factions, "faction", "involves");
-  linkGroup(doc.items, "item", "contains");
+  linkGroup(doc.actors, "actor", "features", {
+    type: "part_of",
+    label: "appears in",
+  });
+  linkGroup(doc.locations, "location", "set in", {
+    type: "part_of",
+    label: "setting of",
+  });
+  linkGroup(doc.factions, "faction", "involves", {
+    type: "part_of",
+    label: "involved in",
+  });
+  linkGroup(doc.items, "item", "contains", {
+    type: "part_of",
+    label: "appears in",
+  });
 }
 
 function emitClueEdges(
@@ -239,7 +129,9 @@ function emitClueEdges(
   em: EdgeEmitter,
 ): void {
   for (const clue of clues) {
-    const label = `holds clue: ${shortClueLabel(clue)}`;
+    const short = shortClueLabel(clue);
+    const label = `holds clue: ${short}`;
+    const rev: ReverseSpec = { type: "related_to", label: `clue in: ${short}` };
     const refs = [
       clue.leadTargetId,
       clue.placedLocationId,
@@ -259,6 +151,7 @@ function emitClueEdges(
           "owns",
           label,
           true,
+          rev,
         );
     }
   }
@@ -269,8 +162,21 @@ function emitSceneActorEdges(
   sKey: string,
   em: EdgeEmitter,
 ): void {
-  for (const aId of scene.actorIds) {
+  const publicEncActors = new Set<string>();
+  const gmOnlyEncActors = new Set<string>();
+  const allActorIds = new Set<string>(scene.actorIds);
+  for (const enc of scene.encounters) {
+    const encHidden =
+      enc.visibility === "gm-only" || isRecordFieldGmOnly(enc, "actorIds");
+    for (const aId of enc.actorIds) {
+      allActorIds.add(aId);
+      if (encHidden) gmOnlyEncActors.add(aId);
+      else publicEncActors.add(aId);
+    }
+  }
+  for (const aId of allActorIds) {
     const aKey = buildNodeKey("actor", aId);
+    const encOnlyHidden = gmOnlyEncActors.has(aId) && !publicEncActors.has(aId);
     em.emit(
       sKey,
       scene.sourceId,
@@ -278,24 +184,9 @@ function emitSceneActorEdges(
       aId,
       "related_to",
       "features",
-      em.isHidden(sKey) || em.isHidden(aKey),
+      encOnlyHidden || em.isHidden(sKey) || em.isHidden(aKey),
+      { type: "related_to", label: "appears in" },
     );
-  }
-  for (const enc of scene.encounters) {
-    const encHidden =
-      enc.visibility === "gm-only" || isRecordFieldGmOnly(enc, "actorIds");
-    for (const aId of enc.actorIds) {
-      const aKey = buildNodeKey("actor", aId);
-      em.emit(
-        sKey,
-        scene.sourceId,
-        aKey,
-        aId,
-        "related_to",
-        "features",
-        encHidden || em.isHidden(sKey) || em.isHidden(aKey),
-      );
-    }
   }
 }
 
@@ -314,6 +205,7 @@ function emitSceneEndingEdge(
     "related_to",
     "resolves to",
     true,
+    { type: "related_to", label: "resolved from" },
   );
 }
 
@@ -336,6 +228,10 @@ function emitSceneBranchAndSettingEdges(
       "related_to",
       detail ? `leads to: ${detail}` : "leads to",
       brHidden || em.isHidden(sKey) || em.isHidden(tKey),
+      {
+        type: "related_to",
+        label: detail ? `follows from: ${detail}` : "follows from",
+      },
     );
   }
   if (hasEndings) emitSceneEndingEdge(scene, sKey, isLast, em);
@@ -349,6 +245,7 @@ function emitSceneBranchAndSettingEdges(
     "location",
     "located_in",
     "set in",
+    { type: "related_to", label: "setting for" },
   );
 }
 
@@ -362,6 +259,7 @@ function linkFieldIfSet(
   tRole: SourceRole,
   type: EdgeType,
   label: string,
+  rev: ReverseSpec,
 ): void {
   if (!tId) return;
   const sKey = buildNodeKey(sRole, sId);
@@ -374,6 +272,7 @@ function linkFieldIfSet(
     type,
     label,
     isRecordFieldGmOnly(rec, field) || em.isHidden(sKey) || em.isHidden(tKey),
+    rev,
   );
 }
 
@@ -397,19 +296,25 @@ function emitLocationEdges(
         "location",
         "located_in",
         "part of",
+        { type: "related_to", label: "contains" },
       );
     }
     const cHidden = isRecordFieldGmOnly(loc, "connections");
     for (const conn of loc.connections) {
       const tKey = buildNodeKey("location", conn.targetLocationId);
+      const desc = conn.description?.trim();
       em.emit(
         lKey,
         loc.sourceId,
         tKey,
         conn.targetLocationId,
         "related_to",
-        conn.description?.trim() || "connects to",
+        desc || "connects to",
         cHidden || em.isHidden(lKey) || em.isHidden(tKey),
+        {
+          type: "related_to",
+          label: desc ? `connected from: ${desc}` : "connected from",
+        },
       );
     }
   }
@@ -417,14 +322,11 @@ function emitLocationEdges(
 
 export function planConnectionEdges(
   input: EdgePlanningInput,
-): EdgePlanningResult {
+): EdgePlanningOutcome {
   const { doc, hasBriefing, hasEndings, reusedByNodeKey, hiddenByNodeKey } =
     input;
-  const { emitter, edges, warnings, reusedEdgeNotes } = createEdgeEmitter(
-    doc,
-    reusedByNodeKey,
-    hiddenByNodeKey,
-  );
+  const { emitter, edges, warnings, reusedEdgeNotes, isLimitExceeded } =
+    createEdgeEmitter(doc, reusedByNodeKey, hiddenByNodeKey);
   emitRootEdges(doc, hasBriefing, hasEndings, emitter);
   doc.scenes.forEach((sc, i) => {
     const sKey = buildNodeKey("scene", sc.sourceId);
@@ -458,6 +360,7 @@ export function planConnectionEdges(
       "faction",
       "part_of",
       "member of",
+      { type: "related_to", label: "includes member" },
     );
     linkFieldIfSet(
       emitter,
@@ -469,6 +372,7 @@ export function planConnectionEdges(
       "location",
       "located_in",
       "located at",
+      { type: "related_to", label: "houses" },
     );
   }
   for (const item of doc.items) {
@@ -482,6 +386,7 @@ export function planConnectionEdges(
       "location",
       "located_in",
       "located at",
+      { type: "related_to", label: "contains item" },
     );
     linkFieldIfSet(
       emitter,
@@ -493,7 +398,19 @@ export function planConnectionEdges(
       "actor",
       "related_to",
       "held by",
+      { type: "owns", label: "holds" },
     );
   }
-  return { edges, warnings, reusedEdgeNotes };
+  if (isLimitExceeded()) {
+    return {
+      ok: false,
+      errors: [
+        {
+          code: "PAYLOAD_TOO_LARGE",
+          message: `Emitted graph edges exceed MAX_MATERIALISE_EDGES (${MAX_MATERIALISE_EDGES}).`,
+        },
+      ],
+    };
+  }
+  return { ok: true, result: { edges, warnings, reusedEdgeNotes } };
 }
