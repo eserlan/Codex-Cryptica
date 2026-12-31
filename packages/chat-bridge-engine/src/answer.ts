@@ -50,6 +50,7 @@ import {
   hasExtendedSearchFields,
   shouldEmitTotalMatches,
 } from "./search-graph";
+import { executeGetEntityField } from "./entity-field-reads";
 import { listEntityMapsCommand } from "./map-reads";
 import {
   buildOutdatedReply,
@@ -1130,6 +1131,14 @@ async function dispatchStandardRead(
       envelope,
       options,
     );
+  }
+  if (command.name === "get_entity_field") {
+    return executeGetEntityField(command.value, {
+      readNote: (id) => readShared(id, grant, source, now, envelope),
+      isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
+      cursorVaultId: envelope?.vaultId ?? grant.vaultId,
+      responseVaultId: targetVaultId,
+    });
   }
   if (command.name !== "get_entity") {
     return buildOutdatedReply(

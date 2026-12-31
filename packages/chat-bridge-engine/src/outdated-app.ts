@@ -21,6 +21,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "vault_availability",
   "search_entities",
   "get_entity",
+  "get_entity_field",
   "list_labels",
   "list_entity_images",
   "list_entity_maps",

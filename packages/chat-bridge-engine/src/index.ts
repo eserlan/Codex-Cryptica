@@ -131,11 +131,16 @@ export type {
 } from "./types";
 export {
   canonicalEditPayload,
+  makeEntityFieldReadRevision,
   normalizeParentId,
   revisionOf,
   revisionOfScoped,
   type CommitNote,
 } from "./edits";
+export {
+  isFieldProofAuthorizedFor,
+  splitRevisionProofSuffix,
+} from "./entity-revision";
 export {
   applyAliasMutation,
   planTitleRenameAliases,

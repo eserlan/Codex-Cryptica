@@ -143,8 +143,133 @@ export function computeEntityTruncationLimit(
 }
 
 export type TruncatedFieldMask = "c" | "l" | "cl";
+export type FieldReadCode = "c" | "l";
 
 const TRUNCATED_SUFFIX_RE = /:t=(cl|c|l)$/;
+const FIELD_READ_SUFFIX_RE = /:f=(c|l)$/;
+const V1_FIELD_PROOF_RE = /^cc-field:(c|l):([a-fA-F0-9]{64})$/;
+
+/** Maps an editable body field to its compact proof code (`c` or `l`). */
+export function fieldReadCodeFor(
+  field: "content" | "gmOnlyLore",
+): FieldReadCode {
+  return field === "content" ? "c" : "l";
+}
+
+/**
+ * Derives a domain-separated SHA-256 digest binding the full-note content hash
+ * to a completed contiguous read of `content` (`c`) or `gmOnlyLore` (`l`).
+ */
+export async function deriveFieldReadRevisionSha(
+  contentSha256: string,
+  fieldCode: FieldReadCode,
+): Promise<string> {
+  const bytes = new TextEncoder().encode(
+    `cc-field:${fieldCode}:${contentSha256.toLowerCase()}`,
+  );
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+/**
+ * Formats a full-field-read revision proof:
+ * - Unscoped v1: `cc-field:<c|l>:<derivedSha256>`
+ * - Scoped v2:   `v2:<vaultTag16>:<derivedSha256>:f=<c|l>`
+ */
+export function formatFieldReadRevision(
+  baseToken: string,
+  fieldCode: FieldReadCode,
+  isScoped: boolean,
+): string {
+  return isScoped
+    ? `${baseToken}:f=${fieldCode}`
+    : `cc-field:${fieldCode}:${baseToken}`;
+}
+
+export interface RevisionProofSplit {
+  base: string;
+  mask: TruncatedFieldMask | null;
+  fieldRead: FieldReadCode | null;
+  isV1FieldProof: boolean;
+  invalidCombination: boolean;
+}
+
+/**
+ * Splits truncation (`:t=<mask>`) and full-field-read (`:f=<c|l>` or
+ * `cc-field:<c|l>:<sha256>`) proofs from a revision token. Rejects any token
+ * that attempts to combine `:t=` with `:f=` or `cc-field:`.
+ */
+export function splitRevisionProofSuffix(
+  presented: string,
+): RevisionProofSplit {
+  if (presented.startsWith("cc-field:")) {
+    const match = V1_FIELD_PROOF_RE.exec(presented);
+    if (!match) {
+      return {
+        base: presented,
+        mask: null,
+        fieldRead: null,
+        isV1FieldProof: false,
+        invalidCombination: true,
+      };
+    }
+    return {
+      base: match[2],
+      mask: null,
+      fieldRead: match[1] as FieldReadCode,
+      isV1FieldProof: true,
+      invalidCombination: false,
+    };
+  }
+  const hasTrunc = TRUNCATED_SUFFIX_RE.test(presented);
+  const fieldMatch = FIELD_READ_SUFFIX_RE.exec(presented);
+  if (fieldMatch) {
+    const base = presented.slice(0, fieldMatch.index);
+    if (hasTrunc || TRUNCATED_SUFFIX_RE.test(base)) {
+      return {
+        base: presented,
+        mask: null,
+        fieldRead: null,
+        isV1FieldProof: false,
+        invalidCombination: true,
+      };
+    }
+    return {
+      base,
+      mask: null,
+      fieldRead: fieldMatch[1] as FieldReadCode,
+      isV1FieldProof: false,
+      invalidCombination: false,
+    };
+  }
+  const { base, mask } = splitRevisionTruncationMask(presented);
+  if (mask && FIELD_READ_SUFFIX_RE.test(base)) {
+    return {
+      base: presented,
+      mask: null,
+      fieldRead: null,
+      isV1FieldProof: false,
+      invalidCombination: true,
+    };
+  }
+  return {
+    base,
+    mask,
+    fieldRead: null,
+    isV1FieldProof: false,
+    invalidCombination: false,
+  };
+}
+
+/** True iff `fieldRead` proves a complete contiguous read of `field`. */
+export function isFieldProofAuthorizedFor(
+  fieldRead: FieldReadCode | null,
+  field: "content" | "gmOnlyLore",
+): boolean {
+  return fieldRead !== null && fieldRead === fieldReadCodeFor(field);
+}
 
 /** Computes the read-time truncation mask for a given per-field slice limit. */
 export function truncatedFieldMaskForLimit(

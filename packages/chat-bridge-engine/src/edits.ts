@@ -15,10 +15,14 @@ import {
   type ScopeContext,
 } from "./scope";
 import {
+  deriveFieldReadRevisionSha,
   deriveTruncatedRevisionSha,
+  fieldReadCodeFor,
+  formatFieldReadRevision,
+  isFieldProofAuthorizedFor,
   isFieldTruncatedInMask,
   isNoteFieldTruncated,
-  splitRevisionTruncationMask,
+  splitRevisionProofSuffix,
   truncatedFieldMaskForReply,
   type TruncatedFieldMask,
 } from "./entity-revision";
@@ -298,6 +302,27 @@ export async function makeEntityRevision(
   return truncatedMask ? `${token}:t=${truncatedMask}` : token;
 }
 
+/**
+ * Builds a cryptographic full-field-read revision proof emitted by
+ * `get_entity_field` only when `complete === true`.
+ */
+export async function makeEntityFieldReadRevision(
+  note: Pick<
+    SharedNote,
+    "id" | "title" | "content" | "lore" | "labels" | "aliases" | "parentId"
+  >,
+  vaultId: string | undefined,
+  field: "content" | "gmOnlyLore",
+): Promise<string> {
+  const baseSha = await revisionOf(note);
+  const fieldCode = fieldReadCodeFor(field);
+  const derivedSha = await deriveFieldReadRevisionSha(baseSha, fieldCode);
+  const baseToken = vaultId
+    ? await makeScopedRevision(vaultId, derivedSha)
+    : derivedSha;
+  return formatFieldReadRevision(baseToken, fieldCode, Boolean(vaultId));
+}
+
 /** Adds the revision that an edit of the entry in this answer has to name. */
 export async function addRevision(
   text: string,
@@ -528,15 +553,18 @@ export class NoteEdits {
     if (!revOk) return "conflict";
     const { id, title, content, lore, labels, aliases, parentId } = note;
     if (edit.field === "content" || edit.field === "gmOnlyLore") {
-      const { mask } = splitRevisionTruncationMask(edit.revision);
+      const { mask, fieldRead } = splitRevisionProofSuffix(edit.revision);
+      const hasFullFieldProof =
+        mask === null && isFieldProofAuthorizedFor(fieldRead, edit.field);
       if (
-        isFieldTruncatedInMask(mask, edit.field) ||
-        isNoteFieldTruncated(
-          note,
-          edit.field,
-          this.source.connectionsOf?.(edit.id) ?? [],
-          isScoped ? targetVaultId : undefined,
-        )
+        !hasFullFieldProof &&
+        (isFieldTruncatedInMask(mask, edit.field) ||
+          isNoteFieldTruncated(
+            note,
+            edit.field,
+            this.source.connectionsOf?.(edit.id) ?? [],
+            isScoped ? targetVaultId : undefined,
+          ))
       ) {
         return { outcome: "invalid" as const, errorCode: "field_truncated" };
       }

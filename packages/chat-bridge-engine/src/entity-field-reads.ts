@@ -1,0 +1,562 @@
+import {
+  computeCursorFingerprint,
+  MAX_CURSOR_OFFSET,
+  SCOPED_CURSOR_PREFIX,
+} from "schema";
+import {
+  isValidBridgeKey,
+  makeEntityFieldReadRevision,
+  makeEntityRevision,
+  revisionOf,
+} from "./edits";
+import { fieldReadCodeFor } from "./entity-revision";
+import { verifyScopedRevision } from "./scope";
+import { MAX_REPLY_CHARS, type SharedNote } from "./types";
+
+export const DEFAULT_FIELD_READ_LIMIT = 24_000;
+export const MAX_FIELD_READ_LIMIT = 32_000;
+export const ENTITY_FIELD_REPLY_BUDGET_CHARS = MAX_REPLY_CHARS - 200;
+
+const MAX_CURSOR_LENGTH = 512;
+const HEX_16_RE = /^[a-f0-9]{16}$/;
+const ALLOWED_ARGS = new Set([
+  "id",
+  "field",
+  "offset",
+  "cursor",
+  "limit",
+  "expectedRevision",
+]);
+const CURSOR_KEYS = new Set(["v", "vaultId", "tool", "offset", "fp", "rev"]);
+
+export type EditableBodyField = "content" | "gmOnlyLore";
+export type FieldReadMode = "from0" | "partial";
+
+export interface GetEntityFieldArgs {
+  id: string;
+  field: EditableBodyField;
+  offset?: number;
+  cursor?: string;
+  limit: number;
+  expectedRevision?: string;
+}
+
+export interface EntityFieldCursorPayload {
+  readonly v: 2;
+  readonly vaultId: string;
+  readonly tool: "get_entity_field";
+  readonly offset: number;
+  readonly fp: string;
+  readonly rev: string;
+}
+
+export interface GetEntityFieldResponse {
+  id: string;
+  field: EditableBodyField;
+  chunk: string;
+  offset: number;
+  nextOffset: number;
+  totalLength: number;
+  hasMore: boolean;
+  complete: boolean;
+  nextCursor?: string;
+  revision: string;
+  hiddenFromPlayers?: true;
+  vaultId?: string;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function isValidLimit(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= MAX_FIELD_READ_LIMIT
+  );
+}
+
+function isValidOffset(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= MAX_CURSOR_OFFSET
+  );
+}
+
+/** Strictly parses and validates JSON arguments for `get_entity_field`. */
+export function parseGetEntityFieldArgs(
+  rawValue: string,
+): GetEntityFieldArgs | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(rawValue);
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.some((k) => !ALLOWED_ARGS.has(k))) return null;
+
+  const { id, field, offset, cursor, limit, expectedRevision } = raw;
+  if (!isValidBridgeKey(id)) return null;
+  if (field !== "content" && field !== "gmOnlyLore") return null;
+
+  const hasOffset = offset !== undefined;
+  const hasCursor = cursor !== undefined;
+  if (hasOffset && hasCursor) return null;
+  if (hasOffset && !isValidOffset(offset)) return null;
+  if (
+    hasCursor &&
+    (typeof cursor !== "string" ||
+      cursor.length < SCOPED_CURSOR_PREFIX.length + 1 ||
+      cursor.length > MAX_CURSOR_LENGTH ||
+      !cursor.startsWith(SCOPED_CURSOR_PREFIX))
+  ) {
+    return null;
+  }
+
+  const resolvedLimit = limit === undefined ? DEFAULT_FIELD_READ_LIMIT : limit;
+  if (!isValidLimit(resolvedLimit)) return null;
+
+  if (expectedRevision !== undefined && !isValidBridgeKey(expectedRevision)) {
+    return null;
+  }
+
+  return {
+    id,
+    field,
+    ...(hasOffset ? { offset } : {}),
+    ...(hasCursor ? { cursor } : {}),
+    limit: resolvedLimit,
+    ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+  };
+}
+
+function toBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function fromBase64Url(encoded: string): string | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(encoded)) return null;
+  const padded = encoded.replace(/-/g, "+").replace(/_/g, "/");
+  const mod = padded.length % 4;
+  if (mod === 1) return null;
+  const base64 = mod === 0 ? padded : padded + "=".repeat(4 - mod);
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function computeFieldCursorFingerprint(
+  vaultId: string,
+  id: string,
+  field: EditableBodyField,
+  mode: FieldReadMode,
+): Promise<string> {
+  return computeCursorFingerprint(
+    `get_entity_field:${JSON.stringify([vaultId, id, field, mode])}`,
+  );
+}
+
+/** Encodes a revision-pinned `v2:` pagination cursor for `get_entity_field`. */
+export function encodeEntityFieldCursor(
+  payload: EntityFieldCursorPayload,
+): string {
+  return `${SCOPED_CURSOR_PREFIX}${toBase64Url(
+    JSON.stringify({
+      v: 2,
+      vaultId: payload.vaultId,
+      tool: payload.tool,
+      offset: payload.offset,
+      fp: payload.fp,
+      rev: payload.rev,
+    }),
+  )}`;
+}
+
+/**
+ * Decodes and verifies a `get_entity_field` cursor against vaultId, entity id,
+ * field, and live full-note SHA-256. Distinguishes `invalid_cursor` from
+ * `stale_revision`.
+ */
+export async function decodeEntityFieldCursor(options: {
+  raw: string;
+  vaultId: string;
+  id: string;
+  field: EditableBodyField;
+  liveSha256: string;
+}): Promise<
+  | { ok: true; offset: number; mode: FieldReadMode }
+  | { ok: false; errorCode: "invalid_cursor" | "stale_revision" }
+> {
+  const { raw, vaultId, id, field, liveSha256 } = options;
+  if (!raw.startsWith(SCOPED_CURSOR_PREFIX)) {
+    return { ok: false, errorCode: "invalid_cursor" };
+  }
+  const decoded = fromBase64Url(raw.slice(SCOPED_CURSOR_PREFIX.length));
+  if (!decoded) return { ok: false, errorCode: "invalid_cursor" };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(decoded);
+  } catch {
+    return { ok: false, errorCode: "invalid_cursor" };
+  }
+  if (!isPlainObject(parsed)) return { ok: false, errorCode: "invalid_cursor" };
+  const keys = Object.keys(parsed);
+  if (
+    keys.length !== CURSOR_KEYS.size ||
+    keys.some((k) => !CURSOR_KEYS.has(k))
+  ) {
+    return { ok: false, errorCode: "invalid_cursor" };
+  }
+  const { v, vaultId: curVault, tool, offset, fp, rev } = parsed;
+  if (
+    v !== 2 ||
+    curVault !== vaultId ||
+    tool !== "get_entity_field" ||
+    !isValidOffset(offset) ||
+    typeof fp !== "string" ||
+    !HEX_16_RE.test(fp) ||
+    typeof rev !== "string" ||
+    !HEX_16_RE.test(rev)
+  ) {
+    return { ok: false, errorCode: "invalid_cursor" };
+  }
+  const [from0Fp, partialFp] = await Promise.all([
+    computeFieldCursorFingerprint(vaultId, id, field, "from0"),
+    computeFieldCursorFingerprint(vaultId, id, field, "partial"),
+  ]);
+  const mode: FieldReadMode | null =
+    fp === from0Fp ? "from0" : fp === partialFp ? "partial" : null;
+  if (!mode) return { ok: false, errorCode: "invalid_cursor" };
+  if (rev !== liveSha256.slice(0, 16).toLowerCase()) {
+    return { ok: false, errorCode: "stale_revision" };
+  }
+  return { ok: true, offset, mode };
+}
+
+export function isHighSurrogate(codeUnit: number): boolean {
+  return codeUnit >= 0xd800 && codeUnit <= 0xdbff;
+}
+
+export function isLowSurrogate(codeUnit: number): boolean {
+  return codeUnit >= 0xdc00 && codeUnit <= 0xdfff;
+}
+
+/** True when `offset` falls strictly between a high and low surrogate. */
+export function isInsideSurrogatePair(text: string, offset: number): boolean {
+  return (
+    offset > 0 &&
+    offset < text.length &&
+    isHighSurrogate(text.charCodeAt(offset - 1)) &&
+    isLowSurrogate(text.charCodeAt(offset))
+  );
+}
+
+/**
+ * Adjusts `end` so it never splits a UTF-16 surrogate pair. Guarantees forward
+ * progress of at least 1 Unicode code point when `start < text.length`.
+ */
+export function adjustEndForSurrogatePair(
+  text: string,
+  start: number,
+  end: number,
+): number {
+  const clamped = Math.min(text.length, Math.max(start, end));
+  if (clamped >= text.length || clamped <= start) return clamped;
+  if (isInsideSurrogatePair(text, clamped)) {
+    // If stepping back would stall at `start`, advance over the full pair.
+    return clamped - 1 <= start ? clamped + 1 : clamped - 1;
+  }
+  return clamped;
+}
+
+function errorReply(
+  status: "invalid" | "conflict",
+  errorCode: "invalid_arguments" | "invalid_cursor" | "stale_revision",
+  message: string,
+  vaultId?: string,
+): string {
+  return JSON.stringify({
+    status,
+    errorCode,
+    message,
+    ...(vaultId ? { vaultId } : {}),
+  });
+}
+
+function doubleJsonLength(value: unknown): number {
+  return JSON.stringify(JSON.stringify(value)).length;
+}
+
+async function buildEntityFieldPage(options: {
+  note: SharedNote;
+  field: EditableBodyField;
+  text: string;
+  offset: number;
+  limit: number;
+  readFromStart: boolean;
+  cursorVaultId: string;
+  responseVaultId: string | undefined;
+  liveSha256: string;
+}): Promise<string> {
+  const {
+    note,
+    field,
+    text,
+    offset,
+    limit,
+    readFromStart,
+    cursorVaultId,
+    responseVaultId,
+    liveSha256,
+  } = options;
+  const totalLength = text.length;
+  const fieldCode = fieldReadCodeFor(field);
+  const mode: FieldReadMode = readFromStart ? "from0" : "partial";
+  const fp = await computeFieldCursorFingerprint(
+    cursorVaultId,
+    note.id,
+    field,
+    mode,
+  );
+  const rev = liveSha256.slice(0, 16).toLowerCase();
+
+  const proofRevision = await makeEntityFieldReadRevision(
+    note,
+    responseVaultId,
+    field,
+  );
+  const truncatedRevision = await makeEntityRevision(
+    note,
+    responseVaultId,
+    fieldCode,
+  );
+
+  const buildPayload = (end: number): GetEntityFieldResponse => {
+    const chunk = text.slice(offset, end);
+    const nextOffset = offset + chunk.length;
+    const hasMore = nextOffset < totalLength;
+    const complete = !hasMore && readFromStart;
+    const payload: GetEntityFieldResponse = {
+      id: note.id,
+      field,
+      chunk,
+      offset,
+      nextOffset,
+      totalLength,
+      hasMore,
+      complete,
+      ...(hasMore
+        ? {
+            nextCursor: encodeEntityFieldCursor({
+              v: 2,
+              vaultId: cursorVaultId,
+              tool: "get_entity_field",
+              offset: nextOffset,
+              fp,
+              rev,
+            }),
+          }
+        : {}),
+      revision: complete ? proofRevision : truncatedRevision,
+      ...(note.hidden ? { hiddenFromPlayers: true } : {}),
+      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+    };
+    return payload;
+  };
+
+  if (offset === totalLength) {
+    const payload = buildPayload(totalLength);
+    if (doubleJsonLength(payload) > ENTITY_FIELD_REPLY_BUDGET_CHARS) {
+      return JSON.stringify({
+        id: note.id,
+        error: "reply_too_large",
+        ...(note.hidden ? { hiddenFromPlayers: true } : {}),
+        ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+        message: "The entity field metadata exceeds the reply size budget.",
+      });
+    }
+    return JSON.stringify(payload);
+  }
+
+  const minEnd =
+    offset + 1 < totalLength && isInsideSurrogatePair(text, offset + 1)
+      ? offset + 2
+      : offset + 1;
+  const maxEnd = adjustEndForSurrogatePair(
+    text,
+    offset,
+    Math.min(totalLength, offset + limit),
+  );
+
+  if (
+    doubleJsonLength(buildPayload(minEnd)) > ENTITY_FIELD_REPLY_BUDGET_CHARS
+  ) {
+    return JSON.stringify({
+      id: note.id,
+      error: "reply_too_large",
+      ...(note.hidden ? { hiddenFromPlayers: true } : {}),
+      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+      message: "The entity field chunk exceeds the reply size budget.",
+    });
+  }
+
+  if (
+    doubleJsonLength(buildPayload(maxEnd)) <= ENTITY_FIELD_REPLY_BUDGET_CHARS
+  ) {
+    return JSON.stringify(buildPayload(maxEnd));
+  }
+
+  let lo = minEnd;
+  let hi = maxEnd;
+  let best = minEnd;
+  while (lo <= hi) {
+    const mid = adjustEndForSurrogatePair(
+      text,
+      offset,
+      Math.floor((lo + hi) / 2),
+    );
+    const candidate = Math.max(lo, Math.min(hi, mid));
+    if (
+      doubleJsonLength(buildPayload(candidate)) <=
+      ENTITY_FIELD_REPLY_BUDGET_CHARS
+    ) {
+      best = candidate;
+      const next =
+        candidate < totalLength && isInsideSurrogatePair(text, candidate + 1)
+          ? candidate + 2
+          : candidate + 1;
+      lo = next;
+    } else {
+      hi = candidate - 1;
+    }
+  }
+  return JSON.stringify(
+    buildPayload(adjustEndForSurrogatePair(text, offset, best)),
+  );
+}
+
+export interface ExecuteGetEntityFieldOps {
+  readNote: (id: string) => Promise<SharedNote | null>;
+  isCurrent: () => boolean | Promise<boolean>;
+  cursorVaultId: string;
+  responseVaultId?: string;
+}
+
+/**
+ * Executes a `get_entity_field` read with revision pinning, surrogate-safe
+ * pagination, and strict `isCurrent()` checks before and after reading.
+ */
+export async function executeGetEntityField(
+  rawValue: string,
+  ops: ExecuteGetEntityFieldOps,
+): Promise<string | null> {
+  const args = parseGetEntityFieldArgs(rawValue);
+  if (!args) {
+    return errorReply(
+      "invalid",
+      "invalid_arguments",
+      "Invalid arguments for get_entity_field.",
+      ops.responseVaultId,
+    );
+  }
+  if (!(await ops.isCurrent())) return null;
+  const note = await ops.readNote(args.id);
+  if (!(await ops.isCurrent())) return null;
+  if (!note) return null;
+
+  const liveSha256 = await revisionOf(note);
+  const isScoped = ops.responseVaultId !== undefined;
+
+  if (args.expectedRevision !== undefined) {
+    const revOk = await verifyScopedRevision({
+      presented: args.expectedRevision,
+      vaultId: ops.responseVaultId ?? "",
+      expectedContentSha256: liveSha256,
+      allowLegacyV1: !isScoped,
+    });
+    if (!revOk) {
+      return errorReply(
+        "conflict",
+        "stale_revision",
+        "The entity has changed since the expected revision.",
+        ops.responseVaultId,
+      );
+    }
+  }
+
+  let offset = args.offset ?? 0;
+  let readFromStart = offset === 0;
+
+  if (args.cursor !== undefined) {
+    const decoded = await decodeEntityFieldCursor({
+      raw: args.cursor,
+      vaultId: ops.cursorVaultId,
+      id: note.id,
+      field: args.field,
+      liveSha256,
+    });
+    if (!decoded.ok) {
+      return decoded.errorCode === "stale_revision"
+        ? errorReply(
+            "conflict",
+            "stale_revision",
+            "The entity has changed since this cursor was issued.",
+            ops.responseVaultId,
+          )
+        : errorReply(
+            "invalid",
+            "invalid_cursor",
+            "The cursor is invalid or does not match this entity field.",
+            ops.responseVaultId,
+          );
+    }
+    offset = decoded.offset;
+    readFromStart = decoded.mode === "from0";
+  }
+
+  const text = args.field === "content" ? note.content : note.lore;
+  if (offset > text.length || isInsideSurrogatePair(text, offset)) {
+    return errorReply(
+      "invalid",
+      "invalid_arguments",
+      "The requested offset is out of range or splits a Unicode surrogate pair.",
+      ops.responseVaultId,
+    );
+  }
+
+  const result = await buildEntityFieldPage({
+    note,
+    field: args.field,
+    text,
+    offset,
+    limit: args.limit,
+    readFromStart,
+    cursorVaultId: ops.cursorVaultId,
+    responseVaultId: ops.responseVaultId,
+    liveSha256,
+  });
+  return (await ops.isCurrent()) ? result : null;
+}
