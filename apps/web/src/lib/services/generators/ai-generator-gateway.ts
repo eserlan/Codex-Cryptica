@@ -38,20 +38,31 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
     );
   }
 
+  private resolveVaultToolDeps(options?: AIGeneratorCompleteOptions) {
+    if (options?.disableVaultTools) return null;
+    return this.getVaultToolDeps?.() ?? null;
+  }
+
+  private shouldUseSingleEventStream(
+    options?: AIGeneratorCompleteOptions,
+  ): boolean {
+    return Boolean(options?.interaction || this.resolveVaultToolDeps(options));
+  }
+
   private async completeStateless(
     model: Awaited<ReturnType<DefaultAIClientManager["getModel"]>>,
     prompt: string,
     generationConfig: Record<string, unknown>,
-    signal?: AbortSignal,
+    options?: AIGeneratorCompleteOptions,
   ): Promise<string> {
-    const vaultToolDeps = this.getVaultToolDeps?.() ?? null;
+    const vaultToolDeps = this.resolveVaultToolDeps(options);
     if (vaultToolDeps) {
       const text = await runGeneratorVaultToolLoop({
         model,
         prompt,
         generationConfig,
         vaultToolDeps,
-        signal,
+        signal: options?.signal,
       });
       return extractJsonObject(text);
     }
@@ -60,7 +71,7 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig,
       },
-      signal ? { signal } : undefined,
+      options?.signal ? { signal: options.signal } : undefined,
     );
     return extractJsonObject(response.response.text());
   }
@@ -140,12 +151,7 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
       GENERATOR_MODEL,
       systemInstruction,
     );
-    return this.completeStateless(
-      model,
-      prompt,
-      generationConfig,
-      options?.signal,
-    );
+    return this.completeStateless(model, prompt, generationConfig, options);
   }
 
   /**
@@ -161,7 +167,7 @@ export class ProxyAIGeneratorGateway implements AIGeneratorGateway {
     systemInstruction: string,
     options?: AIGeneratorCompleteOptions,
   ): AsyncGenerator<GenerationEvent> {
-    if (options?.interaction || this.getVaultToolDeps?.()) {
+    if (this.shouldUseSingleEventStream(options)) {
       yield* this.completeAsSingleEvent(prompt, systemInstruction, options);
       return;
     }

@@ -18,6 +18,9 @@ import type { PointCrawlNetwork } from "./point-crawl-state";
 import type { MysteryGraph } from "./mystery-graph";
 import type { BusinessDocument } from "./business-state";
 import type { MagicSystemDocument } from "./public-magic-system-types";
+import type { OneShotAdventure } from "./one-shot-types";
+import type { StagedProgressStep } from "./staged-progress";
+import type { VisualCueGroups } from "./visual-cues-field";
 
 export type GeneratorId =
   | "npc"
@@ -53,7 +56,8 @@ export type GeneratorId =
   | "tome"
   | "point-crawl"
   | "business"
-  | "mystery-investigation";
+  | "mystery-investigation"
+  | "one-shot";
 
 export const SUPPORTED_GENERATOR_IDS: readonly GeneratorId[] = [
   "npc",
@@ -90,6 +94,7 @@ export const SUPPORTED_GENERATOR_IDS: readonly GeneratorId[] = [
   "point-crawl",
   "business",
   "mystery-investigation",
+  "one-shot",
 ] as const;
 
 /** A user-configurable field for a generator. */
@@ -174,10 +179,24 @@ export interface GeneratorOutput {
   business?: BusinessDocument;
   /** Structured magic system tradition plus linked institution and resource. */
   magicSystem?: MagicSystemDocument;
+  /** Structured one-shot adventure for review, editing and safe saving. */
+  oneShot?: OneShotAdventure;
+  /** Staged one-shot run metadata (fallback, review skipped, cover cues). */
+  oneShotMeta?: OneShotRunMeta;
   /** Structured system mechanics (e.g. Tales of the Valiant BFRD stats). */
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */
   systemId?: string;
+}
+
+/** Staged one-shot run diagnostics and artwork cue metadata. */
+export interface OneShotRunMeta {
+  aiFallback?: boolean;
+  aiReviewSkipped?: boolean;
+  aiPartialFallback?: string[];
+  coverLocation?: string;
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
 }
 
 /** An excerpt of an existing entity included in {@link GeneratorVaultContext}. */
@@ -189,6 +208,14 @@ export interface VaultContextEntityExcerpt {
   contentExcerpt: string;
   loreExcerpt?: string;
   labels?: string[];
+  visibility?: "visible" | "hidden";
+}
+
+/** Reference to a vault entity that grounded generation, preserving visibility. */
+export interface ContextProvenanceEntry {
+  id: string;
+  title: string;
+  visibility?: "visible" | "hidden";
 }
 
 /** One explicitly selected saved language, structured or legacy-readable. */
@@ -233,6 +260,12 @@ export interface GeneratorVaultContext {
   worldSample: VaultContextEntityExcerpt[];
   existingTitles: string[];
   /**
+   * Subset of {@link existingTitles} whose vault entities are GM-only/hidden
+   * (not player-visible), so prompt builders can tag them `(GM-only)` and
+   * emit secrecy directives even when they fall outside the bounded sample.
+   */
+  hiddenTitles?: string[];
+  /**
    * Words, openings and endings the vault's names already lean on, computed
    * over ALL same-type titles (the {@link existingTitles} ban list is capped,
    * so it would see only a slice of a large vault).
@@ -240,12 +273,14 @@ export interface GeneratorVaultContext {
   overusedNamePatterns?: OverusedNamePatterns;
   /** A random sample of the vault's own same-type names, to anchor the naming style by example. */
   nameExamples?: string[];
+  nameExamplesVisibility?: "visible" | "hidden";
   /**
    * Naming conventions the vault itself records for the culture this entity
    * belongs to (e.g. a note saying "Stormber names draw on Magyar"). When set,
    * {@link nameExamples} are that culture's names too.
    */
   cultureNaming?: { culture: string; guidance: string[] };
+  cultureNamingVisibility?: "visible" | "hidden";
   bannedNames?: string[];
   labelSuggestions: string[];
   includedContext: IncludedContextCategory[];
@@ -310,6 +345,7 @@ export interface GeneratedDraft {
   languageProfileVersion?: 1;
   primaryLanguageId?: string;
   primaryLanguageTitle?: string;
+  primaryLanguageVisibility?: "visible" | "hidden";
   /** Carried through from {@link GeneratorOutput.bodies} for the star-system generator's orbital diagram. */
   bodies?: StarSystemBody[];
   /** Carried through from {@link GeneratorOutput.starType}. */
@@ -332,7 +368,7 @@ export interface GeneratedDraft {
    * Source and direct neighbor entity references supplied from the vault context
    * that grounded this generation.
    */
-  contextProvenance?: Array<{ id: string; title: string }>;
+  contextProvenance?: ContextProvenanceEntry[];
   /** Carried through from {@link GeneratorOutput.pointCrawl}. */
   pointCrawl?: PointCrawlNetwork;
   /** Carried through from {@link GeneratorOutput.mysteryGraph}. */
@@ -341,6 +377,10 @@ export interface GeneratedDraft {
   business?: BusinessDocument;
   /** Carried through from {@link GeneratorOutput.magicSystem}. */
   magicSystem?: MagicSystemDocument;
+  /** Carried through from {@link GeneratorOutput.oneShot}. */
+  oneShot?: OneShotAdventure;
+  /** Carried through from {@link GeneratorOutput.oneShotMeta}. */
+  oneShotMeta?: OneShotRunMeta;
   /** Structured system mechanics (e.g. Tales of the Valiant BFRD stats). */
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */
@@ -418,7 +458,7 @@ export type GenerationEvent =
     }
   | { type: "error"; error: string }
   /** A new pass is starting in a multi-pass generator workflow. */
-  | { type: "phase"; label: string };
+  | { type: "phase"; label: string; steps?: StagedProgressStep[] };
 
 /**
  * AI generation boundary injected by the web app. The package sends a prompt
@@ -496,6 +536,11 @@ export interface AIGeneratorCompleteOptions {
    * a buffered call has no partial UI state worth tearing down early.
    */
   signal?: AbortSignal;
+  /**
+   * Skips the automatic vault-tool loop on gateways that wire one, keeping
+   * multi-stage runs single-shot, bounded, and visibility-safe.
+   */
+  disableVaultTools?: boolean;
 }
 
 export interface AIGeneratorCompleteResult {

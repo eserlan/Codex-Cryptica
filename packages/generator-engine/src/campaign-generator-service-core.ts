@@ -245,7 +245,8 @@ export function composeDraftVaultFields(draft: GeneratedDraft): {
     content: draft.summary || "",
     lore:
       draft.sourceGeneratorId === "dungeon" ||
-      draft.sourceGeneratorId === "heist"
+      draft.sourceGeneratorId === "heist" ||
+      draft.sourceGeneratorId === "one-shot"
         ? [draft.content, draft.lore].filter(Boolean).join("\n\n")
         : draft.lore || "",
   };
@@ -329,6 +330,7 @@ export interface GeneratorVaultGateway {
       lore?: string;
       labels?: string[];
       kind?: string;
+      visibility?: "visible" | "hidden";
       languageProfile?: LanguageGenerationResultV1["profile"];
       languageProfileVersion?: 1;
       start_date?: { year: number; month: number; day: number };
@@ -382,6 +384,7 @@ function isGenericStreamable(generatorId: string): boolean {
     "point-crawl",
     "business",
     "magic-system",
+    "one-shot",
   ].includes(generatorId);
 }
 

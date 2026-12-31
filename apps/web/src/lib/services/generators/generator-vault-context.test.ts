@@ -806,4 +806,205 @@ describe("buildVaultContext (T042/T047)", () => {
       suggestPrimaryLanguageId(languages, source, new Set()),
     ).toBeUndefined();
   });
+
+  it("propagates visibility on sourceEntity, neighbors, and worldSample in owner GM mode", () => {
+    const src = entity({
+      id: "src",
+      title: "Ash Market",
+      type: "location",
+      content: "A windswept square.",
+      lore: "Smuggler tunnel.",
+      visibility: "visible",
+    });
+    const hiddenNeighbor = entity({
+      id: "n-hidden",
+      title: "Vespera Crowe",
+      type: "character",
+      content: "Secretly leads the cult.",
+      lore: "GM secret.",
+      visibility: "hidden",
+    });
+    const hiddenLabelWorld = entity({
+      id: "w-hidden",
+      title: "Black Vault",
+      type: "location",
+      content: "Sealed below.",
+      labels: ["hidden"],
+    });
+    const visibleWorld = entity({
+      id: "w-visible",
+      title: "Iron Guild",
+      type: "faction",
+      content: "Freight guild.",
+    });
+
+    const ctx = buildVaultContext({
+      themeId: "workspace",
+      categoryLabels: categories,
+      sourceEntity: src,
+      allEntities: {
+        src,
+        "n-hidden": hiddenNeighbor,
+        "w-hidden": hiddenLabelWorld,
+        "w-visible": visibleWorld,
+      },
+      connectedIds: new Set(["n-hidden"]),
+    });
+
+    expect(ctx.sourceEntity?.visibility).toBe("visible");
+    expect(ctx.neighbors[0]?.visibility).toBe("hidden");
+    expect(ctx.neighbors[0]?.loreExcerpt).toBe("GM secret.");
+    expect(ctx.worldSample.find((e) => e.id === "w-hidden")?.visibility).toBe(
+      "hidden",
+    );
+    expect(ctx.worldSample.find((e) => e.id === "w-visible")?.visibility).toBe(
+      "visible",
+    );
+  });
+
+  it("excludes hidden entities and strips loreExcerpt in restricted guest/shared mode", () => {
+    const src = entity({
+      id: "src",
+      title: "Ash Market",
+      type: "location",
+      content: "Public market square.",
+      lore: "OWNER_ONLY_LORE",
+      labels: ["revealed"],
+    });
+    const hiddenNeighbor = entity({
+      id: "n-hidden",
+      title: "Vespera Crowe",
+      type: "character",
+      content: "Secret cultist.",
+      lore: "HIDDEN_NEIGHBOR_LORE",
+      visibility: "hidden",
+    });
+    const visibleWorld = entity({
+      id: "w-visible",
+      title: "Iron Guild",
+      type: "faction",
+      content: "Freight guild.",
+      lore: "GUILD_GM_LORE",
+      labels: ["revealed"],
+    });
+    const hiddenByDefaultWorld = entity({
+      id: "w-default-hidden",
+      title: "Secret Cabal",
+      type: "faction",
+      content: "Hidden under defaultVisibility hidden.",
+    });
+
+    const ctx = buildVaultContext({
+      themeId: "workspace",
+      categoryLabels: categories,
+      sourceEntity: src,
+      allEntities: {
+        src,
+        "n-hidden": hiddenNeighbor,
+        "w-visible": visibleWorld,
+        "w-default-hidden": hiddenByDefaultWorld,
+      },
+      connectedIds: new Set(["n-hidden"]),
+      targetEntityType: "faction",
+      restricted: true,
+      defaultVisibility: "hidden",
+    });
+
+    expect(ctx.sourceEntity?.loreExcerpt).toBe("");
+    expect(ctx.sourceEntity?.visibility).toBe("visible");
+    expect(ctx.neighbors).toEqual([]);
+    expect(ctx.worldSample.map((e) => e.id)).toEqual(["w-visible"]);
+    expect(ctx.worldSample[0]?.loreExcerpt).toBe("");
+    expect(ctx.existingTitles).toEqual(["Iron Guild"]);
+    expect(ctx.hiddenTitles).toBeUndefined();
+  });
+
+  it("records hiddenTitles for non-player-safe same-type entities in owner GM mode", () => {
+    const visibleNote = entity({
+      id: "n-visible",
+      title: "Public Chronicle",
+      type: "note",
+    });
+    const hiddenNote = entity({
+      id: "n-hidden",
+      title: "Secret Cult Ledger",
+      type: "note",
+      visibility: "hidden",
+    });
+    const labeledHiddenNote = entity({
+      id: "n-label",
+      title: "Sealed GM Map",
+      type: "note",
+      labels: ["hidden"],
+    });
+    const hiddenOtherType = entity({
+      id: "c-hidden",
+      title: "Hidden Cultist",
+      type: "character",
+      visibility: "hidden",
+    });
+
+    const ctx = buildVaultContext({
+      themeId: "workspace",
+      categoryLabels: categories,
+      allEntities: {
+        "n-visible": visibleNote,
+        "n-hidden": hiddenNote,
+        "n-label": labeledHiddenNote,
+        "c-hidden": hiddenOtherType,
+      },
+      targetEntityType: "note",
+    });
+
+    expect(ctx.existingTitles).toEqual([
+      "Public Chronicle",
+      "Secret Cult Ledger",
+      "Sealed GM Map",
+    ]);
+    expect(ctx.hiddenTitles).toEqual(["Secret Cult Ledger", "Sealed GM Map"]);
+  });
+
+  it("preserves hidden cultureNamingVisibility and nameExamplesVisibility even past the 50-title cap", () => {
+    const allEntities: Record<string, Entity> = {};
+    for (let i = 0; i < 52; i++) {
+      allEntities[`pub-${i}`] = entity({
+        id: `pub-${i}`,
+        title: `Public Hero ${i}`,
+        type: "character",
+        visibility: "visible",
+      });
+    }
+    allEntities["hidden-naming"] = entity({
+      id: "hidden-naming",
+      title: "Stormber naming conventions",
+      type: "note",
+      visibility: "hidden",
+      content: "Stormber names follow Magyar patterns.",
+    });
+    allEntities["hidden-member"] = entity({
+      id: "hidden-member",
+      title: "Zoltan",
+      type: "character",
+      visibility: "hidden",
+      labels: ["Stormberi"],
+    });
+
+    const ctx = buildVaultContext({
+      themeId: "workspace",
+      categoryLabels: categories,
+      allEntities,
+      targetEntityType: "character",
+      cultureNaming: {
+        culture: "Stormber",
+        examples: ["Zoltan"],
+        docIds: ["hidden-naming"],
+      },
+    });
+
+    expect(ctx.existingTitles).not.toContain("Zoltan");
+    expect(ctx.hiddenTitles).toBeUndefined();
+    expect(ctx.cultureNaming?.guidance.join(" ")).toContain("Magyar");
+    expect(ctx.cultureNamingVisibility).toBe("hidden");
+    expect(ctx.nameExamplesVisibility).toBe("hidden");
+  });
 });

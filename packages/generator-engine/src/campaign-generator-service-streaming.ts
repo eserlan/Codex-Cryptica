@@ -23,6 +23,7 @@ import { generateTomeTwoPass } from "./public-tome";
 import type { TomePrompt } from "./public-tome";
 import { streamCampaignHeist } from "./campaign-heist-generation";
 import { generateCouncilVoteWithAIStream } from "./campaign-council-vote-generation";
+import { streamCampaignOneShot } from "./campaign-one-shot-generation";
 import type {
   AIGeneratorGateway,
   GeneratedDraft,
@@ -406,6 +407,25 @@ export class CampaignGeneratorStreamingService extends CampaignGeneratorAIGenera
     return { ...result, failed: !result.completed, cancelled: false };
   }
 
+  private async *generateOneShotDraftStream(
+    request: GeneratorRunRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<
+    GenerationEvent | { type: "draft"; draft: GeneratedDraft }
+  > {
+    yield* streamCampaignOneShot(
+      request,
+      {
+        aiPolicy: this.aiPolicy,
+        aiGateway: this.aiGateway,
+        generator: getGenerator("one-shot"),
+        generateDraft: (currentRequest, currentSignal) =>
+          this.generateDraft(currentRequest, currentSignal),
+      },
+      signal,
+    );
+  }
+
   async *generateDraftStream(
     request: GeneratorRunRequest,
     signal?: AbortSignal,
@@ -421,6 +441,9 @@ export class CampaignGeneratorStreamingService extends CampaignGeneratorAIGenera
         return;
       case "council-vote":
         yield* this.generateCouncilVoteDraftStream(request, signal);
+        return;
+      case "one-shot":
+        yield* this.generateOneShotDraftStream(request, signal);
         return;
       case "magic-system":
         yield* this.generateGenericDraftFallback(request, signal);

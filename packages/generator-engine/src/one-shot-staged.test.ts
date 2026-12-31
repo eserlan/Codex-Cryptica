@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { runOneShotStages, type OneShotProgressStep } from "./one-shot-staged";
 import { isReadableRepair } from "./one-shot-repair";
-import type { StagePrompt } from "./one-shot-stage-prompts";
-import { generateOneShotLocal } from "./public-one-shot";
+import {
+  corePrompt,
+  finalePrompt,
+  npcsPrompt,
+  scenePrompt,
+  structurePrompt,
+  type StagePrompt,
+} from "./one-shot-stage-prompts";
+import { generateOneShotLocal, resolveOneShot } from "./public-one-shot";
 import { checkPlayability } from "./one-shot-playability";
 import { checkWhereabouts } from "./one-shot-state-checks";
 import type { OneShotAdventure } from "./one-shot-types";
@@ -1050,5 +1057,108 @@ describe("runOneShotStages cover artwork cues", () => {
       setting: ["cliffside"],
     });
     expect(result.visualCues).toEqual(["lighthouse", "cliffside"]);
+  });
+});
+
+describe("runOneShotStages vaultBlock pass-through", () => {
+  it("keeps every stage prompt byte-identical when vaultBlock is omitted or empty", () => {
+    const resolved = resolveOneShot(
+      { ...options, durationHours: 4, premise: "Missing beacon keeper." },
+      seeded(),
+    );
+    const core = { title: "Silent Beacon" };
+    const structure = { scenes: [], npcs: [] };
+    const finale = { solution: { summary: "Relight the lens." } };
+    const brief = {
+      scene: { id: "scene-1", title: "Dock", kind: "opening", next: [] },
+      clues: [],
+      threads: [],
+      npcs: [],
+      isOpening: true,
+      isFinale: false,
+    };
+
+    expect(corePrompt(resolved, "Session ctx")).toEqual(
+      corePrompt(resolved, "Session ctx", ""),
+    );
+    expect(structurePrompt(resolved, core)).toEqual(
+      structurePrompt(resolved, core, ""),
+    );
+    expect(finalePrompt(core, structure)).toEqual(
+      finalePrompt(core, structure, ""),
+    );
+    expect(
+      scenePrompt(resolved, { core, structure, finale }, brief, []),
+    ).toEqual(
+      scenePrompt(resolved, { core, structure, finale }, brief, [], ""),
+    );
+    expect(npcsPrompt({ core, structure }, [{ id: "npc-3" }])).toEqual(
+      npcsPrompt({ core, structure }, [{ id: "npc-3" }], ""),
+    );
+  });
+
+  it("passes core and compact vault blocks through all stages", async () => {
+    const a = local();
+    const { call } = fakeModel(a);
+    const prompts: StagePrompt[] = [];
+    await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: (p) => {
+          prompts.push(p);
+          return call(p);
+        },
+        vaultBlocks: {
+          core: "CORE_VAULT_CONTEXT: Ash Market",
+          compact: "COMPACT_VAULT_CONTEXT: Ash Market",
+        },
+      },
+      "",
+      seeded(),
+    );
+
+    const byStage = (stage: Stage) =>
+      prompts.filter((p) => stageOf(p) === stage);
+    expect(byStage("core")[0].userMessage).toContain(
+      "CORE_VAULT_CONTEXT: Ash Market",
+    );
+    expect(byStage("core")[0].userMessage).not.toContain(
+      "COMPACT_VAULT_CONTEXT",
+    );
+    expect(byStage("structure")[0].userMessage).toContain(
+      "COMPACT_VAULT_CONTEXT: Ash Market",
+    );
+    expect(byStage("finale")[0].userMessage).toContain(
+      "COMPACT_VAULT_CONTEXT: Ash Market",
+    );
+    expect(
+      byStage("scene").every((p) =>
+        p.userMessage.includes("COMPACT_VAULT_CONTEXT: Ash Market"),
+      ),
+    ).toBe(true);
+    expect(byStage("npcs")[0].userMessage).toContain(
+      "COMPACT_VAULT_CONTEXT: Ash Market",
+    );
+  });
+
+  it("passes a string vaultContextPrefix into core and subsequent stages", async () => {
+    const a = local();
+    const { call } = fakeModel(a);
+    const prompts: StagePrompt[] = [];
+    await runOneShotStages(
+      { ...options, durationHours: 4 },
+      {
+        call: (p) => {
+          prompts.push(p);
+          return call(p);
+        },
+        vaultContextPrefix: "Vault anchor: Obsidian Spire",
+      },
+      "",
+      seeded(),
+    );
+
+    expect(prompts[0].userMessage).toContain("Vault anchor: Obsidian Spire");
+    expect(prompts[1].userMessage).toContain("Vault anchor: Obsidian Spire");
   });
 });

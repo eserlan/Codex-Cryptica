@@ -11,9 +11,13 @@
   let {
     draft,
     spoilerShield = false,
-  }: { draft: GeneratedDraft; spoilerShield?: boolean } = $props();
+    revealed = $bindable(false),
+  }: {
+    draft: GeneratedDraft;
+    spoilerShield?: boolean;
+    revealed?: boolean;
+  } = $props();
 
-  let revealed = $state(false);
   const hideSpoilers = $derived(spoilerShield && !revealed);
   const hideRumourGm = $derived(
     draft.sourceGeneratorId === "rumour" && !revealed,

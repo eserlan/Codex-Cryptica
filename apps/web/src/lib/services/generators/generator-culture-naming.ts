@@ -1,5 +1,8 @@
-import { sampleNameExamples } from "generator-engine";
-import type { Entity } from "schema";
+import {
+  sampleNameExamples,
+  type GeneratorVaultContext,
+} from "generator-engine";
+import { isPlayerSafeEntity, type Entity } from "schema";
 
 /**
  * Looks up the naming conventions a vault already records for a culture, so a
@@ -269,4 +272,76 @@ export function buildCultureGuidance(
     }
   }
   return out;
+}
+
+function nameExamplesVisibilityOf(
+  examples: string[],
+  hiddenNameKeys: ReadonlySet<string>,
+): "visible" | "hidden" | undefined {
+  if (!examples.length) return undefined;
+  return examples.some((n) => hiddenNameKeys.has(n.trim().toLowerCase()))
+    ? "hidden"
+    : "visible";
+}
+
+/**
+ * A recognised culture swaps the vault-wide name examples for its own members'
+ * names, and contributes the naming conventions its notes record.
+ */
+export function resolveCultureContext(
+  sources: CultureNamingSources | undefined,
+  allEntities: Record<string, Entity>,
+  vaultWideExamples: string[],
+  hiddenNameKeys: ReadonlySet<string> = new Set(),
+  defaultVisibility: "visible" | "hidden" = "visible",
+  cultureNamingVisibility?: "visible" | "hidden",
+): Pick<
+  GeneratorVaultContext,
+  | "nameExamples"
+  | "nameExamplesVisibility"
+  | "cultureNaming"
+  | "cultureNamingVisibility"
+> {
+  if (!sources) {
+    const nameExamplesVisibility = nameExamplesVisibilityOf(
+      vaultWideExamples,
+      hiddenNameKeys,
+    );
+    return {
+      nameExamples: vaultWideExamples,
+      ...(nameExamplesVisibility ? { nameExamplesVisibility } : {}),
+    };
+  }
+  const guidance = buildCultureGuidance(
+    allEntities,
+    sources.docIds,
+    sources.culture,
+  );
+  const cultureNaming = guidance.length
+    ? { culture: sources.culture, guidance }
+    : undefined;
+  const nameExamples = sources.examples.length
+    ? sources.examples
+    : vaultWideExamples;
+  const nameExamplesVisibility = nameExamplesVisibilityOf(
+    nameExamples,
+    hiddenNameKeys,
+  );
+  const hasHiddenDoc = sources.docIds.some((id) => {
+    const doc = allEntities[id];
+    return doc ? !isPlayerSafeEntity(doc, defaultVisibility) : false;
+  });
+  return {
+    nameExamples,
+    ...(nameExamplesVisibility ? { nameExamplesVisibility } : {}),
+    cultureNaming,
+    ...(cultureNaming
+      ? {
+          cultureNamingVisibility:
+            cultureNamingVisibility === "hidden" || hasHiddenDoc
+              ? ("hidden" as const)
+              : ("visible" as const),
+        }
+      : {}),
+  };
 }
