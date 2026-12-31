@@ -18,6 +18,9 @@ import type { PointCrawlNetwork } from "./point-crawl-state";
 import type { MysteryGraph } from "./mystery-graph";
 import type { BusinessDocument } from "./business-state";
 import type { MagicSystemDocument } from "./public-magic-system-types";
+import type { OneShotAdventure } from "./one-shot-types";
+import type { StagedProgressStep } from "./staged-progress";
+import type { VisualCueGroups } from "./visual-cues-field";
 
 export type GeneratorId =
   | "npc"
@@ -53,7 +56,8 @@ export type GeneratorId =
   | "tome"
   | "point-crawl"
   | "business"
-  | "mystery-investigation";
+  | "mystery-investigation"
+  | "one-shot";
 
 export const SUPPORTED_GENERATOR_IDS: readonly GeneratorId[] = [
   "npc",
@@ -90,6 +94,7 @@ export const SUPPORTED_GENERATOR_IDS: readonly GeneratorId[] = [
   "point-crawl",
   "business",
   "mystery-investigation",
+  "one-shot",
 ] as const;
 
 /** A user-configurable field for a generator. */
@@ -174,10 +179,24 @@ export interface GeneratorOutput {
   business?: BusinessDocument;
   /** Structured magic system tradition plus linked institution and resource. */
   magicSystem?: MagicSystemDocument;
+  /** Structured one-shot adventure for review, editing and safe saving. */
+  oneShot?: OneShotAdventure;
+  /** Staged one-shot run metadata (fallback, review skipped, cover cues). */
+  oneShotMeta?: OneShotRunMeta;
   /** Structured system mechanics (e.g. Tales of the Valiant BFRD stats). */
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */
   systemId?: string;
+}
+
+/** Staged one-shot run diagnostics and artwork cue metadata. */
+export interface OneShotRunMeta {
+  aiFallback?: boolean;
+  aiReviewSkipped?: boolean;
+  aiPartialFallback?: string[];
+  coverLocation?: string;
+  visualCues?: string[];
+  visualCueGroups?: VisualCueGroups;
 }
 
 /** An excerpt of an existing entity included in {@link GeneratorVaultContext}. */
@@ -189,6 +208,7 @@ export interface VaultContextEntityExcerpt {
   contentExcerpt: string;
   loreExcerpt?: string;
   labels?: string[];
+  visibility?: "visible" | "hidden";
 }
 
 /** One explicitly selected saved language, structured or legacy-readable. */
@@ -341,6 +361,10 @@ export interface GeneratedDraft {
   business?: BusinessDocument;
   /** Carried through from {@link GeneratorOutput.magicSystem}. */
   magicSystem?: MagicSystemDocument;
+  /** Carried through from {@link GeneratorOutput.oneShot}. */
+  oneShot?: OneShotAdventure;
+  /** Carried through from {@link GeneratorOutput.oneShotMeta}. */
+  oneShotMeta?: OneShotRunMeta;
   /** Structured system mechanics (e.g. Tales of the Valiant BFRD stats). */
   mechanics?: GeneratorMechanicsBundle;
   /** Associated game system id (e.g. "tales-of-the-valiant"). */
@@ -418,7 +442,7 @@ export type GenerationEvent =
     }
   | { type: "error"; error: string }
   /** A new pass is starting in a multi-pass generator workflow. */
-  | { type: "phase"; label: string };
+  | { type: "phase"; label: string; steps?: StagedProgressStep[] };
 
 /**
  * AI generation boundary injected by the web app. The package sends a prompt
@@ -496,6 +520,11 @@ export interface AIGeneratorCompleteOptions {
    * a buffered call has no partial UI state worth tearing down early.
    */
   signal?: AbortSignal;
+  /**
+   * Skips the automatic vault-tool loop on gateways that wire one, keeping
+   * multi-stage runs single-shot, bounded, and visibility-safe.
+   */
+  disableVaultTools?: boolean;
 }
 
 export interface AIGeneratorCompleteResult {

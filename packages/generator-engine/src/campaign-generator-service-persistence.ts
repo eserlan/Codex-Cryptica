@@ -8,6 +8,21 @@ import type {
   DraftSaveResult,
 } from "./campaign-generator-types";
 
+const PERSISTED_ENTITY_KINDS = new Set([
+  "language",
+  "dungeon",
+  "point-crawl",
+  "business",
+  "magic-system",
+  "one-shot",
+]);
+
+function resolveDraftLabels(labels: string[], isOneShot: boolean): string[] {
+  if (!isOneShot) return labels;
+  const hasHidden = labels.some((l) => l.trim().toLowerCase() === "hidden");
+  return hasHidden ? labels : [...labels, "hidden"];
+}
+
 export class CampaignGeneratorPersistenceService extends CampaignGeneratorStreamingService {
   /**
    * Save a reviewed draft through the injected vault gateway. Validates
@@ -46,17 +61,14 @@ export class CampaignGeneratorPersistenceService extends CampaignGeneratorStream
   private async createDraftEntity(request: DraftSaveRequest): Promise<string> {
     const { draft } = request;
     const vaultFields = composeDraftVaultFields(draft);
+    const isOneShot = draft.sourceGeneratorId === "one-shot";
     return this.vault!.createEntity(draft.entityType, draft.title, {
       ...vaultFields,
-      labels: draft.labels,
-      kind:
-        draft.sourceGeneratorId === "language" ||
-        draft.sourceGeneratorId === "dungeon" ||
-        draft.sourceGeneratorId === "point-crawl" ||
-        draft.sourceGeneratorId === "business" ||
-        draft.sourceGeneratorId === "magic-system"
-          ? draft.sourceGeneratorId
-          : undefined,
+      labels: resolveDraftLabels(draft.labels, isOneShot),
+      kind: PERSISTED_ENTITY_KINDS.has(draft.sourceGeneratorId)
+        ? draft.sourceGeneratorId
+        : undefined,
+      ...(isOneShot ? { visibility: "hidden" as const } : {}),
       languageProfile: draft.languageProfile,
       languageProfileVersion: draft.languageProfileVersion,
       statSheet: draft.statSheet,

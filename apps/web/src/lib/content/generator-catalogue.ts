@@ -376,6 +376,7 @@ export const GENERATOR_CATALOGUE: readonly GeneratorCatalogueEntry[] = [
       "Build a run-ready, timed one-shot: scenes with minute budgets, NPCs, clues with multiple routes, endings and a one-page GM cheat sheet.",
     icon: "icon-[lucide--hourglass]",
     category: "adventures",
+    generatorId: "one-shot",
   },
   {
     slug: "quest",

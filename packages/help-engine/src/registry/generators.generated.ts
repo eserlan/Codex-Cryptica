@@ -201,6 +201,12 @@ export const GENERATORS = [
     description:
       "Build a fair, fixed-truth case with suspects, locations, a linked clue network, pressure, and multiple outcomes.",
   },
+  {
+    id: "one-shot",
+    label: "One-Shot Adventure Builder",
+    description:
+      "Build a run-ready, timed one-shot: scenes with minute budgets, NPCs, clues with multiple routes, endings and a one-page GM cheat sheet.",
+  },
 ] as const;
 
 export type GeneratorId = (typeof GENERATORS)[number]["id"];

@@ -189,6 +189,16 @@ import {
   magicSystemConfig,
   type MagicSystemGeneratorOptions,
 } from "./public-magic-system";
+import {
+  generateOneShotLocal,
+  oneShotConfig,
+  resolveOneShot,
+} from "./public-one-shot";
+import { corePrompt } from "./one-shot-stage-prompts";
+import {
+  buildOneShotStageVaultBlocks,
+  oneShotOptionsFromRequest,
+} from "./one-shot-stage-context";
 
 import {
   GENERATOR_ENTITY_TYPE,
@@ -302,6 +312,8 @@ function optionalOutputFields(output: GeneratorOutput) {
     mysteryGraph: output.mysteryGraph,
     business: output.business,
     magicSystem: output.magicSystem,
+    oneShot: output.oneShot,
+    oneShotMeta: output.oneShotMeta,
   };
 }
 
@@ -4678,7 +4690,136 @@ const REGISTRY: Record<GeneratorId, CampaignGeneratorDefinition> = {
     }),
     buildPrompt: pointCrawlPrompt,
   },
+  "one-shot": {
+    id: "one-shot",
+    label: "One-Shot Adventure Builder",
+    description:
+      "Build a run-ready, timed one-shot: scenes with minute budgets, NPCs, clues with multiple routes, endings and a one-page GM cheat sheet.",
+    entityType: GENERATOR_ENTITY_TYPE["one-shot"],
+    defaultInstruction:
+      "A run-ready, single-session one-shot adventure with a timed scene budget, multiple clue routes, clear GM adjudication notes, and a central hidden truth.",
+    icon: "lucide:hourglass",
+    options: [
+      {
+        id: "genre",
+        label: "Genre",
+        control: "select",
+        choices: [
+          { value: "", label: "Match campaign theme" },
+          ...oneShotConfig.genres.map((g) => ({ value: g, label: g })),
+        ],
+        defaultValue: "",
+      },
+      {
+        id: "durationHours",
+        label: "Session length",
+        control: "select",
+        choices: oneShotConfig.durations.map((hours) => ({
+          value: String(hours),
+          label: `${hours} hours`,
+        })),
+        defaultValue: "3",
+      },
+      {
+        id: "partySize",
+        label: "Players",
+        control: "select",
+        choices: oneShotConfig.partySizes.map((size) => ({
+          value: String(size),
+          label: `${size} players`,
+        })),
+        defaultValue: "4",
+      },
+      {
+        id: "emphasis",
+        label: "Adventure emphasis",
+        control: "select",
+        choices: oneShotConfig.emphases.map((e) => ({ value: e, label: e })),
+        defaultValue: "Investigation / mystery",
+      },
+      {
+        id: "structure",
+        label: "Structure",
+        control: "select",
+        choices: oneShotConfig.structures.map((s) => ({ value: s, label: s })),
+        defaultValue: "Three-act",
+      },
+      {
+        id: "system",
+        label: "System",
+        description:
+          "The adventure never includes stat blocks, DCs or rules text. You add the mechanics for your system.",
+        control: "select",
+        choices: oneShotConfig.systems.map((s) => ({ value: s, label: s })),
+        defaultValue: "System-neutral",
+      },
+      {
+        id: "partyLevel",
+        label: "Level or tier",
+        control: "text",
+        defaultValue: "",
+        visibleWhen: {
+          optionId: "system",
+          notValues: ["System-neutral"],
+        },
+      },
+      {
+        id: "tone",
+        label: "Tone",
+        control: "text",
+        defaultValue: "",
+      },
+      {
+        id: "premise",
+        label: "Starting premise",
+        control: "textarea",
+        defaultValue: "",
+      },
+      {
+        id: "boundaries",
+        label: "Content boundaries",
+        control: "textarea",
+        defaultValue: "",
+      },
+    ],
+    defaults: {
+      genre: "",
+      durationHours: "3",
+      partySize: "4",
+      emphasis: "Investigation / mystery",
+      structure: "Three-act",
+      system: "System-neutral",
+      partyLevel: "",
+      tone: "",
+      premise: "",
+      boundaries: "",
+    },
+    generate: generateOneShotCampaign,
+    mapOutputToDraft: mapOutputToDraft("one-shot"),
+    buildPrompt: oneShotPrompt,
+  },
 };
+
+function generateOneShotCampaign(
+  request: GeneratorRunRequest,
+): GeneratorOutput {
+  const output = generateOneShotLocal(oneShotOptionsFromRequest(request));
+  return {
+    title: output.title,
+    summary: output.summary ?? "",
+    content: output.content,
+    lore: output.lore,
+    labels: output.labels,
+    oneShot: output.oneShot,
+    oneShotMeta: { aiFallback: true },
+  };
+}
+
+function oneShotPrompt(request: GeneratorRunRequest): string {
+  const resolved = resolveOneShot(oneShotOptionsFromRequest(request));
+  const vault = buildOneShotStageVaultBlocks(request);
+  return corePrompt(resolved, "", vault.core).userMessage;
+}
 
 function generateBusinessCampaign(
   request: GeneratorRunRequest,

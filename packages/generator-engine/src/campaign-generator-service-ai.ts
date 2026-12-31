@@ -18,6 +18,7 @@ import { generateBusinessWithAI } from "./campaign-business-generation";
 import { generateCouncilVoteWithAI } from "./campaign-council-vote-generation";
 import { generateCampaignMysteryWithAI } from "./campaign-mystery-generation";
 import { generateCampaignMagicSystemWithAI } from "./campaign-magic-system-generation";
+import { generateOneShotWithAI } from "./campaign-one-shot-generation";
 import { getThemeDefaults } from "./campaign-generator-theme";
 import type {
   CampaignGeneratorDefinition,
@@ -84,6 +85,7 @@ const AI_ROUTES = new Map<string, AIRoute>([
     (ctx, generator, request, _bannedNames, signal) =>
       generatePointCrawlWithAI(ctx, generator, request, signal),
   ],
+  ["one-shot", generateOneShotWithAI],
 ]);
 
 export class CampaignGeneratorAIGenerationService extends CampaignGeneratorLanguageService {

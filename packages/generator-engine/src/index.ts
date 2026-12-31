@@ -355,6 +355,18 @@ export {
   type OneShotStageDeps,
   type OneShotStagedResult,
 } from "./one-shot-staged";
+export {
+  buildOneShotStageVaultBlocks,
+  resolveOneShotVaultBlocks,
+  oneShotOptionsFromRequest,
+  type OneShotStageVaultBlocks,
+} from "./one-shot-stage-context";
+export {
+  ONE_SHOT_STAGE_GENERATION_CONFIG,
+  generateOneShotWithAI,
+  streamCampaignOneShot,
+  type StreamOneShotDeps,
+} from "./campaign-one-shot-generation";
 export type {
   StagedProgressStep,
   StagedStepId,

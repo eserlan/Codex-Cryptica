@@ -33,6 +33,10 @@ import {
   type SceneBrief,
   type StagePrompt,
 } from "./one-shot-stage-prompts";
+import {
+  resolveOneShotVaultBlocks,
+  type OneShotStageVaultBlocks,
+} from "./one-shot-stage-context";
 import type {
   OneShotAdventure,
   OneShotGap,
@@ -64,6 +68,8 @@ export interface OneShotStageDeps {
   onProgress?: (steps: OneShotProgressStep[]) => void;
   /** The case seed chosen before this run; absent or `null` uses the rolled dimensions. */
   seed?: ConceptSeed | null;
+  vaultContextPrefix?: string;
+  vaultBlocks?: OneShotStageVaultBlocks;
 }
 
 export interface OneShotStagedResult {
@@ -123,52 +129,25 @@ function cluesForScene(clues: unknown[], id: string): unknown[] {
   const sceneClues = [];
   for (const c of clues) {
     const recC = rec(c);
-    const routes = list(recC.routes);
-    let foundMethod;
-    let routeFound = false;
-    for (const r of routes) {
-      const recR = rec(r);
-      if (recR.sceneId === id) {
-        foundMethod = recR.method;
-        routeFound = true;
-        break;
-      }
-    }
-    if (routeFound) {
+    const hit = list(recC.routes).find((r) => rec(r).sceneId === id);
+    if (hit)
       sceneClues.push({
         label: recC.label,
         text: recC.text,
-        foundBy: foundMethod,
+        foundBy: rec(hit).method,
       });
-    }
   }
   return sceneClues;
 }
 
 function threadsForScene(threads: unknown[], id: string): unknown[] {
-  const sceneThreads = [];
-  for (const t of threads) {
-    const recT = rec(t);
-    const sceneIds = list(recT.sceneIds);
-    let found = false;
-    for (const sceneId of sceneIds) {
-      if (String(sceneId) === id) {
-        found = true;
-        break;
-      }
-    }
-    if (found) sceneThreads.push(recT);
-  }
-  return sceneThreads;
+  return threads
+    .map(rec)
+    .filter((t) => list(t.sceneIds).some((s) => String(s) === id));
 }
 
 function npcsForScene(npcs: unknown[], npcIds: string[]): unknown[] {
-  const sceneNpcs = [];
-  for (const n of npcs) {
-    const recN = rec(n);
-    if (npcIds.includes(String(recN.id))) sceneNpcs.push(recN);
-  }
-  return sceneNpcs;
+  return npcs.map(rec).filter((n) => npcIds.includes(String(n.id)));
 }
 
 function sceneBriefs(core: Json, structure: Json, finale: Json | null) {
@@ -366,6 +345,7 @@ async function writeParts(
   progress: Progress,
   resolved: ResolvedOneShot,
   context: { core: Json; structure: Json; finale: Json | null },
+  vaultBlock = "",
 ) {
   const briefs = sceneBriefs(context.core, context.structure, context.finale);
   const supporting = list(context.structure.npcs);
@@ -400,7 +380,7 @@ async function writeParts(
       throwIfAborted(deps.signal);
       const draft = await ask(
         deps,
-        scenePrompt(resolved, context, brief, histories[i]),
+        scenePrompt(resolved, context, brief, histories[i], vaultBlock),
       );
       drafts[i] = draft;
       const record = sceneRecord(brief, draft);
@@ -418,7 +398,9 @@ async function writeParts(
     return drafts;
   };
   const npcTask = async () =>
-    supporting.length ? ask(deps, npcsPrompt(context, supporting)) : null;
+    supporting.length
+      ? ask(deps, npcsPrompt(context, supporting, vaultBlock))
+      : null;
   const [profiles, scenes] = await Promise.all([npcTask(), writeScenes()]);
   const failedScenes = scenes.filter((s) => !s).length;
   progress.set(
@@ -446,6 +428,9 @@ export async function runOneShotStages(
   throwIfAborted(deps.signal);
   const progress = new StagedProgress(STEPS, deps.onProgress);
   const resolved = resolveOneShot(options, rng);
+  const vault = resolveOneShotVaultBlocks(
+    deps.vaultBlocks ?? deps.vaultContextPrefix,
+  );
   const concept = deps.seed
     ? formatSeedBlock(deps.seed)
     : formatConceptBlock(rollConcept(resolved.genre, resolved.tone ?? "", rng));
@@ -456,24 +441,27 @@ export async function runOneShotStages(
     corePrompt(
       resolved,
       [sessionContext, concept].filter(Boolean).join("\n\n"),
+      vault.core,
     ),
   );
   const structure = await required(
     deps,
     progress,
     "structure",
-    structurePrompt(resolved, core),
+    structurePrompt(resolved, core, vault.compact),
   );
 
   progress.set("finale", "active");
-  const finale = await ask(deps, finalePrompt(core, structure));
+  const finale = await ask(deps, finalePrompt(core, structure, vault.compact));
   progress.set("finale", finale ? "done" : "fallback");
 
-  const { scenes, profiles } = await writeParts(deps, progress, resolved, {
-    core,
-    structure,
-    finale,
-  });
+  const { scenes, profiles } = await writeParts(
+    deps,
+    progress,
+    resolved,
+    { core, structure, finale },
+    vault.compact,
+  );
   const drafts: Drafts = { core, structure, finale, scenes, profiles };
   const parsed = parseOneShotAdventure(
     JSON.stringify(assemble(drafts)),
