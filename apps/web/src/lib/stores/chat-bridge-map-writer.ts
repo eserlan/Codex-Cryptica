@@ -15,7 +15,6 @@ type MapWriteVault = Pick<
   | "activeVaultId"
   | "areMapsLoaded"
   | "defaultVisibility"
-  | "deleteMap"
   | "entities"
   | "getActiveVaultHandle"
   | "isGuest"
@@ -61,6 +60,21 @@ const refuse = (
 const linkedMapOf = (vault: MapWriteVault, entityId: string) =>
   Object.values(vault.maps).find((map) => map.parentEntityId === entityId);
 
+const staleMap = () =>
+  refuse(
+    "conflict",
+    "stale_revision",
+    "The map has changed. Call list_entity_maps again and use the new revision.",
+  );
+
+/** Whether a record still says what its checked revision was made from. */
+const isSame = (vault: MapWriteVault, before: VaultMap, seen: string) =>
+  vault.maps[before.id] !== undefined &&
+  describe(vault, vault.maps[before.id]) === seen;
+
+const describe = (vault: MapWriteVault, map: VaultMap) =>
+  JSON.stringify(toVaultSharedMap(vault, map));
+
 /** The map to change, or null for a new one, or why neither is possible. */
 async function findTarget(
   vault: MapWriteVault,
@@ -85,13 +99,12 @@ async function findTarget(
       "This entry has no map with that ID. Use list_entity_maps.",
     );
   }
-  return (await isExpected(toVaultSharedMap(vault, map)))
-    ? { ok: true, map }
-    : refuse(
-        "conflict",
-        "stale_revision",
-        "The map has changed. Call list_entity_maps again and use the new revision.",
-      );
+  const seen = describe(vault, map);
+  const isCurrent = await isExpected(toVaultSharedMap(vault, map));
+  // The check takes a moment, in which the user may have changed the map.
+  return isCurrent && isSame(vault, map, seen)
+    ? { ok: true, map: vault.maps[mapId] }
+    : staleMap();
 }
 
 async function readAttachedImage(
@@ -211,6 +224,26 @@ async function prepareImage(
     : refuse("invalid", "image_unusable", "The image could not be converted.");
 }
 
+const pictureOf = ({ assetPath, dimensions }: VaultMap) => ({
+  assetPath,
+  dimensions,
+});
+
+/** The same map with another picture, which the app measures when it opens. */
+const withPicture = (map: VaultMap | null, assetPath: string) =>
+  map && { ...map, assetPath, dimensions: { width: 0, height: 0 } };
+
+/** Looks once more, because reading and writing the image took time. */
+async function findTargetAgain(
+  vault: MapWriteVault,
+  edit: Edit,
+  isExpected: IsExpected,
+  blocker: () => Refusal | null,
+) {
+  const target = await findTarget(vault, edit, isExpected);
+  return blocker() ?? target;
+}
+
 /** Points the entry's map, or a new one, at a file that has been written. */
 async function commitRecord(
   { vault, onSaved, uuid = newId }: VaultMapImageWriterDeps,
@@ -219,26 +252,21 @@ async function commitRecord(
   blocker: () => Refusal | null,
   { title, writtenPath }: { title: string; writtenPath: string },
 ): Promise<CommitMapImageResult> {
-  // The steps before this took time, so look again.
-  const target = await findTarget(vault, edit, isExpected);
-  const blocked = blocker();
-  if (blocked) return blocked;
+  const target = await findTargetAgain(vault, edit, isExpected, blocker);
   if (!target.ok) return target;
   const before = target.map;
-  const mapId = before?.id ?? uuid();
+  const mapId = before ? before.id : uuid();
+  if (before && vault.maps[mapId] !== before) return staleMap();
   const undo: MapImageUndoInfo = {
     vaultId: vault.activeVaultId!,
     mapId,
     entityTitle: title,
     writtenPath,
-    previous: before && {
-      assetPath: before.assetPath,
-      dimensions: before.dimensions,
-    },
+    previous: before && pictureOf(before),
   };
-  vault.maps[mapId] = before
-    ? { ...before, assetPath: writtenPath, dimensions: { width: 0, height: 0 } }
-    : newMap(mapId, `${title} Map`, edit.entityId, writtenPath);
+  vault.maps[mapId] =
+    withPicture(before, writtenPath) ??
+    newMap(mapId, `${title} Map`, edit.entityId, writtenPath);
   if (!(await vault.saveMapsWithResult())) {
     restore(vault, undo);
     return refuse("unavailable", "save_failed", "The map could not be saved.");
@@ -301,32 +329,36 @@ export function createVaultMapImageWriter(
   };
 }
 
-/** Undoes a picture that ChatGPT set, unless the map has changed since. */
+/**
+ * Undoes a picture that ChatGPT set, unless the map has changed since. A new
+ * map is removed from the list first, and its file only once that is saved.
+ */
 export async function undoMapImage(
   vault: MapWriteVault,
   undo: MapImageUndoInfo,
+  deleteFile: typeof deleteOpfsEntry = deleteOpfsEntry,
 ): Promise<boolean> {
-  const live = vault.maps[undo.mapId];
-  if (
-    vault.isGuest ||
-    vault.activeVaultId !== undo.vaultId ||
-    live?.assetPath !== undo.writtenPath
-  ) {
-    return false;
-  }
-  if (!undo.previous) {
-    // The user has started to use the new map.
-    if (live.pins.length > 0 || live.hexCrawl) return false;
-    await vault.deleteMap(undo.mapId);
+  const { mapId, vaultId, writtenPath, previous } = undo;
+  const isOpen = () => vault.activeVaultId === vaultId;
+  if (!isOpen()) return false;
+  const dir = await vault.getActiveVaultHandle();
+  // Saving while maps are being read would replace them with an older list.
+  if (!dir || vault.isGuest || !isOpen() || !vault.areMapsLoaded) return false;
+
+  const live = vault.maps[mapId];
+  // The user has started to use the new map.
+  const isUsed = live && (live.pins.length > 0 || live.hexCrawl);
+  if ((!previous && isUsed) || !restore(vault, undo)) return false;
+  if (await vault.saveMapsWithResult()) {
+    if (!previous) {
+      await deleteFile(dir, writtenPath.split("/"), dir.name).catch(() => {});
+    }
     return true;
   }
-  const { assetPath, dimensions } = live;
-  restore(vault, undo);
-  if (await vault.saveMapsWithResult()) return true;
-  restore(vault, {
-    ...undo,
-    writtenPath: undo.previous.assetPath,
-    previous: { assetPath, dimensions },
-  });
+  // Put it back as it was, unless another change got there first.
+  const now = vault.maps[mapId];
+  if (isOpen() && now?.assetPath === previous?.assetPath) {
+    vault.maps[mapId] = { ...(now ?? live), ...pictureOf(live) };
+  }
   return false;
 }

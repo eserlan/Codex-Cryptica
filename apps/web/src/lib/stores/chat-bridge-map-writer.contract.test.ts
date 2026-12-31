@@ -51,6 +51,7 @@ class FakeSocket implements BridgeSocket {
 async function connect(
   map: VaultMap | null,
   over: Record<string, unknown> = {},
+  isForeground = true,
 ) {
   const vault = {
     activeVaultId: "v1" as string | null,
@@ -67,9 +68,6 @@ async function connect(
     getActiveVaultHandle: async () =>
       ({ name: "v1" }) as FileSystemDirectoryHandle,
     saveMapsWithResult: vi.fn(async () => true),
-    deleteMap: vi.fn(async (id: string) => {
-      delete vault.maps[id];
-    }),
     ...over,
   };
   const undos: MapImageUndoInfo[] = [];
@@ -88,7 +86,7 @@ async function connect(
         codeExpiresAt: Date.now() + 60_000,
         expiresAt: Date.now() + 600_000,
       }),
-    isForeground: () => true,
+    isForeground: () => isForeground,
     commitNote: vi.fn() as never,
     commitEntityImage: {
       prepareEntity: vi.fn() as never,
@@ -136,7 +134,8 @@ async function connect(
 
 describe("setting an entry's map image through the bridge", () => {
   it("gives an entry its first map, hidden from players, and undoes it", async () => {
-    const { ask, set, vault, undos, writeFile } = await connect(null);
+    const { ask, set, vault, undos, writeFile, deleteFile } =
+      await connect(null);
     const reply = await set();
     expect(reply).toMatchObject({
       outcome: "saved",
@@ -160,8 +159,71 @@ describe("setting an entry's map image through the bridge", () => {
     });
     expect(JSON.stringify(reply)).not.toContain("maps/");
 
-    expect(await undoMapImage(vault as never, undos[0])).toBe(true);
+    expect(
+      await undoMapImage(vault as never, undos[0], deleteFile as never),
+    ).toBe(true);
     expect(vault.maps).toEqual({});
+    // The file goes last, so that a saved list never names a missing file.
+    expect(deleteFile.mock.calls[0][1]).toEqual(saved.assetPath.split("/"));
+    expect(deleteFile.mock.invocationCallOrder[0]).toBeGreaterThan(
+      vault.saveMapsWithResult.mock.invocationCallOrder[1],
+    );
+  });
+
+  it("does not write over a change made while the revision is checked", async () => {
+    const { set, revision, vault, writeFile, deleteFile } =
+      await connect(record());
+    const expectedRevision = await revision();
+    const mine = record({ assetPath: "maps/mine.webp" });
+    writeFile.mockImplementation(async () => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
+        async (...args) => {
+          const hash = await digest(...args);
+          vault.maps["map-mill"] = mine;
+          return hash;
+        },
+      );
+    });
+    expect(await set({ mapId: "map-mill", expectedRevision })).toMatchObject({
+      outcome: "conflict",
+      code: "stale_revision",
+    });
+    expect(vault.maps["map-mill"]).toEqual(mine);
+    expect(vault.saveMapsWithResult).not.toHaveBeenCalled();
+    expect(deleteFile).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a new map", null],
+    ["a replaced picture", record()],
+  ])("keeps %s when Undo cannot be saved", async (_name, map) => {
+    const { set, revision, vault, undos, deleteFile } = await connect(map);
+    const { mapId } = await set(
+      map ? { mapId: map.id, expectedRevision: await revision() } : {},
+    );
+    const saved = vault.maps[mapId];
+    const undo = () =>
+      undoMapImage(vault as never, undos[0], deleteFile as never);
+
+    // Saving now would store an older list over the one being read.
+    vault.areMapsLoaded = false;
+    vault.saveMapsWithResult.mockClear();
+    expect(await undo()).toBe(false);
+    expect(vault.saveMapsWithResult).not.toHaveBeenCalled();
+
+    vault.areMapsLoaded = true;
+    vault.saveMapsWithResult.mockResolvedValueOnce(false);
+    expect(await undo()).toBe(false);
+    expect(vault.maps[mapId]).toEqual(saved);
+    expect(deleteFile).not.toHaveBeenCalled();
+
+    expect(await undo()).toBe(true);
+  });
+
+  it("works while the app is open behind another tab", async () => {
+    const { set } = await connect(null, {}, false);
+    expect((await set()).outcome).toBe("saved");
   });
 
   it("replaces only the picture, keeps the old file, and undoes it", async () => {
@@ -185,7 +247,9 @@ describe("setting an entry's map image through the bridge", () => {
     expect(after.assetPath).not.toBe(before.assetPath);
     expect(deleteFile).not.toHaveBeenCalled();
 
-    expect(await undoMapImage(vault as never, undos[0])).toBe(true);
+    expect(
+      await undoMapImage(vault as never, undos[0], deleteFile as never),
+    ).toBe(true);
     expect(vault.maps["map-mill"]).toEqual(before);
   });
 
