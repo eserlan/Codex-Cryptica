@@ -1,3 +1,4 @@
+import { MAX_CLUE_EXPANSION_CHARS } from "./bounds";
 import type {
   MaterialisableOneShotInput,
   MaterialisableOneShotScene,
@@ -232,11 +233,135 @@ function validateOneShotGraph(
   }
 }
 
+function validateOneShotStructure(
+  oneShot: MaterialisableOneShotInput,
+  errors: MaterialisationError[],
+): void {
+  if (oneShot.scenes.length === 0) {
+    errors.push({
+      code: "SCHEMA_VALIDATION_ERROR",
+      message: "One-shot must include at least one scene.",
+      path: "scenes",
+    });
+  } else {
+    if (oneShot.scenes[0]?.kind !== "opening") {
+      errors.push({
+        code: "SCHEMA_VALIDATION_ERROR",
+        message: 'First scene must have kind "opening".',
+        path: "scenes[0].kind",
+        entityId: oneShot.scenes[0]?.id,
+      });
+    }
+    const lastIdx = oneShot.scenes.length - 1;
+    if (oneShot.scenes[lastIdx]?.kind !== "climax") {
+      errors.push({
+        code: "SCHEMA_VALIDATION_ERROR",
+        message: 'Last scene must have kind "climax".',
+        path: `scenes[${lastIdx}].kind`,
+        entityId: oneShot.scenes[lastIdx]?.id,
+      });
+    }
+  }
+  if (oneShot.endings.length === 0) {
+    errors.push({
+      code: "SCHEMA_VALIDATION_ERROR",
+      message: "One-shot must include at least one ending.",
+      path: "endings",
+    });
+  }
+}
+
 export function validateOneShot(
   oneShot: MaterialisableOneShotInput,
 ): MaterialisationError[] {
   const errors: MaterialisationError[] = [];
+  validateOneShotStructure(oneShot, errors);
   validateOneShotRefs(oneShot, errors);
   validateOneShotGraph(oneShot, errors);
   return errors;
+}
+
+type OneShotClue = MaterialisableOneShotInput["clues"][number];
+
+type ClueIndexAcc = {
+  clueById: Map<string, OneShotClue>;
+  cluesBySceneId: Map<string, OneShotClue[]>;
+  seenPerScene: Map<string, Set<string>>;
+  expansionChars: number;
+};
+
+function addClueToScene(
+  acc: ClueIndexAcc,
+  sceneId: string,
+  clue: OneShotClue,
+): void {
+  let seen = acc.seenPerScene.get(sceneId);
+  if (!seen) {
+    seen = new Set<string>();
+    acc.seenPerScene.set(sceneId, seen);
+  }
+  if (seen.has(clue.id)) return;
+  seen.add(clue.id);
+  const list = acc.cluesBySceneId.get(sceneId) ?? [];
+  list.push(clue);
+  acc.cluesBySceneId.set(sceneId, list);
+}
+
+const clueBudgetError = (expansionChars: number): MaterialisationError => ({
+  code: "PAYLOAD_TOO_LARGE",
+  message: `Routed clue expansion (${expansionChars} chars) exceeds MAX_CLUE_EXPANSION_CHARS (${MAX_CLUE_EXPANSION_CHARS}).`,
+  path: "clues",
+});
+
+function addClueRoutes(
+  acc: ClueIndexAcc,
+  clue: OneShotClue,
+): MaterialisationError | null {
+  acc.clueById.set(clue.id, clue);
+  const baseLen = clue.text.length + (clue.label?.length ?? 0);
+  for (const route of clue.routes) {
+    acc.expansionChars += baseLen + route.method.length;
+    if (acc.expansionChars > MAX_CLUE_EXPANSION_CHARS)
+      return clueBudgetError(acc.expansionChars);
+    addClueToScene(acc, route.sceneId, clue);
+  }
+  return null;
+}
+
+function addDirectSceneClues(
+  acc: ClueIndexAcc,
+  sc: MaterialisableOneShotScene,
+): MaterialisationError | null {
+  const seen = acc.seenPerScene.get(sc.id);
+  for (const clueId of sc.clueIds) {
+    const clue = seen?.has(clueId) ? undefined : acc.clueById.get(clueId);
+    if (!clue) continue;
+    acc.expansionChars += clue.text.length + (clue.label?.length ?? 0);
+    if (acc.expansionChars > MAX_CLUE_EXPANSION_CHARS)
+      return clueBudgetError(acc.expansionChars);
+    addClueToScene(acc, sc.id, clue);
+  }
+  return null;
+}
+
+export function buildClueSceneIndex(
+  os: MaterialisableOneShotInput,
+):
+  | { ok: true; cluesBySceneId: Map<string, OneShotClue[]> }
+  | { ok: false; error: MaterialisationError } {
+  const acc: ClueIndexAcc = {
+    clueById: new Map(),
+    cluesBySceneId: new Map(),
+    seenPerScene: new Map(),
+    expansionChars: 0,
+  };
+  for (const clue of os.clues) {
+    const err = addClueRoutes(acc, clue);
+    if (err) return { ok: false, error: err };
+  }
+  for (const sc of os.scenes) {
+    const err = addDirectSceneClues(acc, sc);
+    if (err) return { ok: false, error: err };
+  }
+  return { ok: true, cluesBySceneId: acc.cluesBySceneId };
 }

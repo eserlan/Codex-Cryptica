@@ -2,7 +2,7 @@ import { z } from "zod";
 import { normalizePackageId } from "../compiler/id-allocator";
 import { normalizeMatchName } from "./entity-matcher";
 import { slugifyAdventurePart } from "./labels-and-ids";
-import { validateOneShot } from "./one-shot-validation";
+import { buildClueSceneIndex, validateOneShot } from "./one-shot-validation";
 import type {
   MaterialisableOneShotInput,
   MaterialisationDocument,
@@ -84,7 +84,7 @@ const OneShotSchema = sr({
     ...sf("situation firstDecision", "readAloud"),
     involvement: sa,
   }),
-  scenes: z.array(sceneSchema),
+  scenes: z.array(sceneSchema).min(1),
   npcs: z.array(
     sr({
       ...mapKeys("id name", ne),
@@ -103,13 +103,15 @@ const OneShotSchema = sr({
       ...mapKeys("supports contradicts", sa.optional()),
     }),
   ),
-  endings: z.array(
-    sr({
-      ...mapKeys("id title", ne),
-      ...sf("condition consequence"),
-      requires: br.optional(),
-    }),
-  ),
+  endings: z
+    .array(
+      sr({
+        ...mapKeys("id title", ne),
+        ...sf("condition consequence"),
+        requires: br.optional(),
+      }),
+    )
+    .min(1),
   turn: sr({ sceneId: ne, ...sf("trigger change after") }).optional(),
   threads: optArr({ ...sf("setup payoff", "about kind"), sceneIds: sa }),
   decisions: optArr({
@@ -200,19 +202,6 @@ const toClue = (
   ...visGm,
 });
 
-function collectSceneClues(os: OS, scene: OSScene, placed: Set<string>) {
-  const byId = new Map(os.clues.map((c) => [c.id, c]));
-  const ids = new Set(scene.clueIds);
-  for (const c of os.clues)
-    if (c.routes.some((r) => r.sceneId === scene.id)) ids.add(c.id);
-  const clues = [...ids]
-    .map((id) => byId.get(id))
-    .filter((c): c is OS["clues"][number] => Boolean(c))
-    .map((c) => toClue(c, scene.id));
-  for (const c of clues) placed.add(c.id);
-  return clues;
-}
-
 const buildSceneEncounter = (
   sc: OSScene,
   locationId?: string,
@@ -261,10 +250,15 @@ function mapSingleScene(
   idx: number,
   locMap: Map<string, string>,
   unkMap: Map<string, Record<string, unknown>> | undefined,
+  cluesBySceneId: Map<string, OS["clues"][number][]>,
   placed: Set<string>,
 ): MaterialisedScene {
   const locationId = locMap.get(normalizeMatchName(sc.location));
   const routeByTo = new Map((sc.routes ?? []).map((r) => [r.to, r]));
+  const clues = (cluesBySceneId.get(sc.id) ?? []).map((c) => {
+    placed.add(c.id);
+    return toClue(c, sc.id);
+  });
   return {
     sourceId: sc.id,
     order: idx,
@@ -285,7 +279,7 @@ function mapSingleScene(
     optional: !sc.essential,
     actorIds: [...sc.npcIds],
     encounters: [buildSceneEncounter(sc, locationId)],
-    clues: collectSceneClues(os, sc, placed),
+    clues,
     ...visPub,
     unknownFields: unkMap?.get(sc.id),
   };
@@ -349,12 +343,29 @@ export function adaptOneShotInput(
   if (refErrors.length)
     return { ok: false, errors: refErrors, warnings: extracted.warnings };
 
+  const clueIndexRes = buildClueSceneIndex(os);
+  if (!clueIndexRes.ok) {
+    return {
+      ok: false,
+      errors: [clueIndexRes.error],
+      warnings: extracted.warnings,
+    };
+  }
+
   const { locations, locationIdByNormName } = buildLocations(os);
   const placed = new Set<string>();
   const sceneUnk = extracted.recordUnknownByBucket.get("scenes");
   const endUnk = extracted.recordUnknownByBucket.get("endings");
   const scenes = os.scenes.map((sc, i) =>
-    mapSingleScene(os, sc, i, locationIdByNormName, sceneUnk, placed),
+    mapSingleScene(
+      os,
+      sc,
+      i,
+      locationIdByNormName,
+      sceneUnk,
+      clueIndexRes.cluesBySceneId,
+      placed,
+    ),
   );
   const endings: MaterialisedEnding[] = os.endings.map((e) => ({
     sourceId: e.id,

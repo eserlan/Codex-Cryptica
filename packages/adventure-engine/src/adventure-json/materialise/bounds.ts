@@ -5,12 +5,15 @@ import {
 } from "../compiler/compile";
 import { MAX_ADVENTURE_JSON_BYTES } from "../storage";
 import {
+  MAX_CLUE_EXPANSION_CHARS,
   MAX_MATERIALISE_EDGES,
   type MaterialisationDocument,
   type MaterialisationError,
   type MaterialisedClue,
   type MaterialisedScene,
 } from "./types";
+
+export { MAX_CLUE_EXPANSION_CHARS };
 
 const UTF8_ENCODER = new TextEncoder();
 

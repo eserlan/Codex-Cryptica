@@ -15,18 +15,17 @@ import {
 } from "./entity-matcher";
 import { allocateAdventureLabel, findUnsafeKeyError } from "./labels-and-ids";
 import { adaptOneShotInput } from "./one-shot-adapter";
-import { planConnectionEdges } from "./plan-edges";
 import { MAX_SNAPSHOT_CHARS, planEntityNodes } from "./plan-nodes";
+import { planEdgesAndNotes } from "./reused-edge-notes";
 import {
+  MAX_CLUE_EXPANSION_CHARS,
   MAX_MATERIALISE_EDGES,
   type AdventureMaterialisationInput,
-  type AdventureMaterialisationPlan,
   type AdventureMaterialisationResult,
   type MaterialisationDocument,
   type MaterialisationWarning,
   type MaterialisedClue,
   type MaterialisedEncounter,
-  type PlannedEntityNode,
   type PlanOptions,
   type SourceFormat,
 } from "./types";
@@ -36,7 +35,12 @@ import {
   type ExtractedUnknownFields,
 } from "./unknown-fields";
 
-export { MAX_ADVENTURE_JSON_BYTES, MAX_MATERIALISE_EDGES, MAX_SNAPSHOT_CHARS };
+export {
+  MAX_ADVENTURE_JSON_BYTES,
+  MAX_CLUE_EXPANSION_CHARS,
+  MAX_MATERIALISE_EDGES,
+  MAX_SNAPSHOT_CHARS,
+};
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -283,60 +287,6 @@ function resolveDocument(
   );
 }
 
-function appendReusedEdgeNotes(
-  nodes: PlannedEntityNode[],
-  notes: readonly string[],
-): void {
-  if (notes.length === 0) return;
-  const targetNode =
-    nodes.find((n) => n.role === "gm-briefing") ??
-    nodes.find((n) => n.role === "root");
-  if (!targetNode) return;
-  const block = `### Reused Entity Relationships\n${notes.map((l) => `- ${l}`).join("\n")}`;
-  targetNode.lore = targetNode.lore ? `${targetNode.lore}\n\n${block}` : block;
-}
-
-function assemblePlan(
-  doc: MaterialisationDocument,
-  packageHash: string,
-  adventureLabel: string,
-  snapshotMode: "embedded" | "external-ref",
-  nodeResult: {
-    nodes: PlannedEntityNode[];
-    reusedEntities: AdventureMaterialisationPlan["reusedEntities"];
-    matchDecisions: AdventureMaterialisationPlan["matchDecisions"];
-    ambiguities: AdventureMaterialisationPlan["ambiguities"];
-  },
-  edges: AdventureMaterialisationPlan["edges"],
-  warnings: MaterialisationWarning[],
-): AdventureMaterialisationPlan {
-  const { nodes, reusedEntities, matchDecisions, ambiguities } = nodeResult;
-  return {
-    packageId: doc.packageId,
-    packageVersion: doc.packageVersion,
-    packageHash,
-    sourceFormat: doc.sourceFormat,
-    sourceTitle: doc.source.title,
-    adventureLabel,
-    rootNodeKey: "root:root",
-    snapshotMode,
-    nodes,
-    edges,
-    reusedEntities,
-    matchDecisions,
-    ambiguities,
-    warnings,
-    summary: {
-      createdCount: nodes.length,
-      reusedCount: reusedEntities.length,
-      edgeCount: edges.length,
-      ambiguityCount: ambiguities.length,
-      warningCount: warnings.length,
-      hiddenCount: nodes.filter((n) => n.visibility === "hidden").length,
-    },
-  };
-}
-
 function finalizePlan(
   doc: MaterialisationDocument,
   canonicalSnapshotJson: string,
@@ -384,34 +334,14 @@ function finalizePlan(
   });
   if (!nodeRes.ok)
     return { ok: false, errors: nodeRes.errors, warnings: baseWarnings };
-
-  const { nodes, reusedByNodeKey, hiddenByNodeKey } = nodeRes.result;
-  const edgeRes = planConnectionEdges({
+  return planEdgesAndNotes(
     doc,
-    hasBriefing:
-      nodes.some((n) => n.role === "gm-briefing") ||
-      reusedByNodeKey.has("gm-briefing:gm-briefing"),
-    hasEndings:
-      nodes.some((n) => n.role === "ending") ||
-      reusedByNodeKey.has("ending:endings"),
-    reusedByNodeKey,
-    hiddenByNodeKey,
-  });
-  if (!edgeRes.ok)
-    return { ok: false, errors: edgeRes.errors, warnings: baseWarnings };
-  appendReusedEdgeNotes(nodes, edgeRes.result.reusedEdgeNotes);
-  return {
-    ok: true,
-    plan: assemblePlan(
-      doc,
-      packageHash,
-      adventureLabel,
-      snapshotMode,
-      nodeRes.result,
-      edgeRes.result.edges,
-      [...baseWarnings, ...edgeRes.result.warnings],
-    ),
-  };
+    packageHash,
+    adventureLabel,
+    snapshotMode,
+    nodeRes.result,
+    baseWarnings,
+  );
 }
 
 function resolveAndPrepareSnapshot(

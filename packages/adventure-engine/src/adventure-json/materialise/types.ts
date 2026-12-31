@@ -23,6 +23,7 @@ import type {
 import type { AdventureJsonValidationErrorCode } from "../validator";
 
 export const MAX_MATERIALISE_EDGES = 4_000;
+export const MAX_CLUE_EXPANSION_CHARS = 512_000;
 
 export type SourceFormat =
   | "adventure-json/v1"

@@ -2,6 +2,7 @@ export {
   buildAdventureMaterialisationPlan,
   createAdventureMaterialisationPlan,
   MAX_ADVENTURE_JSON_BYTES,
+  MAX_CLUE_EXPANSION_CHARS,
   MAX_MATERIALISE_EDGES,
   MAX_SNAPSHOT_CHARS,
 } from "./build-plan";

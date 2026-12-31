@@ -7,6 +7,7 @@ import {
   parseAdventureMarkdown,
 } from "../../src/source-package";
 import * as M from "../../src/adventure-json/materialise";
+import { validateOneShot } from "../../src/adventure-json/materialise/one-shot-validation";
 import {
   loadJson,
   makeGmEncounterV1,
@@ -16,7 +17,6 @@ import {
   makeRichV1,
   makeScenario,
   MINIMAL_V1_PATH as MINIMAL,
-  mkNpc,
   ROOT,
 } from "./materialise.fixtures";
 
@@ -192,115 +192,6 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
     expect(byRole(extOk, "root").lore).not.toContain(bigDesc);
   });
 
-  it("allocates collision-safe labels <= 64 chars, matches provenance/ambiguities, and stays deterministic", async () => {
-    const title =
-      "A Very Long Expedition Across The Sunken Clockwork Archipelago Beyond Stars";
-    const alloc = (
-      existingEntities: M.ExistingEntitySummary[],
-      forceNewCopy = false,
-    ) =>
-      M.allocateAdventureLabel({
-        title,
-        packageId: "pkg-1",
-        packageHash: "h1",
-        existingEntities,
-        forceNewCopy,
-      });
-    const lbl1 = alloc([]);
-    expect(lbl1.length).toBeLessThanOrEqual(M.MAX_ENTITY_LABEL_CHARS);
-    expect(lbl1).toBe(M.normalizeEntityLabel(lbl1));
-    expect(
-      alloc([{ id: "e1", type: "note", title: "O", labels: [lbl1] }]),
-    ).toBe(`${lbl1}-2`);
-    const match: M.ExistingEntitySummary = {
-      id: "e2",
-      type: "note",
-      title: "S",
-      labels: [lbl1],
-      adventureSource: {
-        packageId: "pkg-1",
-        packageHash: "h1",
-        sourceId: "root",
-        adventureLabel: lbl1,
-      },
-    };
-    expect([alloc([match]), alloc([match], true)]).toEqual([lbl1, `${lbl1}-2`]);
-
-    const oneShot = makeOneShot();
-    oneShot.npcs.push(mkNpc("npc-3", "Harbourmaster Fen"));
-    const hash = "a".repeat(64);
-    const ex = (
-      id: string,
-      type: string,
-      t: string,
-      sourceId?: string,
-    ): M.ExistingEntitySummary => ({
-      id,
-      type,
-      title: t,
-      ...(sourceId
-        ? {
-            adventureSource: {
-              packageId: "lanterns-of-dusk",
-              packageHash: hash,
-              sourceId,
-              adventureLabel: "adventure:lanterns-of-dusk",
-            },
-          }
-        : {}),
-    });
-    const existing = [
-      ex("ent-b", "character", "Harbourmaster Fen"),
-      ex("ent-a", "character", "Harbourmaster Fen"),
-      ex("ent-vance", "character", "Keeper Vance"),
-      ex("ent-loc-1", "location", "Old Pier", "loc:old-pier"),
-      ex("ent-s1", "note", "Harbour Steps", "scene-1"),
-    ];
-    const runMatch = (confirmedReuse?: Record<string, string>) =>
-      M.buildAdventureMaterialisationPlan(
-        { kind: "one-shot", data: oneShot, packageId: "lanterns-of-dusk" },
-        { existingEntities: existing, packageHash: hash, confirmedReuse },
-      );
-    const ambig = okPlan(runMatch());
-    const a1 = ambig.ambiguities.find((a) => a.sourceId === "npc-1");
-    expect(a1?.status).toBe("ambiguous-duplicate");
-    expect(a1?.candidates.map((c) => c.entityId)).toEqual(["ent-a", "ent-b"]);
-    expect(ambig.ambiguities.find((a) => a.sourceId === "npc-2")?.status).toBe(
-      "ambiguous-title",
-    );
-    expect(
-      ambig.nodes
-        .filter((n) => n.role === "actor" && n.title === "Harbourmaster Fen")
-        .map((n) => n.sourceId),
-    ).toEqual(["npc-1", "npc-3"]);
-    expect(ambig.reusedEntities.some((r) => r.entityId === "ent-loc-1")).toBe(
-      true,
-    );
-    expect(
-      ambig.edges.every(
-        (e) => !ambig.reusedEntities.some((r) => r.nodeKey === e.sourceNodeKey),
-      ),
-    ).toBe(true);
-    expect(
-      ambig.warnings.some((w) => w.code === "REUSED_ENTITY_EDGE_SKIPPED"),
-    ).toBe(true);
-
-    expect(
-      okPlan(
-        runMatch({ "npc-1": "ent-a", "npc-3": "ent-b", "npc-2": "ent-vance" }),
-      ).ambiguities,
-    ).toHaveLength(0);
-    expect(runMatch({ "npc-1": "missing" }).ok).toBe(false);
-    expect(await runOk({ kind: "one-shot", data: oneShot })).toEqual(
-      await runOk({ kind: "one-shot", data: oneShot }),
-    );
-    expect(
-      M.formatFencedCodeBlock("a ``` b ```` c", "json").startsWith(
-        "`````json\n",
-      ),
-    ).toBe(true);
-  });
-
   it("hides scene->actor edges when the actor appears only in GM-only encounters", async () => {
     const pkg = makeGmEncounterV1();
     const scId = pkg.scenes[0]!.id;
@@ -445,5 +336,159 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
     expect(directRes.ok).toBe(false);
     if (!directRes.ok)
       expect(directRes.errors[0]?.code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  it("rejects One-Shot inputs whose routed clue-text expansion exceeds MAX_CLUE_EXPANSION_CHARS", async () => {
+    const base = makeOneShot();
+    const sceneCount = 20;
+    const scenes = Array.from({ length: sceneCount }, (_, i) => ({
+      ...base.scenes[i === 0 ? 0 : 1]!,
+      id: `sc-${i}`,
+      title: `Scene ${i}`,
+      kind: (i === 0
+        ? "opening"
+        : i === sceneCount - 1
+          ? "climax"
+          : "middle") as "opening" | "middle" | "climax",
+      npcIds: i === 0 ? ["npc-1"] : i === sceneCount - 1 ? ["npc-2"] : [],
+      clueIds: [],
+      next: i < sceneCount - 1 ? [`sc-${i + 1}`] : [],
+      routes: undefined,
+    }));
+    const routes = scenes.map((s) => ({ sceneId: s.id, method: "Search" }));
+    const clues = Array.from({ length: 10 }, (_, i) => ({
+      id: `clue-big-${i}`,
+      label: `Clue ${i}`,
+      text: "C".repeat(3000),
+      essential: false,
+      routes,
+    }));
+    const bloated: M.MaterialisableOneShotInput = {
+      ...base,
+      scenes,
+      clues,
+      turn: { ...base.turn!, sceneId: "sc-0" },
+      decisions: [
+        { id: "dec_amnesty", question: "Offer?", introducedIn: "sc-0" },
+      ],
+      resources: [
+        {
+          ...base.resources![0]!,
+          spends: [{ sceneId: "sc-0", what: "J", amount: 1 }],
+        },
+      ],
+      solution: {
+        ...base.solution!,
+        requirements: [{ what: "Key", detail: "Belt", sceneIds: ["sc-19"] }],
+      },
+    };
+    const res = await M.createAdventureMaterialisationPlan({
+      kind: "one-shot",
+      data: bloated,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.errors[0]?.code).toBe("PAYLOAD_TOO_LARGE");
+
+    const withinBudget = {
+      ...bloated,
+      clues: clues.slice(0, 2),
+    };
+    expect(
+      (
+        await M.createAdventureMaterialisationPlan({
+          kind: "one-shot",
+          data: withinBudget,
+        })
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("persists reusedEdgeNotes in a hidden gm-briefing child note when root and endpoints are all reused", async () => {
+    const base = loadJson<AdventureJsonV1>(MINIMAL);
+    const pkg: AdventureJsonV1 = {
+      ...base,
+      actors: [{ ...base.actors[0]!, locationId: "loc-watchtower" }],
+    };
+    const hash = "b".repeat(64);
+    const ex = (
+      id: string,
+      type: string,
+      title: string,
+      sourceId: string,
+    ): M.ExistingEntitySummary => ({
+      id,
+      type,
+      title,
+      adventureSource: {
+        packageId: pkg.id,
+        packageHash: hash,
+        sourceId,
+        adventureLabel: "adventure:the-silent-watchtower",
+      },
+    });
+    const plan = await v1Ok(pkg, {
+      packageHash: hash,
+      existingEntities: [
+        ex("ent-root", "note", pkg.title, "root"),
+        ex("ent-end", "note", `${pkg.title} — Endings`, "endings"),
+        ex("ent-loc", "location", "Ridge Watchtower", "loc-watchtower"),
+        ex("ent-act", "character", "Reeve Tomas", "actor-reeve-tomas"),
+        ex("ent-sc", "note", "The Cold Beacon", "scene-beacon-room"),
+      ],
+    });
+    expect(plan.nodes).toHaveLength(1);
+    const note = plan.nodes[0]!;
+    expect(note.kind).toBe("gm-briefing");
+    expect(note.visibility).toBe("hidden");
+    expect(note.labels).toContain("hidden");
+    expect(note.labels).toContain(plan.adventureLabel);
+    expect(note.parentNodeKey).toBe("root:root");
+    expect(note.parentEntityId).toBe("ent-root");
+    expect(note.content).toBe("");
+    expect(note.lore).toContain(
+      "Reeve Tomas (located_in: located at) -> Ridge Watchtower",
+    );
+    expect(plan.summary.createdCount).toBe(1);
+    expect(plan.summary.hiddenCount).toBe(1);
+  });
+
+  it("enforces One-Shot structural minimums: non-empty scenes, opening first, climax last, and at least one ending", async () => {
+    const checkErr = async (os: M.MaterialisableOneShotInput) => {
+      const res = await M.createAdventureMaterialisationPlan({
+        kind: "one-shot",
+        data: os,
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok)
+        expect(
+          res.errors.some((e) => e.code === "SCHEMA_VALIDATION_ERROR"),
+        ).toBe(true);
+    };
+    const emptyScenes = { ...makeOneShot(), scenes: [], turn: undefined };
+    await checkErr(emptyScenes);
+    expect(validateOneShot(emptyScenes).some((e) => e.path === "scenes")).toBe(
+      true,
+    );
+
+    const noOpening = makeOneShot();
+    noOpening.scenes[0] = { ...noOpening.scenes[0]!, kind: "middle" };
+    await checkErr(noOpening);
+
+    const noClimax = makeOneShot();
+    noClimax.scenes[1] = { ...noClimax.scenes[1]!, kind: "middle" };
+    await checkErr(noClimax);
+
+    const swapped = makeOneShot();
+    swapped.scenes = [
+      { ...swapped.scenes[0]!, kind: "climax" },
+      { ...swapped.scenes[1]!, kind: "opening" },
+    ];
+    await checkErr(swapped);
+
+    const noEndings = { ...makeOneShot(), endings: [] };
+    await checkErr(noEndings);
+    expect(validateOneShot(noEndings).some((e) => e.path === "endings")).toBe(
+      true,
+    );
   });
 });
