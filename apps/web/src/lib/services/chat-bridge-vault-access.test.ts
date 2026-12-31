@@ -7,13 +7,18 @@ vi.hoisted(() => {
   (globalThis as any).$state.snapshot = (v: unknown) => v;
 });
 
-import { VaultGraphAnalysisLimitError, type RequestEnvelope } from "schema";
+import {
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+  VaultGraphAnalysisLimitError,
+  type RequestEnvelope,
+} from "schema";
 import { revisionOfScoped, toSharedNote } from "chat-bridge-engine";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { EntityPersistenceService } from "#lib/stores/vault/entity-persistence.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { getDB, type VaultRecord } from "#lib/utils/idb.js";
 import { stringifyEntity } from "#lib/utils/markdown.js";
+import * as cacheMapping from "./cache-mapping";
 import { cacheService } from "./cache.svelte";
 import {
   createInactiveVaultCommitLabels,
@@ -1141,6 +1146,205 @@ describe("chat-bridge-vault-access", () => {
     });
     expect(oversizedTextSpy).not.toHaveBeenCalled();
     expect(VaultGraphAnalysisLimitError).toBeDefined();
+  });
+
+  it("rejects fresh cached rows when cumulative OPFS bytes exceed MAX_DIAGNOSTICS_OPFS_BYTES before loading or projecting the over-budget cache row", async () => {
+    const textSpy = vi.fn(async () => "---\nid: part\n---\nbody");
+    await entityDb.graphEntities.bulkPut([
+      {
+        vaultId: "vault-b",
+        id: "part-1",
+        filePath: "part-1.md",
+        lastModified: 1000,
+        title: "Part One",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        updatedAt: 100,
+      } as any,
+      {
+        vaultId: "vault-b",
+        id: "part-2",
+        filePath: "part-2.md",
+        lastModified: 1000,
+        title: "Part Two",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        updatedAt: 100,
+      } as any,
+    ]);
+
+    const customRoot: FileSystemDirectoryHandle = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === "vaults") {
+          return {
+            getDirectoryHandle: async () => ({
+              entries: async function* () {
+                yield [
+                  "part-1.md",
+                  {
+                    kind: "file",
+                    name: "part-1.md",
+                    getFile: async () => ({
+                      name: "part-1.md",
+                      size: MAX_DIAGNOSTICS_OPFS_BYTES - 10,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+                yield [
+                  "part-2.md",
+                  {
+                    kind: "file",
+                    name: "part-2.md",
+                    getFile: async () => ({
+                      name: "part-2.md",
+                      size: 20,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+              },
+            }),
+          } as unknown as FileSystemDirectoryHandle;
+        }
+        throw makeNotFoundError(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const whereSpy = vi.spyOn(entityDb.graphEntities, "where");
+    const projectSpy = vi.spyOn(cacheMapping, "toCachedGraphEntity");
+    try {
+      await expect(
+        listInactiveVaultEntities(
+          "vault-b",
+          { ...deps, getOpfsRoot: async () => customRoot },
+          undefined,
+          { includeBodies: false },
+        ),
+      ).rejects.toMatchObject({
+        name: "VaultGraphAnalysisLimitError",
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: MAX_DIAGNOSTICS_OPFS_BYTES + 10,
+        limit: MAX_DIAGNOSTICS_OPFS_BYTES,
+      });
+
+      expect(whereSpy).toHaveBeenCalledTimes(1);
+      expect(whereSpy).toHaveBeenCalledWith("[vaultId+filePath]");
+      expect(whereSpy).not.toHaveBeenCalledWith("vaultId");
+      expect(projectSpy).toHaveBeenCalledTimes(1);
+      expect(projectSpy.mock.calls[0]?.[0]?.id).toBe("part-1");
+      expect(textSpy).not.toHaveBeenCalled();
+    } finally {
+      whereSpy.mockRestore();
+      projectSpy.mockRestore();
+    }
+  });
+
+  it("rejects fresh cached rows whose cumulative connections exceed MAX_GRAPH_ANALYSIS_EXAMINED_EDGES before toCachedGraphEntity projects them", async () => {
+    const textSpy = vi.fn(async () => "---\nid: hub\n---\nbody");
+    await entityDb.graphEntities.bulkPut([
+      {
+        vaultId: "vault-b",
+        id: "hub-a",
+        filePath: "hub-a.md",
+        lastModified: 1000,
+        title: "Hub A",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [
+          { target: "hub-b", type: "link" },
+          { target: "hero", type: "link" },
+        ],
+        updatedAt: 100,
+      } as any,
+      {
+        vaultId: "vault-b",
+        id: "hub-b",
+        filePath: "hub-b.md",
+        lastModified: 1000,
+        title: "Hub B",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: Array.from(
+          { length: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES },
+          () => ({ target: "hub-a", type: "link" }),
+        ),
+        updatedAt: 100,
+      } as any,
+    ]);
+
+    const customRoot: FileSystemDirectoryHandle = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === "vaults") {
+          return {
+            getDirectoryHandle: async () => ({
+              entries: async function* () {
+                yield [
+                  "hub-a.md",
+                  {
+                    kind: "file",
+                    name: "hub-a.md",
+                    getFile: async () => ({
+                      name: "hub-a.md",
+                      size: 100,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+                yield [
+                  "hub-b.md",
+                  {
+                    kind: "file",
+                    name: "hub-b.md",
+                    getFile: async () => ({
+                      name: "hub-b.md",
+                      size: 100,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+              },
+            }),
+          } as unknown as FileSystemDirectoryHandle;
+        }
+        throw makeNotFoundError(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const projectSpy = vi.spyOn(cacheMapping, "toCachedGraphEntity");
+    try {
+      await expect(
+        listInactiveVaultEntities(
+          "vault-b",
+          { ...deps, getOpfsRoot: async () => customRoot },
+          undefined,
+          { includeBodies: false },
+        ),
+      ).rejects.toMatchObject({
+        name: "VaultGraphAnalysisLimitError",
+        errorCode: "vault_too_large",
+        resource: "edges",
+        actual: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 2,
+        limit: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+      });
+
+      expect(projectSpy).toHaveBeenCalledTimes(1);
+      expect(projectSpy.mock.calls[0]?.[0]?.id).toBe("hub-a");
+      expect(textSpy).not.toHaveBeenCalled();
+    } finally {
+      projectSpy.mockRestore();
+    }
   });
 
   it("sanitizes malformed metadata.connections entries at the OPFS parse boundary", async () => {

@@ -2,6 +2,7 @@ import type { IDBPDatabase } from "idb";
 import {
   DEFAULT_ENTITY_TYPE,
   hasEntityDescription,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   normalizeEntityAliases,
   normalizeEntityLabels,
   sanitizeId,
@@ -977,6 +978,33 @@ function consumeDiagnosticOpfsBytes(
   budget.used = nextTotal;
 }
 
+function consumeDiagnosticEdgeBudget(
+  connections: unknown,
+  budget: { used: number },
+): void {
+  const count = Array.isArray(connections) ? connections.length : 0;
+  const nextTotal = budget.used + count;
+  if (nextTotal > MAX_GRAPH_ANALYSIS_EXAMINED_EDGES) {
+    throw new VaultGraphAnalysisLimitError(
+      "edges",
+      nextTotal,
+      MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+    );
+  }
+  budget.used = nextTotal;
+}
+
+async function lookupCachedGraphRecord(
+  db: EntityDb,
+  vaultId: string,
+  filePath: string,
+): Promise<GraphEntityRecord | undefined> {
+  return await db.graphEntities
+    .where("[vaultId+filePath]")
+    .equals([vaultId, filePath])
+    .first();
+}
+
 interface PendingTextEditState {
   content?: "non-empty" | "cleared";
   lore?: "non-empty" | "cleared";
@@ -1049,41 +1077,67 @@ function toBodylessMergedEntity(
     : deleteBodyFields(merged);
 }
 
+interface DiagnosticBudgets {
+  bytes: { used: number };
+  edges: { used: number };
+}
+
+async function readSingleOpfsEntityEntry(
+  entry: FileEntry,
+  vaultId: string,
+  db: EntityDb,
+  byFilePath: ReadonlyMap<string, GraphEntityRecord> | null,
+  budgets: DiagnosticBudgets | null,
+): Promise<LocalEntityWithDescription | null> {
+  const filePath = entry.path.join("/");
+  const file = await entry.handle.getFile();
+  if (budgets) consumeDiagnosticOpfsBytes(file, budgets.bytes);
+
+  const cached = byFilePath
+    ? byFilePath.get(filePath)
+    : await lookupCachedGraphRecord(db, vaultId, filePath);
+  const lastModified = Math.floor(file.lastModified);
+
+  if (cached && Math.abs(cached.lastModified - lastModified) <= SKEW_MS) {
+    if (budgets) consumeDiagnosticEdgeBudget(cached.connections, budgets.edges);
+    return toCachedGraphEntity(cached).entity;
+  }
+
+  const parsed = await readEntityFromOpfsFile(
+    entry.handle,
+    entry.path,
+    vaultId,
+    db,
+    cached,
+    file,
+  );
+  if (!parsed) return null;
+  if (!budgets) return parsed;
+  consumeDiagnosticEdgeBudget(parsed.connections, budgets.edges);
+  return stripEntityBody(parsed);
+}
+
 async function readOpfsEntityEntries(
   entries: readonly FileEntry[],
   vaultId: string,
   db: EntityDb,
-  byFilePath: ReadonlyMap<string, GraphEntityRecord>,
+  byFilePath: ReadonlyMap<string, GraphEntityRecord> | null,
   includeBodies = true,
 ): Promise<Map<string, LocalEntityWithDescription>> {
   const result = new Map<string, LocalEntityWithDescription>();
-  const byteBudget = { used: 0 };
+  const budgets: DiagnosticBudgets | null = includeBodies
+    ? null
+    : { bytes: { used: 0 }, edges: { used: 0 } };
 
   for (const entry of entries) {
-    const filePath = entry.path.join("/");
-    const cached = byFilePath.get(filePath);
-    const file = await entry.handle.getFile();
-    const lastModified = Math.floor(file.lastModified);
-
-    if (cached && Math.abs(cached.lastModified - lastModified) <= SKEW_MS) {
-      const { entity } = toCachedGraphEntity(cached);
-      result.set(entity.id, entity);
-      continue;
-    }
-
-    if (!includeBodies) consumeDiagnosticOpfsBytes(file, byteBudget);
-
-    const parsed = await readEntityFromOpfsFile(
-      entry.handle,
-      entry.path,
+    const entity = await readSingleOpfsEntityEntry(
+      entry,
       vaultId,
       db,
-      cached,
-      file,
+      byFilePath,
+      budgets,
     );
-    if (parsed) {
-      result.set(parsed.id, includeBodies ? parsed : stripEntityBody(parsed));
-    }
+    if (entity) result.set(entity.id, entity);
   }
 
   return result;
@@ -1200,11 +1254,15 @@ export async function listInactiveVaultEntities(
     maxExamined,
   );
   const [graphRecords, changes] = await Promise.all([
-    loadBoundedGraphRecords(db, vaultId, maxExamined),
+    includeBodies
+      ? loadBoundedGraphRecords(db, vaultId, maxExamined)
+      : Promise.resolve(null),
     readPendingChanges(db, vaultId),
   ]);
 
-  const byFilePath = new Map(graphRecords.map((r) => [r.filePath, r]));
+  const byFilePath = graphRecords
+    ? new Map(graphRecords.map((r) => [r.filePath, r]))
+    : null;
   const result = await readOpfsEntityEntries(
     opfsEntries,
     vaultId,
