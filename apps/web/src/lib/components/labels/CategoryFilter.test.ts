@@ -68,4 +68,12 @@ describe("CategoryFilter type legend colours (issue #2680)", () => {
 
     expect(icon?.getAttribute("style")).toContain(asCss(NEON_GREEN));
   });
+
+  it("wraps category buttons within narrow viewports", async () => {
+    const { getByTestId } = await renderExpanded();
+    const root = getByTestId("category-filter");
+
+    expect(root.className).toContain("max-w-full");
+    expect(root.className).toContain("flex-wrap");
+  });
 });

@@ -25,7 +25,7 @@
 </script>
 
 <div
-  class="flex items-center gap-1 px-2 py-1.5 bg-theme-surface/80 backdrop-blur border border-theme-border rounded shadow-lg"
+  class="flex max-w-full flex-wrap items-center gap-1 px-2 py-1.5 bg-theme-surface/80 backdrop-blur border border-theme-border rounded shadow-lg"
   data-testid="category-filter"
 >
   <!-- Toggle button: shows active count badge when collapsed with active filters -->
