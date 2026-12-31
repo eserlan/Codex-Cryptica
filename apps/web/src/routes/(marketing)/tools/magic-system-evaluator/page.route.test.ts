@@ -195,7 +195,7 @@ describe("/tools/magic-system-evaluator route", () => {
   });
 
   it("requires explicit consent before requesting optional AI critique and lets user adopt questions", async () => {
-    aiCritique.fn.mockResolvedValue({
+    const critiqueResult = {
       intentCheck: "Clear hybrid boundaries.",
       blindSpots: [
         {
@@ -206,7 +206,13 @@ describe("/tools/magic-system-evaluator route", () => {
       ],
       exploitRisks: [],
       questionsForAuthor: ["What happens during a summer drought?"],
-    });
+    };
+    let resolveCritique!: (result: typeof critiqueResult) => void;
+    aiCritique.fn.mockReturnValue(
+      new Promise((resolve) => {
+        resolveCritique = resolve;
+      }),
+    );
 
     render(RoutePage);
     await fireEvent.click(
@@ -223,9 +229,15 @@ describe("/tools/magic-system-evaluator route", () => {
     expect(askButton.disabled).toBe(false);
 
     await fireEvent.click(askButton);
+    expect(askButton.disabled).toBe(true);
+    expect(askButton.getAttribute("aria-busy")).toBe("true");
+    expect(askButton.textContent).toContain("Checking draft...");
+
+    resolveCritique(critiqueResult);
 
     const critiqueCard = await screen.findByTestId("magic-ai-critique-result");
     expect(critiqueCard.textContent).toContain("Clear hybrid boundaries.");
+    expect(askButton.getAttribute("aria-busy")).toBe("false");
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Add question to Access" }),

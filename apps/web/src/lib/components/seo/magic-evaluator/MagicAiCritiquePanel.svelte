@@ -75,10 +75,18 @@
         !isOnline ||
         isBusy ||
         !store.hasContent}
+      aria-busy={isBusy}
       onclick={() => void store.requestAiCritique()}
       class="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-theme-border-interactive bg-theme-bg px-3.5 py-2 text-xs font-semibold text-theme-text hover:border-theme-primary disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-primary cursor-pointer"
     >
-      <span class="icon-[lucide--sparkles] h-4 w-4" aria-hidden="true"></span>
+      {#if isBusy}
+        <span
+          class="icon-[lucide--loader-2] h-4 w-4 animate-spin"
+          aria-hidden="true"
+        ></span>
+      {:else}
+        <span class="icon-[lucide--sparkles] h-4 w-4" aria-hidden="true"></span>
+      {/if}
       {isBusy ? "Checking draft..." : "Ask AI for a second opinion"}
     </button>
 
