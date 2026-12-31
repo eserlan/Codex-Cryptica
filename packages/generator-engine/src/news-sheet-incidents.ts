@@ -33,6 +33,8 @@ export interface NewsIncident {
   truth: string;
   followUpTruth: string;
   hooks: [string, string];
+  /** Extra hooks for a dense issue that is short of other stories. */
+  spareHooks?: string[];
   seed: string;
 }
 
@@ -364,6 +366,10 @@ function suppliedIncident(
       `${clerk} placed the classified, still has the written warning, and needs help getting it to the public meeting at ${lex.venue}.`,
       `${witness} was asked twice who else had heard the account. Two of the people named have since stopped answering their doors, and ${witness} wants protection.`,
     ],
+    spareHooks: [
+      `Someone will pay the party to read the statements the ${lex.watch} is collecting and find out which accounts have been left out of the file.`,
+      `The observer from the ${lex.authority} leaves the public meeting with a list of who spoke. The party can follow and learn who receives it.`,
+    ],
     seed: `**${clerk}** (Character): the junior clerk who kept the written warning.`,
   };
 }
@@ -382,19 +388,11 @@ export function rollIssueIncidents(
     count: (min, max) => min + Math.floor(rng() * (max - min + 1)),
   };
   const event = headlineEvent?.replace(/\s+/g, " ").trim();
-  const unrelated = INCIDENT_TEMPLATES.filter(
+  const templates = INCIDENT_TEMPLATES.filter(
     ({ subject }) => !event || !subject.test(event),
   );
-  const wanted = event ? 2 : 3;
-  const templates = pickRandomItems(unrelated, wanted, rng);
-  // An event naming nearly every subject still needs its two shorter stories,
-  // or the issue is thin and short of the promised hooks.
-  if (templates.length < wanted) {
-    const related = INCIDENT_TEMPLATES.filter(
-      (template) => !unrelated.includes(template),
-    );
-    templates.push(...pickRandomItems(related, wanted - templates.length, rng));
-  }
-  const incidents = templates.map(({ build }) => build(context));
+  const incidents = pickRandomItems(templates, event ? 2 : 3, rng).map(
+    ({ build }) => build(context),
+  );
   return event ? [suppliedIncident(event, context), ...incidents] : incidents;
 }

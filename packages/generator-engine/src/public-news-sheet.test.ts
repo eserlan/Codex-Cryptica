@@ -268,18 +268,27 @@ describe("generateNewsSheetLocal reporting (#6711)", () => {
   });
 
   it.each([
-    "a missing clerk arrested over a fire, a theft and a shortage on the bridge",
-    "a fire, a theft, an arrest, a shortage and a missing clerk",
-  ])("keeps a dense issue full when the event is %j", (headlineEvent) => {
-    const out = generateNewsSheetLocal(
-      { headlineEvent, hookDensity: "Dense (4+ hooks)" },
-      seededRng(3),
-    );
-    const hooks = section(out.lore, "### Adventure Hooks", "### Entity Seeds")
-      .split("\n")
-      .filter((line) => line.startsWith("- "));
-    expect(hooks).toHaveLength(4);
-  });
+    ["a fire, a theft, an arrest and a shortage on the bridge", 1],
+    ["a fire, a theft, an arrest, a shortage and a missing clerk", 1],
+    [
+      "a fire, a theft, an arrest, a shortage and a missing clerk on the road",
+      0,
+    ],
+  ])(
+    "keeps a dense issue at four hooks without repeating the subjects of %j",
+    (headlineEvent, stockStories) => {
+      const out = generateNewsSheetLocal(
+        { headlineEvent, hookDensity: "Dense (4+ hooks)" },
+        seededRng(3),
+      );
+      const hooks = section(out.lore, "### Adventure Hooks", "### Entity Seeds")
+        .split("\n")
+        .filter((line) => line.startsWith("- "));
+      expect(hooks).toHaveLength(4);
+      // Follow-up, stock stories, then the three closing sections.
+      expect(out.content.match(/^### /gm)).toHaveLength(4 + stockStories);
+    },
+  );
 
   it("keeps every GM truth and hook out of the handout", () => {
     for (let seed = 1; seed <= 20; seed++) {

@@ -519,7 +519,10 @@ function selectHooks(incidents: NewsIncident[], hookDensity: string): string[] {
   const [lead, ...briefs] = incidents;
   if (hookDensity.startsWith("Light")) return [lead.hooks[0]];
   if (hookDensity.startsWith("Dense")) {
-    return [...lead.hooks, ...briefs.map((brief) => brief.hooks[0])];
+    const hooks = [...lead.hooks, ...briefs.map((brief) => brief.hooks[0])];
+    // A headline event can rule out every stock story; keep the promised four.
+    const short = Math.max(0, 4 - hooks.length);
+    return [...hooks, ...(lead.spareHooks ?? []).slice(0, short)];
   }
   return [...lead.hooks];
 }
