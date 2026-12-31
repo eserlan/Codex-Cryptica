@@ -110,6 +110,8 @@ try {
       "get_image_transfer_status",
       "get_entity_image_preview",
       "export_entity_image",
+      "audit_vault",
+      "analyze_graph",
       "update_entity",
       "update_entity_labels",
       "update_entity_aliases",

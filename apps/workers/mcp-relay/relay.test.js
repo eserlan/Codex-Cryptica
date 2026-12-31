@@ -414,6 +414,8 @@ describe("a write the tab did not report on", () => {
       { name: "get_entity", value: "x" },
       { name: "list_labels", value: "{}" },
       { name: "list_entity_images", value: JSON.stringify({ id: "x" }) },
+      { name: "audit_vault", value: "{}" },
+      { name: "analyze_graph", value: "{}" },
       {
         name: "search_entities",
         value: JSON.stringify({ labels: ["publishing"] }),
@@ -442,7 +444,7 @@ describe("a write the tab did not report on", () => {
     }
   });
 
-  it("permits list_labels and JSON-encoded search_entities on read-only sessions", async () => {
+  it("permits list_labels, diagnostics, and JSON-encoded search_entities on read-only sessions", async () => {
     const { send, addTab } = setup();
     await send("/open", { browser: "b", code: "c" });
     const tab = addTab();
@@ -468,10 +470,22 @@ describe("a write the tab did not report on", () => {
       },
     });
     expect(imagesAllowed.status).toBe(200);
+    const auditAllowed = await send("/read", {
+      client: chatgpt.id,
+      command: { name: "audit_vault", value: "{}" },
+    });
+    expect(auditAllowed.status).toBe(200);
+    const graphAllowed = await send("/read", {
+      client: chatgpt.id,
+      command: { name: "analyze_graph", value: "{}" },
+    });
+    expect(graphAllowed.status).toBe(200);
     expect(tab.asked.map((m) => m.name)).toEqual([
       "list_labels",
       "search_entities",
       "list_entity_images",
+      "audit_vault",
+      "analyze_graph",
     ]);
 
     for (const name of [
@@ -574,6 +588,70 @@ describe("a write the tab did not report on", () => {
     expect(JSON.parse(imgFetch.mock.calls[0][1].body).command).toEqual({
       name: "list_entity_images",
       value: '{"id":"tavern","limit":10,"cursor":"0"}',
+    });
+
+    const auditPayload =
+      '{"draftPolicy":"exclude","includeContainment":false,"countMode":"edges","snapshotEntityCount":1,"scopedEntityCount":1,"counts":{"totalEntities":1,"missingImages":0,"missingDescriptions":0,"zeroConnections":0,"unlabelled":0,"incomplete":0},"truncated":false}';
+    const auditFetch = vi.fn(async () => new Response(auditPayload));
+    const auditEnv = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch: auditFetch }) },
+    };
+    const auditReq = new Request("https://relay/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "audit_vault" },
+      }),
+    });
+    const auditReply = await (
+      await apiHandler.fetch(auditReq, auditEnv, ctx)
+    ).json();
+    expect(auditReply.result).toEqual({
+      content: [{ type: "text", text: auditPayload }],
+    });
+    expect(JSON.parse(auditFetch.mock.calls[0][1].body).command).toEqual({
+      name: "audit_vault",
+      value: "{}",
+    });
+
+    const tooLargePayload = JSON.stringify({
+      status: "unavailable",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 20001,
+      limit: 20000,
+      message: "Too large",
+    });
+    const graphFetch = vi.fn(async () => new Response(tooLargePayload));
+    const graphEnv = {
+      SESSIONS: { idFromName: () => "id", get: () => ({ fetch: graphFetch }) },
+    };
+    const graphReq = new Request("https://relay/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: {
+          name: "analyze_graph",
+          arguments: { sections: ["orphans"], limit: 5 },
+        },
+      }),
+    });
+    const graphReply = await (
+      await apiHandler.fetch(graphReq, graphEnv, ctx)
+    ).json();
+    expect(graphReply.result).toEqual({
+      isError: true,
+      content: [{ type: "text", text: tooLargePayload }],
+    });
+    expect(JSON.parse(graphFetch.mock.calls[0][1].body).command).toEqual({
+      name: "analyze_graph",
+      value: '{"sections":["orphans"],"limit":5}',
     });
   });
 

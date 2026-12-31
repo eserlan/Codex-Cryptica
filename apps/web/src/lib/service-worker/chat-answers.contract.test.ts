@@ -2230,4 +2230,152 @@ describe("ChatGPT answers from the service worker", () => {
       expect((await handlers.openVault(share, envB)).aiDisabled).toBe(true);
     });
   });
+
+  it("answers audit_vault and analyze_graph from Dexie (including pending changes, defaultVisibility, vault isolation, and AI-disabled)", async () => {
+    await cacheService.set(
+      "vault-a:hermit.md",
+      1,
+      entity("hermit", {
+        type: "character",
+        content: "",
+        lore: "Secret exile.",
+        labels: ["npc"],
+      }),
+    );
+    await cacheService.set(
+      "vault-a:chapel.md",
+      1,
+      entity("chapel", {
+        type: "location",
+        parent: "king",
+        content: "",
+        lore: "",
+        labels: ["site"],
+      }),
+    );
+    await allow();
+
+    // Queue a background create in vault-a so withChanges overlay is visible to diagnostics immediately
+    const writeRes = setup([], 200, [
+      {
+        name: "create_entity",
+        value: JSON.stringify({
+          requestId: "diag-bg-create",
+          title: "Watchtower",
+          type: "location",
+          content: "Overlooks the ridge.",
+          gmOnlyLore: "Secret beacon tunnel.",
+        }),
+      },
+    ]);
+    await writeRes.push();
+
+    const diagRes = setup([
+      {
+        name: "audit_vault",
+        value: JSON.stringify({
+          includeContainment: true,
+          categories: ["zeroConnections", "missingDescriptions"],
+          limit: 10,
+        }),
+      },
+      {
+        name: "analyze_graph",
+        value: JSON.stringify({
+          includeContainment: true,
+          sections: [
+            "orphans",
+            "disconnectedComponents",
+            "bridges",
+            "directedStats",
+          ],
+          reachabilityFrom: "chapel",
+        }),
+      },
+    ]);
+    await diagRes.push();
+    const byId = Object.fromEntries(
+      diagRes.sent.map((entry) => [entry.id, entry.text]),
+    );
+    const audit = JSON.parse(byId["0"]);
+    expect(audit).toMatchObject({
+      draftPolicy: "exclude",
+      includeContainment: true,
+      countMode: "edges",
+      snapshotEntityCount: 5, // king, duke, hermit, chapel, watchtower (excludes vault-b:other)
+      scopedEntityCount: 5,
+      counts: {
+        totalEntities: 5,
+        missingDescriptions: 1, // chapel only (hermit has lore, watchtower has content)
+        zeroConnections: 2, // hermit, watchtower
+        unlabelled: 1, // watchtower
+      },
+      truncated: false,
+    });
+    expect(
+      audit.findings.zeroConnections.items.map((i: { id: string }) => i.id),
+    ).toEqual(["hermit", "watchtower"]);
+    expect(
+      audit.findings.missingDescriptions.items.map((i: { id: string }) => i.id),
+    ).toEqual(["chapel"]);
+    expect(byId["0"]).not.toContain("Secret exile");
+    expect(byId["0"]).not.toContain("Secret beacon tunnel");
+    expect(byId["0"]).not.toContain("other-vault-only");
+
+    const graph = JSON.parse(byId["1"]);
+    expect(graph).toMatchObject({
+      snapshotEntityCount: 5,
+      edgeCount: 2, // king->duke, chapel->king (containment)
+      orphans: { total: 2, returned: 2 },
+      disconnectedComponents: {
+        componentCount: 3, // {chapel, king, duke}, {hermit}, {watchtower}
+        isolatedNodeCount: 2,
+        clusterCount: 1,
+        largestComponentSize: 3,
+      },
+      directedStats: {
+        reachability: {
+          originId: "chapel",
+          existsInSnapshot: true,
+          directedReachableCount: 3,
+          undirectedReachableCount: 3,
+        },
+      },
+    });
+    expect(byId["1"]).not.toContain("Poisoned his brother");
+    expect(byId["1"]).not.toContain("Secret beacon tunnel");
+
+    // defaultVisibility: "hidden" marks all compact nodes hiddenFromPlayers: true
+    await allow({ ...share, defaultVisibility: "hidden" });
+    const hiddenRes = setup([
+      {
+        name: "audit_vault",
+        value: JSON.stringify({ categories: ["zeroConnections"], limit: 5 }),
+      },
+      {
+        name: "analyze_graph",
+        value: JSON.stringify({ sections: ["orphans"], limit: 5 }),
+      },
+    ]);
+    await hiddenRes.push();
+    const hiddenAudit = JSON.parse(hiddenRes.sent[0].text);
+    const hiddenGraph = JSON.parse(hiddenRes.sent[1].text);
+    expect(
+      hiddenAudit.findings.zeroConnections.items.every(
+        (i: { hiddenFromPlayers?: boolean }) => i.hiddenFromPlayers === true,
+      ),
+    ).toBe(true);
+    expect(
+      hiddenGraph.orphans.items.every(
+        (i: { hiddenFromPlayers?: boolean }) => i.hiddenFromPlayers === true,
+      ),
+    ).toBe(true);
+
+    // AI disabled refuses background diagnostics
+    await allowAi(true);
+    const disabledRes = setup([{ name: "audit_vault", value: "{}" }]);
+    await disabledRes.push();
+    expect(disabledRes.fetch).not.toHaveBeenCalled();
+    expect(disabledRes.sent).toEqual([]);
+  });
 });
