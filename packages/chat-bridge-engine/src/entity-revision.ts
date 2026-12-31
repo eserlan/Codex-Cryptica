@@ -324,7 +324,7 @@ export async function deriveTruncatedRevisionSha(
 }
 
 /** Splits an optional `:t=(c|l|cl)` read-truncation suffix from a revision token. */
-export function splitRevisionTruncationMask(presented: string): {
+function splitRevisionTruncationMask(presented: string): {
   base: string;
   mask: TruncatedFieldMask | null;
 } {

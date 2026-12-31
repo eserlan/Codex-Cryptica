@@ -13,8 +13,8 @@ import { fieldReadCodeFor } from "./entity-revision";
 import { verifyScopedRevision } from "./scope";
 import { MAX_REPLY_CHARS, type SharedNote } from "./types";
 
-export const DEFAULT_FIELD_READ_LIMIT = 24_000;
-export const MAX_FIELD_READ_LIMIT = 32_000;
+const DEFAULT_FIELD_READ_LIMIT = 24_000;
+const MAX_FIELD_READ_LIMIT = 32_000;
 export const ENTITY_FIELD_REPLY_BUDGET_CHARS = MAX_REPLY_CHARS - 200;
 
 const MAX_CURSOR_LENGTH = 512;
@@ -41,7 +41,7 @@ export interface GetEntityFieldArgs {
   expectedRevision?: string;
 }
 
-export interface EntityFieldCursorPayload {
+interface EntityFieldCursorPayload {
   readonly v: 2;
   readonly vaultId: string;
   readonly tool: "get_entity_field";
@@ -50,7 +50,7 @@ export interface EntityFieldCursorPayload {
   readonly rev: string;
 }
 
-export interface GetEntityFieldResponse {
+interface GetEntityFieldResponse {
   id: string;
   field: EditableBodyField;
   chunk: string;
@@ -89,41 +89,52 @@ function isValidOffset(value: unknown): value is number {
   );
 }
 
+function isValidCursorArg(cursor: unknown): cursor is string {
+  return (
+    typeof cursor === "string" &&
+    cursor.length >= SCOPED_CURSOR_PREFIX.length + 1 &&
+    cursor.length <= MAX_CURSOR_LENGTH &&
+    cursor.startsWith(SCOPED_CURSOR_PREFIX)
+  );
+}
+
+function parseJsonObject(rawValue: string): Record<string, unknown> | null {
+  try {
+    const raw: unknown = JSON.parse(rawValue);
+    return isPlainObject(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function parsePaginationArgs(
+  raw: Record<string, unknown>,
+): { offset?: number; cursor?: string } | null {
+  const { offset, cursor } = raw;
+  const hasOffset = offset !== undefined;
+  const hasCursor = cursor !== undefined;
+  if (hasOffset && hasCursor) return null;
+  if (hasOffset) return isValidOffset(offset) ? { offset } : null;
+  if (hasCursor) return isValidCursorArg(cursor) ? { cursor } : null;
+  return {};
+}
+
 /** Strictly parses and validates JSON arguments for `get_entity_field`. */
 export function parseGetEntityFieldArgs(
   rawValue: string,
 ): GetEntityFieldArgs | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawValue);
-  } catch {
-    return null;
-  }
-  if (!isPlainObject(raw)) return null;
-  const keys = Object.keys(raw);
-  if (keys.some((k) => !ALLOWED_ARGS.has(k))) return null;
+  const raw = parseJsonObject(rawValue);
+  if (!raw || Object.keys(raw).some((k) => !ALLOWED_ARGS.has(k))) return null;
 
-  const { id, field, offset, cursor, limit, expectedRevision } = raw;
+  const { id, field, limit, expectedRevision } = raw;
   if (!isValidBridgeKey(id)) return null;
   if (field !== "content" && field !== "gmOnlyLore") return null;
 
-  const hasOffset = offset !== undefined;
-  const hasCursor = cursor !== undefined;
-  if (hasOffset && hasCursor) return null;
-  if (hasOffset && !isValidOffset(offset)) return null;
-  if (
-    hasCursor &&
-    (typeof cursor !== "string" ||
-      cursor.length < SCOPED_CURSOR_PREFIX.length + 1 ||
-      cursor.length > MAX_CURSOR_LENGTH ||
-      !cursor.startsWith(SCOPED_CURSOR_PREFIX))
-  ) {
-    return null;
-  }
+  const page = parsePaginationArgs(raw);
+  if (!page) return null;
 
   const resolvedLimit = limit === undefined ? DEFAULT_FIELD_READ_LIMIT : limit;
   if (!isValidLimit(resolvedLimit)) return null;
-
   if (expectedRevision !== undefined && !isValidBridgeKey(expectedRevision)) {
     return null;
   }
@@ -131,8 +142,7 @@ export function parseGetEntityFieldArgs(
   return {
     id,
     field,
-    ...(hasOffset ? { offset } : {}),
-    ...(hasCursor ? { cursor } : {}),
+    ...page,
     limit: resolvedLimit,
     ...(expectedRevision !== undefined ? { expectedRevision } : {}),
   };
@@ -180,9 +190,7 @@ function computeFieldCursorFingerprint(
 }
 
 /** Encodes a revision-pinned `v2:` pagination cursor for `get_entity_field`. */
-export function encodeEntityFieldCursor(
-  payload: EntityFieldCursorPayload,
-): string {
+function encodeEntityFieldCursor(payload: EntityFieldCursorPayload): string {
   return `${SCOPED_CURSOR_PREFIX}${toBase64Url(
     JSON.stringify({
       v: 2,
@@ -256,11 +264,11 @@ export async function decodeEntityFieldCursor(options: {
   return { ok: true, offset, mode };
 }
 
-export function isHighSurrogate(codeUnit: number): boolean {
+function isHighSurrogate(codeUnit: number): boolean {
   return codeUnit >= 0xd800 && codeUnit <= 0xdbff;
 }
 
-export function isLowSurrogate(codeUnit: number): boolean {
+function isLowSurrogate(codeUnit: number): boolean {
   return codeUnit >= 0xdc00 && codeUnit <= 0xdfff;
 }
 
@@ -310,6 +318,61 @@ function doubleJsonLength(value: unknown): number {
   return JSON.stringify(JSON.stringify(value)).length;
 }
 
+function replyTooLarge(
+  note: SharedNote,
+  responseVaultId: string | undefined,
+  message: string,
+): string {
+  return JSON.stringify({
+    id: note.id,
+    error: "reply_too_large",
+    ...(note.hidden ? { hiddenFromPlayers: true } : {}),
+    ...(responseVaultId ? { vaultId: responseVaultId } : {}),
+    message,
+  });
+}
+
+function stepPastSurrogatePair(
+  text: string,
+  pos: number,
+  totalLength: number,
+): number {
+  return pos + 1 < totalLength && isInsideSurrogatePair(text, pos + 1)
+    ? pos + 2
+    : pos + 1;
+}
+
+function findFittingEnd(
+  text: string,
+  offset: number,
+  minEnd: number,
+  maxEnd: number,
+  totalLength: number,
+  buildPayload: (end: number) => GetEntityFieldResponse,
+): number {
+  let lo = minEnd;
+  let hi = maxEnd;
+  let best = minEnd;
+  while (lo <= hi) {
+    const mid = adjustEndForSurrogatePair(
+      text,
+      offset,
+      Math.floor((lo + hi) / 2),
+    );
+    const candidate = Math.max(lo, Math.min(hi, mid));
+    if (
+      doubleJsonLength(buildPayload(candidate)) <=
+      ENTITY_FIELD_REPLY_BUDGET_CHARS
+    ) {
+      best = candidate;
+      lo = stepPastSurrogatePair(text, candidate, totalLength);
+    } else {
+      hi = candidate - 1;
+    }
+  }
+  return adjustEndForSurrogatePair(text, offset, best);
+}
+
 async function buildEntityFieldPage(options: {
   note: SharedNote;
   field: EditableBodyField;
@@ -343,23 +406,17 @@ async function buildEntityFieldPage(options: {
   );
   const rev = liveSha256.slice(0, 16).toLowerCase();
 
-  const proofRevision = await makeEntityFieldReadRevision(
-    note,
-    responseVaultId,
-    field,
-  );
-  const truncatedRevision = await makeEntityRevision(
-    note,
-    responseVaultId,
-    fieldCode,
-  );
+  const [proofRevision, truncatedRevision] = await Promise.all([
+    makeEntityFieldReadRevision(note, responseVaultId, field),
+    makeEntityRevision(note, responseVaultId, fieldCode),
+  ]);
 
   const buildPayload = (end: number): GetEntityFieldResponse => {
     const chunk = text.slice(offset, end);
     const nextOffset = offset + chunk.length;
     const hasMore = nextOffset < totalLength;
     const complete = !hasMore && readFromStart;
-    const payload: GetEntityFieldResponse = {
+    return {
       id: note.id,
       field,
       chunk,
@@ -384,27 +441,21 @@ async function buildEntityFieldPage(options: {
       ...(note.hidden ? { hiddenFromPlayers: true } : {}),
       ...(responseVaultId ? { vaultId: responseVaultId } : {}),
     };
-    return payload;
   };
 
   if (offset === totalLength) {
     const payload = buildPayload(totalLength);
     if (doubleJsonLength(payload) > ENTITY_FIELD_REPLY_BUDGET_CHARS) {
-      return JSON.stringify({
-        id: note.id,
-        error: "reply_too_large",
-        ...(note.hidden ? { hiddenFromPlayers: true } : {}),
-        ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-        message: "The entity field metadata exceeds the reply size budget.",
-      });
+      return replyTooLarge(
+        note,
+        responseVaultId,
+        "The entity field metadata exceeds the reply size budget.",
+      );
     }
     return JSON.stringify(payload);
   }
 
-  const minEnd =
-    offset + 1 < totalLength && isInsideSurrogatePair(text, offset + 1)
-      ? offset + 2
-      : offset + 1;
+  const minEnd = stepPastSurrogatePair(text, offset, totalLength);
   const maxEnd = adjustEndForSurrogatePair(
     text,
     offset,
@@ -414,13 +465,11 @@ async function buildEntityFieldPage(options: {
   if (
     doubleJsonLength(buildPayload(minEnd)) > ENTITY_FIELD_REPLY_BUDGET_CHARS
   ) {
-    return JSON.stringify({
-      id: note.id,
-      error: "reply_too_large",
-      ...(note.hidden ? { hiddenFromPlayers: true } : {}),
-      ...(responseVaultId ? { vaultId: responseVaultId } : {}),
-      message: "The entity field chunk exceeds the reply size budget.",
-    });
+    return replyTooLarge(
+      note,
+      responseVaultId,
+      "The entity field chunk exceeds the reply size budget.",
+    );
   }
 
   if (
@@ -429,33 +478,15 @@ async function buildEntityFieldPage(options: {
     return JSON.stringify(buildPayload(maxEnd));
   }
 
-  let lo = minEnd;
-  let hi = maxEnd;
-  let best = minEnd;
-  while (lo <= hi) {
-    const mid = adjustEndForSurrogatePair(
-      text,
-      offset,
-      Math.floor((lo + hi) / 2),
-    );
-    const candidate = Math.max(lo, Math.min(hi, mid));
-    if (
-      doubleJsonLength(buildPayload(candidate)) <=
-      ENTITY_FIELD_REPLY_BUDGET_CHARS
-    ) {
-      best = candidate;
-      const next =
-        candidate < totalLength && isInsideSurrogatePair(text, candidate + 1)
-          ? candidate + 2
-          : candidate + 1;
-      lo = next;
-    } else {
-      hi = candidate - 1;
-    }
-  }
-  return JSON.stringify(
-    buildPayload(adjustEndForSurrogatePair(text, offset, best)),
+  const bestEnd = findFittingEnd(
+    text,
+    offset,
+    minEnd,
+    maxEnd,
+    totalLength,
+    buildPayload,
   );
+  return JSON.stringify(buildPayload(bestEnd));
 }
 
 export interface ExecuteGetEntityFieldOps {
@@ -463,6 +494,50 @@ export interface ExecuteGetEntityFieldOps {
   isCurrent: () => boolean | Promise<boolean>;
   cursorVaultId: string;
   responseVaultId?: string;
+}
+
+async function resolveStartOffset(
+  args: GetEntityFieldArgs,
+  noteId: string,
+  liveSha256: string,
+  ops: ExecuteGetEntityFieldOps,
+): Promise<
+  | { ok: true; offset: number; readFromStart: boolean }
+  | { ok: false; reply: string }
+> {
+  if (args.cursor === undefined) {
+    const offset = args.offset ?? 0;
+    return { ok: true, offset, readFromStart: offset === 0 };
+  }
+  const decoded = await decodeEntityFieldCursor({
+    raw: args.cursor,
+    vaultId: ops.cursorVaultId,
+    id: noteId,
+    field: args.field,
+    liveSha256,
+  });
+  if (!decoded.ok) {
+    const reply =
+      decoded.errorCode === "stale_revision"
+        ? errorReply(
+            "conflict",
+            "stale_revision",
+            "The entity has changed since this cursor was issued.",
+            ops.responseVaultId,
+          )
+        : errorReply(
+            "invalid",
+            "invalid_cursor",
+            "The cursor is invalid or does not match this entity field.",
+            ops.responseVaultId,
+          );
+    return { ok: false, reply };
+  }
+  return {
+    ok: true,
+    offset: decoded.offset,
+    readFromStart: decoded.mode === "from0",
+  };
 }
 
 /**
@@ -484,8 +559,7 @@ export async function executeGetEntityField(
   }
   if (!(await ops.isCurrent())) return null;
   const note = await ops.readNote(args.id);
-  if (!(await ops.isCurrent())) return null;
-  if (!note) return null;
+  if (!(await ops.isCurrent()) || !note) return null;
 
   const liveSha256 = await revisionOf(note);
   const isScoped = ops.responseVaultId !== undefined;
@@ -507,38 +581,11 @@ export async function executeGetEntityField(
     }
   }
 
-  let offset = args.offset ?? 0;
-  let readFromStart = offset === 0;
-
-  if (args.cursor !== undefined) {
-    const decoded = await decodeEntityFieldCursor({
-      raw: args.cursor,
-      vaultId: ops.cursorVaultId,
-      id: note.id,
-      field: args.field,
-      liveSha256,
-    });
-    if (!decoded.ok) {
-      return decoded.errorCode === "stale_revision"
-        ? errorReply(
-            "conflict",
-            "stale_revision",
-            "The entity has changed since this cursor was issued.",
-            ops.responseVaultId,
-          )
-        : errorReply(
-            "invalid",
-            "invalid_cursor",
-            "The cursor is invalid or does not match this entity field.",
-            ops.responseVaultId,
-          );
-    }
-    offset = decoded.offset;
-    readFromStart = decoded.mode === "from0";
-  }
+  const start = await resolveStartOffset(args, note.id, liveSha256, ops);
+  if (!start.ok) return start.reply;
 
   const text = args.field === "content" ? note.content : note.lore;
-  if (offset > text.length || isInsideSurrogatePair(text, offset)) {
+  if (start.offset > text.length || isInsideSurrogatePair(text, start.offset)) {
     return errorReply(
       "invalid",
       "invalid_arguments",
@@ -551,9 +598,9 @@ export async function executeGetEntityField(
     note,
     field: args.field,
     text,
-    offset,
+    offset: start.offset,
     limit: args.limit,
-    readFromStart,
+    readFromStart: start.readFromStart,
     cursorVaultId: ops.cursorVaultId,
     responseVaultId: ops.responseVaultId,
     liveSha256,

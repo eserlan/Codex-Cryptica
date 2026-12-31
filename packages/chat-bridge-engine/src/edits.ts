@@ -534,6 +534,27 @@ export class NoteEdits {
       )
     );
   }
+  private isEditBlockedByTruncation(
+    edit: Edit,
+    note: SharedNote,
+    targetVaultId: string,
+    isScoped: boolean,
+  ): boolean {
+    if (edit.field !== "content" && edit.field !== "gmOnlyLore") return false;
+    const { mask, fieldRead } = splitRevisionProofSuffix(edit.revision);
+    if (mask === null && isFieldProofAuthorizedFor(fieldRead, edit.field)) {
+      return false;
+    }
+    return (
+      isFieldTruncatedInMask(mask, edit.field) ||
+      isNoteFieldTruncated(
+        note,
+        edit.field,
+        this.source.connectionsOf?.(edit.id) ?? [],
+        isScoped ? targetVaultId : undefined,
+      )
+    );
+  }
   private async save(
     edit: Edit,
     current: () => boolean,
@@ -551,24 +572,10 @@ export class NoteEdits {
       allowLegacyV1: !isScoped,
     });
     if (!revOk) return "conflict";
-    const { id, title, content, lore, labels, aliases, parentId } = note;
-    if (edit.field === "content" || edit.field === "gmOnlyLore") {
-      const { mask, fieldRead } = splitRevisionProofSuffix(edit.revision);
-      const hasFullFieldProof =
-        mask === null && isFieldProofAuthorizedFor(fieldRead, edit.field);
-      if (
-        !hasFullFieldProof &&
-        (isFieldTruncatedInMask(mask, edit.field) ||
-          isNoteFieldTruncated(
-            note,
-            edit.field,
-            this.source.connectionsOf?.(edit.id) ?? [],
-            isScoped ? targetVaultId : undefined,
-          ))
-      ) {
-        return { outcome: "invalid" as const, errorCode: "field_truncated" };
-      }
+    if (this.isEditBlockedByTruncation(edit, note, targetVaultId, isScoped)) {
+      return { outcome: "invalid" as const, errorCode: "field_truncated" };
     }
+    const { id, title, content, lore, labels, aliases, parentId } = note;
     const normalizedAliases = normalizeEntityAliases(aliases);
     if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
       const planned = planTitleRenameAliases(
