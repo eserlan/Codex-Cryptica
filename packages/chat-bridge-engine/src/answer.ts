@@ -51,7 +51,11 @@ import {
   shouldEmitTotalMatches,
 } from "./search-graph";
 import { listEntityMapsCommand } from "./map-reads";
-import { answerIfOutdated } from "./outdated-app";
+import {
+  buildOutdatedReply,
+  buildStructuredErrorReply,
+  type SafeClientDiagnostics,
+} from "./capabilities";
 import type { DiagnosticCommandOps } from "./diagnostics-shared";
 import { executeAnalyzeGraph } from "./graph-analysis-command";
 import { isEnvelopeCurrent } from "./scope";
@@ -406,8 +410,16 @@ async function searchFiltered(
   now: () => number,
   envelope?: RequestEnvelope,
   pageScope?: SearchPageScope,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
-  if (!source.listNotes) return null;
+  if (!source.listNotes) {
+    return options?.structuredErrors
+      ? buildStructuredErrorReply("app_outdated", {
+          diagnostics: options.diagnostics,
+          reason: "source_capability_missing",
+        })
+      : null;
+  }
   const summaries = await source.listNotes();
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
   const filtered = await filterSearchSummariesWithGraph(summaries, req, {
@@ -742,6 +754,7 @@ async function prepareSearchContext(
   rawValue: string,
   grant: ShareGrant,
   envelope?: RequestEnvelope,
+  options?: AnswerCommandOptions,
 ): Promise<
   | {
       ok: true;
@@ -752,7 +765,17 @@ async function prepareSearchContext(
   | { ok: false; reply: string | null }
 > {
   const req = parseSearchEntitiesArgs(rawValue);
-  if (!req) return { ok: false, reply: null };
+  if (!req) {
+    return {
+      ok: false,
+      reply: options?.structuredErrors
+        ? buildStructuredErrorReply("invalid_arguments", {
+            diagnostics: options.diagnostics,
+            reason: "argument_validation_failed",
+          })
+        : null,
+    };
+  }
   const isMultiVault = envelope?.contractVersion === 2;
   const targetVaultId = envelope?.vaultId ?? grant.vaultId;
   const resolvedCursor = await resolveSearchCursor(req, {
@@ -782,8 +805,9 @@ async function search(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
-  const ctx = await prepareSearchContext(rawValue, grant, envelope);
+  const ctx = await prepareSearchContext(rawValue, grant, envelope, options);
   if (!ctx.ok) return ctx.reply;
   const { effectiveReq, isMultiVault, pageScope } = ctx;
   const words = wordsOf(effectiveReq.query);
@@ -818,6 +842,7 @@ async function search(
       now,
       envelope,
       pageScope,
+      options,
     );
   }
 
@@ -873,6 +898,10 @@ function overflowAnswer(note: SharedNote, vaultId?: string): string {
 export interface AnswerCommandOptions {
   /** Attach a full-note `revision` field on non-overflow `get_entity` replies. */
   includeRevision?: boolean;
+  /** Emit privacy-safe structured JSON errors instead of `null` for invalid args / missing capabilities. */
+  structuredErrors?: boolean;
+  /** Safe client metadata attached to structured error replies. */
+  diagnostics?: SafeClientDiagnostics;
 }
 
 async function describe(
@@ -935,10 +964,25 @@ async function listLabelsCommand(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
-  if (!source.listLabels) return null;
+  if (!source.listLabels) {
+    return options?.structuredErrors
+      ? buildStructuredErrorReply("app_outdated", {
+          diagnostics: options.diagnostics,
+          reason: "source_capability_missing",
+        })
+      : null;
+  }
   const args = parseListLabelsArgs(rawValue);
-  if (!args) return null;
+  if (!args) {
+    return options?.structuredErrors
+      ? buildStructuredErrorReply("invalid_arguments", {
+          diagnostics: options.diagnostics,
+          reason: "argument_validation_failed",
+        })
+      : null;
+  }
   const isMultiVault = envelope?.contractVersion === 2;
   const targetVaultId = envelope?.vaultId ?? grant.vaultId;
   const resolvedCursor = await resolveLabelsCursor(args, {
@@ -966,10 +1010,25 @@ async function listEntityImagesCommand(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
-  if (!source.readEntityImages) return null;
+  if (!source.readEntityImages) {
+    return options?.structuredErrors
+      ? buildStructuredErrorReply("app_outdated", {
+          diagnostics: options.diagnostics,
+          reason: "source_capability_missing",
+        })
+      : null;
+  }
   const args = parseListEntityImagesArgs(rawValue);
-  if (!args) return null;
+  if (!args) {
+    return options?.structuredErrors
+      ? buildStructuredErrorReply("invalid_arguments", {
+          diagnostics: options.diagnostics,
+          reason: "argument_validation_failed",
+        })
+      : null;
+  }
   const isMultiVault = envelope?.contractVersion === 2;
   const targetVaultId = envelope?.vaultId ?? grant.vaultId;
   const resolvedCursor = await resolveEntityImagesCursor(args, {
@@ -1017,6 +1076,7 @@ async function runDiagnosticCommand(
   now: () => number,
   envelope?: RequestEnvelope,
   isLive: () => boolean | Promise<boolean> = () => true,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
   const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
   const ops: DiagnosticCommandOps = {
@@ -1029,6 +1089,8 @@ async function runDiagnosticCommand(
       (await isCurrent())
         ? readShared(id, grant, source, now, envelope, readOptions)
         : null,
+    structuredErrors: options?.structuredErrors,
+    diagnostics: options?.diagnostics,
   };
   const result =
     command.name === "audit_vault"
@@ -1047,17 +1109,33 @@ async function dispatchStandardRead(
 ): Promise<string | null> {
   const { envelope } = command;
   if (command.name === "search_entities") {
-    return search(command.value, grant, source, now, envelope);
+    return search(command.value, grant, source, now, envelope, options);
   }
   if (command.name === "list_labels") {
-    return listLabelsCommand(command.value, grant, source, now, envelope);
+    return listLabelsCommand(
+      command.value,
+      grant,
+      source,
+      now,
+      envelope,
+      options,
+    );
   }
   if (command.name === "list_entity_images") {
-    return listEntityImagesCommand(command.value, grant, source, now, envelope);
+    return listEntityImagesCommand(
+      command.value,
+      grant,
+      source,
+      now,
+      envelope,
+      options,
+    );
   }
   if (command.name !== "get_entity") {
-    const outdated = answerIfOutdated(command.name);
-    return outdated && JSON.stringify(outdated);
+    return buildOutdatedReply(
+      command.name,
+      options?.structuredErrors ? options.diagnostics : undefined,
+    );
   }
   const note = await readShared(command.value, grant, source, now, envelope);
   return note
@@ -1078,7 +1156,15 @@ export async function answerCommand(
   const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
   if (!(await isCurrent())) return null;
   if (command.name === "audit_vault" || command.name === "analyze_graph") {
-    return runDiagnosticCommand(command, grant, source, now, envelope, isLive);
+    return runDiagnosticCommand(
+      command,
+      grant,
+      source,
+      now,
+      envelope,
+      isLive,
+      options,
+    );
   }
   if (command.name === "list_entity_maps") {
     const reply = await listEntityMapsCommand(command.value, {

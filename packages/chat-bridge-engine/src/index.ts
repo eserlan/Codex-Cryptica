@@ -31,6 +31,22 @@ export {
 export { SkippedChanges, touchedKeys } from "./skipped-changes";
 export { answerIfOutdated } from "./outdated-app";
 export {
+  buildClientConnectQuery,
+  buildHandlerErrorReply,
+  buildOutdatedReply,
+  buildStructuredErrorReply,
+  buildWorkerMetaFields,
+  CHAT_BRIDGE_PROTOCOL_VERSION,
+  classifySafeErrorReason,
+  CLIENT_CAPABILITIES,
+  makeClientDiagnostics,
+  sanitizeClientVersion,
+  type ClientCapability,
+  type ClientResponder,
+  type SafeClientDiagnostics,
+  type StructuredErrorCode,
+} from "./capabilities";
+export {
   ConnectRequests,
   type ConnectRequest,
   type ConnectRequestFailure,

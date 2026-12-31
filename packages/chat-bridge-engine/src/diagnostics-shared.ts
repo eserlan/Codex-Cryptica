@@ -11,6 +11,11 @@ import {
   type ScopedCursorTool,
   type VisibilitySettings,
 } from "schema";
+import {
+  buildStructuredErrorReply,
+  type SafeClientDiagnostics,
+  type StructuredErrorCode,
+} from "./capabilities";
 import type {
   NoteSource,
   ReadNoteOptions,
@@ -39,6 +44,20 @@ export interface DiagnosticCommandOps {
   visibility?: VisibilitySettings;
   includeHiddenConnections?: boolean;
   maxReplyChars?: number;
+  structuredErrors?: boolean;
+  diagnostics?: SafeClientDiagnostics;
+}
+
+export function diagnosticErrorReply(
+  ops: Pick<DiagnosticCommandOps, "structuredErrors" | "diagnostics">,
+  errorCode: StructuredErrorCode,
+  reason: string,
+): string | null {
+  if (!ops.structuredErrors) return null;
+  return buildStructuredErrorReply(errorCode, {
+    diagnostics: ops.diagnostics,
+    reason,
+  });
 }
 
 export interface DiagnosticPageScope {

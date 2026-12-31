@@ -17,6 +17,11 @@ import { NoteAliasEdits } from "./alias-edits";
 import { NoteLabelEdits } from "./label-edits";
 import { NoteMoves } from "./move-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
+import {
+  buildClientConnectQuery,
+  buildHandlerErrorReply,
+  makeClientDiagnostics,
+} from "./capabilities";
 import { isEnvelopeCurrent, type ScopeContext } from "./scope";
 import {
   answerVaultAvailabilityProbe,
@@ -417,7 +422,8 @@ export class ChatBridgeConnection {
     attempt.retry = null;
     attempt.heartbeat?.stop();
     if (this.hasExpired(attempt)) return;
-    const url = this.deps.relayUrl.replace(/^http/, "ws") + "/connect";
+    const query = buildClientConnectQuery(this.deps.clientVersion);
+    const url = this.deps.relayUrl.replace(/^http/, "ws") + "/connect?" + query;
     const socket = this.createSocket(url, ["cc-relay", attempt.share.key]);
     attempt.socket = socket;
     const isCurrent = () =>
@@ -631,9 +637,17 @@ export class ChatBridgeConnection {
       attempt.aliasEdits ||
       attempt.moves,
     );
+    const diagnostics = makeClientDiagnostics(
+      "foreground",
+      this.deps.clientVersion,
+    );
     return answerCommand(command, grant, this.deps.source, this.now, current, {
       includeRevision: hasWriter,
-    }).catch(() => null);
+      structuredErrors: true,
+      diagnostics,
+    }).catch((err) =>
+      current() ? buildHandlerErrorReply(err, diagnostics) : null,
+    );
   }
 
   private dispatchVaultAvailability(
@@ -1202,14 +1216,24 @@ export class ChatBridgeConnection {
         scoped.commitAliases ||
         scoped.commitMove),
     );
+    const diagnostics = makeClientDiagnostics(
+      "foreground",
+      this.deps.clientVersion,
+    );
     return answerCommand(
       command,
       effectiveGrant,
       scoped.source,
       this.now,
       scopedCurrent,
-      { includeRevision: hasScopedWriter },
-    ).catch(() => null);
+      {
+        includeRevision: hasScopedWriter,
+        structuredErrors: true,
+        diagnostics,
+      },
+    ).catch((err) =>
+      scopedCurrent() ? buildHandlerErrorReply(err, diagnostics) : null,
+    );
   }
 
   private async replyToInactiveScopedVault(

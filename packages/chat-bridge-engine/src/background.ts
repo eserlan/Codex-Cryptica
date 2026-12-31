@@ -8,6 +8,11 @@ import {
 } from "schema";
 import { answerCommand, isGrantCurrent, rankNotes } from "./answer";
 import {
+  buildHandlerErrorReply,
+  buildWorkerMetaFields,
+  makeClientDiagnostics,
+} from "./capabilities";
+import {
   storeChange,
   withChanges,
   type AddResult,
@@ -86,6 +91,8 @@ export interface BackgroundDependencies {
   multiVaultEnabled?: boolean;
   /** A signal that aborts after this long. */
   timeLimit?: (ms: number) => AbortSignal;
+  /** Optional safe build identifier (e.g. `__APP_VERSION__`) for relay diagnostics. */
+  clientVersion?: string;
 }
 
 /** The stored vault, and which of its entries players cannot see. */
@@ -312,7 +319,11 @@ class BackgroundRun {
       : await this.post(
           share,
           "/take",
-          { changes: "true", asksAgain: "true" },
+          {
+            changes: "true",
+            asksAgain: "true",
+            ...buildWorkerMetaFields(this.deps.clientVersion),
+          },
           limits,
         );
     if (!response || response.status === 410 || response.status === 403) {
@@ -486,14 +497,24 @@ class BackgroundRun {
     } else {
       const isLive = () =>
         this.isBackgroundShareLive(share, effectiveGrant, envelope);
+      const diagnostics = makeClientDiagnostics(
+        "background",
+        this.deps.clientVersion,
+      );
       text = await answerCommand(
         command,
         effectiveGrant,
         source,
         this.now,
         isLive,
-        { includeRevision: true },
-      ).catch(() => null);
+        {
+          includeRevision: true,
+          structuredErrors: true,
+          diagnostics,
+        },
+      ).catch(async (err) =>
+        (await isLive()) ? buildHandlerErrorReply(err, diagnostics) : null,
+      );
     }
     // The user can end the share or disable AI while the vault loads.
     if (await this.isDisabled()) return;
@@ -647,7 +668,11 @@ class BackgroundRun {
 
   private reply(share: BackgroundShare, id: string, text: string | null) {
     const answer = text === null ? { refused: "true" } : { text };
-    return this.post(share, "/answer", { id, ...answer });
+    return this.post(share, "/answer", {
+      id,
+      ...answer,
+      ...buildWorkerMetaFields(this.deps.clientVersion),
+    });
   }
 
   /**

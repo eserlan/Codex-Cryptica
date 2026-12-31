@@ -313,6 +313,8 @@ export interface BridgeDependencies {
     meta: ValidatedImageMeta,
   ) => Promise<VerifyPreparedImageResult>;
   relayUrl: string;
+  /** Optional safe build identifier (e.g. `__APP_VERSION__`) for relay diagnostics. */
+  clientVersion?: string;
   /** Finishes what is still under way in the vault. It must not take long. */
   beforeReply?: () => Promise<void>;
   source: NoteSource;

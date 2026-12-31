@@ -41,7 +41,7 @@ function setup(
   const bridge = new ChatBridgeConnection({
     ...more,
     relayUrl: "https://relay.test",
-    source: {
+    source: more.source ?? {
       activeVaultId: () => vault,
       findNotes: async () => [],
       connectionsOf: () => [],
@@ -58,9 +58,12 @@ function setup(
         return path === "/pair" ? reply() : new Response(null, { status: 204 });
       }),
     createSocket: (url, protocols) => {
-      expect(url).toBe("wss://relay.test/connect");
+      const parsed = new URL(url);
+      expect(parsed.origin + parsed.pathname).toBe("wss://relay.test/connect");
+      expect(parsed.searchParams.get("pv")).toBe("2");
       expect(protocols).toEqual(["cc-relay", "key"]);
       const socket = {
+        url,
         onmessage: null,
         onclose: null,
         sent: [] as string[],
@@ -1330,5 +1333,50 @@ describe("ChatBridgeConnection", () => {
         vaultId: "vault-b",
       });
     }
+  });
+
+  it("advertises client capabilities on /connect and returns safe handler_error without leaking messages", async () => {
+    const { bridge, receive, sockets } = setup(undefined, {
+      clientVersion: "0.40.1+cafebabe",
+      source: {
+        activeVaultId: () => "vault-a",
+        findNotes: async () => [],
+        connectionsOf: () => [],
+        readNote: async () => null,
+        listNotes: async () => {
+          throw new TypeError("PRIVATE_VAULT_SECRET_TEXT");
+        },
+      },
+    });
+
+    await bridge.start(prove);
+    const connectUrl = new URL(sockets[0].url);
+    expect(connectUrl.pathname).toBe("/connect");
+    expect(connectUrl.searchParams.get("pv")).toBe("2");
+    expect(connectUrl.searchParams.get("cv")).toBe("0.40.1+cafebabe");
+    expect(connectUrl.searchParams.get("caps")).toContain("analyze_graph");
+
+    await receive({ type: "state", client: "ChatGPT", canWrite: false });
+    await receive({
+      type: "read",
+      id: "err-1",
+      name: "analyze_graph",
+      value: JSON.stringify({ sections: ["orphans"] }),
+    });
+
+    const sent = JSON.parse(sockets[0].sent.pop()!);
+    expect(sent.id).toBe("err-1");
+    expect(sent.text).not.toContain("PRIVATE_VAULT_SECRET_TEXT");
+    expect(JSON.parse(sent.text)).toMatchObject({
+      status: "unavailable",
+      errorCode: "handler_error",
+      diagnostics: {
+        clientVersion: "0.40.1+cafebabe",
+        protocolVersion: 2,
+        responder: "foreground",
+        reason: "TypeError",
+        stage: "dispatch",
+      },
+    });
   });
 });

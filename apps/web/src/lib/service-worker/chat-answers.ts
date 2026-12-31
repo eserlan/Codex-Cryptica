@@ -582,6 +582,8 @@ export async function handleChatPush({
     addChange,
     fetch,
     appOrigin,
+    clientVersion:
+      typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "dev",
     multiVaultEnabled: isMultiVault,
     // A sound for the first one only, as a session can bring many.
     onStored: (change, waiting) => {

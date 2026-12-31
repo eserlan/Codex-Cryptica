@@ -16,6 +16,7 @@ import {
   type VaultConnectionIndex,
 } from "schema";
 import {
+  diagnosticErrorReply,
   doubleJsonLength,
   encodeDiagnosticCursor,
   listBoundedVaultNotes,
@@ -475,9 +476,21 @@ export async function executeAuditVault(
   rawValue: string,
   ops: DiagnosticCommandOps,
 ): Promise<string | null> {
-  if (!ops.source.listNotes) return null;
+  if (!ops.source.listNotes) {
+    return diagnosticErrorReply(
+      ops,
+      "app_outdated",
+      "source_capability_missing",
+    );
+  }
   const req = parseAuditVaultArgs(rawValue);
-  if (!req) return null;
+  if (!req) {
+    return diagnosticErrorReply(
+      ops,
+      "invalid_arguments",
+      "argument_validation_failed",
+    );
+  }
 
   const resolved = await resolveDiagnosticsCursor(
     req.rawCursor,
