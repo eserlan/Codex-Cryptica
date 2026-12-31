@@ -1,0 +1,289 @@
+{
+  "vaultId": "graph-audit-edge-cases",
+  "otherVaultId": "graph-audit-edge-cases-other",
+  "defaultVisibility": "visible",
+  "entities": [
+    {
+      "id": "orphan-empty",
+      "title": "Orphan Empty",
+      "type": "note",
+      "labels": [],
+      "aliases": [],
+      "visibility": "visible",
+      "content": "",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "contained-only",
+      "title": "Contained Only",
+      "type": "location",
+      "labels": ["annex"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/contained-only.webp",
+      "parent": "cluster-a-hub",
+      "content": "Annex wing reachable only via parent containment.",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "self-loop-only",
+      "title": "Self Loop Only",
+      "type": "note",
+      "labels": ["loop"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/self-loop.webp",
+      "summary": "Loops back solely onto itself.",
+      "content": "",
+      "lore": "",
+      "connections": [{ "target": "self-loop-only", "type": "self" }]
+    },
+    {
+      "id": "cluster-a-hub",
+      "title": "Cluster A Hub",
+      "type": "location",
+      "labels": ["cluster-a", "hub"],
+      "aliases": ["Grand Hub"],
+      "visibility": "visible",
+      "image": "images/cluster-a-hub.webp",
+      "content": "Central stronghold connecting Cluster A.",
+      "lore": "",
+      "connections": [
+        { "target": "cluster-a-leaf", "type": "crosses" },
+        { "target": "cluster-a-pair-1", "type": "leads_to" }
+      ]
+    },
+    {
+      "id": "cluster-a-leaf",
+      "title": "Cluster A Leaf",
+      "type": "location",
+      "labels": ["cluster-a"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/cluster-a-leaf.webp",
+      "content": "Outpost across the single bridge.",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "cluster-a-pair-1",
+      "title": "Cluster A Pair One",
+      "type": "character",
+      "labels": ["cluster-a", "envoy"],
+      "aliases": ["Pair Alpha"],
+      "visibility": "visible",
+      "image": "images/cluster-a-pair-1.webp",
+      "content": "First partner in parallel reciprocal bond.",
+      "lore": "",
+      "connections": [
+        { "target": "cluster-a-pair-2", "type": "ally" },
+        { "target": "cluster-a-pair-2", "type": "rival" },
+        { "target": "deleted-missing", "type": "broken" }
+      ]
+    },
+    {
+      "id": "cluster-a-pair-2",
+      "title": "Cluster A Pair Two",
+      "type": "character",
+      "labels": ["cluster-a", "envoy"],
+      "aliases": ["Pair Beta"],
+      "visibility": "visible",
+      "image": "images/cluster-a-pair-2.webp",
+      "content": "Second partner in parallel reciprocal bond.",
+      "lore": "",
+      "connections": [{ "target": "cluster-a-pair-1", "type": "knows" }]
+    },
+    {
+      "id": "dir-source",
+      "title": "Directed Source",
+      "type": "faction",
+      "labels": ["cluster-b", "directed"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/dir-source.webp",
+      "content": "Strict source node of Cluster B.",
+      "lore": "",
+      "connections": [{ "target": "dir-mid", "type": "flows_to" }]
+    },
+    {
+      "id": "dir-mid",
+      "title": "Directed Midpoint",
+      "type": "faction",
+      "labels": ["cluster-b", "directed"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/dir-mid.webp",
+      "content": "Midpoint node bridging source and sink.",
+      "lore": "",
+      "connections": [{ "target": "dir-sink", "type": "flows_to" }]
+    },
+    {
+      "id": "dir-sink",
+      "title": "Directed Sink",
+      "type": "faction",
+      "labels": ["cluster-b", "directed"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/dir-sink.webp",
+      "content": "Strict sink node of Cluster B.",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "desc-lore-only",
+      "title": "Desc Lore Only",
+      "type": "character",
+      "labels": ["desc-test"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/desc-lore-only.webp",
+      "summary": "",
+      "content": "",
+      "lore": "GM secret dossier only.",
+      "connections": [{ "target": "cluster-a-hub", "type": "watches" }]
+    },
+    {
+      "id": "desc-content-only",
+      "title": "Desc Content Only",
+      "type": "note",
+      "labels": ["desc-test"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/desc-content-only.webp",
+      "content": "Public chronicle content.",
+      "lore": "",
+      "connections": [{ "target": "cluster-a-hub", "type": "references" }]
+    },
+    {
+      "id": "desc-summary-only",
+      "title": "Desc Summary Only",
+      "type": "note",
+      "labels": ["desc-test"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/desc-summary-only.webp",
+      "summary": "Brief executive summary.",
+      "content": "",
+      "lore": "",
+      "connections": [{ "target": "cluster-a-hub", "type": "summarizes" }]
+    },
+    {
+      "id": "desc-whitespace",
+      "title": "Desc Whitespace",
+      "type": "note",
+      "labels": ["desc-test"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/desc-whitespace.webp",
+      "summary": "\t",
+      "content": "  ",
+      "lore": "\n",
+      "connections": [{ "target": "cluster-a-hub", "type": "notes" }]
+    },
+    {
+      "id": "legacy-tagged",
+      "title": "Legacy Tagged",
+      "type": "character",
+      "labels": [],
+      "tags": ["legacy-group"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "silhouette:npc",
+      "content": "Legacy entity carrying tags instead of labels.",
+      "lore": "",
+      "connections": [{ "target": "cluster-a-hub", "type": "member_of" }]
+    },
+    {
+      "id": "placeholder-img",
+      "title": "Placeholder Image",
+      "type": "location",
+      "labels": ["hygiene"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "placeholder",
+      "content": "Location using placeholder artwork.",
+      "lore": "",
+      "connections": [{ "target": "cluster-a-hub", "type": "near" }]
+    },
+    {
+      "id": "gm-hidden-node",
+      "title": "GM Hidden Node",
+      "type": "location",
+      "labels": ["secret"],
+      "aliases": [],
+      "visibility": "hidden",
+      "image": "images/gm-hidden.webp",
+      "content": "Secret sanctum under the citadel.",
+      "lore": "GM-only hidden vault entrance.",
+      "connections": [
+        { "target": "cluster-a-hub", "type": "secret_tunnel", "hidden": true }
+      ]
+    },
+    {
+      "id": "label-hidden-node",
+      "title": "Label Hidden Node",
+      "type": "character",
+      "labels": ["hidden"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/label-hidden.webp",
+      "parent": "cluster-a-hub",
+      "content": "Operative hidden by label.",
+      "lore": "GM-only sleeper cell note.",
+      "connections": [{ "target": "cluster-a-hub", "type": "watches" }]
+    },
+    {
+      "id": "draft-linked",
+      "title": "Draft Linked",
+      "type": "note",
+      "status": "draft",
+      "labels": ["wip"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/draft-linked.webp",
+      "content": "Unpublished draft linked to hub.",
+      "lore": "",
+      "connections": [{ "target": "cluster-a-hub", "type": "draft_link" }]
+    }
+  ],
+  "otherVaultEntities": [
+    {
+      "id": "cluster-a-hub",
+      "title": "Other Vault Hub",
+      "type": "location",
+      "labels": ["other-vault-only"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/other-hub.webp",
+      "content": "Unrelated hub in another vault.",
+      "lore": "",
+      "connections": []
+    },
+    {
+      "id": "orphan-empty",
+      "title": "Other Vault Populated",
+      "type": "note",
+      "labels": ["other-vault-only"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/other-orphan.webp",
+      "content": "Not an orphan in the other vault.",
+      "lore": "",
+      "connections": [{ "target": "other-only-node", "type": "references" }]
+    },
+    {
+      "id": "other-only-node",
+      "title": "Other Only Node",
+      "type": "note",
+      "labels": ["other-vault-only"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/other-only.webp",
+      "content": "Unique to graph-audit-edge-cases-other.",
+      "lore": "",
+      "connections": []
+    }
+  ]
+}
