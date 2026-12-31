@@ -255,6 +255,24 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
 | Probe C (`export_entity_image`, `mode: "url"`)      | _pending staging run_        | _`resource_link` / `downloadUrl` handling_             | _clean single `GET` vs double-fetch (`404`)_ | Pending |
 | Revocation, `tab_offline` & `wrangler tail` audit   | —                            | _consent-off, tab sleep, vault switch, zero log leaks_ | —                                            | Pending |
 
+## Entity maps (#6785)
+
+An entry can have a linked map and no image attachments. Two read-scoped tools cover the map's image:
+
+- `list_entity_maps` (`entityId`): the linked maps, with `mapId`, size, `hiddenFromPlayers`, `revision` and `opensWithViewMap`. An empty list means no linked map. `tab_offline` and `maps_unavailable` do not.
+- `get_map_preview` (`mapId`, optional `expectedRevision`): a small picture of the image. Same consent, foreground, size and log rules as `get_entity_image_preview`. It can also answer `map_not_found`, `no_map_image` or `stale_revision`.
+
+Neither sends file paths, markers, tokens, fog, grid or hex notes. Pins belong to map mode.
+
+**Order:** deploy the web app first, then the relay. An older app answers `app_outdated`.
+
+**Staging check (disposable vault):** use a location with a linked map and no images.
+
+1. Ask ChatGPT to show the location's map. The picture must match what View Map shows.
+2. Ask about a location without a map, and one whose map is hidden from players.
+3. Replace the map's image in the app, then ask with the old revision. Expect `stale_revision`.
+4. Open another vault, then disconnect. Both must stop the tools. Reconnect and try step 1 again.
+
 ## Pairing
 
 1. The browser gets a session from POST /pair (the CC app, form field `secret`)

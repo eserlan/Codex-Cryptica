@@ -42,6 +42,7 @@ import {
   encodeAliasEdit,
 } from "./update.js";
 import { moveEntityTool, encodeMove } from "./move.js";
+import { encodeMapRead, isMapRead, MAP_PREVIEW, mapReadTools } from "./maps.js";
 import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
 import {
   diagnosticsReadTools,
@@ -300,6 +301,7 @@ const tools = [
   listEntityImagesTool,
   ...imageTransferReadTools,
   ...outboundImageReadTools,
+  ...mapReadTools,
   ...diagnosticsReadTools,
 ];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
@@ -533,6 +535,12 @@ function searchArgument(schema, args) {
   return encoded;
 }
 
+const IMAGE_READ_PARSERS = {
+  get_image_transfer_status: parseImageTransferStatusQuery,
+  get_entity_image_preview: parseGetEntityImagePreview,
+  export_entity_image: parseExportEntityImage,
+};
+
 // Encodes read arguments: raw string for legacy reads, JSON for object-arg reads.
 function readArgument(tool, args) {
   if (tool.name === "search_entities") {
@@ -541,16 +549,9 @@ function readArgument(tool, args) {
   if (tool.name === "audit_vault" || tool.name === "analyze_graph") {
     return encodeDiagnosticArgument(tool.name, args, objectArgument);
   }
-  if (tool.name === "get_image_transfer_status") {
-    const parsed = parseImageTransferStatusQuery(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
-  if (tool.name === "get_entity_image_preview") {
-    const parsed = parseGetEntityImagePreview(args);
-    return parsed ? JSON.stringify(parsed) : null;
-  }
-  if (tool.name === "export_entity_image") {
-    const parsed = parseExportEntityImage(args);
+  if (isMapRead(tool.name)) return encodeMapRead(tool.name, args);
+  if (Object.hasOwn(IMAGE_READ_PARSERS, tool.name)) {
+    const parsed = IMAGE_READ_PARSERS[tool.name](args);
     return parsed ? JSON.stringify(parsed) : null;
   }
   return LEGACY_READ_TOOLS.has(tool.name)
@@ -916,9 +917,23 @@ function parseOutboundJsonResult(response, rawBody, envelope = null) {
   return { ok: true, payload };
 }
 
-async function callOutboundImagePreview(env, props, value, envelope = null) {
+const PREVIEW_FIELDS = {
+  get_entity_image_preview: ["entityId", "imageId", "role", "sourceSha256"],
+  [MAP_PREVIEW]: ["mapId", "name", "revision"],
+};
+
+const isUsablePreview = ({ previewBase64, mimeType, byteLength }) =>
+  typeof previewBase64 === "string" &&
+  previewBase64.length > 0 &&
+  previewBase64.length <= MAX_IMAGE_PREVIEW_BASE64_CHARS &&
+  PREVIEW_IMAGE_MIME_TYPES.includes(mimeType) &&
+  typeof byteLength === "number" &&
+  byteLength > 0 &&
+  byteLength <= MAX_IMAGE_PREVIEW_RAW_BYTES;
+
+async function callImagePreview(env, props, name, value, envelope = null) {
   const response = await outboundPreviewThrough(env, props, {
-    name: "get_entity_image_preview",
+    name,
     value,
     envelope,
   });
@@ -929,29 +944,18 @@ async function callOutboundImagePreview(env, props, value, envelope = null) {
   );
   if (!parsed.ok) return { result: parsed.result };
   const { payload } = parsed;
-  if (
-    typeof payload.previewBase64 !== "string" ||
-    payload.previewBase64.length === 0 ||
-    payload.previewBase64.length > MAX_IMAGE_PREVIEW_BASE64_CHARS ||
-    !PREVIEW_IMAGE_MIME_TYPES.includes(payload.mimeType) ||
-    typeof payload.byteLength !== "number" ||
-    payload.byteLength <= 0 ||
-    payload.byteLength > MAX_IMAGE_PREVIEW_RAW_BYTES
-  ) {
-    return { result: unreadable(envelope) };
-  }
+  if (!isUsablePreview(payload)) return { result: unreadable(envelope) };
   const metadata = {
     ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
-    entityId: payload.entityId,
-    imageId: payload.imageId,
-    role: payload.role,
+    ...Object.fromEntries(
+      PREVIEW_FIELDS[name].map((field) => [field, payload[field]]),
+    ),
     width: payload.width,
     height: payload.height,
     sourceWidth: payload.sourceWidth,
     sourceHeight: payload.sourceHeight,
     mimeType: payload.mimeType,
     byteLength: payload.byteLength,
-    sourceSha256: payload.sourceSha256,
     ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
   };
   return {
@@ -1129,8 +1133,8 @@ async function executeWriteTool(env, props, name, args, envelope) {
 async function executeReadTool(env, props, readTool, args, envelope) {
   const value = readArgument(readTool, args);
   if (value === null) return failure(-32602, "Invalid arguments");
-  if (readTool.name === "get_entity_image_preview") {
-    return callOutboundImagePreview(env, props, value, envelope);
+  if (Object.hasOwn(PREVIEW_FIELDS, readTool.name)) {
+    return callImagePreview(env, props, readTool.name, value, envelope);
   }
   if (readTool.name === "export_entity_image") {
     return callOutboundImageExport(env, props, value, envelope);
