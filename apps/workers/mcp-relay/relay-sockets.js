@@ -1,0 +1,138 @@
+import { isMultiVaultEnabled } from "./grants.js";
+import { isPausedReply, PAUSED } from "./paused.js";
+import { MAX_MESSAGE_CHARS, READS, refusal } from "./relay-protocol.js";
+
+// Operations receive the owning Relay explicitly; transient state remains on the durable object.
+
+export function broadcastState(relay, session) {
+  for (const ws of relay.ctx.getWebSockets()) {
+    if (ws.readyState === 1) relay.announce(ws, session);
+  }
+}
+
+export function adopt(relay, server, session) {
+  // The same tab coming back after a drop we have not noticed yet.
+  for (const [controller, ownerWs] of [...relay.activeDirectTransfers]) {
+    if (ownerWs !== server) controller.abort("tab_offline");
+  }
+  for (const old of relay.ctx.getWebSockets()) relay.dismiss(old, "Replaced");
+  relay.ctx.acceptWebSocket(server);
+  relay.announce(server, session);
+  for (const item of [...relay.pending.values()]) {
+    adoptPendingItem(relay, item, server, session);
+  }
+}
+
+export function dismiss(relay, ws, reason) {
+  // Clients can report a close late, so say it in a message first.
+  if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ended", reason }));
+  ws.close(4001, reason);
+}
+
+export function socket(relay) {
+  return relay.ctx.getWebSockets().find((ws) => ws.readyState === 1);
+}
+
+export function announce(relay, ws, { client, until }) {
+  ws.send(
+    JSON.stringify({
+      type: "state",
+      pings: true,
+      client: client?.name ?? null,
+      ...(client?.canWrite ? { canWrite: true } : {}),
+      ...(isMultiVaultEnabled(relay.env)
+        ? {
+            grantVersion: relay.grants.version,
+            selectedVaultId: relay.selection?.selectedVaultId ?? null,
+          }
+        : {}),
+      expiresAt: until,
+    }),
+  );
+}
+
+export function handlePendingReply(relay, item, message) {
+  if (item.isAvailabilityProbe) return item.onAvailabilityAck(message);
+  if (item.isDirectProbe || item.isOutboundProbe)
+    return item.onProbeAck(message);
+  // The app says this only when it is certain that nothing was changed.
+  if (isPausedReply(message)) return item.done(PAUSED);
+  if (!item.sent && !READS.has(item.command.name)) return relay.sendWrite(item);
+  if (typeof message.text === "string") item.done(200, message.text);
+  else if (message.refused === true) item.done(404);
+}
+
+export function webSocketMessage(relay, ws, data) {
+  const message = parseSocketMessage(data);
+  if (message === undefined) return;
+  if (handleRevocation(relay, ws, message)) return;
+  const item = relay.pending.get(message?.id);
+  if (item?.ws === ws) relay.handlePendingReply(item, message);
+}
+
+export function webSocketClose(relay, ws) {
+  relay.release(ws);
+  // Completes the closing handshake, so that the tab notices at once.
+  ws.close();
+}
+
+export function release(relay, ws) {
+  for (const [controller, ownerWs] of [...relay.activeDirectTransfers]) {
+    if (ownerWs === ws) controller.abort("tab_offline");
+  }
+  relay.outbound.purgeAll();
+  for (const item of [...relay.pending.values()]) {
+    if (item.ws !== ws) continue;
+    if (mustFailOnDisconnect(item)) relay.fail(item, 503);
+    else item.ws = null;
+  }
+}
+
+export function webSocketError(relay, ws) {
+  relay.release(ws);
+}
+
+function adoptPendingItem(relay, item, server, session) {
+  const status = refusal(session, item, relay.activeGrants());
+  // It asks the new socket by itself.
+  if (item.waitsForFront) return;
+  // The service worker is storing this one, and will answer for it.
+  if (item.taken && !status) return;
+  // A write that went out may have run, so it is never sent again.
+  if (status || mustFailOnDisconnect(item)) relay.fail(item, status ?? 503);
+  else relay.offer(item, server);
+}
+
+function mustFailOnDisconnect(item) {
+  return (
+    item.sent ||
+    item.isDirectProbe ||
+    item.isDirectTransfer ||
+    item.isOutboundProbe ||
+    item.isOutboundOp ||
+    item.isAvailabilityProbe
+  );
+}
+
+function parseSocketMessage(data) {
+  if (typeof data !== "string" || data.length > MAX_MESSAGE_CHARS) return;
+  let message;
+  try {
+    message = JSON.parse(data);
+  } catch {
+    return;
+  }
+  return message;
+}
+
+function handleRevocation(relay, ws, message) {
+  if (message?.type === "revoke_direct_image_transfer") {
+    if (relay.socket() === ws) relay.revokeDirectTransfers();
+    return true;
+  }
+  if (message?.type === "revoke_outbound_image_export") {
+    if (relay.socket() === ws) relay.revokeOutboundExports();
+    return true;
+  }
+  return false;
+}
