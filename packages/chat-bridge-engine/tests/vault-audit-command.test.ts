@@ -1462,4 +1462,26 @@ describe("audit_vault command execution", () => {
     expect(reply).toBeNull();
     expect(reads).toHaveLength(8);
   });
+
+  it("returns null when source.isAuthorized flips false while listNotes is in flight", async () => {
+    const { source, v2Envelope } = setupAuditVault([
+      makeEntity("e1", "Alpha", { content: "Body", image: "images/a.webp" }),
+    ]);
+    let authorized = true;
+    source.isAuthorized = async () => authorized;
+    const origList = source.listNotes!.bind(source);
+    source.listNotes = async (opts) => {
+      const rows = await origList(opts);
+      authorized = false;
+      return rows;
+    };
+
+    const reply = await answerCommand(
+      { name: "audit_vault", value: "{}", envelope: v2Envelope("vault-a") },
+      { vaultId: "vault-a", expiresAt: 10_000 },
+      source,
+      () => 100,
+    );
+    expect(reply).toBeNull();
+  });
 });

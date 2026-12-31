@@ -985,6 +985,19 @@ async function listEntityImagesCommand(
   );
 }
 
+async function isSourceCurrent(
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope: RequestEnvelope | undefined,
+  isLive: () => boolean | Promise<boolean>,
+): Promise<boolean> {
+  if (!(await isLive())) return false;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return false;
+  if (source.isAuthorized && !(await source.isAuthorized())) return false;
+  return true;
+}
+
 async function runDiagnosticCommand(
   command: BridgeCommand,
   grant: ShareGrant,
@@ -993,8 +1006,7 @@ async function runDiagnosticCommand(
   envelope?: RequestEnvelope,
   isLive: () => boolean | Promise<boolean> = () => true,
 ): Promise<string | null> {
-  const isCurrent = async () =>
-    (await isLive()) && isGrantCurrent(grant, source, now(), envelope);
+  const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
   const ops: DiagnosticCommandOps = {
     grant,
     source,
@@ -1046,8 +1058,7 @@ export async function answerCommand(
   isLive: () => boolean | Promise<boolean> = () => true,
 ): Promise<string | null> {
   const { envelope } = command;
-  const isCurrent = async () =>
-    (await isLive()) && isGrantCurrent(grant, source, now(), envelope);
+  const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
   if (!(await isCurrent())) return null;
   if (command.name === "audit_vault" || command.name === "analyze_graph") {
     return runDiagnosticCommand(command, grant, source, now, envelope, isLive);

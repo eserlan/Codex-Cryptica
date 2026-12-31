@@ -703,4 +703,23 @@ describe("analyze_graph command execution", () => {
       type: "note",
     });
   });
+
+  it("returns null when source.isAuthorized flips false while listNotes is in flight", async () => {
+    const summaries = [makeSummary("a", "Alpha")];
+    const { source, v2Envelope } = setupGraphCommandVault(summaries);
+    let authorized = true;
+    source.isAuthorized = async () => authorized;
+    source.listNotes = async () => {
+      authorized = false;
+      return summaries;
+    };
+
+    const reply = await answerCommand(
+      { name: "analyze_graph", value: "{}", envelope: v2Envelope("vault-a") },
+      { vaultId: "vault-a", expiresAt: 10_000 },
+      source,
+      () => 100,
+    );
+    expect(reply).toBeNull();
+  });
 });

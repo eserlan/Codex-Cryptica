@@ -672,6 +672,18 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const isSecret = (entry: VaultEntry): boolean =>
       !isPlayerSafeEntity(entry as Entity, defaultVisibility);
 
+    const invalidateSnapshot = (): void => {
+      snapshotLoaded = false;
+      snapshotHasBodies = false;
+      entriesSnapshot.clear();
+    };
+
+    const isAuthorized = async (): Promise<boolean> => {
+      if (await isStillValid(false)) return true;
+      invalidateSnapshot();
+      return false;
+    };
+
     const refreshSnapshot = async (
       options?: ListNotesOptions,
     ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
@@ -682,7 +694,10 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         envelope,
         options,
       );
-      if (!latest.ok) return null;
+      if (!latest.ok || !(await isAuthorized())) {
+        invalidateSnapshot();
+        return null;
+      }
       entriesSnapshot.clear();
       for (const [id, entity] of latest.value) {
         entriesSnapshot.set(id, toSnapshotEntry(entity, includeBodies));
@@ -702,17 +717,12 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       return await refreshSnapshot(options);
     };
 
-    const invalidateSnapshot = (): void => {
-      snapshotLoaded = false;
-      snapshotHasBodies = false;
-      entriesSnapshot.clear();
-    };
-
     const source: VaultScopedNoteSource = {
       vaultId,
       activeVaultId: () => (released ? null : vaultId),
+      isAuthorized,
       findNotes: async (query, limit) => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         return await searchInactiveVaultNoteIds({
           vaultId,
           query,
@@ -722,7 +732,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         });
       },
       findExactNotes: async (queryKey) => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         return await findInactiveVaultExactNotes({
           vaultId,
           queryKey,
@@ -731,7 +741,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         });
       },
       readNote: async (id, options?: ReadNoteOptions) => {
-        if (!(await isStillValid(false))) return null;
+        if (!(await isAuthorized())) return null;
         const readResult = await readInactiveVaultEntity(
           vaultId,
           id,
@@ -740,6 +750,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           options,
         );
         if (!readResult.ok || !readResult.value) return null;
+        if (!(await isAuthorized())) return null;
         const entity = readResult.value;
         const snapshotEntry = toSnapshotEntry(entity);
         entriesSnapshot.set(entity.id, snapshotEntry);
@@ -759,7 +770,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         );
       },
       listLabels: async () => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         const snapshot = await ensureSnapshot();
         if (!snapshot) return [];
         return aggregateLabels(
@@ -771,7 +782,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         );
       },
       listNotes: async (options?: ListNotesOptions) => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         const includeBodies = options?.includeBodies !== false;
         const snapshot = await ensureSnapshot(options);
         if (!snapshot) return [];
@@ -794,7 +805,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         return summaries;
       },
       readEntityImages: async (id) => {
-        if (!(await isStillValid(false))) return null;
+        if (!(await isAuthorized())) return null;
         const readResult = await readInactiveVaultEntity(
           vaultId,
           id,
@@ -802,6 +813,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           envelope,
         );
         if (!readResult.ok || !readResult.value) return null;
+        if (!(await isAuthorized())) return null;
         const vaultEntry = toVaultEntry(readResult.value);
         return toEntityImageDiscoverySource(vaultEntry, isSecret(vaultEntry));
       },

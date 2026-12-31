@@ -105,6 +105,11 @@ export interface ReadNoteOptions {
 export interface NoteSource {
   activeVaultId(): string | null;
   /**
+   * Optional live authorization recheck for sources whose underlying grant
+   * may be revoked or expire while async listings or reads are in flight.
+   */
+  isAuthorized?(): boolean | Promise<boolean>;
+  /**
    * IDs of likely matches in the active vault, best first. These may match on
    * fields the client is not sent, so the bridge checks each one first.
    */

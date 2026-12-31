@@ -1586,4 +1586,97 @@ describe("InactiveVaultAccessProvider contract", () => {
     expect(textSpy).not.toHaveBeenCalled();
     opened?.release();
   });
+
+  it("refuses audit_vault and analyze_graph without publishing a snapshot when the grant is revoked while listInactiveVaultEntities is in flight", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    const grant = { vaultId: "vault-b", expiresAt: now + 60_000 };
+
+    let releaseList!: () => void;
+    const deferredListGate = new Promise<void>((resolve) => {
+      releaseList = resolve;
+    });
+    let scansReached = 0;
+    let notifyTwoScans!: () => void;
+    const twoScansStarted = new Promise<void>((resolve) => {
+      notifyTwoScans = resolve;
+    });
+
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const deferredRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                scansReached++;
+                if (scansReached === 2) notifyTwoScans();
+                await deferredListGate;
+                yield* origEntries();
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const deferredProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => deferredRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await deferredProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+
+    const auditPromise = answerCommand(
+      { name: "audit_vault", value: "{}", envelope: env },
+      grant,
+      opened!.source,
+      () => now,
+    );
+    const graphPromise = answerCommand(
+      { name: "analyze_graph", value: "{}", envelope: env },
+      grant,
+      opened!.source,
+      () => now,
+    );
+
+    await twoScansStarted;
+
+    // Revoke the grant in the registry before the deferred listings resolve.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(now, {
+        revokedAt: now,
+        revokedReason: "user_revoked",
+      }),
+      updatedAt: now,
+    });
+
+    releaseList();
+
+    const [auditReply, graphReply] = await Promise.all([
+      auditPromise,
+      graphPromise,
+    ]);
+    expect(auditReply).toBeNull();
+    expect(graphReply).toBeNull();
+    expect(await opened!.source.isAuthorized?.()).toBe(false);
+    expect(await opened!.source.listNotes?.()).toEqual([]);
+    expect(opened!.source.connectionsOf("hero")).toEqual([]);
+    opened?.release();
+  });
 });
