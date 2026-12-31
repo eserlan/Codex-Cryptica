@@ -43,7 +43,7 @@
   {#key loadAttempt}
     {#await loadZenView() then ZenView}
       {#if ZenView}
-        <ZenView {entityId} onClose={handleClose} />
+        <ZenView {entityId} canFilterLabels={true} onClose={handleClose} />
       {:else}
         <div
           class="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center"

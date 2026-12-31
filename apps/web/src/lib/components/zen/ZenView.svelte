@@ -31,6 +31,8 @@
   import { persistZenPopoutPayload } from "#lib/utils/zen-popout.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
+  import { applyEntityLabelFilter } from "#lib/components/labels/label-filter-action.js";
   import { focusEntity } from "#lib/stores/ui/navigation.js";
   import EntityImageDropOverlay from "#lib/components/entity-detail/EntityImageDropOverlay.svelte";
   import { createEntityImageIntakeDeps } from "#lib/components/entity-detail/entity-image-intake-deps";
@@ -41,14 +43,31 @@
     onClose,
     onPopOut,
     isPopout = false,
+    canFilterLabels = false,
+    notifyOnFilterLabel = false,
     class: className = "",
   }: {
     entityId: string;
     onClose: () => void;
     onPopOut?: () => void;
     isPopout?: boolean;
+    canFilterLabels?: boolean;
+    notifyOnFilterLabel?: boolean;
     class?: string;
   } = $props();
+
+  const canApplyLabelFilter = $derived(canFilterLabels && !isPopout);
+  const handleFilterLabel = (label: string, event: MouseEvent) => {
+    const result = applyEntityLabelFilter(label, event);
+    if (result.applied && notifyOnFilterLabel) {
+      notificationStore.notify(
+        result.active
+          ? `Filtering by #${result.label}`
+          : `Cleared #${result.label} filter`,
+        "info",
+      );
+    }
+  };
 
   let entity = $derived(vault.entities[entityId] || null);
 
@@ -594,6 +613,12 @@
                   bind:editState
                   {resolvedImageUrl}
                   {isPopout}
+                  activeLabels={canApplyLabelFilter
+                    ? explorerUIStore.labelFilters
+                    : undefined}
+                  onFilterLabel={canApplyLabelFilter
+                    ? handleFilterLabel
+                    : undefined}
                   onShowLightbox={(rect) =>
                     modalUIStore.openLightbox(
                       resolvedImageUrl,

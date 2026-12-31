@@ -1,20 +1,55 @@
 <script lang="ts">
+  import { getLabelFilterAriaLabel } from "./label-filter-action.js";
+
   let {
     label,
     removable = false,
     onRemove = () => {},
+    active = false,
+    activeCount = 1,
+    onFilter,
   }: {
     label: string;
     removable?: boolean;
     onRemove?: () => void;
+    active?: boolean;
+    activeCount?: number;
+    onFilter?: (label: string, event: MouseEvent) => void;
   } = $props();
+
+  const filterAriaLabel = $derived(
+    getLabelFilterAriaLabel(label, active, activeCount),
+  );
 </script>
 
 <div
-  class="group inline-flex max-w-full min-w-0 items-start gap-1 rounded border border-theme-accent/30 bg-theme-accent/10 px-2 py-0.5 text-micro font-bold uppercase tracking-wider text-theme-accent font-header"
+  class="group inline-flex max-w-full min-w-0 items-start gap-1 rounded border px-2 py-0.5 text-micro font-bold uppercase tracking-wider font-header transition-colors {active &&
+  onFilter
+    ? 'border-theme-primary bg-theme-primary text-theme-on-primary'
+    : 'border-theme-accent/30 bg-theme-accent/10 text-theme-text'}"
   data-testid="label-badge"
 >
-  <span class="min-w-0 break-words">{label}</span>
+  {#if onFilter}
+    <button
+      type="button"
+      data-testid="label-badge-filter"
+      aria-label={filterAriaLabel}
+      aria-pressed={active}
+      title={filterAriaLabel}
+      onclick={(e) => {
+        e.stopPropagation();
+        onFilter(label, e);
+      }}
+      onmousedown={(e) => e.stopPropagation()}
+      class="min-w-0 cursor-pointer break-words rounded-sm text-left uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary {active
+        ? 'hover:opacity-90'
+        : 'hover:underline'}"
+    >
+      {label}
+    </button>
+  {:else}
+    <span class="min-w-0 break-words">{label}</span>
+  {/if}
   {#if removable}
     <button
       type="button"
@@ -22,7 +57,8 @@
         e.stopPropagation();
         onRemove();
       }}
-      class="-mr-1 flex shrink-0 items-center justify-center p-0.5 transition-colors hover:text-theme-primary"
+      onmousedown={(e) => e.stopPropagation()}
+      class="-mr-1 flex shrink-0 items-center justify-center p-0.5 transition-colors hover:opacity-80"
       aria-label="Remove label {label}"
     >
       <span aria-hidden="true" class="icon-[heroicons--x-mark] w-3 h-3"></span>
