@@ -318,6 +318,29 @@ async function readBefore(
   };
 }
 
+function checkTruncatedEditField(
+  edit: Edit,
+  view: View,
+  revisionOptions?: { vaultId?: string; isScoped?: boolean },
+): Refusal | null {
+  if (edit.field !== "content" && edit.field !== "gmOnlyLore") return null;
+  const entry = view.byId.get(edit.id);
+  const text = view.texts.get(edit.id);
+  if (!entry || !text) return null;
+  const note = toSharedNote(entry, text, false);
+  const scopeVaultId = revisionOptions?.isScoped
+    ? revisionOptions.vaultId
+    : undefined;
+  if (!isNoteFieldTruncated(note, edit.field, undefined, scopeVaultId)) {
+    return null;
+  }
+  return invalid(
+    "This field is too long to replace completely from chat because get_entity truncates it. You can still update the title, labels, aliases, or parent.",
+    undefined,
+    "field_truncated",
+  );
+}
+
 async function planEdit(
   value: string,
   view: View,
@@ -332,26 +355,8 @@ async function planEdit(
     revisionOptions,
   );
   if ("status" in before) return before;
-  if (edit.field === "content" || edit.field === "gmOnlyLore") {
-    const entry = view.byId.get(edit.id);
-    const text = view.texts.get(edit.id);
-    const note = entry && text ? toSharedNote(entry, text, false) : null;
-    if (
-      note &&
-      isNoteFieldTruncated(
-        note,
-        edit.field,
-        undefined,
-        revisionOptions?.isScoped ? revisionOptions.vaultId : undefined,
-      )
-    ) {
-      return invalid(
-        "This field is too long to replace completely from chat because get_entity truncates it. You can still update the title, labels, aliases, or parent.",
-        undefined,
-        "field_truncated",
-      );
-    }
-  }
+  const truncatedRefusal = checkTruncatedEditField(edit, view, revisionOptions);
+  if (truncatedRefusal) return truncatedRefusal;
   if (edit.field === "title" && edit.preserveOldTitleAsAlias) {
     const planned = planTitleRenameAliases(before, edit.body, true);
     if (!planned.ok) return invalid(planned.message);
