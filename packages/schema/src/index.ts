@@ -136,3 +136,11 @@ export * from "./vault-audit";
 export * from "./vault-graph-analysis";
 
 export { readBoundedImageBytes } from "./image-transfer-bytes";
+export {
+  MAP_READ_ERROR_CODES,
+  parseGetMapPreview,
+  parseListEntityMaps,
+  type GetMapPreviewInput,
+  type ListEntityMapsInput,
+  type MapReadErrorCode,
+} from "./chat-bridge-maps";

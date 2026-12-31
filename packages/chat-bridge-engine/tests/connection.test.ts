@@ -1298,31 +1298,37 @@ describe("ChatBridgeConnection", () => {
     });
     expect(release).toHaveBeenCalledOnce();
 
-    // Foreground-only image ops against inactive vault return foreground_required.
-    await receive({
-      type: "read",
-      id: "img-b",
-      name: "get_entity_image_preview",
-      value: JSON.stringify({ entityId: "beta-1", imageId: "img-1" }),
-      envelope: {
-        contractVersion: 2,
-        requestId: "req-img",
-        connectionId: "conn-1",
-        clientId: "client-1",
-        grantId: "g-b",
+    // Images and maps of an inactive vault return foreground_required.
+    for (const [name, args] of [
+      ["get_entity_image_preview", { entityId: "beta-1", imageId: "img-1" }],
+      ["get_map_preview", { mapId: "map-1" }],
+      ["list_entity_maps", { entityId: "beta-1" }],
+    ] as const) {
+      await receive({
+        type: "read",
+        id: "img-b",
+        name,
+        value: JSON.stringify(args),
+        envelope: {
+          contractVersion: 2,
+          requestId: "req-img",
+          connectionId: "conn-1",
+          clientId: "client-1",
+          grantId: "g-b",
+          vaultId: "vault-b",
+          scope: "read",
+          grantVersion: 1,
+          admittedAt: 0,
+          expiresAt: 1000,
+        },
+      });
+      const imgReply = JSON.parse(sockets[0].sent.pop()!);
+      expect(JSON.parse(imgReply.text)).toMatchObject({
+        status: "unavailable",
+        errorCode: "tab_offline",
+        reason: "foreground_required",
         vaultId: "vault-b",
-        scope: "read",
-        grantVersion: 1,
-        admittedAt: 0,
-        expiresAt: 1000,
-      },
-    });
-    const imgReply = JSON.parse(sockets[0].sent.pop()!);
-    expect(JSON.parse(imgReply.text)).toMatchObject({
-      status: "unavailable",
-      errorCode: "tab_offline",
-      reason: "foreground_required",
-      vaultId: "vault-b",
-    });
+      });
+    }
   });
 });

@@ -28,6 +28,10 @@ import {
   createVaultOutboundImageReader,
   encodeOutboundPreviewImage,
 } from "./chat-bridge-outbound-images";
+import {
+  createVaultMapPreviewReader,
+  listSharedMaps,
+} from "./chat-bridge-maps";
 import { entityEditingRegistry } from "./entity-editing-registry";
 import type {
   CommitAliases,
@@ -35,6 +39,7 @@ import type {
   CommitLabels,
   CommitMove,
   CommitNote,
+  MapPreviewReader,
   OutboundImageReader,
   PreviewImageEncoder,
 } from "chat-bridge-engine";
@@ -202,6 +207,8 @@ export interface ChatBridgeStoreDependencies {
   ) => Promise<VerifyPreparedImageResult>;
   /** Vault-local OPFS reader for outbound entity image previews/exports. */
   readEntityImageForExport?: OutboundImageReader;
+  /** Reads a map's background image for a preview. */
+  readMapForPreview?: MapPreviewReader;
   /** Canvas preview encoder (<= 512 px / <= 32 KiB JPEG or WebP). */
   encodePreviewImage?: PreviewImageEncoder;
   /** Lasts as long as the tab. Holds the running share. */
@@ -265,7 +272,8 @@ type VaultView = Pick<
   | "entities"
   | "isGuest"
   | "readFullEntity"
->;
+> &
+  Partial<Pick<typeof vault, "areMapsLoaded" | "maps">>;
 
 const isSecret = (notes: VaultView, entity: Entity): boolean =>
   !isPlayerSafeEntity(entity, notes.defaultVisibility);
@@ -415,6 +423,7 @@ export function createVaultNoteSource(
         ? toEntityImageDiscoverySource(entity, isSecret(notes, entity))
         : null;
     },
+    listMaps: async () => (isAiDisabled() ? null : listSharedMaps(notes)),
   };
 }
 
@@ -491,6 +500,10 @@ const defaults = (): ChatBridgeStoreDependencies => ({
   closeTransferDialog: () => modalUIStore.closeImageTransfer(),
   verifyPreparedImage: defaultVerifyPreparedImage,
   readEntityImageForExport: createVaultOutboundImageReader({
+    vault,
+    isAiDisabled: () => discoveryPolicyStore.aiDisabled,
+  }),
+  readMapForPreview: createVaultMapPreviewReader({
     vault,
     isAiDisabled: () => discoveryPolicyStore.aiDisabled,
   }),
@@ -760,6 +773,7 @@ export class ChatBridgeStore {
       allowOutboundImageExport: () =>
         (this.isAccepted || this.outboundImageExport) && this.deps.isAllowed(),
       readEntityImageForExport: this.deps.readEntityImageForExport,
+      readMapForPreview: this.deps.readMapForPreview,
       encodePreviewImage: this.deps.encodePreviewImage,
       onTransferRequested: (transfer) => this.handleTransferRequested(transfer),
       commitEntityImage: {

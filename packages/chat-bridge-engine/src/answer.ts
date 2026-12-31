@@ -45,6 +45,7 @@ import {
   hasExtendedSearchFields,
   shouldEmitTotalMatches,
 } from "./search-graph";
+import { listEntityMapsCommand } from "./map-reads";
 import { answerIfOutdated } from "./outdated-app";
 import type { DiagnosticCommandOps } from "./diagnostics-shared";
 import { executeAnalyzeGraph } from "./graph-analysis-command";
@@ -1066,6 +1067,14 @@ export async function answerCommand(
   if (!(await isCurrent())) return null;
   if (command.name === "audit_vault" || command.name === "analyze_graph") {
     return runDiagnosticCommand(command, grant, source, now, envelope, isLive);
+  }
+  if (command.name === "list_entity_maps") {
+    const reply = await listEntityMapsCommand(command.value, {
+      source,
+      envelope,
+      isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
+    });
+    return (await isCurrent()) ? reply : null;
   }
   const targetVaultId =
     envelope?.contractVersion === 2
