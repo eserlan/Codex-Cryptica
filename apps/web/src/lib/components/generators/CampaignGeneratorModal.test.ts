@@ -45,6 +45,13 @@ vi.mock("#lib/stores/solo-session-instance.js", () => ({
   soloSessionStore: soloMock,
 }));
 
+const pageMock = vi.hoisted(() => ({
+  url: new URL("http://localhost/"),
+}));
+vi.mock("$app/state", () => ({
+  page: pageMock,
+}));
+
 const draftOverrides = vi.hoisted(
   () => ({}) as Partial<import("generator-engine").GeneratedDraft>,
 );
@@ -166,6 +173,7 @@ describe("CampaignGeneratorModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     soloMock.isActive = false;
+    pageMock.url = new URL("http://localhost/");
     for (const key of Object.keys(draftOverrides)) {
       delete (draftOverrides as Record<string, unknown>)[key];
     }
@@ -487,6 +495,57 @@ describe("CampaignGeneratorModal", () => {
       expect(
         screen.getByText("The harbourmaster is the cultist."),
       ).toBeTruthy();
+    });
+
+    it("hides a one-shot draft's central truth and GM notes in solo-session mode until revealed", async () => {
+      soloMock.isActive = true;
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, {
+        sourceGeneratorId: "one-shot",
+        entityType: "note",
+        summary: "A winter storm traps travellers at the relay.",
+        content: "ONE_SHOT_CENTRAL_TRUTH",
+        lore: "ONE_SHOT_GM_CHEAT_SHEET",
+      });
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByRole("button", { name: "Open in Editor" });
+
+      expect(screen.getByTestId("spoiler-shield")).toBeTruthy();
+      expect(
+        screen.getByText("A winter storm traps travellers at the relay."),
+      ).toBeTruthy();
+      expect(screen.queryByText("ONE_SHOT_CENTRAL_TRUTH")).toBeNull();
+      expect(screen.queryByText("ONE_SHOT_GM_CHEAT_SHEET")).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+      expect(screen.getByText("ONE_SHOT_CENTRAL_TRUTH")).toBeTruthy();
+      expect(screen.getByText("ONE_SHOT_GM_CHEAT_SHEET")).toBeTruthy();
+    });
+
+    it("hides a one-shot draft's central truth and GM notes on the Adventure route until revealed", async () => {
+      pageMock.url = new URL("http://localhost/adventure");
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, {
+        sourceGeneratorId: "one-shot",
+        entityType: "note",
+        summary: "A winter storm traps travellers at the relay.",
+        content: "ADVENTURE_ROUTE_CENTRAL_TRUTH",
+        lore: "ADVENTURE_ROUTE_GM_NOTES",
+      });
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByRole("button", { name: "Open in Editor" });
+
+      expect(screen.getByTestId("spoiler-shield")).toBeTruthy();
+      expect(screen.queryByText("ADVENTURE_ROUTE_CENTRAL_TRUTH")).toBeNull();
+      expect(screen.queryByText("ADVENTURE_ROUTE_GM_NOTES")).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+      expect(screen.getByText("ADVENTURE_ROUTE_CENTRAL_TRUTH")).toBeTruthy();
+      expect(screen.getByText("ADVENTURE_ROUTE_GM_NOTES")).toBeTruthy();
     });
   });
 

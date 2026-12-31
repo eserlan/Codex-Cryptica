@@ -8,6 +8,7 @@ import { entityTemplateService } from "#lib/services/EntityTemplateService.svelt
 import { searchService } from "@codex/search-orchestrator";
 import { interactionSessions } from "@codex/ai-engine";
 import { generatorSessionManager } from "#lib/services/generators/generator-session-manager.js";
+import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import {
   buildVaultContext,
   latestTemporalYear,
@@ -21,7 +22,7 @@ import type {
   GeneratorRunRequest,
   GeneratorVaultContext,
 } from "generator-engine/campaign-generator-types";
-import type { Entity } from "schema";
+import { isPlayerSafeEntity, type Entity } from "schema";
 
 export type CampaignGenerateInput = Pick<
   GeneratorRunRequest,
@@ -48,6 +49,19 @@ export function collectSourceConnections(
   return connected;
 }
 
+function filterPlayerSafeEntities(
+  entities: Record<string, Entity>,
+  restricted: boolean,
+  defaultVisibility: "visible" | "hidden",
+): Record<string, Entity> {
+  if (!restricted) return entities;
+  const safe: Record<string, Entity> = {};
+  for (const [id, entity] of Object.entries(entities)) {
+    if (isPlayerSafeEntity(entity, defaultVisibility)) safe[id] = entity;
+  }
+  return safe;
+}
+
 const defaultDeps = {
   worldService: new WorldServiceImplementation({ db: entityDb }),
   vault,
@@ -58,6 +72,7 @@ const defaultDeps = {
   searchService,
   interactionSessions,
   generatorSessionManager,
+  sessionModeStore,
 };
 
 /** Prepare the app's vault, template, calendar and interaction context for a run. */
@@ -115,17 +130,33 @@ export class CampaignGeneratorRequestBuilder {
     };
   }
 
+  private visibilityPolicy() {
+    const { vault } = this.deps;
+    const mode = (
+      this.deps as {
+        sessionModeStore?: { sharedMode?: boolean; isGuestMode?: boolean };
+      }
+    ).sessionModeStore;
+    return {
+      restricted: Boolean(
+        vault.isGuest || mode?.isGuestMode || mode?.sharedMode,
+      ),
+      defaultVisibility: vault.defaultVisibility ?? ("visible" as const),
+    };
+  }
+
   private async resolveCultureNaming(
     instructions: string | undefined,
     sourceEntity: Entity | undefined,
     sourceConnectedIds: Set<string>,
     targetEntityType: string,
+    allEntities: Record<string, Entity>,
   ) {
     const { vault } = this.deps;
     // Look up the naming conventions the vault records for the entity's
     // culture (labels pick the culture; only its few naming notes are loaded).
     const cultureNaming = resolveCultureNaming({
-      allEntities: vault.entities,
+      allEntities,
       sourceEntity,
       connectedIds: sourceConnectedIds,
       instructions,
@@ -167,11 +198,17 @@ export class CampaignGeneratorRequestBuilder {
   ): Promise<GeneratorVaultContext> {
     const { vault, categories } = this.deps;
     const requestVaultId = vault.activeVaultId;
+    const { restricted, defaultVisibility } = this.visibilityPolicy();
+    const scopedEntities = filterPlayerSafeEntities(
+      vault.entities,
+      restricted,
+      defaultVisibility,
+    );
     const sourceEntity = sourceEntityId
-      ? vault.entities[sourceEntityId]
+      ? scopedEntities[sourceEntityId]
       : undefined;
     const sourceConnectedIds = collectSourceConnections(
-      vault.entities,
+      scopedEntities,
       sourceEntityId,
     );
     // Resolve the entity template following the normal selection rules
@@ -201,13 +238,14 @@ export class CampaignGeneratorRequestBuilder {
       sourceEntity,
       sourceConnectedIds,
       targetEntityType,
+      scopedEntities,
     );
 
     const contextOptions = {
       ...this.themeContext(),
       currentDate,
       sourceEntity,
-      allEntities: vault.entities,
+      allEntities: scopedEntities,
       connectedIds: sourceConnectedIds,
       categoryLabels: categories.list.map((c) => ({
         id: c.id,
@@ -219,6 +257,8 @@ export class CampaignGeneratorRequestBuilder {
       relevantIds,
       primaryLanguageId: req.primaryLanguageId,
       cultureNaming,
+      restricted,
+      defaultVisibility,
     };
     if (req.generatorId !== "rumour") return buildVaultContext(contextOptions);
     return this.hydrateRumourContext(
@@ -256,17 +296,31 @@ export class CampaignGeneratorRequestBuilder {
       throw new Error(
         `Could not load rumour context for ${failedId}. Please retry.`,
       );
+    const hydratedEntities = filterPlayerSafeEntities(
+      vault.entities,
+      Boolean(contextOptions.restricted),
+      contextOptions.defaultVisibility ?? "visible",
+    );
     const hydrated = buildVaultContext({
       ...contextOptions,
-      allEntities: vault.entities,
-      sourceEntity: sourceEntityId ? vault.entities[sourceEntityId] : undefined,
+      allEntities: hydratedEntities,
+      sourceEntity: sourceEntityId
+        ? hydratedEntities[sourceEntityId]
+        : undefined,
     });
-    return this.withWelcomeFallback(hydrated, assertCurrentWorld);
+    return this.withWelcomeFallback(
+      hydrated,
+      assertCurrentWorld,
+      Boolean(contextOptions.restricted),
+      contextOptions.defaultVisibility ?? "visible",
+    );
   }
 
   private async withWelcomeFallback(
     hydrated: GeneratorVaultContext,
     assertCurrentWorld: () => void,
+    restricted = false,
+    defaultVisibility: "visible" | "hidden" = "visible",
   ): Promise<GeneratorVaultContext> {
     const { vault } = this.deps;
     const hasWorldText = [
@@ -283,7 +337,14 @@ export class CampaignGeneratorRequestBuilder {
       this.deps.worldService.getFrontPageEntity(vaultId),
     ]);
     assertCurrentWorld();
-    const overview = [metadata.description, page?.chronicle || page?.content]
+    const safePage =
+      page && (!restricted || isPlayerSafeEntity(page, defaultVisibility))
+        ? page
+        : null;
+    const overview = [
+      metadata.description,
+      safePage?.chronicle || safePage?.content,
+    ]
       .filter(Boolean)
       .join("\n\n")
       .trim()
@@ -293,10 +354,11 @@ export class CampaignGeneratorRequestBuilder {
       ...hydrated,
       worldSample: [
         {
-          id: page?.id ?? vaultId,
+          id: safePage?.id ?? vaultId,
           title: metadata.name,
           type: "world-overview",
           contentExcerpt: overview,
+          visibility: "visible",
         },
       ],
       includedContext: [

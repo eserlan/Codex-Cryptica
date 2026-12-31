@@ -9,6 +9,7 @@ import {
   bannedNamesInstruction,
   cultureNamingInstruction,
   findOverusedNamePatterns,
+  isTitleBanned,
   nameExamplesInstruction,
   overusedPatternsInstruction,
 } from "./naming-policy";
@@ -184,14 +185,27 @@ function formatNamingLines(
     : formatCultureNamingLines(ctx, compactOnly);
 }
 
-function computeBanInstruction(
+function rawBanNames(
   request: GeneratorRunRequest,
-  allEntities: VaultContextEntityExcerpt[],
-): string {
+  extraBannedNames?: Iterable<string>,
+): string[] {
   const ctx = request.vaultContext;
-  if (!ctx) return "";
-  const rawBans = [...(ctx.bannedNames ?? []), ...(ctx.existingTitles ?? [])];
-  if (!rawBans.length) return "";
+  return [
+    ...(extraBannedNames ?? []),
+    ...(ctx?.bannedNames ?? []),
+    ...(ctx?.existingTitles ?? []),
+  ];
+}
+
+export function oneShotEffectiveBanNames(
+  request: GeneratorRunRequest,
+  allEntities: VaultContextEntityExcerpt[] = boundedEntities(
+    request.vaultContext,
+  ).all,
+  extraBannedNames?: Iterable<string>,
+): string[] {
+  const rawBans = rawBanNames(request, extraBannedNames);
+  if (!rawBans.length) return [];
   const established = allEntities.map((e) => e.title).filter(Boolean);
   const keepContext = [
     request.instructions ?? "",
@@ -202,8 +216,33 @@ function computeBanInstruction(
   ]
     .filter(Boolean)
     .join(" ");
-  const filtered = avoidNamesExcludingContext(rawBans, keepContext);
-  return bannedNamesInstruction(filtered);
+  return avoidNamesExcludingContext(rawBans, keepContext);
+}
+
+export function isOneShotTitleBanned(
+  title: string,
+  request: GeneratorRunRequest,
+  extraBannedNames?: Iterable<string>,
+): boolean {
+  const trimmedLower = title.trim().toLowerCase();
+  if (!trimmedLower) return false;
+  const exactTitles = new Set(
+    rawBanNames(request, extraBannedNames)
+      .map((name) => name.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (exactTitles.has(trimmedLower)) return true;
+  return isTitleBanned(
+    title,
+    oneShotEffectiveBanNames(request, undefined, extraBannedNames),
+  );
+}
+
+function computeBanInstruction(
+  request: GeneratorRunRequest,
+  allEntities: VaultContextEntityExcerpt[],
+): string {
+  return bannedNamesInstruction(oneShotEffectiveBanNames(request, allEntities));
 }
 
 /**

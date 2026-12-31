@@ -342,4 +342,93 @@ describe("campaign generator request", () => {
     expect(result.interaction).toBeUndefined();
     expect(deps.generatorSessionManager.prepare).not.toHaveBeenCalled();
   });
+
+  it("propagates hidden entity visibility through CampaignGeneratorRequestBuilder into buildOneShotStageVaultBlocks (GM-only tag and secrecy directive)", async () => {
+    const { buildOneShotStageVaultBlocks } =
+      await import("generator-engine/one-shot-stage-context");
+    const { builder, deps } = setup();
+    deps.vault.entities.source.content = "Open dockside market.";
+    deps.vault.entities.source.lore = "Smugglers hide under pier 3.";
+    deps.vault.entities.inbound.visibility = "hidden";
+    deps.vault.entities.inbound.content = "Secretly leads the frost cult.";
+    deps.vault.entities.outbound.visibility = "visible";
+    deps.vault.entities.outbound.content = "Visible lighthouse.";
+
+    const request = await builder.build(
+      {
+        generatorId: "one-shot",
+        options: { emphasis: "Investigation / mystery" },
+        useAI: true,
+        instructions: "Build a mystery around Anchor.",
+      },
+      "source",
+      () => policy,
+    );
+
+    expect(request.vaultContext?.sourceEntity?.visibility).toBe("visible");
+    expect(
+      request.vaultContext?.neighbors.find((n) => n.id === "inbound")
+        ?.visibility,
+    ).toBe("hidden");
+    expect(
+      request.vaultContext?.neighbors.find((n) => n.id === "outbound")
+        ?.visibility,
+    ).toBe("visible");
+
+    const blocks = buildOneShotStageVaultBlocks(request);
+    expect(blocks.core).toContain("Neighbour (location) (GM-only)");
+    expect(blocks.core).toContain(
+      "must NOT be revealed in briefing.premise, briefing.hook, or opening.readAloud",
+    );
+    expect(blocks.compact).toContain("Neighbour (location) (GM-only)");
+    expect(blocks.compact).toContain(
+      "Keep (GM-only) vault entries out of briefing.premise, briefing.hook, and opening.readAloud.",
+    );
+  });
+
+  it("excludes hidden entities and strips loreExcerpt in guest/shared mode before buildOneShotStageVaultBlocks", async () => {
+    const { buildOneShotStageVaultBlocks } =
+      await import("generator-engine/one-shot-stage-context");
+    const { builder, deps } = setup();
+    deps.vault.entities.source.visibility = "visible";
+    deps.vault.entities.source.content = "Open dockside market.";
+    deps.vault.entities.source.lore = "OWNER_SECRET_LORE";
+    deps.vault.entities.inbound.visibility = "hidden";
+    deps.vault.entities.inbound.title = "Hidden Cultist";
+    deps.vault.entities.inbound.content = "HIDDEN_CULTIST_PLOT";
+    deps.vault.entities.outbound.visibility = "visible";
+    deps.vault.entities.outbound.content = "Visible lighthouse.";
+    deps.vault.entities.outbound.lore = "OUTBOUND_SECRET_LORE";
+    (deps as Record<string, unknown>).sessionModeStore = {
+      sharedMode: true,
+      isGuestMode: false,
+    };
+
+    const request = await builder.build(
+      {
+        generatorId: "one-shot",
+        options: {},
+        useAI: false,
+      },
+      "source",
+      () => policy,
+    );
+
+    expect(request.vaultContext?.sourceEntity?.loreExcerpt).toBe("");
+    expect(
+      request.vaultContext?.neighbors.some((n) => n.id === "inbound"),
+    ).toBe(false);
+    expect(
+      request.vaultContext?.worldSample.some((w) => w.id === "inbound"),
+    ).toBe(false);
+    expect(request.vaultContext?.existingTitles).not.toContain(
+      "Hidden Cultist",
+    );
+
+    const blocks = buildOneShotStageVaultBlocks(request);
+    expect(blocks.core).not.toContain("Hidden Cultist");
+    expect(blocks.core).not.toContain("OWNER_SECRET_LORE");
+    expect(blocks.core).not.toContain("OUTBOUND_SECRET_LORE");
+    expect(blocks.compact).not.toContain("Hidden Cultist");
+  });
 });

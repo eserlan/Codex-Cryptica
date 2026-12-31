@@ -15,6 +15,7 @@ import type {
 import { generateConceptSeed, type ConceptSeed } from "./concept-seed";
 import {
   buildOneShotStageVaultBlocks,
+  isOneShotTitleBanned,
   oneShotOptionsFromRequest,
 } from "./one-shot-stage-context";
 import { runOneShotStages, type OneShotStagedResult } from "./one-shot-staged";
@@ -127,9 +128,10 @@ async function runOneShotPipeline(
   request: GeneratorRunRequest,
   options: {
     signal?: AbortSignal;
+    bannedNames?: Iterable<string>;
     onProgress?: (steps: StagedProgressStep[]) => void;
   } = {},
-): Promise<GeneratedDraft> {
+): Promise<GeneratedDraft | null> {
   throwIfAborted(options.signal);
   const oneShotOptions = oneShotOptionsFromRequest(request);
   const resolved = resolveOneShot(oneShotOptions);
@@ -150,6 +152,11 @@ async function runOneShotPipeline(
     seed,
     vaultBlocks,
   });
+  if (
+    isOneShotTitleBanned(result.adventure.title, request, options.bannedNames)
+  ) {
+    return null;
+  }
   return toOneShotDraft(generator, request, result);
 }
 
@@ -158,12 +165,13 @@ export async function generateOneShotWithAI(
   ctx: AIRouteContext,
   generator: CampaignGeneratorDefinition,
   request: GeneratorRunRequest,
-  _bannedNames: Set<string>,
+  bannedNames: Set<string>,
   signal?: AbortSignal,
 ): Promise<GeneratedDraft | null> {
   try {
     return await runOneShotPipeline(ctx.gateway, generator, request, {
       signal,
+      bannedNames,
     });
   } catch (err) {
     if (isAbort(err, signal)) throw err;

@@ -60,7 +60,11 @@
 
   // Generators whose output is a plot the player will go on to play. During a
   // solo session or from the Adventure surface these open with the spoilers hidden.
-  const SPOILER_SHIELDED_GENERATORS = new Set(["adventure", "point-crawl"]);
+  const SPOILER_SHIELDED_GENERATORS = new Set([
+    "adventure",
+    "point-crawl",
+    "one-shot",
+  ]);
   const isAdventureRoute = $derived(page.url.pathname.includes("/adventure"));
   const shouldShieldSpoilers = (id?: string | null) =>
     (soloSessionStore.isActive || isAdventureRoute) &&

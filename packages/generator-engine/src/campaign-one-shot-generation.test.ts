@@ -545,4 +545,57 @@ describe("campaign one-shot generation", () => {
       npcsPrompt({ core, structure }, [], "").userMessage,
     );
   });
+
+  it("rejects staged AI titles colliding with existing vault titles or banned names in generateDraft and generateDraftStream", async () => {
+    const adventure = sampleAdventure();
+    const replyWithTitle = (title: string) =>
+      vi.fn<AIGeneratorGateway["complete"]>(async (prompt) => {
+        const raw = stageReply(adventure, prompt);
+        if (prompt.split("\n")[0].startsWith("Plan the core")) {
+          return JSON.stringify({ ...JSON.parse(raw), title });
+        }
+        return raw;
+      });
+
+    for (const collidingTitle of [
+      "The Frozen Ledger",
+      "  the frozen ledger  ",
+      "Ash Market",
+      "Vane",
+    ]) {
+      const service = new CampaignGeneratorService({
+        aiPolicy: { isEnabled: true, isAvailable: true },
+        aiGateway: { complete: replyWithTitle(collidingTitle) },
+      });
+
+      const draft = await service.generateDraft(oneShotRequest());
+      expect(draft.title.trim().toLowerCase()).not.toBe(
+        collidingTitle.trim().toLowerCase(),
+      );
+      expect(draft.oneShot?.title.trim().toLowerCase()).not.toBe(
+        collidingTitle.trim().toLowerCase(),
+      );
+      expect(draft.oneShotMeta?.aiFallback).toBe(true);
+
+      const streamEvents: Array<{ type: string; draft?: { title: string } }> =
+        [];
+      for await (const event of service.generateDraftStream(oneShotRequest())) {
+        streamEvents.push(event as { type: string; draft?: { title: string } });
+      }
+      const streamedDraft = streamEvents.at(-1)?.draft;
+      expect(streamedDraft).toBeDefined();
+      expect(streamedDraft?.title.trim().toLowerCase()).not.toBe(
+        collidingTitle.trim().toLowerCase(),
+      );
+    }
+
+    // Allows non-colliding titles that merely reference the established anchor.
+    const allowedService = new CampaignGeneratorService({
+      aiPolicy: { isEnabled: true, isAvailable: true },
+      aiGateway: { complete: replyWithTitle("Winter in Ash Market") },
+    });
+    const allowedDraft = await allowedService.generateDraft(oneShotRequest());
+    expect(allowedDraft.title).toBe("Winter in Ash Market");
+    expect(allowedDraft.oneShotMeta?.aiFallback).toBe(false);
+  });
 });

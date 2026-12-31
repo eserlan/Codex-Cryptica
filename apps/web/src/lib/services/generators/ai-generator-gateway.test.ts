@@ -707,5 +707,112 @@ describe("ProxyAIGeneratorGateway", () => {
       ]);
       expect(turn).toBe(2);
     });
+
+    it("skips the vault tool loop when disableVaultTools is true even with live vault deps, while omitting it still runs the loop", async () => {
+      const capturedRequests: Array<{ tools?: unknown[] }> = [];
+      let turn = 0;
+      const client = {
+        getModel: async () => ({
+          generateContent: async (req: { tools?: unknown[] }) => {
+            capturedRequests.push(req);
+            turn += 1;
+            if (req.tools && turn === 1) {
+              return {
+                response: {
+                  text: () => "",
+                  candidates: [
+                    {
+                      content: {
+                        parts: [
+                          {
+                            functionCall: {
+                              name: "search_vault",
+                              args: { query: "Cinder" },
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              };
+            }
+            return {
+              response: { text: () => '{"title":"No Tools Used"}' },
+            };
+          },
+          generateContentStream: async function* () {
+            yield { type: "delta", text: '{"title":"Streamed Direct"}' };
+            yield { type: "complete", text: '{"title":"Streamed Direct"}' };
+          },
+        }),
+      };
+
+      const searchCalls: string[] = [];
+      let vaultToolDepsReads = 0;
+      const gateway = new ProxyAIGeneratorGateway(
+        client as never,
+        async () => {},
+        () => {
+          vaultToolDepsReads += 1;
+          return {
+            vault: {
+              activeVaultId: "vault-1",
+              entities: {
+                "loc-1": {
+                  id: "loc-1",
+                  title: "Port Cinder",
+                  type: "Location",
+                  content: "Fog-bound port",
+                  lore: "GM_SECRET_LORE",
+                } as never,
+              },
+            },
+            searchService: {
+              search: async (query: string) => {
+                searchCalls.push(query);
+                return [{ id: "loc-1", score: 1 }];
+              },
+            } as never,
+          };
+        },
+      );
+
+      const disabledResult = await gateway.complete(
+        "Generate a one-shot",
+        "system",
+        { disableVaultTools: true },
+      );
+      expect(disabledResult).toBe('{"title":"No Tools Used"}');
+      expect(turn).toBe(1);
+      expect(capturedRequests[0]?.tools).toBeUndefined();
+      expect(searchCalls).toEqual([]);
+      expect(vaultToolDepsReads).toBe(0);
+
+      const streamEvents = [];
+      for await (const event of gateway.completeStream(
+        "Stream a one-shot",
+        "system",
+        { disableVaultTools: true },
+      )) {
+        streamEvents.push(event);
+      }
+      expect(streamEvents.at(-1)).toMatchObject({
+        type: "complete",
+        text: '{"title":"Streamed Direct"}',
+      });
+      expect(vaultToolDepsReads).toBe(0);
+
+      turn = 0;
+      const enabledResult = await gateway.complete(
+        "Generate a faction",
+        "system",
+      );
+      expect(enabledResult).toBe('{"title":"No Tools Used"}');
+      expect(turn).toBe(2);
+      expect(capturedRequests[1]?.tools).toBeDefined();
+      expect(searchCalls).toEqual(["Cinder"]);
+      expect(vaultToolDepsReads).toBe(1);
+    });
   });
 });
