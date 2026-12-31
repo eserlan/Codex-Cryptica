@@ -253,4 +253,31 @@ describe("buildOneShotSavePlan", () => {
       relationLabel: "involves",
     });
   });
+
+  it("never cross-links NPCs or scene locations to incompatible entity types with the same name", () => {
+    const adventure = makeAdventure();
+    const patron = adventure.npcs[0]!;
+    const sceneLoc0 = adventure.scenes[0]!.location;
+
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        { id: "loc-same-as-npc", title: patron.name, type: "location" },
+        { id: "char-same-as-loc", title: sceneLoc0, type: "character" },
+      ],
+    });
+
+    const patronItem = plan.npcs.find((n) => n.itemId === patron.id);
+    expect(patronItem).toMatchObject({
+      kind: "create",
+      entityType: "character",
+      ticked: false,
+    });
+
+    const locItem = plan.locations[0];
+    expect(locItem).toMatchObject({
+      kind: "create",
+      entityType: "location",
+      ticked: false,
+    });
+  });
 });

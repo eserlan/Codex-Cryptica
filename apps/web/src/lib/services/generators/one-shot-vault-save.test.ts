@@ -406,4 +406,45 @@ describe("saveOneShotToVault", () => {
     expect(updated.note.title).toBe("The Lantern Relay");
     expect(updated.note.lore).toContain("# The Lantern Relay");
   });
+
+  it("aborts mid-save if the active vault switches after creating the note and never deletes in the new vault", async () => {
+    const adventure = sampleAdventure();
+    const vault = createContractVault();
+    vault.createEntity.mockImplementationOnce(async (type, title, data) => {
+      const created = createVaultEntity(title, type, data, vault.entities);
+      vault.entities[created.id] = created;
+      vault.setActiveVaultId("vault-b");
+      return created.id;
+    });
+    const plan = buildOneShotSavePlan(adventure, { existingEntities: [] });
+
+    await expect(
+      saveOneShotToVault(plan, vault.gateway, {
+        requestVaultId: "vault-a",
+        createTicks: { [adventure.antagonistId!]: true },
+      }),
+    ).rejects.toThrow(/World changed/i);
+
+    expect(vault.createEntity).toHaveBeenCalledTimes(1);
+    expect(vault.addConnection).not.toHaveBeenCalled();
+    expect(vault.bulkDelete).not.toHaveBeenCalled();
+  });
+
+  it("rolls back created entities and rejects when addConnection returns false", async () => {
+    const adventure = sampleAdventure();
+    const vault = createContractVault();
+    vault.addConnection.mockResolvedValueOnce(false);
+    const plan = buildOneShotSavePlan(adventure, { existingEntities: [] });
+
+    await expect(
+      saveOneShotToVault(plan, vault.gateway, {
+        requestVaultId: "vault-a",
+        createTicks: { [adventure.antagonistId!]: true },
+      }),
+    ).rejects.toThrow(/Could not link/i);
+
+    expect(vault.bulkDelete).toHaveBeenCalledTimes(1);
+    expect(vault.bulkDelete.mock.calls[0]![0]).toHaveLength(2);
+    expect(Object.keys(vault.entities)).toHaveLength(0);
+  });
 });

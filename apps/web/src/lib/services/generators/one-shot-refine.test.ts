@@ -4,6 +4,8 @@ import {
   ONE_SHOT_STAGE_GENERATION_CONFIG,
   type OneShotAdventure,
 } from "generator-engine";
+import { inAppAiGeneratorGateway } from "#lib/components/generators/campaign-generator-service.js";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import {
   OneShotRefineService,
   oneShotRefineService,
@@ -271,5 +273,73 @@ describe("OneShotRefineService / refineOneShotPart", () => {
         { useAI: true, signal: aborted.signal },
       ),
     ).rejects.toThrow();
+  });
+
+  it("blocks gateway calls in the default policy gate when discoveryPolicyStore.aiDisabled is true", async () => {
+    const adventure = makeAdventure();
+    const scene = adventure.scenes[1]!;
+    const prevAiDisabled = discoveryPolicyStore.aiDisabled;
+    const completeSpy = vi
+      .spyOn(inAppAiGeneratorGateway, "complete")
+      .mockResolvedValue(
+        JSON.stringify({
+          situation: "Calm tide.",
+          approaches: ["Wait"],
+          challenge: {
+            type: "exploration",
+            description: "Cross the lock.",
+            failForward: "Get wet.",
+          },
+          outcomes: ["Crossed."],
+        }),
+      );
+
+    try {
+      discoveryPolicyStore.aiDisabled = true;
+      const blocked = await oneShotRefineService.refinePart(
+        adventure,
+        { kind: "scene", id: scene.id },
+        { useAI: true, instruction: "Use secret" },
+      );
+      expect(completeSpy).not.toHaveBeenCalled();
+      expect(blocked.aiFallback).toBe(true);
+      expect(blocked.adventure).toBe(adventure);
+      expect(blocked.warnings[0]).toMatch(/unavailable/i);
+
+      discoveryPolicyStore.aiDisabled = false;
+      const allowed = await oneShotRefineService.refinePart(
+        adventure,
+        { kind: "scene", id: scene.id },
+        { useAI: true },
+      );
+      expect(completeSpy).toHaveBeenCalledOnce();
+      expect(allowed.aiFallback).toBe(false);
+    } finally {
+      discoveryPolicyStore.aiDisabled = prevAiDisabled;
+      completeSpy.mockRestore();
+    }
+  });
+
+  it("rejects with vault-switch error instead of falling back when gateway fails after a mid-flight vault switch", async () => {
+    const adventure = makeAdventure();
+    let activeVaultId: string | null = "vault-a";
+    const complete = vi.fn(async () => {
+      activeVaultId = "vault-b";
+      throw new Error("gateway offline");
+    });
+
+    await expect(
+      refineOneShotPart(
+        adventure,
+        { kind: "scene", id: adventure.scenes[1]!.id },
+        { useAI: true, requestVaultId: "vault-a" },
+        {
+          gateway: { complete },
+          getAIPolicy: () => ({ isEnabled: true, isAvailable: true }),
+          getActiveVaultId: () => activeVaultId,
+        },
+      ),
+    ).rejects.toThrow(/World changed/i);
+    expect(complete).toHaveBeenCalledOnce();
   });
 });

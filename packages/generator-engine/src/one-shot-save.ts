@@ -133,9 +133,9 @@ function findExactMatch(
   name: string,
   existing: readonly OneShotExistingEntityRef[],
   preferredTypes: readonly string[],
-): OneShotExistingEntityRef | undefined {
+): OneShotExistingEntityRef | null {
   const key = normalizeKey(name);
-  if (!key) return undefined;
+  if (!key) return null;
   for (const preferredType of preferredTypes) {
     const match = existing.find(
       (entity) =>
@@ -144,10 +144,7 @@ function findExactMatch(
     );
     if (match) return match;
   }
-  return existing.find(
-    (entity) =>
-      normalizeKey(entity.type) !== "note" && entityMatchesKey(entity, key),
-  );
+  return null;
 }
 
 function buildNpcLabels(

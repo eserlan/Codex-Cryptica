@@ -97,4 +97,27 @@ describe("generation progress", () => {
     expect(screen.queryByTestId("generation-progress")).toBeNull();
     expect(screen.getByText("Checking details")).toBeTruthy();
   });
+
+  it("renders GenerationProgressList with chrome tokens instead of workspace theme tokens", () => {
+    render(CampaignGenerationProgress, {
+      themeId: "fantasy",
+      currentPhase: null,
+      progressSteps: [
+        { id: "core", label: "Core", status: "done" },
+        { id: "scenes", label: "Scenes", status: "active", detail: "1 of 3" },
+        { id: "npcs", label: "NPCs", status: "pending" },
+        { id: "clues", label: "Clues", status: "fallback" },
+        { id: "ending", label: "Ending", status: "skipped" },
+      ],
+      streamedFields: {},
+      oncancel: vi.fn(),
+    });
+
+    const list = screen.getByTestId("generation-progress");
+    const html = list.outerHTML;
+    expect(html).toContain("text-chrome-text");
+    expect(html).toContain("text-chrome-accent");
+    expect(html).toContain("text-chrome-muted");
+    expect(html).not.toMatch(/\btext-theme-(?:text|primary|muted|warning)\b/);
+  });
 });

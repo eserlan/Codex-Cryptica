@@ -22,6 +22,7 @@ import type {
 import type { OneShotAdventure } from "generator-engine/one-shot-types";
 import { inAppAiGeneratorGateway } from "#lib/components/generators/campaign-generator-service.js";
 import { oracle } from "#lib/stores/oracle.svelte.js";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { assertNotAborted } from "./vault-save-helpers";
 
@@ -47,7 +48,7 @@ export interface OneShotRefineDeps {
 const defaultDeps: OneShotRefineDeps = {
   gateway: inAppAiGeneratorGateway,
   getAIPolicy: () => ({
-    isEnabled: oracle.isEnabled,
+    isEnabled: oracle.isEnabled && !discoveryPolicyStore.aiDisabled,
     isAvailable: !vault.isGuest,
   }),
   getActiveVaultId: () => vault.activeVaultId,
@@ -162,6 +163,7 @@ export class OneShotRefineService {
       if (isAbortError(err, options.signal) || isVaultSwitchError(err)) {
         throw err;
       }
+      assertSameVault(expectedVaultId, this.deps.getActiveVaultId);
       return fallbackRefine(
         adventure,
         target,

@@ -61,8 +61,9 @@ export async function rollbackCreatedEntities<TType extends string>(
   originalError: unknown,
   contextLabel: string,
   incompleteErrorMessage: string,
+  shouldRollback: () => boolean = () => true,
 ): Promise<never> {
-  if (created.length > 0) {
+  if (created.length > 0 && shouldRollback()) {
     let cleanup: Awaited<
       ReturnType<MultiEntityVaultGateway<TType>["bulkDelete"]>
     >;

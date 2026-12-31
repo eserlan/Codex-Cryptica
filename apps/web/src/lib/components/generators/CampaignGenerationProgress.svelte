@@ -29,7 +29,7 @@
 
 <div class="py-4">
   {#if progressSteps?.length}
-    <GenerationProgressList steps={progressSteps} />
+    <GenerationProgressList steps={progressSteps} variant="chrome" />
   {:else}
     <div class="flex items-center gap-3 text-sm text-chrome-muted">
       <span
