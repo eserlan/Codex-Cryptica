@@ -29,6 +29,7 @@ export {
   type StoredVault,
 } from "./changes";
 export { SkippedChanges, touchedKeys } from "./skipped-changes";
+export { answerIfOutdated } from "./outdated-app";
 export {
   ConnectRequests,
   type ConnectRequest,

@@ -123,7 +123,20 @@ describe("ChatBridgeConnection", () => {
     expect(states[0].status).toBe("connecting");
   });
 
-  it("answers an entry and refuses an unknown tool", async () => {
+  it("asks for a reload when the relay knows a newer tool", async () => {
+    const { pair, receive, sockets } = setup();
+    await pair();
+    await receive({ ...read, name: "tool_from_the_future", value: "{}" });
+    await receive({ ...read, id: "2", name: "awake", value: "" });
+    const [answer, probe] = sentTo(sockets[0]);
+    expect(JSON.parse(answer.text)).toMatchObject({
+      status: "unavailable",
+      errorCode: "app_outdated",
+    });
+    expect(probe).toEqual({ id: "2", refused: true });
+  });
+
+  it("answers an entry and refuses a change without write access", async () => {
     const { pair, receive, sockets } = setup();
     await pair();
     await receive(read);
