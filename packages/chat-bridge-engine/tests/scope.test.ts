@@ -750,4 +750,272 @@ describe("chat-bridge-engine immutable vault scope (#6701)", () => {
     expect(reply).toEqual({ id: "msg-1", refused: true, paused: true });
     expect(commitNote).not.toHaveBeenCalled();
   });
+
+  it("isolates v2 cursors across vaults/tools and treats audit_vault & analyze_graph as READS in ChatBridgeConnection", async () => {
+    const notes = [makeNote("t1"), makeNote("t2"), makeNote("t3")];
+    const sourceA = makeSource("vault-a", notes);
+    const sourceB = makeSource("vault-b", notes);
+    const envA = makeEnvelope({
+      vaultId: "vault-a",
+      grantId: "g-a",
+      scope: "read",
+    });
+    const envB = makeEnvelope({
+      vaultId: "vault-b",
+      grantId: "g-b",
+      scope: "read",
+    });
+
+    const auditPage1 = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({ categories: ["missingImages"], limit: 1 }),
+          envelope: envA,
+        },
+        { vaultId: "vault-a", expiresAt: 100_000, scope: "read" },
+        sourceA,
+        () => 2000,
+      ))!,
+    );
+    expect(auditPage1.vaultId).toBe("vault-a");
+    expect(auditPage1.findings.missingImages.nextCursor).toMatch(/^v2:/);
+
+    const graphPage1 = JSON.parse(
+      (await answerCommand(
+        {
+          name: "analyze_graph",
+          value: JSON.stringify({ sections: ["orphans"], limit: 1 }),
+          envelope: envA,
+        },
+        { vaultId: "vault-a", expiresAt: 100_000, scope: "read" },
+        sourceA,
+        () => 2000,
+      ))!,
+    );
+    expect(graphPage1.vaultId).toBe("vault-a");
+    expect(graphPage1.orphans.nextCursor).toMatch(/^v2:/);
+
+    // Cross-vault and cross-tool cursor reuse fail closed
+    const crossVaultAudit = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingImages"],
+            limit: 1,
+            cursor: auditPage1.findings.missingImages.nextCursor,
+          }),
+          envelope: envB,
+        },
+        { vaultId: "vault-b", expiresAt: 100_000, scope: "read" },
+        sourceB,
+        () => 2000,
+      ))!,
+    );
+    expect(crossVaultAudit).toMatchObject({
+      status: "invalid",
+      errorCode: "invalid_cursor",
+      vaultId: "vault-b",
+    });
+
+    const crossToolGraph = JSON.parse(
+      (await answerCommand(
+        {
+          name: "analyze_graph",
+          value: JSON.stringify({
+            sections: ["orphans"],
+            limit: 1,
+            cursor: auditPage1.findings.missingImages.nextCursor,
+          }),
+          envelope: envA,
+        },
+        { vaultId: "vault-a", expiresAt: 100_000, scope: "read" },
+        sourceA,
+        () => 2000,
+      ))!,
+    );
+    expect(crossToolGraph).toMatchObject({
+      status: "invalid",
+      errorCode: "invalid_cursor",
+      vaultId: "vault-a",
+    });
+
+    const crossToolAudit = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingImages"],
+            limit: 1,
+            cursor: graphPage1.orphans.nextCursor,
+          }),
+          envelope: envA,
+        },
+        { vaultId: "vault-a", expiresAt: 100_000, scope: "read" },
+        sourceA,
+        () => 2000,
+      ))!,
+    );
+    expect(crossToolAudit).toMatchObject({
+      status: "invalid",
+      errorCode: "invalid_cursor",
+      vaultId: "vault-a",
+    });
+
+    // ChatBridgeConnection permits read-only grant for audit_vault & analyze_graph (isGrantAllowed write=false)
+    const writeChecks: boolean[] = [];
+    let socket!: BridgeSocket;
+    const sent: string[] = [];
+    const conn = new ChatBridgeConnection({
+      relayUrl: "https://relay.example",
+      source: sourceA,
+      isGrantAllowed: (_share, write) => {
+        writeChecks.push(write);
+        return !write;
+      },
+      fetch: async () => new Response(null, { status: 204 }),
+      createSocket: () => {
+        socket = {
+          onmessage: null,
+          onclose: null,
+          send: (data) => sent.push(data),
+          close: () => {},
+        };
+        return socket;
+      },
+    });
+    conn.resume({
+      key: "conn-1.secret",
+      grant: {
+        vaultId: "vault-a",
+        grantId: "g-a",
+        scope: "read",
+        expiresAt: Date.now() + 60_000,
+      },
+      pairingCode: "code",
+      codeExpiresAt: Date.now() + 60_000,
+    });
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "state",
+        client: "ChatGPT",
+        canWrite: false,
+        expiresAt: Date.now() + 60_000,
+      }),
+    });
+    const liveEnvA = makeEnvelope({
+      vaultId: "vault-a",
+      grantId: "g-a",
+      scope: "read",
+      expiresAt: Date.now() + 60_000,
+    });
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "read",
+        id: "diag-1",
+        name: "audit_vault",
+        value: "{}",
+        envelope: liveEnvA,
+      }),
+    });
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "read",
+        id: "diag-2",
+        name: "analyze_graph",
+        value: "{}",
+        envelope: liveEnvA,
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(writeChecks.length).toBeGreaterThanOrEqual(2);
+    expect(writeChecks.every((write) => write === false)).toBe(true);
+    const msg1 = sent.map((r) => JSON.parse(r)).find((m) => m.id === "diag-1");
+    const msg2 = sent.map((r) => JSON.parse(r)).find((m) => m.id === "diag-2");
+    expect(JSON.parse(msg1.text).counts.totalEntities).toBe(3);
+    expect(JSON.parse(msg2.text).snapshotEntityCount).toBe(3);
+  });
+
+  it("stops scheduling remaining audit_vault hydration batches when ChatBridgeConnection disconnects mid-flight", async () => {
+    const warmNotes = Array.from({ length: 20 }, (_, i) =>
+      makeNote(`w-${String(i).padStart(2, "0")}`),
+    );
+    const byId = new Map(warmNotes.map((n) => [n.id, n]));
+    const readIds: string[] = [];
+    let socket!: BridgeSocket;
+    const sent: string[] = [];
+    let releaseFirstBatch!: () => void;
+    const firstBatchGate = new Promise<void>((resolve) => {
+      releaseFirstBatch = resolve;
+    });
+
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      connectionsOf: () => [],
+      listNotes: async () =>
+        warmNotes.map((n) => ({
+          id: n.id,
+          title: n.title,
+          type: n.type,
+          labels: n.labels,
+          aliases: n.aliases,
+          hidden: n.hidden,
+          textLoaded: false,
+        })),
+      readNote: async (id) => {
+        readIds.push(id);
+        await firstBatchGate;
+        return byId.get(id) ?? null;
+      },
+    };
+
+    const conn = new ChatBridgeConnection({
+      relayUrl: "https://relay.example",
+      source,
+      fetch: async () => new Response(null, { status: 204 }),
+      createSocket: () => {
+        socket = {
+          onmessage: null,
+          onclose: null,
+          send: (data) => sent.push(data),
+          close: () => {},
+        };
+        return socket;
+      },
+    });
+    conn.resume({
+      key: "conn-1.secret",
+      grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
+      pairingCode: "code",
+      codeExpiresAt: Date.now() + 60_000,
+    });
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "state",
+        client: "ChatGPT",
+        canWrite: false,
+        expiresAt: Date.now() + 60_000,
+      }),
+    });
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "read",
+        id: "audit-disconnect",
+        name: "audit_vault",
+        value: "{}",
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(readIds).toHaveLength(8);
+
+    conn.disconnect();
+    releaseFirstBatch();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(readIds).toHaveLength(8);
+    expect(sent.map((r) => JSON.parse(r)).filter((m) => m.id)).toEqual([]);
+  });
 });

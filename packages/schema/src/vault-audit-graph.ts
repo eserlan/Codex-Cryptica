@@ -23,7 +23,9 @@ export function matchesDraftPolicy(
 
 export interface VaultGraphBounds {
   maxEntities?: number;
+  maxExaminedEntities?: number;
   maxEdges?: number;
+  maxExaminedEdges?: number;
   onLimitExceeded?: (
     resource: "entities" | "edges",
     actual: number,
@@ -55,15 +57,25 @@ function shouldIncludeEntity(
 function projectAuditableEntitiesBounded<T extends AuditableEntity>(
   entities: readonly T[],
   options: Pick<VaultProjectionOptions, "draftPolicy" | "visibility"> = {},
-  bounds?: Pick<VaultGraphBounds, "maxEntities" | "onLimitExceeded">,
+  bounds?: Pick<
+    VaultGraphBounds,
+    "maxEntities" | "maxExaminedEntities" | "onLimitExceeded"
+  >,
 ): T[] {
   const draftPolicy = options.draftPolicy ?? "include";
   const visibility = options.visibility;
   const maxEntities = bounds?.maxEntities ?? Number.POSITIVE_INFINITY;
+  const maxExaminedEntities =
+    bounds?.maxExaminedEntities ?? Number.POSITIVE_INFINITY;
   const onLimitExceeded = bounds?.onLimitExceeded ?? throwDefaultLimitError;
   const projected: T[] = [];
+  let examinedEntities = 0;
 
   for (let i = 0; i < entities.length; i++) {
+    examinedEntities++;
+    if (examinedEntities > maxExaminedEntities) {
+      onLimitExceeded("entities", examinedEntities, maxExaminedEntities);
+    }
     const entity = entities[i];
     if (!shouldIncludeEntity(entity, draftPolicy, visibility)) continue;
     if (projected.length >= maxEntities) {
@@ -92,6 +104,7 @@ interface EdgeCollectionConfig {
   ignoreDanglingTargets: boolean;
   ignoreSelfLoops: boolean;
   maxEdges?: number;
+  maxExaminedEdges?: number;
   onLimitExceeded?: (
     resource: "entities" | "edges",
     actual: number,
@@ -102,16 +115,28 @@ interface EdgeCollectionConfig {
 function appendEntityEdges(
   entity: AuditableEntity,
   config: EdgeCollectionConfig,
+  recordExamined: () => void,
   pushEdge: (edge: VaultGraphEdge) => void,
 ): void {
-  for (const conn of entity.connections ?? []) {
-    if (!conn.target) continue;
+  const connections = Array.isArray(entity.connections)
+    ? entity.connections
+    : [];
+  for (const conn of connections) {
+    recordExamined();
+    if (
+      !conn ||
+      typeof conn !== "object" ||
+      typeof conn.target !== "string" ||
+      !conn.target
+    ) {
+      continue;
+    }
     const hidden = Boolean(conn.hidden);
     if (!config.includeHiddenConnections && hidden) continue;
     pushEdge({
       sourceId: entity.id,
       targetId: conn.target,
-      type: conn.type ?? "neutral",
+      type: typeof conn.type === "string" ? conn.type : "neutral",
       kind: "connection",
       hidden,
     });
@@ -120,6 +145,7 @@ function appendEntityEdges(
   if (!config.includeContainment || typeof entity.parent !== "string") return;
   const parentId = entity.parent.trim();
   if (parentId.length === 0) return;
+  recordExamined();
   pushEdge({
     sourceId: entity.id,
     targetId: parentId,
@@ -148,7 +174,15 @@ function collectVaultEdges(
 
   const edges: VaultGraphEdge[] = [];
   const maxEdges = config.maxEdges;
+  const maxExaminedEdges = config.maxExaminedEdges;
   const onLimitExceeded = config.onLimitExceeded ?? throwDefaultLimitError;
+  let examinedEdges = 0;
+  const recordExamined = () => {
+    examinedEdges++;
+    if (maxExaminedEdges !== undefined && examinedEdges > maxExaminedEdges) {
+      onLimitExceeded("edges", examinedEdges, maxExaminedEdges);
+    }
+  };
   const pushEdge = (edge: VaultGraphEdge) => {
     if (config.ignoreSelfLoops && edge.targetId === edge.sourceId) return;
     if (config.ignoreDanglingTargets && !entityIds.has(edge.targetId)) return;
@@ -163,7 +197,7 @@ function collectVaultEdges(
   };
 
   for (const entity of projected) {
-    appendEntityEdges(entity, config, pushEdge);
+    appendEntityEdges(entity, config, recordExamined, pushEdge);
   }
 
   return { edges, outboundByEntity, inboundByEntity };
@@ -229,6 +263,7 @@ export function buildBoundedVaultConnectionIndex<T extends AuditableEntity>(
       ignoreDanglingTargets: options.ignoreDanglingTargets ?? false,
       ignoreSelfLoops: options.ignoreSelfLoops ?? false,
       maxEdges: bounds?.maxEdges,
+      maxExaminedEdges: bounds?.maxExaminedEdges,
       onLimitExceeded: bounds?.onLimitExceeded,
     },
   );
@@ -293,9 +328,18 @@ export function computeConnectionCountsFromInbound(
       : 0;
     let outbound = 0;
     const connections = entity.connections;
-    if (connections) {
+    if (Array.isArray(connections)) {
       for (let j = 0; j < connections.length; j++) {
-        if (connections[j].target) outbound++;
+        const conn = connections[j];
+        if (
+          !conn ||
+          typeof conn !== "object" ||
+          typeof conn.target !== "string" ||
+          !conn.target
+        ) {
+          continue;
+        }
+        outbound++;
       }
     }
     result[entity.id] = { inbound, outbound, total: inbound + outbound };

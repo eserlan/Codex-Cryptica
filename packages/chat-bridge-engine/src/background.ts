@@ -1,7 +1,9 @@
 import {
+  hasEntityDescription,
   normalizeEntityAliases,
   normalizeEntityLabels,
   parseImageTransferStatusQuery,
+  VaultGraphAnalysisLimitError,
   type RequestEnvelope,
 } from "schema";
 import { answerCommand, isGrantCurrent, rankNotes } from "./answer";
@@ -22,7 +24,12 @@ import {
 import { formatTransferStatusReply } from "./image-transfers";
 import { aggregateLabels } from "./labels";
 import { isEnvelopeCurrent } from "./scope";
-import type { BridgeCommand, NoteSource, ShareGrant } from "./types";
+import type {
+  BridgeCommand,
+  NoteSource,
+  ShareGrant,
+  VaultNoteSummary,
+} from "./types";
 
 // A browser stops a service worker that runs for five minutes. Whatever comes
 // after this gets a new wake-up.
@@ -88,6 +95,43 @@ export interface OpenedVault extends StoredVault {
   aiDisabled?: boolean;
 }
 
+function toVaultNoteSummary(
+  entry: VaultEntry,
+  text: { content: string; lore: string },
+  hidden: boolean,
+  includeBodies = true,
+): VaultNoteSummary {
+  return {
+    id: entry.id,
+    title: entry.title,
+    type: entry.type,
+    labels: normalizeEntityLabels(entry.labels),
+    aliases: normalizeEntityAliases(entry.aliases),
+    hidden,
+    ...(entry.status !== undefined ? { status: entry.status } : {}),
+    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+    ...(entry.contentPreview !== undefined
+      ? { contentPreview: entry.contentPreview }
+      : {}),
+    ...(includeBodies
+      ? { content: text.content, lore: text.lore }
+      : {
+          hasDescription: hasEntityDescription({
+            summary: entry.summary,
+            content: text.content,
+            lore: text.lore,
+          }),
+        }),
+    textLoaded: true,
+    ...(entry.image !== undefined ? { image: entry.image } : {}),
+    ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
+    ...(entry.connections !== undefined
+      ? { connections: entry.connections }
+      : {}),
+  };
+}
+
 /** A vault as stored on this device: entries, and their text by entry ID. */
 export function storedVault<Entry extends VaultEntry>(
   vaultId: string,
@@ -96,10 +140,12 @@ export function storedVault<Entry extends VaultEntry>(
   isSecret: (entry: Entry) => boolean,
   aiDisabled = false,
 ): NoteSource {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  let cachedById: Map<string, Entry> | null = null;
+  const getById = () =>
+    (cachedById ??= new Map(entries.map((entry) => [entry.id, entry])));
   const read = (id: string) => {
     if (aiDisabled) return null;
-    const entry = byId.get(id);
+    const entry = getById().get(id);
     const text = texts.get(id);
     // Without its text, an entry would look empty, so say nothing instead.
     return entry && text ? toSharedNote(entry, text, isSecret(entry)) : null;
@@ -118,7 +164,7 @@ export function storedVault<Entry extends VaultEntry>(
     connectionsOf: (id) =>
       aiDisabled
         ? []
-        : connectionsOf(id, (other) => byId.get(other), entries, isSecret),
+        : connectionsOf(id, (other) => getById().get(other), entries, isSecret),
     listLabels: async () =>
       aiDisabled
         ? []
@@ -131,43 +177,33 @@ export function storedVault<Entry extends VaultEntry>(
               }
             })(),
           ),
-    listNotes: async () =>
-      aiDisabled
-        ? []
-        : entries
-            .filter((entry) => texts.has(entry.id))
-            .map((entry) => {
-              const text = texts.get(entry.id)!;
-              return {
-                id: entry.id,
-                title: entry.title,
-                type: entry.type,
-                labels: normalizeEntityLabels(entry.labels),
-                aliases: normalizeEntityAliases(entry.aliases),
-                hidden: isSecret(entry),
-                ...(entry.status !== undefined ? { status: entry.status } : {}),
-                ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
-                ...(entry.summary !== undefined
-                  ? { summary: entry.summary }
-                  : {}),
-                ...(entry.contentPreview !== undefined
-                  ? { contentPreview: entry.contentPreview }
-                  : {}),
-                content: text.content,
-                lore: text.lore,
-                textLoaded: true,
-                ...(entry.image !== undefined ? { image: entry.image } : {}),
-                ...(typeof entry.parent === "string"
-                  ? { parent: entry.parent }
-                  : {}),
-                ...(entry.connections !== undefined
-                  ? { connections: entry.connections }
-                  : {}),
-              };
-            }),
+    listNotes: async (options) => {
+      if (aiDisabled) return [];
+      const maxExamined = options?.maxExamined;
+      const includeBodies = options?.includeBodies !== false;
+      const summaries: VaultNoteSummary[] = [];
+      let examined = 0;
+      for (let i = 0; i < entries.length; i++) {
+        examined++;
+        if (maxExamined !== undefined && examined > maxExamined) {
+          throw new VaultGraphAnalysisLimitError(
+            "entities",
+            examined,
+            maxExamined,
+          );
+        }
+        const entry = entries[i];
+        const text = texts.get(entry.id);
+        if (!text) continue;
+        summaries.push(
+          toVaultNoteSummary(entry, text, isSecret(entry), includeBodies),
+        );
+      }
+      return summaries;
+    },
     readEntityImages: async (id) => {
       if (aiDisabled) return null;
-      const entry = byId.get(id);
+      const entry = getById().get(id);
       return entry && texts.has(id)
         ? toEntityImageDiscoverySource(entry, isSecret(entry))
         : null;
@@ -374,6 +410,54 @@ class BackgroundRun {
     await this.answerVaultReads(share, share.grant.vaultId, reads);
   }
 
+  private effectiveGrantFor(
+    share: BackgroundShare,
+    envelope?: RequestEnvelope,
+  ): ShareGrant {
+    if (!this.multiVaultEnabled || !envelope) return share.grant;
+    return {
+      ...share.grant,
+      vaultId: envelope.vaultId,
+      expiresAt: envelope.expiresAt,
+      grantId: envelope.grantId,
+      connectionId: envelope.connectionId,
+      clientId: envelope.clientId,
+      scope: envelope.scope,
+    };
+  }
+
+  private hasExpiredBeforeReply(
+    latest: BackgroundShare,
+    effectiveGrant: ShareGrant,
+    envelope?: RequestEnvelope,
+  ): boolean {
+    const currentNow = this.now();
+    return (
+      currentNow >= latest.grant.expiresAt ||
+      currentNow >= effectiveGrant.expiresAt ||
+      Boolean(envelope && !isEnvelopeCurrent(envelope, currentNow, false))
+    );
+  }
+
+  private async isBackgroundShareLive(
+    share: BackgroundShare,
+    effectiveGrant: ShareGrant,
+    envelope?: RequestEnvelope,
+  ): Promise<boolean> {
+    if (await this.isDisabled()) return false;
+    const latest = await this.deps.loadShare();
+    if (!latest || latest.key !== share.key) return false;
+    if (latest.grant.vaultId !== share.grant.vaultId) return false;
+    if (
+      share.grant.grantId !== undefined &&
+      latest.grant.grantId !== share.grant.grantId
+    ) {
+      return false;
+    }
+    if (!this.multiVaultEnabled && latest.paused) return false;
+    return !this.hasExpiredBeforeReply(latest, effectiveGrant, envelope);
+  }
+
   private async answer(
     share: BackgroundShare,
     source: NoteSource,
@@ -386,25 +470,16 @@ class BackgroundRun {
       this.multiVaultEnabled && envelope
         ? envelope.vaultId
         : share.grant.vaultId;
-    const effectiveGrant: ShareGrant =
-      this.multiVaultEnabled && envelope
-        ? {
-            ...share.grant,
-            vaultId: envelope.vaultId,
-            expiresAt: envelope.expiresAt,
-            grantId: envelope.grantId,
-            connectionId: envelope.connectionId,
-            clientId: envelope.clientId,
-            scope: envelope.scope,
-          }
-        : share.grant;
+    const effectiveGrant = this.effectiveGrantFor(share, envelope);
     let text: string | null;
+    let refusedBeforeRun = false;
     if (
       envelope &&
       (!isEnvelopeCurrent(envelope, this.now(), false) ||
         (!this.multiVaultEnabled && envelope.vaultId !== share.grant.vaultId))
     ) {
       text = null;
+      refusedBeforeRun = true;
     } else if (command.name === "get_image_transfer_status") {
       text = this.answerTransferStatus(
         effectiveGrant,
@@ -414,7 +489,15 @@ class BackgroundRun {
         envelope,
       );
     } else {
-      text = await answerCommand(command, effectiveGrant, source, this.now)
+      const isLive = () =>
+        this.isBackgroundShareLive(share, effectiveGrant, envelope);
+      text = await answerCommand(
+        command,
+        effectiveGrant,
+        source,
+        this.now,
+        isLive,
+      )
         .then((found) =>
           found && command.name === "get_entity"
             ? addRevision(found, isScoped ? targetVaultId : undefined)
@@ -426,6 +509,12 @@ class BackgroundRun {
     if (await this.isDisabled()) return;
     const latest = await this.deps.loadShare();
     if (latest?.key !== share.key) return;
+    if (
+      !refusedBeforeRun &&
+      this.hasExpiredBeforeReply(latest, effectiveGrant, envelope)
+    ) {
+      return;
+    }
     if (!this.multiVaultEnabled && latest.paused)
       await this.replyPaused(share, id);
     else await this.reply(share, id, text);

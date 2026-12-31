@@ -45,11 +45,15 @@ import {
   hasExtendedSearchFields,
   shouldEmitTotalMatches,
 } from "./search-graph";
+import type { DiagnosticCommandOps } from "./diagnostics-shared";
+import { executeAnalyzeGraph } from "./graph-analysis-command";
 import { isEnvelopeCurrent } from "./scope";
+import { executeAuditVault } from "./vault-audit-command";
 import {
   MAX_REPLY_CHARS,
   type BridgeCommand,
   type NoteSource,
+  type ReadNoteOptions,
   type SharedConnection,
   type SharedNote,
   type ShareGrant,
@@ -89,9 +93,13 @@ async function readShared(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
+  readOptions?: ReadNoteOptions,
 ): Promise<SharedNote | null> {
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const note = await source.readNote(id);
+  const note =
+    readOptions !== undefined
+      ? await source.readNote(id, readOptions)
+      : await source.readNote(id);
   // The vault can change while a note loads, and two vaults can hold the same
   // ID, so check again before anything leaves the device.
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
@@ -977,22 +985,56 @@ async function listEntityImagesCommand(
   );
 }
 
-/** Answers one request from the shared vault, or null to refuse it. */
-export async function answerCommand(
+async function isSourceCurrent(
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope: RequestEnvelope | undefined,
+  isLive: () => boolean | Promise<boolean>,
+): Promise<boolean> {
+  if (!(await isLive())) return false;
+  if (!isGrantCurrent(grant, source, now(), envelope)) return false;
+  if (source.isAuthorized && !(await source.isAuthorized())) return false;
+  return true;
+}
+
+async function runDiagnosticCommand(
   command: BridgeCommand,
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
+  envelope?: RequestEnvelope,
+  isLive: () => boolean | Promise<boolean> = () => true,
+): Promise<string | null> {
+  const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
+  const ops: DiagnosticCommandOps = {
+    grant,
+    source,
+    now,
+    envelope,
+    isCurrent,
+    readNote: async (id: string, readOptions?: ReadNoteOptions) =>
+      (await isCurrent())
+        ? readShared(id, grant, source, now, envelope, readOptions)
+        : null,
+  };
+  const result =
+    command.name === "audit_vault"
+      ? await executeAuditVault(command.value, ops)
+      : await executeAnalyzeGraph(command.value, ops);
+  return (await isCurrent()) ? result : null;
+}
+
+async function dispatchStandardRead(
+  command: BridgeCommand,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  targetVaultId: string | undefined,
 ): Promise<string | null> {
   const { envelope } = command;
-  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const isMultiVault = envelope?.contractVersion === 2;
-  const targetVaultId = isMultiVault
-    ? (envelope?.vaultId ?? grant.vaultId)
-    : undefined;
   if (command.name === "search_entities") {
-    const results = await search(command.value, grant, source, now, envelope);
-    return isGrantCurrent(grant, source, now(), envelope) ? results : null;
+    return search(command.value, grant, source, now, envelope);
   }
   if (command.name === "list_labels") {
     return listLabelsCommand(command.value, grant, source, now, envelope);
@@ -1005,4 +1047,32 @@ export async function answerCommand(
   return note
     ? describe(note, source.connectionsOf(note.id), targetVaultId)
     : null;
+}
+
+/** Answers one request from the shared vault, or null to refuse it. */
+export async function answerCommand(
+  command: BridgeCommand,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  isLive: () => boolean | Promise<boolean> = () => true,
+): Promise<string | null> {
+  const { envelope } = command;
+  const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
+  if (!(await isCurrent())) return null;
+  if (command.name === "audit_vault" || command.name === "analyze_graph") {
+    return runDiagnosticCommand(command, grant, source, now, envelope, isLive);
+  }
+  const targetVaultId =
+    envelope?.contractVersion === 2
+      ? (envelope?.vaultId ?? grant.vaultId)
+      : undefined;
+  const result = await dispatchStandardRead(
+    command,
+    grant,
+    source,
+    now,
+    targetVaultId,
+  );
+  return (await isCurrent()) ? result : null;
 }

@@ -50,7 +50,9 @@ import {
   type BridgeDependencies,
   type BridgeEndReason,
   type BridgeState,
+  type ListNotesOptions,
   type NoteSource,
+  type ReadNoteOptions,
   type RelayProof,
   type SavedShare,
   type StoredChange,
@@ -64,12 +66,14 @@ import {
   type VerifyPreparedImageResult,
 } from "chat-bridge-engine";
 import {
+  hasEntityDescription,
   IMAGE_TRANSFER_TTL_MS,
   isPlayerSafeEntity,
   MAX_IMAGE_TRANSFER_INPUT_BYTES,
   MAX_IMAGE_TRANSFER_STORED_BYTES,
   normalizeEntityAliases,
   normalizeEntityLabels,
+  VaultGraphAnalysisLimitError,
   type Entity,
   type VaultGrantScope,
 } from "schema";
@@ -269,6 +273,7 @@ const isSecret = (notes: VaultView, entity: Entity): boolean =>
 function toForegroundNoteSummary(
   entry: VaultView["allEntities"][number],
   hidden: boolean,
+  includeBodies = true,
 ): VaultNoteSummary {
   const raw = entry as VaultView["allEntities"][number] & {
     tags?: string[];
@@ -291,7 +296,15 @@ function toForegroundNoteSummary(
       ? { contentPreview: raw.contentPreview }
       : {}),
     ...(textLoaded
-      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+      ? includeBodies
+        ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+        : {
+            hasDescription: hasEntityDescription({
+              summary: raw.summary,
+              content: entry.content,
+              lore: entry.lore,
+            }),
+          }
       : {}),
     textLoaded,
     ...(entry.image !== undefined ? { image: entry.image } : {}),
@@ -300,6 +313,38 @@ function toForegroundNoteSummary(
       ? { connections: entry.connections }
       : {}),
   };
+}
+
+const utf8Encoder = new TextEncoder();
+
+function measureUtf8Bytes(text: string | undefined): number {
+  return text ? utf8Encoder.encode(text).byteLength : 0;
+}
+
+function assertNoteByteLimit(
+  entity: { content?: string; lore?: string },
+  maxBytes: number,
+): void {
+  const byteSize =
+    measureUtf8Bytes(entity.content) + measureUtf8Bytes(entity.lore);
+  if (byteSize > maxBytes) {
+    throw new VaultGraphAnalysisLimitError("entities", byteSize, maxBytes);
+  }
+}
+
+async function readEntityWithLimit(
+  notes: VaultView,
+  id: string,
+  maxBytes: number | undefined,
+): Promise<Awaited<ReturnType<VaultView["readFullEntity"]>>> {
+  if (maxBytes === undefined) return await notes.readFullEntity(id);
+  const cached = notes.entities?.[id];
+  if (cached && (cached as { contentLoaded?: boolean }).contentLoaded) {
+    assertNoteByteLimit(cached, maxBytes);
+  }
+  const entity = await notes.readFullEntity(id, { maxBytes });
+  if (entity) assertNoteByteLimit(entity, maxBytes);
+  return entity;
 }
 
 /** Reads whole entries, GM lore included, without changing the vault. */
@@ -315,9 +360,9 @@ export function createVaultNoteSource(
       const found = await search.search(query, { limit, includeDrafts: true });
       return found.map((result) => result.id);
     },
-    async readNote(id) {
+    async readNote(id, options?: ReadNoteOptions) {
       if (isAiDisabled()) return null;
-      const entity = await notes.readFullEntity(id);
+      const entity = await readEntityWithLimit(notes, id, options?.maxBytes);
       return entity
         ? toSharedNote(entity, entity, isSecret(notes, entity))
         : null;
@@ -341,11 +386,27 @@ export function createVaultNoteSource(
         })(),
       );
     },
-    listNotes: async () => {
+    listNotes: async (options?: ListNotesOptions) => {
       if (notes.isGuest || isAiDisabled()) return [];
-      return notes.allEntities.map((entry) =>
-        toForegroundNoteSummary(entry, isSecret(notes, entry)),
-      );
+      const maxExamined = options?.maxExamined;
+      const includeBodies = options?.includeBodies !== false;
+      const summaries: VaultNoteSummary[] = [];
+      let examined = 0;
+      for (let i = 0; i < notes.allEntities.length; i++) {
+        examined++;
+        if (maxExamined !== undefined && examined > maxExamined) {
+          throw new VaultGraphAnalysisLimitError(
+            "entities",
+            examined,
+            maxExamined,
+          );
+        }
+        const entry = notes.allEntities[i];
+        summaries.push(
+          toForegroundNoteSummary(entry, isSecret(notes, entry), includeBodies),
+        );
+      }
+      return summaries;
     },
     async readEntityImages(id) {
       if (notes.isGuest || isAiDisabled()) return null;

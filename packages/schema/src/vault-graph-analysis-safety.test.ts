@@ -3,6 +3,8 @@ import {
   analyzeVaultGraph,
   MAX_GRAPH_ANALYSIS_EDGES,
   MAX_GRAPH_ANALYSIS_ENTITIES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
   VaultGraphAnalysisLimitError,
   type AuditableEntity,
   type GraphAnalyzableEntity,
@@ -206,6 +208,58 @@ describe("analyzeVaultGraph safety, scale, and isolation", () => {
     expect(laterParentAccessed).toBe(false);
   });
 
+  it("terminates edge collection early at MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1 even when all connections are dangling", () => {
+    const danglingConnections = Array.from(
+      { length: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1 },
+      () => ({ target: "missing", type: "dangling" }),
+    );
+    const source = node("s1", { connections: danglingConnections });
+
+    let laterConnectionsAccessed = false;
+    let laterParentAccessed = false;
+    const laterTrap: GraphAnalyzableEntity = {
+      id: "later-trap",
+      title: "Later Trap",
+      type: "character",
+      status: "active",
+    };
+    Object.defineProperty(laterTrap, "connections", {
+      enumerable: true,
+      get() {
+        laterConnectionsAccessed = true;
+        return [{ target: "s1", type: "should_not_read" }];
+      },
+    });
+    Object.defineProperty(laterTrap, "parent", {
+      enumerable: true,
+      get() {
+        laterParentAccessed = true;
+        return "s1";
+      },
+    });
+
+    try {
+      analyzeVaultGraph([source, laterTrap], {
+        includeContainment: true,
+      });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect((err as VaultGraphAnalysisLimitError).errorCode).toBe(
+        "vault_too_large",
+      );
+      expect((err as VaultGraphAnalysisLimitError).resource).toBe("edges");
+      expect((err as VaultGraphAnalysisLimitError).actual).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 1,
+      );
+      expect((err as VaultGraphAnalysisLimitError).limit).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+      );
+    }
+    expect(laterConnectionsAccessed).toBe(false);
+    expect(laterParentAccessed).toBe(false);
+  });
+
   it("terminates entity projection early at MAX_GRAPH_ANALYSIS_ENTITIES + 1 without counting filtered entities", () => {
     const filtered: GraphAnalyzableEntity[] = [
       node("draft-a", { status: "draft" }),
@@ -260,6 +314,85 @@ describe("analyzeVaultGraph safety, scale, and isolation", () => {
       );
     }
     expect(laterEntityAccessed).toBe(false);
+  });
+
+  it("terminates entity projection early at MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1 for all-draft and visibility-filtered snapshots", () => {
+    const buildTrappedList = (
+      makeItem: (i: number) => GraphAnalyzableEntity,
+    ) => {
+      const items: GraphAnalyzableEntity[] = new Array(
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+      );
+      for (let i = 0; i < MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES; i++) {
+        items[i] = makeItem(i);
+      }
+      let trapAccessed = false;
+      const trapIndex = items.length;
+      items.length += 1;
+      Object.defineProperty(items, trapIndex, {
+        enumerable: true,
+        get() {
+          trapAccessed = true;
+          return makeItem(trapIndex);
+        },
+      });
+      return { items, wasTrapAccessed: () => trapAccessed };
+    };
+
+    const allDraftsAtCap: GraphAnalyzableEntity[] = new Array(
+      MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+    );
+    for (let i = 0; i < MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES; i++) {
+      allDraftsAtCap[i] = node(`d${i}`, { status: "draft" });
+    }
+    expect(
+      analyzeVaultGraph(allDraftsAtCap, { sections: ["orphans"] })
+        .snapshotEntityCount,
+    ).toBe(0);
+
+    const draftTrap = buildTrappedList((i) =>
+      node(`draft-${i}`, { status: "draft" }),
+    );
+    try {
+      analyzeVaultGraph(draftTrap.items);
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect((err as VaultGraphAnalysisLimitError).errorCode).toBe(
+        "vault_too_large",
+      );
+      expect((err as VaultGraphAnalysisLimitError).resource).toBe("entities");
+      expect((err as VaultGraphAnalysisLimitError).actual).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1,
+      );
+      expect((err as VaultGraphAnalysisLimitError).limit).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+      );
+    }
+    expect(draftTrap.wasTrapAccessed()).toBe(false);
+
+    const hiddenTrap = buildTrappedList((i) =>
+      node(`hidden-${i}`, { visibility: "hidden" }),
+    );
+    try {
+      analyzeVaultGraph(hiddenTrap.items, {
+        visibility: { sharedMode: true, defaultVisibility: "visible" },
+      });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect((err as VaultGraphAnalysisLimitError).errorCode).toBe(
+        "vault_too_large",
+      );
+      expect((err as VaultGraphAnalysisLimitError).resource).toBe("entities");
+      expect((err as VaultGraphAnalysisLimitError).actual).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES + 1,
+      );
+      expect((err as VaultGraphAnalysisLimitError).limit).toBe(
+        MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+      );
+    }
+    expect(hiddenTrap.wasTrapAccessed()).toBe(false);
   });
 
   it("is immune to __proto__, constructor, and toString entity IDs and edge types", () => {

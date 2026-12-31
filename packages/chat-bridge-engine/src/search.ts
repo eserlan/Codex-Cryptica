@@ -247,26 +247,12 @@ export async function resolveSearchCursor(
   return decoded.ok ? { ok: true, offset: decoded.offset, fp } : decoded;
 }
 
-function compareCodeUnits(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** Deterministic code-unit ordering: lowercased title, raw title, then id. */
-export function compareByTitleAndId(
-  a: { title: string; id: string },
-  b: { title: string; id: string },
-): number {
-  return (
-    compareCodeUnits(a.title.toLowerCase(), b.title.toLowerCase()) ||
-    compareCodeUnits(a.title, b.title) ||
-    compareCodeUnits(a.id, b.id)
-  );
-}
+export { compareByTitleAndId } from "schema";
 
 /** Checks whether a vault entry summary satisfies label and type filters. */
 export function matchesNoteFilters(
   entry: VaultNoteSummary,
-  req: SearchEntitiesRequest,
+  req: Pick<SearchEntitiesRequest, "type" | "labels" | "labelMatch">,
 ): boolean {
   if (req.type !== undefined && entry.type.trim().toLowerCase() !== req.type) {
     return false;

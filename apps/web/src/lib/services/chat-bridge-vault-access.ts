@@ -1,9 +1,12 @@
 import type { IDBPDatabase } from "idb";
 import {
   DEFAULT_ENTITY_TYPE,
+  hasEntityDescription,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
   normalizeEntityAliases,
   normalizeEntityLabels,
   sanitizeId,
+  VaultGraphAnalysisLimitError,
   type Creation,
   type RequestEnvelope,
 } from "schema";
@@ -23,12 +26,14 @@ import {
   type CommitMove,
   type CommitNote,
   type CreateRecord,
+  type ListNotesOptions,
   type MoveEditResult,
+  type ReadNoteOptions,
   type StoredChange,
   type VaultEntry,
 } from "chat-bridge-engine";
 import { withChanges } from "chat-bridge-engine/src/changes";
-import { isReservedVaultPath } from "@codex/vault-engine";
+import { isReservedVaultPath, RESERVED_VAULT_DIRS } from "@codex/vault-engine";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { resolveVaultLocalImageSegments } from "#lib/stores/chat-bridge-outbound-images.js";
 import {
@@ -51,8 +56,8 @@ import {
   getDirHandle,
   isNotFoundError,
   VAULTS_DIR,
-  walkOpfsDirectory,
   writeOpfsFile,
+  type FileEntry,
 } from "#lib/utils/opfs.js";
 import {
   systemClock,
@@ -68,6 +73,12 @@ import {
 
 const SKEW_MS = 500;
 const CONFIG_PATH = [".codex", "config.json"];
+export const MAX_DIAGNOSTICS_OPFS_BYTES = 16 * 1024 * 1024;
+const utf8Encoder = new TextEncoder();
+
+function measureUtf8Bytes(text: string | undefined): number {
+  return text ? utf8Encoder.encode(text).byteLength : 0;
+}
 
 export type InactiveVaultErrorCode =
   | "vault_deleted"
@@ -230,19 +241,33 @@ function parseVaultEntityMarkdown(
   const labels = extractEntityLabels(
     parsed.metadata as Record<string, unknown>,
   );
+  const title =
+    typeof parsed.metadata.title === "string" && parsed.metadata.title.trim()
+      ? parsed.metadata.title
+      : fallbackTitle;
+  const type =
+    typeof parsed.metadata.type === "string" && parsed.metadata.type.trim()
+      ? parsed.metadata.type
+      : DEFAULT_ENTITY_TYPE;
 
   const entity: LocalEntity = {
     ...parsed.metadata,
     id,
-    type: parsed.metadata.type || DEFAULT_ENTITY_TYPE,
-    title: parsed.metadata.title || fallbackTitle,
+    type,
+    title,
     status: parsed.metadata.status || "active",
     labels,
     aliases: Array.isArray(parsed.metadata.aliases)
       ? parsed.metadata.aliases
       : [],
     connections: Array.isArray(parsed.metadata.connections)
-      ? parsed.metadata.connections
+      ? parsed.metadata.connections.filter(
+          (conn): conn is NonNullable<LocalEntity["connections"]>[number] =>
+            Boolean(conn) &&
+            typeof conn === "object" &&
+            typeof (conn as { target?: unknown }).target === "string" &&
+            (conn as { target: string }).target.length > 0,
+        )
       : [],
     content: parsed.content,
     lore: typeof parsed.metadata.lore === "string" ? parsed.metadata.lore : "",
@@ -339,10 +364,102 @@ function toLocalEntityFromView(
   } as LocalEntity;
 }
 
+const PRUNED_ENTITY_SCAN_ROOT_DIRS: ReadonlySet<string> = new Set([
+  ...RESERVED_VAULT_DIRS,
+  "images",
+  "audio",
+  ".codex",
+  ".cache",
+  ".cc",
+  ".git",
+]);
+
+interface IterateOpfsFilesOptions {
+  pruneDirs?: ReadonlySet<string>;
+  maxVisitedEntries?: number;
+}
+
+function shouldPruneEntityScanDir(
+  path: readonly string[],
+  name: string,
+  pruneDirs: ReadonlySet<string> | undefined,
+): boolean {
+  return path.length === 0 && Boolean(pruneDirs?.has(name));
+}
+
 function isMarkdownPath(segments: string[]): boolean {
   if (segments.length === 0 || isReservedVaultPath(segments)) return false;
   const name = segments[segments.length - 1].toLowerCase();
   return name.endsWith(".md") || name.endsWith(".markdown");
+}
+
+function recordVisitedOpfsEntry(
+  visited: { count: number },
+  maxVisitedEntries: number | undefined,
+): void {
+  visited.count++;
+  if (maxVisitedEntries !== undefined && visited.count > maxVisitedEntries) {
+    throw new VaultGraphAnalysisLimitError(
+      "entities",
+      visited.count,
+      maxVisitedEntries,
+    );
+  }
+}
+
+function handleOpfsWalkError(
+  error: unknown,
+  label: string,
+  rethrowOther: boolean,
+): void {
+  if (error instanceof VaultGraphAnalysisLimitError) throw error;
+  if (isNotFoundError(error)) return;
+  console.error(label, error);
+  if (rethrowOther) throw error;
+}
+
+async function* iterateOpfsFiles(
+  dirHandle: FileSystemDirectoryHandle,
+  path: string[] = [],
+  options: IterateOpfsFilesOptions = {},
+  visited: { count: number } = { count: 0 },
+): AsyncGenerator<FileEntry> {
+  try {
+    for await (const [name, handle] of dirHandle.entries()) {
+      recordVisitedOpfsEntry(visited, options.maxVisitedEntries);
+      const currentPath = [...path, name];
+      try {
+        if (handle.kind === "file") {
+          yield {
+            handle: handle as FileSystemFileHandle,
+            path: currentPath,
+          };
+        } else if (
+          handle.kind === "directory" &&
+          !shouldPruneEntityScanDir(path, name, options.pruneDirs)
+        ) {
+          yield* iterateOpfsFiles(
+            handle as FileSystemDirectoryHandle,
+            currentPath,
+            options,
+            visited,
+          );
+        }
+      } catch (error: unknown) {
+        handleOpfsWalkError(
+          error,
+          `Error processing entry ${currentPath.join("/")}:`,
+          false,
+        );
+      }
+    }
+  } catch (error: unknown) {
+    handleOpfsWalkError(
+      error,
+      `Error walking directory ${path.join("/")}:`,
+      true,
+    );
+  }
 }
 
 async function getOpfsFileHandle(
@@ -461,8 +578,17 @@ async function readEntityFromOpfsFile(
   vaultId: string,
   db: EntityDb,
   graphRecord?: GraphEntityRecord,
+  preloadedFile?: File,
+  options?: ReadNoteOptions,
 ): Promise<LocalEntity | null> {
-  const file = await fileHandle.getFile();
+  const file = preloadedFile ?? (await fileHandle.getFile());
+  if (options?.maxBytes !== undefined && file.size > options.maxBytes) {
+    throw new VaultGraphAnalysisLimitError(
+      "entities",
+      file.size,
+      options.maxBytes,
+    );
+  }
   const lastModified = Math.floor(file.lastModified);
   try {
     const raw = await file.text();
@@ -473,6 +599,7 @@ async function readEntityFromOpfsFile(
   }
 
   if (
+    options?.maxBytes === undefined &&
     graphRecord &&
     Math.abs(graphRecord.lastModified - lastModified) <= SKEW_MS
   ) {
@@ -491,6 +618,36 @@ async function readEntityFromOpfsFile(
   return null;
 }
 
+interface LocateEntityOptions extends ReadNoteOptions {
+  maxExamined?: number;
+  byteBudget?: { used: number };
+}
+
+async function readEntityHandleWithBudget(
+  handle: FileSystemFileHandle,
+  segments: string[],
+  vaultId: string,
+  db: EntityDb,
+  graphRecord: GraphEntityRecord | undefined,
+  options: LocateEntityOptions | undefined,
+  preloadedFile?: File,
+): Promise<LocalEntity | null> {
+  const file =
+    preloadedFile ?? (options?.byteBudget ? await handle.getFile() : undefined);
+  if (file && options?.byteBudget) {
+    consumeDiagnosticOpfsBytes(file, options.byteBudget);
+  }
+  return await readEntityFromOpfsFile(
+    handle,
+    segments,
+    vaultId,
+    db,
+    graphRecord,
+    file,
+    options,
+  );
+}
+
 async function tryReadEntityAtPath(
   vaultDir: FileSystemDirectoryHandle,
   segments: string[],
@@ -498,17 +655,77 @@ async function tryReadEntityAtPath(
   entityId: string,
   db: EntityDb,
   graphRecord?: GraphEntityRecord,
+  options?: LocateEntityOptions,
 ): Promise<LocalEntity | null> {
   const handle = await getOpfsFileHandle(vaultDir, segments);
   if (!handle) return null;
-  const parsed = await readEntityFromOpfsFile(
+  const parsed = await readEntityHandleWithBudget(
     handle,
     segments,
     vaultId,
     db,
     graphRecord,
+    options,
   );
-  return parsed && parsed.id === entityId ? parsed : null;
+  return parsed?.id === entityId ? parsed : null;
+}
+
+function recordScanBytes(
+  file: File,
+  scannedBytes: number,
+  maxBytes: number,
+): number {
+  const fileSize = Number.isFinite(file.size) ? Math.max(0, file.size) : 0;
+  const nextTotal = scannedBytes + fileSize;
+  if (nextTotal > maxBytes) {
+    throw new VaultGraphAnalysisLimitError("entities", nextTotal, maxBytes);
+  }
+  return nextTotal;
+}
+
+async function scanOpfsForEntity(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  entityId: string,
+  db: EntityDb,
+  options?: LocateEntityOptions,
+): Promise<LocalEntity | null> {
+  const maxExamined = options?.maxExamined;
+  const iterateOpts: IterateOpfsFilesOptions = {
+    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
+    ...(maxExamined !== undefined
+      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
+      : {}),
+  };
+  let examined = 0;
+  let scannedBytes = 0;
+  for await (const entry of iterateOpfsFiles(vaultDir, [], iterateOpts)) {
+    if (!isMarkdownPath(entry.path)) continue;
+    examined++;
+    if (maxExamined !== undefined && examined > maxExamined) {
+      throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
+    }
+    let preloadedFile: File | undefined;
+    if (options?.maxBytes !== undefined) {
+      preloadedFile = await entry.handle.getFile();
+      scannedBytes = recordScanBytes(
+        preloadedFile,
+        scannedBytes,
+        options.maxBytes,
+      );
+    }
+    const parsed = await readEntityHandleWithBudget(
+      entry.handle,
+      entry.path,
+      vaultId,
+      db,
+      undefined,
+      options,
+      preloadedFile,
+    );
+    if (parsed?.id === entityId) return parsed;
+  }
+  return null;
 }
 
 async function locateAndReadOpfsEntity(
@@ -516,6 +733,7 @@ async function locateAndReadOpfsEntity(
   vaultId: string,
   entityId: string,
   db: EntityDb,
+  options?: LocateEntityOptions,
 ): Promise<LocalEntity | null> {
   const graphRecord = await db.graphEntities.get([vaultId, entityId]);
   if (graphRecord?.filePath) {
@@ -527,6 +745,7 @@ async function locateAndReadOpfsEntity(
       entityId,
       db,
       graphRecord,
+      options,
     );
     if (fromRecord) return fromRecord;
   }
@@ -537,22 +756,16 @@ async function locateAndReadOpfsEntity(
     vaultId,
     entityId,
     db,
+    undefined,
+    options,
   );
   if (fromDefault) return fromDefault;
 
-  const entries = await walkOpfsDirectory(vaultDir);
-  for (const entry of entries) {
-    if (!isMarkdownPath(entry.path)) continue;
-    const parsed = await readEntityFromOpfsFile(
-      entry.handle,
-      entry.path,
-      vaultId,
-      db,
-    );
-    if (parsed && parsed.id === entityId) return parsed;
+  if (options?.maxBytes !== undefined && options?.maxExamined === undefined) {
+    return null;
   }
 
-  return null;
+  return await scanOpfsForEntity(vaultDir, vaultId, entityId, db, options);
 }
 
 function applyChangesToSingleEntity(
@@ -619,6 +832,7 @@ export async function readInactiveVaultEntity(
   entityId: string,
   deps: InactiveVaultAccessDeps,
   envelope?: RequestEnvelope,
+  options?: ReadNoteOptions,
 ): Promise<InactiveVaultResult<LocalEntity | null>> {
   const access = await verifyReadAccess(vaultId, deps, envelope);
   if (!access.ok) return access;
@@ -629,37 +843,392 @@ export async function readInactiveVaultEntity(
     vaultId,
     entityId,
     db,
+    options,
   );
   const changes = await readPendingChanges(db, vaultId);
+  const value = applyChangesToSingleEntity(onDisk, entityId, changes);
+  if (value && options?.maxBytes !== undefined) {
+    const contentBytes =
+      measureUtf8Bytes(value.content) + measureUtf8Bytes(value.lore);
+    if (contentBytes > options.maxBytes) {
+      throw new VaultGraphAnalysisLimitError(
+        "entities",
+        contentBytes,
+        options.maxBytes,
+      );
+    }
+  }
   return {
     ok: true,
-    value: applyChangesToSingleEntity(onDisk, entityId, changes),
+    value,
   };
+}
+
+type LocalEntityWithDescription = LocalEntity & { hasDescription?: boolean };
+
+function stripEntityBody(entity: LocalEntity): LocalEntityWithDescription {
+  const hasDescription = hasEntityDescription({
+    summary: (entity as { summary?: string }).summary,
+    content: entity.content,
+    lore: entity.lore,
+  });
+  const stripped: LocalEntityWithDescription = {
+    ...entity,
+    hasDescription,
+  };
+  delete (stripped as { content?: string }).content;
+  delete (stripped as { lore?: string }).lore;
+  return stripped;
+}
+
+function needsBodyHydration(
+  existing: LocalEntityWithDescription | undefined,
+): boolean {
+  if (!existing) return false;
+  return !(
+    existing.contentLoaded === true &&
+    (existing.content !== undefined || existing.lore !== undefined)
+  );
 }
 
 async function hydrateTextEditedEntities(
   vaultDir: FileSystemDirectoryHandle,
   vaultId: string,
   db: EntityDb,
-  result: Map<string, LocalEntity>,
+  result: Map<string, LocalEntityWithDescription>,
   changes: readonly StoredChange[],
-): Promise<void> {
-  const targetIds = new Set<string>();
-  for (const change of changes) {
-    if (
-      !change.problem &&
-      change.kind === "edit" &&
-      (change.edit.field === "content" || change.edit.field === "gmOnlyLore")
-    ) {
-      targetIds.add(change.edit.id);
+  options: LocateEntityOptions,
+): Promise<boolean> {
+  const targetIds = collectPendingTextEditStates(changes).keys();
+  let hydratedAny = false;
+  for (const id of targetIds) {
+    if (!needsBodyHydration(result.get(id))) continue;
+    const hydrated = await locateAndReadOpfsEntity(
+      vaultDir,
+      vaultId,
+      id,
+      db,
+      options,
+    );
+    if (hydrated) {
+      result.set(id, hydrated);
+      hydratedAny = true;
     }
   }
-  for (const id of targetIds) {
-    const existing = result.get(id);
-    if (!existing || existing.contentLoaded === true) continue;
-    const hydrated = await locateAndReadOpfsEntity(vaultDir, vaultId, id, db);
-    if (hydrated) result.set(id, hydrated);
+  return hydratedAny;
+}
+
+async function collectBoundedOpfsEntityEntries(
+  vaultDir: FileSystemDirectoryHandle,
+  maxExamined: number | undefined,
+): Promise<FileEntry[]> {
+  const entries: FileEntry[] = [];
+  let examined = 0;
+
+  for await (const entry of iterateOpfsFiles(vaultDir, [], {
+    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
+    ...(maxExamined !== undefined
+      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
+      : {}),
+  })) {
+    if (!isMarkdownPath(entry.path)) continue;
+    examined++;
+    if (maxExamined !== undefined && examined > maxExamined) {
+      throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
+    }
+    entries.push(entry);
   }
+
+  return entries;
+}
+
+async function loadBoundedGraphRecords(
+  db: EntityDb,
+  vaultId: string,
+  maxExamined: number | undefined,
+): Promise<GraphEntityRecord[]> {
+  const graphQuery = db.graphEntities.where("vaultId").equals(vaultId);
+  if (maxExamined === undefined) {
+    return await graphQuery.toArray();
+  }
+  const graphRecords = await graphQuery
+    .limit(Math.max(0, maxExamined + 1))
+    .toArray();
+  if (graphRecords.length > maxExamined) {
+    // Stale cache rows exceed maxExamined while actual OPFS files are within cap;
+    // ignore the partial cache and read the <= maxExamined OPFS files directly.
+    return [];
+  }
+  return graphRecords;
+}
+
+function consumeDiagnosticOpfsBytes(
+  file: File,
+  budget: { used: number },
+): void {
+  const fileSize = Number.isFinite(file.size) ? Math.max(0, file.size) : 0;
+  const nextTotal = budget.used + fileSize;
+  if (nextTotal > MAX_DIAGNOSTICS_OPFS_BYTES) {
+    throw new VaultGraphAnalysisLimitError(
+      "entities",
+      nextTotal,
+      MAX_DIAGNOSTICS_OPFS_BYTES,
+    );
+  }
+  budget.used = nextTotal;
+}
+
+function consumeDiagnosticEdgeBudget(
+  connections: unknown,
+  budget: { used: number },
+): void {
+  const count = Array.isArray(connections) ? connections.length : 0;
+  const nextTotal = budget.used + count;
+  if (nextTotal > MAX_GRAPH_ANALYSIS_EXAMINED_EDGES) {
+    throw new VaultGraphAnalysisLimitError(
+      "edges",
+      nextTotal,
+      MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+    );
+  }
+  budget.used = nextTotal;
+}
+
+async function lookupCachedGraphRecord(
+  db: EntityDb,
+  vaultId: string,
+  filePath: string,
+): Promise<GraphEntityRecord | undefined> {
+  return await db.graphEntities
+    .where("[vaultId+filePath]")
+    .equals([vaultId, filePath])
+    .first();
+}
+
+interface PendingTextEditState {
+  content?: "non-empty" | "cleared";
+  lore?: "non-empty" | "cleared";
+}
+
+function collectPendingTextEditStates(
+  changes: readonly StoredChange[],
+): Map<string, PendingTextEditState> {
+  const states = new Map<string, PendingTextEditState>();
+  for (const change of changes) {
+    if (change.problem || change.kind !== "edit") continue;
+    if (change.edit.field !== "content" && change.edit.field !== "gmOnlyLore") {
+      continue;
+    }
+    const state = states.get(change.edit.id) ?? {};
+    const status = change.edit.body.trim().length > 0 ? "non-empty" : "cleared";
+    if (change.edit.field === "content") state.content = status;
+    else state.lore = status;
+    states.set(change.edit.id, state);
+  }
+  return states;
+}
+
+function deleteBodyFields(
+  entity: LocalEntityWithDescription,
+): LocalEntityWithDescription {
+  delete (entity as { content?: string }).content;
+  delete (entity as { lore?: string }).lore;
+  return entity;
+}
+
+function applyPendingTextEditState(
+  merged: LocalEntityWithDescription,
+  pendingTextState: PendingTextEditState,
+): LocalEntityWithDescription {
+  deleteBodyFields(merged);
+  if (
+    pendingTextState.content === "non-empty" ||
+    pendingTextState.lore === "non-empty"
+  ) {
+    merged.hasDescription = true;
+    return merged;
+  }
+  delete merged.hasDescription;
+  merged.contentLoaded = false;
+  return merged;
+}
+
+function toBodylessMergedEntity(
+  merged: LocalEntityWithDescription,
+  existing: LocalEntityWithDescription | undefined,
+  hasViewText: boolean,
+  pendingTextState: PendingTextEditState | undefined,
+): LocalEntityWithDescription {
+  if (hasViewText) return stripEntityBody(merged);
+  if (pendingTextState) {
+    return applyPendingTextEditState(merged, pendingTextState);
+  }
+  if (
+    existing !== undefined &&
+    existing.content === undefined &&
+    existing.lore === undefined &&
+    existing.hasDescription !== undefined
+  ) {
+    merged.hasDescription = existing.hasDescription;
+    return deleteBodyFields(merged);
+  }
+  return merged.contentLoaded === true
+    ? stripEntityBody(merged)
+    : deleteBodyFields(merged);
+}
+
+interface DiagnosticBudgets {
+  bytes: { used: number };
+  edges: { used: number };
+}
+
+async function readSingleOpfsEntityEntry(
+  entry: FileEntry,
+  vaultId: string,
+  db: EntityDb,
+  byFilePath: ReadonlyMap<string, GraphEntityRecord> | null,
+  budgets: DiagnosticBudgets | null,
+): Promise<LocalEntityWithDescription | null> {
+  const filePath = entry.path.join("/");
+  const file = await entry.handle.getFile();
+  if (budgets) consumeDiagnosticOpfsBytes(file, budgets.bytes);
+
+  const cached = byFilePath
+    ? byFilePath.get(filePath)
+    : await lookupCachedGraphRecord(db, vaultId, filePath);
+  const lastModified = Math.floor(file.lastModified);
+
+  if (cached && Math.abs(cached.lastModified - lastModified) <= SKEW_MS) {
+    if (budgets) consumeDiagnosticEdgeBudget(cached.connections, budgets.edges);
+    return toCachedGraphEntity(cached).entity;
+  }
+
+  const parsed = await readEntityFromOpfsFile(
+    entry.handle,
+    entry.path,
+    vaultId,
+    db,
+    cached,
+    file,
+  );
+  if (!parsed) return null;
+  if (!budgets) return parsed;
+  consumeDiagnosticEdgeBudget(parsed.connections, budgets.edges);
+  return stripEntityBody(parsed);
+}
+
+async function readOpfsEntityEntries(
+  entries: readonly FileEntry[],
+  vaultId: string,
+  db: EntityDb,
+  byFilePath: ReadonlyMap<string, GraphEntityRecord> | null,
+  includeBodies = true,
+): Promise<Map<string, LocalEntityWithDescription>> {
+  const result = new Map<string, LocalEntityWithDescription>();
+  const budgets: DiagnosticBudgets | null = includeBodies
+    ? null
+    : { bytes: { used: 0 }, edges: { used: 0 } };
+
+  for (const entry of entries) {
+    const entity = await readSingleOpfsEntityEntry(
+      entry,
+      vaultId,
+      db,
+      byFilePath,
+      budgets,
+    );
+    if (entity) result.set(entity.id, entity);
+  }
+
+  return result;
+}
+
+function buildPendingChangeView(
+  result: Map<string, LocalEntityWithDescription>,
+  changes: StoredChange[],
+) {
+  const baseEntries = [...result.values()].map(toVaultEntry);
+  const baseTexts = new Map(
+    [...result.values()]
+      .filter(
+        (e) =>
+          e.contentLoaded === true &&
+          (e.content !== undefined || e.lore !== undefined),
+      )
+      .map((e) => [e.id, { content: e.content ?? "", lore: e.lore ?? "" }]),
+  );
+  return withChanges({
+    entries: baseEntries,
+    texts: baseTexts,
+    changes,
+  });
+}
+
+async function applyPendingChangesBounded(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  db: EntityDb,
+  result: Map<string, LocalEntityWithDescription>,
+  changes: StoredChange[],
+  maxExamined: number | undefined,
+  includeBodies = true,
+): Promise<Map<string, LocalEntityWithDescription>> {
+  let view = buildPendingChangeView(result, changes);
+  let mergedExamined = 0;
+  for (const _id of view.byId.keys()) {
+    mergedExamined++;
+    if (maxExamined !== undefined && mergedExamined > maxExamined) {
+      throw new VaultGraphAnalysisLimitError(
+        "entities",
+        mergedExamined,
+        maxExamined,
+      );
+    }
+  }
+
+  if (includeBodies) {
+    const hydratedAny = await hydrateTextEditedEntities(
+      vaultDir,
+      vaultId,
+      db,
+      result,
+      changes,
+      {
+        maxExamined,
+        maxBytes: MAX_DIAGNOSTICS_OPFS_BYTES,
+        byteBudget: { used: 0 },
+      },
+    );
+    if (hydratedAny) {
+      view = buildPendingChangeView(result, changes);
+    }
+  }
+
+  const pendingTextStates = includeBodies
+    ? null
+    : collectPendingTextEditStates(changes);
+  const mergedMap = new Map<string, LocalEntityWithDescription>();
+  for (const [id, entry] of view.byId) {
+    const existing = result.get(id);
+    const viewText = view.texts.get(id);
+    const merged: LocalEntityWithDescription = toLocalEntityFromView(
+      entry,
+      viewText,
+      existing,
+    );
+    mergedMap.set(
+      id,
+      includeBodies
+        ? merged
+        : toBodylessMergedEntity(
+            merged,
+            existing,
+            viewText !== undefined,
+            pendingTextStates?.get(id),
+          ),
+    );
+  }
+  return mergedMap;
 }
 
 /**
@@ -671,65 +1240,50 @@ export async function listInactiveVaultEntities(
   vaultId: string,
   deps: InactiveVaultAccessDeps,
   envelope?: RequestEnvelope,
-): Promise<InactiveVaultResult<Map<string, LocalEntity>>> {
+  options?: ListNotesOptions,
+): Promise<InactiveVaultResult<Map<string, LocalEntityWithDescription>>> {
   const access = await verifyReadAccess(vaultId, deps, envelope);
   if (!access.ok) return access;
 
   const db = resolveDb(deps);
   const vaultDir = access.value;
-  const [graphRecords, files, changes] = await Promise.all([
-    db.graphEntities.where("vaultId").equals(vaultId).toArray(),
-    walkOpfsDirectory(vaultDir),
+  const maxExamined = options?.maxExamined;
+  const includeBodies = options?.includeBodies !== false;
+  const opfsEntries = await collectBoundedOpfsEntityEntries(
+    vaultDir,
+    maxExamined,
+  );
+  const [graphRecords, changes] = await Promise.all([
+    includeBodies
+      ? loadBoundedGraphRecords(db, vaultId, maxExamined)
+      : Promise.resolve(null),
     readPendingChanges(db, vaultId),
   ]);
 
-  const byFilePath = new Map(graphRecords.map((r) => [r.filePath, r]));
-  const result = new Map<string, LocalEntity>();
-
-  for (const entry of files) {
-    if (!isMarkdownPath(entry.path)) continue;
-    const filePath = entry.path.join("/");
-    const cached = byFilePath.get(filePath);
-    const file = await entry.handle.getFile();
-    const lastModified = Math.floor(file.lastModified);
-
-    if (cached && Math.abs(cached.lastModified - lastModified) <= SKEW_MS) {
-      const { entity } = toCachedGraphEntity(cached);
-      result.set(entity.id, entity);
-      continue;
-    }
-
-    const parsed = await readEntityFromOpfsFile(
-      entry.handle,
-      entry.path,
-      vaultId,
-      db,
-      cached,
-    );
-    if (parsed) result.set(parsed.id, parsed);
-  }
+  const byFilePath = graphRecords
+    ? new Map(graphRecords.map((r) => [r.filePath, r]))
+    : null;
+  const result = await readOpfsEntityEntries(
+    opfsEntries,
+    vaultId,
+    db,
+    byFilePath,
+    includeBodies,
+  );
 
   if (changes.length > 0) {
-    await hydrateTextEditedEntities(vaultDir, vaultId, db, result, changes);
-    const baseEntries = [...result.values()].map(toVaultEntry);
-    const baseTexts = new Map(
-      [...result.values()]
-        .filter((e) => e.contentLoaded === true)
-        .map((e) => [e.id, { content: e.content ?? "", lore: e.lore ?? "" }]),
-    );
-    const view = withChanges({
-      entries: baseEntries,
-      texts: baseTexts,
-      changes,
-    });
-    const mergedMap = new Map<string, LocalEntity>();
-    for (const [id, entry] of view.byId) {
-      mergedMap.set(
-        id,
-        toLocalEntityFromView(entry, view.texts.get(id), result.get(id)),
-      );
-    }
-    return { ok: true, value: mergedMap };
+    return {
+      ok: true,
+      value: await applyPendingChangesBounded(
+        vaultDir,
+        vaultId,
+        db,
+        result,
+        changes,
+        maxExamined,
+        includeBodies,
+      ),
+    };
   }
 
   return { ok: true, value: result };

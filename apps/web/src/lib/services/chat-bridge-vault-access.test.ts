@@ -7,13 +7,18 @@ vi.hoisted(() => {
   (globalThis as any).$state.snapshot = (v: unknown) => v;
 });
 
-import type { RequestEnvelope } from "schema";
+import {
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+  VaultGraphAnalysisLimitError,
+  type RequestEnvelope,
+} from "schema";
 import { revisionOfScoped, toSharedNote } from "chat-bridge-engine";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { EntityPersistenceService } from "#lib/stores/vault/entity-persistence.js";
 import { entityDb } from "#lib/utils/entity-db.js";
 import { getDB, type VaultRecord } from "#lib/utils/idb.js";
 import { stringifyEntity } from "#lib/utils/markdown.js";
+import * as cacheMapping from "./cache-mapping";
 import { cacheService } from "./cache.svelte";
 import {
   createInactiveVaultCommitLabels,
@@ -21,6 +26,7 @@ import {
   createInactiveVaultCommitNote,
   createInactiveVaultCreateRecord,
   listInactiveVaultEntities,
+  MAX_DIAGNOSTICS_OPFS_BYTES,
   readInactiveVaultEntity,
   resolveInactiveVaultHandle,
   resolveInactiveVaultVisibility,
@@ -829,5 +835,810 @@ describe("chat-bridge-vault-access", () => {
       "images",
       "hero.webp",
     ]);
+  });
+
+  it("strips bodies and preserves hasDescription on includeBodies: false, including pending text edits", async () => {
+    opfs.seedFile(
+      ["vaults", "vault-b", "empty.md"],
+      stringifyEntity({
+        id: "empty",
+        title: "Empty Entry",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "",
+        lore: "",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "lore-only.md"],
+      stringifyEntity({
+        id: "lore-only",
+        title: "Lore Only",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "",
+        lore: "Hidden note.",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+
+    const listed = await listInactiveVaultEntities("vault-b", deps, undefined, {
+      includeBodies: false,
+    });
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) throw new Error("expected list");
+    const hero = listed.value.get("hero")!;
+    const empty = listed.value.get("empty")!;
+    const loreOnly = listed.value.get("lore-only")!;
+    expect(hero.contentLoaded).toBe(true);
+    expect(hero.hasDescription).toBe(true);
+    expect(Object.hasOwn(hero, "content")).toBe(false);
+    expect(Object.hasOwn(hero, "lore")).toBe(false);
+    expect(empty.hasDescription).toBe(false);
+    expect(Object.hasOwn(empty, "content")).toBe(false);
+    expect(loreOnly.hasDescription).toBe(true);
+    expect(Object.hasOwn(loreOnly, "lore")).toBe(false);
+
+    // With includeBodies: false, pending text edits never re-read OPFS bodies:
+    // clearing content marks hasDescription undefined and contentLoaded false
+    // (for audit_vault's bounded hydration), while non-empty gmOnlyLore sets
+    // hasDescription: true without touching OPFS.
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "clear-content-1",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "clear-content-1",
+            field: "content",
+            body: "",
+          },
+        },
+        {
+          kind: "edit",
+          requestId: "add-lore-1",
+          payload: "{}",
+          title: "Empty Entry",
+          before: {
+            id: "empty",
+            title: "Empty Entry",
+            content: "",
+            gmOnlyLore: "",
+            labels: [],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "empty",
+            revision: "r",
+            requestId: "add-lore-1",
+            field: "gmOnlyLore",
+            body: "Now described.",
+          },
+        },
+      ],
+      updatedAt: 1,
+    });
+
+    // Warm-cache all four files so the initial scan does 0 file.text() reads;
+    // the pending text edits must trigger 0 extra reads and 0 extra dir walks.
+    for (const [fileName, id, title] of [
+      ["hero.md", "hero", "Hero of B"],
+      ["castle.md", "castle", "Blackspire Keep"],
+      ["empty.md", "empty", "Empty Entry"],
+      ["lore-only.md", "lore-only", "Lore Only"],
+    ] as const) {
+      await entityDb.graphEntities.put({
+        key: `vault-b:${fileName}`,
+        vaultId: "vault-b",
+        id,
+        filePath: fileName,
+        lastModified: 1000,
+        title,
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        updatedAt: 100,
+      } as any);
+    }
+    const baseGetDir = opfs.rootHandle.getDirectoryHandle.bind(opfs.rootHandle);
+    let entriesCalls = 0;
+    let fileTextCalls = 0;
+    const wrapFileHandle = (
+      handle: FileSystemFileHandle,
+    ): FileSystemFileHandle => ({
+      ...handle,
+      getFile: async () => {
+        const f = await handle.getFile();
+        return {
+          ...f,
+          size: f.size,
+          lastModified: f.lastModified,
+          text: async () => {
+            fileTextCalls++;
+            return await f.text();
+          },
+        } as File;
+      },
+    });
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await baseGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origGetFile = vDir.getFileHandle.bind(vDir);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              getFileHandle: async (fName, fOpts) =>
+                wrapFileHandle(await origGetFile(fName, fOpts)),
+              entries: async function* () {
+                entriesCalls++;
+                for await (const [entryName, entryHandle] of origEntries()) {
+                  yield [
+                    entryName,
+                    entryHandle.kind === "file"
+                      ? wrapFileHandle(entryHandle as FileSystemFileHandle)
+                      : entryHandle,
+                  ] as [string, FileSystemHandle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const withEdits = await listInactiveVaultEntities(
+      "vault-b",
+      { ...deps, getOpfsRoot: async () => instrumentedRoot },
+      undefined,
+      { maxExamined: 10, includeBodies: false },
+    );
+    expect(withEdits.ok).toBe(true);
+    if (!withEdits.ok) throw new Error("expected list with edits");
+    expect(entriesCalls).toBe(1);
+    expect(fileTextCalls).toBe(0);
+    expect(withEdits.value.get("hero")?.hasDescription).toBeUndefined();
+    expect(withEdits.value.get("hero")?.contentLoaded).toBe(false);
+    expect(Object.hasOwn(withEdits.value.get("hero")!, "content")).toBe(false);
+    expect(withEdits.value.get("empty")?.hasDescription).toBe(true);
+    expect(Object.hasOwn(withEdits.value.get("empty")!, "lore")).toBe(false);
+
+    // Full read still sees hero's surviving lore when bounded hydration checks it.
+    const hydratedHero = await readInactiveVaultEntity("vault-b", "hero", deps);
+    expect(hydratedHero.ok).toBe(true);
+    if (!hydratedHero.ok) throw new Error("expected hydrated hero");
+    expect(hydratedHero.value?.content).toBe("");
+    expect(hydratedHero.value?.lore).toBe("B secret lore.");
+
+    // maxExamined is enforced BEFORE pending-change hydration even for includeBodies: true.
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "clear-content-2",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "clear-content-2",
+            field: "content",
+            body: "",
+          },
+        },
+        {
+          kind: "entry",
+          id: "extra-pending",
+          requestId: "create-extra",
+          payload: "{}",
+          title: "Extra Pending",
+          command: {
+            name: "create_entity",
+            requestId: "create-extra",
+            title: "Extra Pending",
+            type: "note",
+          },
+        },
+      ],
+      updatedAt: 2,
+    });
+    entriesCalls = 0;
+    fileTextCalls = 0;
+    await expect(
+      listInactiveVaultEntities(
+        "vault-b",
+        { ...deps, getOpfsRoot: async () => instrumentedRoot },
+        undefined,
+        { maxExamined: 4, includeBodies: true },
+      ),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      resource: "entities",
+      actual: 5,
+      limit: 4,
+    });
+    expect(entriesCalls).toBe(1);
+    expect(fileTextCalls).toBe(0);
+  });
+
+  it("throws VaultGraphAnalysisLimitError before calling file.text() when cold OPFS bytes exceed MAX_DIAGNOSTICS_OPFS_BYTES", async () => {
+    const oversizedTextSpy = vi.fn(async () => "---\nid: huge\n---\nbody");
+    const customRoot: FileSystemDirectoryHandle = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === "vaults") {
+          return {
+            getDirectoryHandle: async () => ({
+              entries: async function* () {
+                yield [
+                  "huge.md",
+                  {
+                    kind: "file",
+                    name: "huge.md",
+                    getFile: async () => ({
+                      name: "huge.md",
+                      size: MAX_DIAGNOSTICS_OPFS_BYTES + 1,
+                      lastModified: 1000,
+                      text: oversizedTextSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+              },
+            }),
+          } as unknown as FileSystemDirectoryHandle;
+        }
+        throw makeNotFoundError(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(
+      listInactiveVaultEntities(
+        "vault-b",
+        { ...deps, getOpfsRoot: async () => customRoot },
+        undefined,
+        { includeBodies: false },
+      ),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: MAX_DIAGNOSTICS_OPFS_BYTES + 1,
+      limit: MAX_DIAGNOSTICS_OPFS_BYTES,
+    });
+    expect(oversizedTextSpy).not.toHaveBeenCalled();
+    expect(VaultGraphAnalysisLimitError).toBeDefined();
+  });
+
+  it("rejects fresh cached rows when cumulative OPFS bytes exceed MAX_DIAGNOSTICS_OPFS_BYTES before loading or projecting the over-budget cache row", async () => {
+    const textSpy = vi.fn(async () => "---\nid: part\n---\nbody");
+    await entityDb.graphEntities.bulkPut([
+      {
+        vaultId: "vault-b",
+        id: "part-1",
+        filePath: "part-1.md",
+        lastModified: 1000,
+        title: "Part One",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        updatedAt: 100,
+      } as any,
+      {
+        vaultId: "vault-b",
+        id: "part-2",
+        filePath: "part-2.md",
+        lastModified: 1000,
+        title: "Part Two",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        updatedAt: 100,
+      } as any,
+    ]);
+
+    const customRoot: FileSystemDirectoryHandle = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === "vaults") {
+          return {
+            getDirectoryHandle: async () => ({
+              entries: async function* () {
+                yield [
+                  "part-1.md",
+                  {
+                    kind: "file",
+                    name: "part-1.md",
+                    getFile: async () => ({
+                      name: "part-1.md",
+                      size: MAX_DIAGNOSTICS_OPFS_BYTES - 10,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+                yield [
+                  "part-2.md",
+                  {
+                    kind: "file",
+                    name: "part-2.md",
+                    getFile: async () => ({
+                      name: "part-2.md",
+                      size: 20,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+              },
+            }),
+          } as unknown as FileSystemDirectoryHandle;
+        }
+        throw makeNotFoundError(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const whereSpy = vi.spyOn(entityDb.graphEntities, "where");
+    const projectSpy = vi.spyOn(cacheMapping, "toCachedGraphEntity");
+    try {
+      await expect(
+        listInactiveVaultEntities(
+          "vault-b",
+          { ...deps, getOpfsRoot: async () => customRoot },
+          undefined,
+          { includeBodies: false },
+        ),
+      ).rejects.toMatchObject({
+        name: "VaultGraphAnalysisLimitError",
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: MAX_DIAGNOSTICS_OPFS_BYTES + 10,
+        limit: MAX_DIAGNOSTICS_OPFS_BYTES,
+      });
+
+      expect(whereSpy).toHaveBeenCalledTimes(1);
+      expect(whereSpy).toHaveBeenCalledWith("[vaultId+filePath]");
+      expect(whereSpy).not.toHaveBeenCalledWith("vaultId");
+      expect(projectSpy).toHaveBeenCalledTimes(1);
+      expect(projectSpy.mock.calls[0]?.[0]?.id).toBe("part-1");
+      expect(textSpy).not.toHaveBeenCalled();
+    } finally {
+      whereSpy.mockRestore();
+      projectSpy.mockRestore();
+    }
+  });
+
+  it("rejects fresh cached rows whose cumulative connections exceed MAX_GRAPH_ANALYSIS_EXAMINED_EDGES before toCachedGraphEntity projects them", async () => {
+    const textSpy = vi.fn(async () => "---\nid: hub\n---\nbody");
+    await entityDb.graphEntities.bulkPut([
+      {
+        vaultId: "vault-b",
+        id: "hub-a",
+        filePath: "hub-a.md",
+        lastModified: 1000,
+        title: "Hub A",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [
+          { target: "hub-b", type: "link" },
+          { target: "hero", type: "link" },
+        ],
+        updatedAt: 100,
+      } as any,
+      {
+        vaultId: "vault-b",
+        id: "hub-b",
+        filePath: "hub-b.md",
+        lastModified: 1000,
+        title: "Hub B",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: Array.from(
+          { length: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES },
+          () => ({ target: "hub-a", type: "link" }),
+        ),
+        updatedAt: 100,
+      } as any,
+    ]);
+
+    const customRoot: FileSystemDirectoryHandle = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === "vaults") {
+          return {
+            getDirectoryHandle: async () => ({
+              entries: async function* () {
+                yield [
+                  "hub-a.md",
+                  {
+                    kind: "file",
+                    name: "hub-a.md",
+                    getFile: async () => ({
+                      name: "hub-a.md",
+                      size: 100,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+                yield [
+                  "hub-b.md",
+                  {
+                    kind: "file",
+                    name: "hub-b.md",
+                    getFile: async () => ({
+                      name: "hub-b.md",
+                      size: 100,
+                      lastModified: 1000,
+                      text: textSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+              },
+            }),
+          } as unknown as FileSystemDirectoryHandle;
+        }
+        throw makeNotFoundError(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    const projectSpy = vi.spyOn(cacheMapping, "toCachedGraphEntity");
+    try {
+      await expect(
+        listInactiveVaultEntities(
+          "vault-b",
+          { ...deps, getOpfsRoot: async () => customRoot },
+          undefined,
+          { includeBodies: false },
+        ),
+      ).rejects.toMatchObject({
+        name: "VaultGraphAnalysisLimitError",
+        errorCode: "vault_too_large",
+        resource: "edges",
+        actual: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES + 2,
+        limit: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+      });
+
+      expect(projectSpy).toHaveBeenCalledTimes(1);
+      expect(projectSpy.mock.calls[0]?.[0]?.id).toBe("hub-a");
+      expect(textSpy).not.toHaveBeenCalled();
+    } finally {
+      projectSpy.mockRestore();
+    }
+  });
+
+  it("sanitizes malformed metadata.connections entries at the OPFS parse boundary", async () => {
+    const raw = `---
+id: malformed
+title: Malformed Links
+type: note
+connections:
+  - null
+  - 42
+  - target: ""
+  - target: valid-target
+    type: ally
+---
+Body text.
+`;
+    opfs.seedFile(["vaults", "vault-b", "malformed.md"], raw, 1000);
+    const readRes = await readInactiveVaultEntity("vault-b", "malformed", deps);
+    expect(readRes.ok).toBe(true);
+    if (!readRes.ok || !readRes.value) throw new Error("expected entity");
+    expect(readRes.value.connections).toEqual([
+      { target: "valid-target", type: "ally" },
+    ]);
+  });
+
+  it("falls back to filename title and default type when YAML metadata has non-string title or type", async () => {
+    const raw = `---
+id: numeric-title
+title: 12345
+type: 99
+---
+Body text.
+`;
+    opfs.seedFile(["vaults", "vault-b", "numeric-title.md"], raw, 1000);
+    const readRes = await readInactiveVaultEntity(
+      "vault-b",
+      "numeric-title",
+      deps,
+    );
+    expect(readRes.ok).toBe(true);
+    if (!readRes.ok || !readRes.value) throw new Error("expected entity");
+    expect(readRes.value.title).toBe("numeric-title");
+    expect(readRes.value.type).toBe("note");
+  });
+
+  it("skips Dexie entityContent fallback and enforces UTF-8 byte limits when maxBytes is set", async () => {
+    opfs.seedFile(["vaults", "vault-b", "cached-only.md"], "placeholder", 1000);
+    const baseGetDir = opfs.rootHandle.getDirectoryHandle.bind(opfs.rootHandle);
+    const failingTextRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await baseGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origGetFile = vDir.getFileHandle.bind(vDir);
+            const origEntries = vDir.entries.bind(vDir);
+            const wrapFailing = (
+              fh: FileSystemFileHandle,
+              fName: string,
+            ): FileSystemFileHandle =>
+              fName === "cached-only.md"
+                ? ({
+                    ...fh,
+                    getFile: async () =>
+                      ({
+                        name: "cached-only.md",
+                        size: 50,
+                        lastModified: 1000,
+                        text: async () => {
+                          throw new Error("OPFS read failed");
+                        },
+                      }) as unknown as File,
+                  } as FileSystemFileHandle)
+                : fh;
+            return {
+              ...vDir,
+              getFileHandle: async (fName, fOpts) =>
+                wrapFailing(await origGetFile(fName, fOpts), fName),
+              entries: async function* () {
+                for await (const [entryName, entryHandle] of origEntries()) {
+                  yield [
+                    entryName,
+                    entryHandle.kind === "file"
+                      ? wrapFailing(
+                          entryHandle as FileSystemFileHandle,
+                          entryName,
+                        )
+                      : entryHandle,
+                  ] as [string, FileSystemHandle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    await entityDb.graphEntities.put({
+      key: "vault-b:cached-only.md",
+      vaultId: "vault-b",
+      id: "cached-only",
+      filePath: "cached-only.md",
+      lastModified: 1000,
+      title: "Cached Only",
+      type: "note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      updatedAt: 100,
+    } as any);
+    await entityDb.entityContent.put({
+      vaultId: "vault-b",
+      entityId: "cached-only",
+      content: "x".repeat(500),
+      lore: "",
+    });
+    const testDeps = { ...deps, getOpfsRoot: async () => failingTextRoot };
+    const getSpy = vi.spyOn(entityDb.entityContent, "get");
+    try {
+      const bounded = await readInactiveVaultEntity(
+        "vault-b",
+        "cached-only",
+        testDeps,
+        undefined,
+        { maxBytes: 250 },
+      );
+      expect(bounded).toEqual({ ok: true, value: null });
+      expect(getSpy).not.toHaveBeenCalled();
+
+      // Unbounded read still falls back to Dexie entityContent.
+      const unbounded = await readInactiveVaultEntity(
+        "vault-b",
+        "cached-only",
+        testDeps,
+      );
+      expect(unbounded).toMatchObject({
+        ok: true,
+        value: { id: "cached-only", content: "x".repeat(500) },
+      });
+      expect(getSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      getSpy.mockRestore();
+    }
+
+    // UTF-8 byte length check on pending overlay: 60 emoji -> UTF-16 .length=120 (+14=134 <= 250), UTF-8=240 (+14=254 > 250).
+    const emojiText = "😀".repeat(60);
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "utf8-edit-1",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "utf8-edit-1",
+            field: "content",
+            body: emojiText,
+          },
+        },
+      ],
+      updatedAt: 1,
+    });
+    await expect(
+      readInactiveVaultEntity("vault-b", "hero", deps, undefined, {
+        maxBytes: 250,
+      }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      actual:
+        new TextEncoder().encode(emojiText).byteLength +
+        new TextEncoder().encode("B secret lore.").byteLength,
+      limit: 250,
+    });
+  });
+
+  it("skips fallback OPFS directory scan on bounded readInactiveVaultEntity when missing from index and default path", async () => {
+    opfs.seedFile(
+      ["vaults", "vault-b", "nested", "sub-entity.md"],
+      stringifyEntity({
+        id: "sub-entity",
+        title: "Subdirectory Entity",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "Stored in a subdirectory.",
+        lore: "",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "nested", "other.md"],
+      stringifyEntity({
+        id: "other",
+        title: "Other Nested",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "Unrelated nested note.",
+        lore: "",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+
+    let entriesCalls = 0;
+    const textReadFiles: string[] = [];
+    const wrapDirSpy = (
+      dir: FileSystemDirectoryHandle,
+    ): FileSystemDirectoryHandle => {
+      const origGetDir = dir.getDirectoryHandle.bind(dir);
+      const origGetFile = dir.getFileHandle.bind(dir);
+      const origEntries = dir.entries.bind(dir);
+      const wrapFileSpy = (
+        fh: FileSystemFileHandle,
+        name: string,
+      ): FileSystemFileHandle => ({
+        ...fh,
+        getFile: async () => {
+          const f = await fh.getFile();
+          return {
+            ...f,
+            size: f.size,
+            lastModified: f.lastModified,
+            text: async () => {
+              textReadFiles.push(name);
+              return await f.text();
+            },
+          } as File;
+        },
+      });
+      return {
+        ...dir,
+        getDirectoryHandle: async (name, opts) =>
+          wrapDirSpy(await origGetDir(name, opts)),
+        getFileHandle: async (name, opts) =>
+          wrapFileSpy(await origGetFile(name, opts), name),
+        entries: async function* () {
+          entriesCalls++;
+          for await (const [entryName, entryHandle] of origEntries()) {
+            yield [
+              entryName,
+              entryHandle.kind === "directory"
+                ? wrapDirSpy(entryHandle as FileSystemDirectoryHandle)
+                : wrapFileSpy(entryHandle as FileSystemFileHandle, entryName),
+            ] as [string, FileSystemHandle];
+          }
+        },
+      } as FileSystemDirectoryHandle;
+    };
+
+    const bounded = await readInactiveVaultEntity(
+      "vault-b",
+      "sub-entity",
+      { ...deps, getOpfsRoot: async () => wrapDirSpy(opfs.rootHandle) },
+      undefined,
+      { maxBytes: 1024 },
+    );
+    expect(bounded).toEqual({ ok: true, value: null });
+    expect(entriesCalls).toBe(0);
+    expect(textReadFiles).toEqual([]);
+
+    // Contrast: an unbounded read still falls back to OPFS scan and finds it.
+    const unbounded = await readInactiveVaultEntity(
+      "vault-b",
+      "sub-entity",
+      deps,
+    );
+    expect(unbounded).toMatchObject({
+      ok: true,
+      value: {
+        id: "sub-entity",
+        title: "Subdirectory Entity",
+        content: "Stored in a subdirectory.",
+      },
+    });
   });
 });

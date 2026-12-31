@@ -63,6 +63,8 @@ export interface VaultNoteSummary {
   content?: string;
   lore?: string;
   textLoaded?: boolean;
+  /** True when description text is present (set when `includeBodies: false` omits bodies). */
+  hasDescription?: boolean;
   image?: string;
   parent?: string;
   connections?: ReadonlyArray<{
@@ -85,22 +87,41 @@ export interface SharedConnection {
   hidden: boolean;
 }
 
+/** Options for bounded `NoteSource.listNotes` enumeration. */
+export interface ListNotesOptions {
+  /** Maximum raw entries to examine before throwing `VaultGraphAnalysisLimitError`. */
+  maxExamined?: number;
+  /** When false, omit `content`/`lore` bodies from summaries and set `hasDescription` when text is loaded. */
+  includeBodies?: boolean;
+}
+
+/** Options for bounded `NoteSource.readNote` reads. */
+export interface ReadNoteOptions {
+  /** Maximum note byte size to read before throwing `VaultGraphAnalysisLimitError`. */
+  maxBytes?: number;
+}
+
 /** The app's view of the vault that is open right now. */
 export interface NoteSource {
   activeVaultId(): string | null;
+  /**
+   * Optional live authorization recheck for sources whose underlying grant
+   * may be revoked or expire while async listings or reads are in flight.
+   */
+  isAuthorized?(): boolean | Promise<boolean>;
   /**
    * IDs of likely matches in the active vault, best first. These may match on
    * fields the client is not sent, so the bridge checks each one first.
    */
   findNotes(query: string, limit: number): Promise<string[]>;
   /** Reads one entry of the active vault, or null when it does not exist. */
-  readNote(id: string): Promise<SharedNote | null>;
+  readNote(id: string, options?: ReadNoteOptions): Promise<SharedNote | null>;
   /** Links to and from one entry of the active vault, as they are right now. */
   connectionsOf(id: string): SharedConnection[];
   /** Counts normalised labels across entries visible to the paired GM. */
   listLabels?(): Promise<VaultLabelSummary[]>;
   /** Lists lightweight metadata for all entries visible to the paired GM. */
-  listNotes?(): Promise<VaultNoteSummary[]>;
+  listNotes?(options?: ListNotesOptions): Promise<VaultNoteSummary[]>;
   /**
    * Lists lightweight metadata for entries whose normalised title or alias
    * exactly matches `queryKey` (fast index path that avoids full vault scans

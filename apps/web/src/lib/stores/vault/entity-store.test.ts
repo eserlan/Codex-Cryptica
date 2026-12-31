@@ -1669,6 +1669,61 @@ describe("EntityStore", () => {
       expect(await store.readFullEntity("hero")).toBeNull();
       expect(await store.readFullEntity("nonexistent")).toBeNull();
     });
+
+    it("throws VaultGraphAnalysisLimitError before calling file.text() when OPFS file.size exceeds maxBytes", async () => {
+      const opfsUtils = await import("../../utils/opfs");
+      const markdownUtils = await import("../../utils/markdown");
+      const { VaultGraphAnalysisLimitError } = await import("schema");
+      const textSpy = vi.fn(async () => "oversized body");
+      const dirHandle = {
+        getFileHandle: vi.fn(async () => ({
+          getFile: async () => ({
+            size: 256,
+            text: textSpy,
+          }),
+        })),
+      } as unknown as FileSystemDirectoryHandle;
+      vi.mocked(opfsUtils.getDirHandle).mockResolvedValueOnce(dirHandle);
+
+      await expect(
+        store.readFullEntity("hero", { maxBytes: 100 }),
+      ).rejects.toThrow(VaultGraphAnalysisLimitError);
+      expect(textSpy).not.toHaveBeenCalled();
+
+      const okTextSpy = vi.fn(async () => "small");
+      vi.mocked(opfsUtils.getDirHandle).mockResolvedValueOnce({
+        getFileHandle: vi.fn(async () => ({
+          getFile: async () => ({
+            size: 50,
+            text: okTextSpy,
+          }),
+        })),
+      } as unknown as FileSystemDirectoryHandle);
+      vi.mocked(markdownUtils.parseMarkdown).mockReturnValue({
+        metadata: { id: "hero", title: "Hero", lore: "" },
+        content: "small",
+      });
+
+      const small = await store.readFullEntity("hero", { maxBytes: 100 });
+      expect(okTextSpy).toHaveBeenCalledTimes(1);
+      expect(small?.content).toBe("small");
+    });
+
+    it("skips content cache fallback and returns null when OPFS read is unavailable under maxBytes", async () => {
+      const opfsUtils = await import("../../utils/opfs");
+      const { cacheService } = await import("../../services/cache.svelte");
+      vi.mocked(opfsUtils.getDirHandle).mockRejectedValueOnce(
+        new Error("missing"),
+      );
+      vi.mocked(cacheService.getEntityContent).mockResolvedValueOnce({
+        content: "x".repeat(80),
+        lore: "y".repeat(30),
+      });
+
+      const result = await store.readFullEntity("hero", { maxBytes: 100 });
+      expect(result).toBeNull();
+      expect(cacheService.getEntityContent).not.toHaveBeenCalled();
+    });
   });
 
   describe("flushPendingSaves", () => {

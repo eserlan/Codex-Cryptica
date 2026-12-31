@@ -13,7 +13,7 @@ import {
   CHAT_BRIDGE_SHARE_KEY as SHARE,
 } from "#lib/config/chat-bridge.js";
 import { ChatBridgeBackground } from "#lib/services/chat-bridge-background.js";
-import { computeImageRevision } from "schema";
+import { computeImageRevision, VaultGraphAnalysisLimitError } from "schema";
 import { ChatBridgeStore, createVaultNoteSource } from "./chat-bridge.svelte";
 
 const OFF: BridgeState = {
@@ -1014,6 +1014,39 @@ describe("createVaultNoteSource", () => {
     ]);
     expect(vault.readFullEntity).not.toHaveBeenCalled();
 
+    const bodyless = await source.listNotes?.({ includeBodies: false });
+    expect(bodyless).toEqual([
+      {
+        id: "warm-lore",
+        title: "Warm Lore",
+        type: "location",
+        labels: [],
+        aliases: [],
+        hidden: false,
+        tags: ["legacy"],
+        summary: "",
+        contentPreview: "Secret lore leaked into preview",
+        textLoaded: false,
+        image: "silhouette:tower",
+        parent: "citadel",
+        connections: [{ target: "citadel", type: "part_of" }],
+      },
+      {
+        id: "hydrated",
+        title: "Hydrated Note",
+        type: "note",
+        labels: ["ready"],
+        aliases: [],
+        hidden: false,
+        hasDescription: true,
+        textLoaded: true,
+      },
+    ]);
+    for (const s of bodyless ?? []) {
+      expect(Object.hasOwn(s, "content")).toBe(false);
+      expect(Object.hasOwn(s, "lore")).toBe(false);
+    }
+
     const hiddenVault = { ...vault, defaultVisibility: "hidden" as const };
     expect(
       (
@@ -1038,6 +1071,47 @@ describe("createVaultNoteSource", () => {
     expect(await off.readEntityImages?.("1")).toBeNull();
     expect(search.search).not.toHaveBeenCalled();
     expect(vault.readFullEntity).not.toHaveBeenCalled();
+  });
+
+  it("stops listNotes early when maxExamined is exceeded without reading past-limit entries", async () => {
+    const rawEntities: Array<Record<string, unknown>> = [
+      { id: "1", title: "One", type: "note" },
+      { id: "2", title: "Two", type: "note" },
+      { id: "3", title: "Three", type: "note" },
+    ];
+    let trapAccessed = false;
+    rawEntities.length += 1;
+    Object.defineProperty(rawEntities, 3, {
+      enumerable: true,
+      get() {
+        trapAccessed = true;
+        return { id: "4", title: "Trap", type: "note" };
+      },
+    });
+
+    const vault = notes();
+    vault.allEntities = rawEntities as never;
+    const source = createVaultNoteSource(vault, () => false);
+
+    await expect(source.listNotes?.({ maxExamined: 3 })).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 4,
+      limit: 3,
+    });
+    try {
+      await source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+    }
+    expect(trapAccessed).toBe(false);
+
+    // Exact boundary succeeds when count <= maxExamined
+    vault.allEntities = rawEntities.slice(0, 3) as never;
+    const summaries = await source.listNotes?.({ maxExamined: 3 });
+    expect(summaries?.map((s) => s.id)).toEqual(["1", "2", "3"]);
   });
 
   it("exposes image counts in readNote and safe image discovery source via readEntityImages", async () => {
@@ -1096,6 +1170,91 @@ describe("createVaultNoteSource", () => {
         "tavern",
       ),
     ).toBeNull();
+  });
+
+  it("enforces options.maxBytes on createVaultNoteSource.readNote for cached and loaded entities", async () => {
+    const vault = notes();
+    vault.entities = {
+      ...vault.entities,
+      cachedBig: {
+        id: "cachedBig",
+        title: "Cached Big",
+        type: "note",
+        content: "a".repeat(200),
+        lore: "",
+        contentLoaded: true,
+      },
+      warmBig: {
+        id: "warmBig",
+        title: "Warm Big",
+        type: "note",
+        contentLoaded: false,
+      },
+    } as never;
+    vault.readFullEntity = vi.fn(async (id: string) =>
+      id === "warmBig"
+        ? ({
+            id: "warmBig",
+            title: "Warm Big",
+            type: "note",
+            content: "b".repeat(120),
+            lore: "c".repeat(30),
+            contentLoaded: true,
+          } as never)
+        : null,
+    );
+
+    const source = createVaultNoteSource(vault, () => false);
+    await expect(
+      source.readNote("cachedBig", { maxBytes: 100 }),
+    ).rejects.toBeInstanceOf(VaultGraphAnalysisLimitError);
+    expect(vault.readFullEntity).not.toHaveBeenCalled();
+
+    await expect(
+      source.readNote("warmBig", { maxBytes: 100 }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 150,
+      limit: 100,
+    });
+    expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig", {
+      maxBytes: 100,
+    });
+
+    const preReadError = new VaultGraphAnalysisLimitError("entities", 512, 100);
+    vault.readFullEntity = vi.fn(async () => {
+      throw preReadError;
+    });
+    await expect(source.readNote("warmBig", { maxBytes: 100 })).rejects.toBe(
+      preReadError,
+    );
+    expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig", {
+      maxBytes: 100,
+    });
+
+    // Multi-byte UTF-8: 30 emoji -> UTF-16 .length=60 (<= 100), UTF-8 byteLength=120 (> 100).
+    const utf8Vault = notes();
+    utf8Vault.entities = {
+      ...utf8Vault.entities,
+      emojiCached: {
+        id: "emojiCached",
+        title: "Emoji Cached",
+        type: "note",
+        content: "😀".repeat(30),
+        lore: "",
+        contentLoaded: true,
+      },
+    } as never;
+    const utf8Source = createVaultNoteSource(utf8Vault, () => false);
+    await expect(
+      utf8Source.readNote("emojiCached", { maxBytes: 100 }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      actual: 120,
+      limit: 100,
+    });
   });
 });
 

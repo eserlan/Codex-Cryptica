@@ -7,7 +7,11 @@ vi.hoisted(() => {
   (globalThis as any).$state.snapshot = (v: unknown) => v;
 });
 
-import type { GrantRegistryState, RequestEnvelope } from "schema";
+import {
+  VaultGraphAnalysisLimitError,
+  type GrantRegistryState,
+  type RequestEnvelope,
+} from "schema";
 import { revisionOfScoped } from "chat-bridge-engine";
 import { answerCommand } from "chat-bridge-engine/src/answer";
 import {
@@ -1056,5 +1060,623 @@ describe("InactiveVaultAccessProvider contract", () => {
       "pending-orphan-b",
     ]);
     reopened?.release();
+  });
+
+  it("enforces maxExamined across OPFS scan and cached snapshot paths without calling getFile() or touching Dexie", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+
+    const seedExtraEntity = (id: string, title: string) => ({
+      id,
+      title,
+      type: "note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: `${title} body`,
+      lore: "",
+      visibility: "visible" as const,
+      _path: [`${id}.md`],
+      updatedAt: 100,
+    });
+
+    const extra1 = seedExtraEntity("extra-1", "Extra One");
+    const extra2 = seedExtraEntity("extra-2", "Extra Two");
+    const extra3 = seedExtraEntity("extra-3", "Extra Three");
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-1.md"],
+      stringifyEntity(extra1 as any),
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-2.md"],
+      stringifyEntity(extra2 as any),
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-3.md"],
+      stringifyEntity(extra3 as any),
+      100,
+    );
+    await cacheService.set("vault-b:extra-1.md", 100, extra1 as any);
+    await cacheService.set("vault-b:extra-2.md", 100, extra2 as any);
+
+    const entriesSpy = vi.fn();
+    const anyGetFileSpy = vi.fn();
+    let fourthGetFileSpy = vi.fn();
+    let fifthVisited = false;
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                entriesSpy(vName);
+                let mdSeen = 0;
+                for await (const [entryName, handle] of origEntries()) {
+                  if (
+                    handle.kind === "file" &&
+                    entryName.toLowerCase().endsWith(".md")
+                  ) {
+                    mdSeen++;
+                    const fileHandle = handle as FileSystemFileHandle;
+                    const wrappedGetFile = vi.fn(() => {
+                      anyGetFileSpy(entryName);
+                      return fileHandle.getFile();
+                    });
+                    if (mdSeen === 4) {
+                      fourthGetFileSpy = wrappedGetFile;
+                    }
+                    if (mdSeen >= 5) {
+                      fifthVisited = true;
+                    }
+                    yield [
+                      entryName,
+                      {
+                        ...fileHandle,
+                        getFile: wrappedGetFile,
+                      } as FileSystemFileHandle,
+                    ];
+                    continue;
+                  }
+                  yield [entryName, handle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const instrumentedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    // 1. Over-limit OPFS scan path: stops on 4th .md file without calling getFile(), visiting 5th, or touching Dexie
+    const graphWhereSpy = vi.spyOn(entityDb.graphEntities, "where");
+    const openedOpfs = await instrumentedProvider.openScopedSource(env);
+    expect(openedOpfs).not.toBeNull();
+    try {
+      await openedOpfs!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 4,
+        limit: 3,
+      });
+    }
+    expect(entriesSpy).toHaveBeenCalledTimes(1);
+    expect(anyGetFileSpy).not.toHaveBeenCalled();
+    expect(fourthGetFileSpy).not.toHaveBeenCalled();
+    expect(fifthVisited).toBe(false);
+    expect(graphWhereSpy).not.toHaveBeenCalled();
+    graphWhereSpy.mockRestore();
+
+    // 2. Cached snapshot path: an unbounded load followed by a bounded call still enforces maxExamined
+    const allNotes = await openedOpfs!.source.listNotes?.();
+    expect(allNotes?.length).toBe(5);
+    try {
+      await openedOpfs!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 4,
+        limit: 3,
+      });
+    }
+    openedOpfs?.release();
+  });
+
+  it("succeeds when stale Dexie graphEntities rows exceed maxExamined while actual OPFS files are within limit", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+
+    // 2 actual OPFS .md files (hero.md, keep.md) + 5 stale Dexie graphEntities rows
+    await entityDb.graphEntities.where("vaultId").equals("vault-b").delete();
+    await entityDb.graphEntities.bulkPut(
+      Array.from({ length: 5 }, (_, idx) => ({
+        vaultId: "vault-b",
+        id: `stale-${idx + 1}`,
+        title: `Stale ${idx + 1}`,
+        type: "note",
+        status: "active",
+        labels: [],
+        aliases: [],
+        connections: [],
+        visibility: "visible" as const,
+        filePath: `stale-${idx + 1}.md`,
+        _path: [`stale-${idx + 1}.md`],
+        lastModified: 100,
+        updatedAt: 100,
+      })),
+    );
+
+    const limitCalls: number[] = [];
+    const returnedCounts: number[] = [];
+    const origWhere = entityDb.graphEntities.where.bind(entityDb.graphEntities);
+    const whereSpy = vi
+      .spyOn(entityDb.graphEntities, "where")
+      .mockImplementation(((index: string) => {
+        const whereClause = origWhere(index);
+        if (index !== "vaultId") return whereClause;
+        const origEquals = whereClause.equals.bind(whereClause);
+        return {
+          ...whereClause,
+          equals: (key: string) => {
+            const collection = origEquals(key);
+            const origLimit = collection.limit.bind(collection);
+            return {
+              ...collection,
+              limit: (n: number) => {
+                limitCalls.push(n);
+                const limited = origLimit(n);
+                const origToArray = limited.toArray.bind(limited);
+                return {
+                  ...limited,
+                  toArray: async () => {
+                    const rows = await origToArray();
+                    returnedCounts.push(rows.length);
+                    return rows;
+                  },
+                };
+              },
+            };
+          },
+        } as unknown as ReturnType<typeof origWhere>;
+      }) as typeof entityDb.graphEntities.where);
+
+    try {
+      const opened = await provider.openScopedSource(env);
+      expect(opened).not.toBeNull();
+      const notes = await opened!.source.listNotes?.({ maxExamined: 3 });
+      expect(notes).toHaveLength(2);
+      expect(notes!.map((n) => n.id).sort()).toEqual(["hero", "keep"]);
+      expect(limitCalls).toEqual([4]);
+      expect(returnedCounts).toEqual([4]);
+      opened?.release();
+    } finally {
+      whereSpy.mockRestore();
+    }
+  });
+
+  it("prunes images/ and .codex/ subdirectories before recursion without calling entries() on them", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    const townEntity = {
+      id: "town",
+      title: "Silverhollow",
+      type: "location",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "A misty port.",
+      lore: "",
+      visibility: "visible" as const,
+      _path: ["locations", "town.md"],
+      updatedAt: 100,
+    };
+
+    opfs.seedFile(
+      ["vaults", "vault-b", "images", "hero-b.webp"],
+      "image-bytes",
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "images", "nested", "map.webp"],
+      "nested-image-bytes",
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", ".codex", "adventures", "pkg.json"],
+      "{}",
+      100,
+    );
+    const dotEntity = {
+      id: "dot-note",
+      title: "Dot Note",
+      type: "note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      content: "Valid entity inside user dot-folder.",
+      status: "active",
+      updatedAt: 100,
+    };
+    opfs.seedFile(
+      ["vaults", "vault-b", ".notes", "dot-note.md"],
+      stringifyEntity(dotEntity as any),
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "locations", "town.md"],
+      stringifyEntity(townEntity as any),
+      100,
+    );
+
+    const imagesEntriesSpy = vi.fn();
+    const codexEntriesSpy = vi.fn();
+    const locationsEntriesSpy = vi.fn();
+    const dotNotesEntriesSpy = vi.fn();
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                for await (const [entryName, handle] of origEntries()) {
+                  if (handle.kind === "directory") {
+                    const childHandle = handle as FileSystemDirectoryHandle;
+                    const origChildEntries =
+                      childHandle.entries.bind(childHandle);
+                    yield [
+                      entryName,
+                      {
+                        ...childHandle,
+                        entries: async function* () {
+                          if (entryName === "images") imagesEntriesSpy();
+                          if (entryName === ".codex") codexEntriesSpy();
+                          if (entryName === "locations") locationsEntriesSpy();
+                          if (entryName === ".notes") dotNotesEntriesSpy();
+                          yield* origChildEntries();
+                        },
+                      } as FileSystemDirectoryHandle,
+                    ];
+                    continue;
+                  }
+                  yield [entryName, handle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const instrumentedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await instrumentedProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+    const notes = await opened!.source.listNotes?.({ maxExamined: 5 });
+    expect(notes?.map((n) => n.id).sort()).toEqual([
+      "dot-note",
+      "hero",
+      "keep",
+      "town",
+    ]);
+    expect(imagesEntriesSpy).toHaveBeenCalledTimes(0);
+    expect(codexEntriesSpy).toHaveBeenCalledTimes(0);
+    expect(locationsEntriesSpy).toHaveBeenCalledTimes(1);
+    expect(dotNotesEntriesSpy).toHaveBeenCalledTimes(1);
+    opened?.release();
+  });
+
+  it("throws VaultGraphAnalysisLimitError on an over-budget flood of non-Markdown files without visiting remaining entries", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+
+    for (let i = 1; i <= 20; i++) {
+      opfs.seedFile(
+        ["vaults", "vault-b", `noise-${String(i).padStart(2, "0")}.txt`],
+        `noise ${i}`,
+        100,
+      );
+    }
+
+    const visitedRootEntries: string[] = [];
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                for await (const [entryName, handle] of origEntries()) {
+                  visitedRootEntries.push(entryName);
+                  yield [entryName, handle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const instrumentedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await instrumentedProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+    try {
+      await opened!.source.listNotes?.({ maxExamined: 3 });
+      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
+      expect(err).toMatchObject({
+        errorCode: "vault_too_large",
+        resource: "entities",
+        actual: 13,
+        limit: 12,
+      });
+    }
+    expect(visitedRootEntries).toHaveLength(13);
+    opened?.release();
+  });
+
+  it("omits bodies for includeBodies: false and still reloads full bodies for a subsequent default listNotes()", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    opfs.seedFile(
+      ["vaults", "vault-b", "blank.md"],
+      stringifyEntity({
+        id: "blank",
+        title: "Blank Note",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "",
+        lore: "",
+        visibility: "visible",
+        updatedAt: 100,
+      } as any),
+      100,
+    );
+
+    const opened = await provider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+
+    const bodyless = await opened!.source.listNotes?.({ includeBodies: false });
+    const heroBodyless = bodyless?.find((n) => n.id === "hero");
+    const blankBodyless = bodyless?.find((n) => n.id === "blank");
+    expect(heroBodyless).toBeDefined();
+    expect(Object.hasOwn(heroBodyless!, "content")).toBe(false);
+    expect(Object.hasOwn(heroBodyless!, "lore")).toBe(false);
+    expect(blankBodyless).toMatchObject({
+      id: "blank",
+      textLoaded: true,
+      hasDescription: false,
+    });
+    expect(Object.hasOwn(blankBodyless!, "content")).toBe(false);
+    expect(Object.hasOwn(blankBodyless!, "lore")).toBe(false);
+
+    // Subsequent default listNotes() must refresh bodies rather than serving the stripped snapshot.
+    const full = await opened!.source.listNotes?.();
+    const heroFull = full?.find((n) => n.id === "hero");
+    expect(heroFull).toMatchObject({
+      id: "hero",
+      textLoaded: true,
+      content: "Vault B hero chronicle",
+      lore: "Vault B hero lore",
+    });
+    opened?.release();
+  });
+
+  it("throws VaultGraphAnalysisLimitError from readNote(id, { maxBytes }) before calling file.text()", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    const padded = "x".repeat(500);
+    const textSpy = vi.fn(async () => padded);
+    const baseGetDir = opfs.rootHandle.getDirectoryHandle.bind(opfs.rootHandle);
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await baseGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origGetFile = vDir.getFileHandle.bind(vDir);
+            return {
+              ...vDir,
+              getFileHandle: async (fName, fOpts) => {
+                const fh = await origGetFile(fName, fOpts);
+                if (fName !== "oversized.md") return fh;
+                return {
+                  ...fh,
+                  getFile: async () =>
+                    ({
+                      name: "oversized.md",
+                      size: 500,
+                      lastModified: 100,
+                      text: textSpy,
+                    }) as unknown as File,
+                } as FileSystemFileHandle;
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    opfs.seedFile(
+      ["vaults", "vault-b", "oversized.md"],
+      "---\nid: oversized\ntitle: Oversized\n---\nbody",
+      100,
+    );
+
+    const boundedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await boundedProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+    await expect(
+      opened!.source.readNote("oversized", { maxBytes: 100 }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 500,
+      limit: 100,
+    });
+    expect(textSpy).not.toHaveBeenCalled();
+    opened?.release();
+  });
+
+  it("refuses audit_vault and analyze_graph without publishing a snapshot when the grant is revoked while listInactiveVaultEntities is in flight", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    const grant = { vaultId: "vault-b", expiresAt: now + 60_000 };
+
+    let releaseList!: () => void;
+    const deferredListGate = new Promise<void>((resolve) => {
+      releaseList = resolve;
+    });
+    let scansReached = 0;
+    let notifyTwoScans!: () => void;
+    const twoScansStarted = new Promise<void>((resolve) => {
+      notifyTwoScans = resolve;
+    });
+
+    const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
+      opfs.rootHandle,
+    );
+    const deferredRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await originalGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              entries: async function* () {
+                scansReached++;
+                if (scansReached === 2) notifyTwoScans();
+                await deferredListGate;
+                yield* origEntries();
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    const deferredProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => deferredRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await deferredProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+
+    const auditPromise = answerCommand(
+      { name: "audit_vault", value: "{}", envelope: env },
+      grant,
+      opened!.source,
+      () => now,
+    );
+    const graphPromise = answerCommand(
+      { name: "analyze_graph", value: "{}", envelope: env },
+      grant,
+      opened!.source,
+      () => now,
+    );
+
+    await twoScansStarted;
+
+    // Revoke the grant in the registry before the deferred listings resolve.
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: makeRegistry(now, {
+        revokedAt: now,
+        revokedReason: "user_revoked",
+      }),
+      updatedAt: now,
+    });
+
+    releaseList();
+
+    const [auditReply, graphReply] = await Promise.all([
+      auditPromise,
+      graphPromise,
+    ]);
+    expect(auditReply).toBeNull();
+    expect(graphReply).toBeNull();
+    expect(await opened!.source.isAuthorized?.()).toBe(false);
+    expect(await opened!.source.listNotes?.()).toEqual([]);
+    expect(opened!.source.connectionsOf("hero")).toEqual([]);
+    opened?.release();
   });
 });

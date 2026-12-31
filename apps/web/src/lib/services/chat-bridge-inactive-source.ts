@@ -1,9 +1,11 @@
 import type { IDBPDatabase } from "idb";
 import {
+  hasEntityDescription,
   isPlayerSafeEntity,
   normalizeEntityAliases,
   normalizeEntityLabels,
   parseGrantRegistryState,
+  VaultGraphAnalysisLimitError,
   type Entity,
   type GrantRegistryState,
   type RequestEnvelope,
@@ -22,6 +24,8 @@ import {
   type CommitMove,
   type CommitNote,
   type CreateRecord,
+  type ListNotesOptions,
+  type ReadNoteOptions,
   type VaultAccessProvider,
   type VaultAccessStatus,
   type VaultEntry,
@@ -115,6 +119,7 @@ type InactiveSnapshotEntry = VaultEntry & {
   content?: string;
   lore?: string;
   textLoaded: boolean;
+  hasDescription?: boolean;
 };
 
 function toVaultEntry(entity: LocalEntity): VaultEntry {
@@ -144,20 +149,57 @@ function toVaultEntry(entity: LocalEntity): VaultEntry {
   };
 }
 
-function toSnapshotEntry(entity: LocalEntity): InactiveSnapshotEntry {
+function toSnapshotEntry(
+  entity: LocalEntity & { hasDescription?: boolean },
+  includeBodies = true,
+): InactiveSnapshotEntry {
   const textLoaded = entity.contentLoaded === true;
+  const hasDescription =
+    entity.hasDescription !== undefined
+      ? entity.hasDescription
+      : !includeBodies && textLoaded
+        ? hasEntityDescription({
+            summary: (entity as { summary?: string }).summary,
+            content: entity.content,
+            lore: entity.lore,
+          })
+        : undefined;
   return {
     ...toVaultEntry(entity),
-    ...(textLoaded
+    ...(includeBodies && textLoaded
       ? { content: entity.content ?? "", lore: entity.lore ?? "" }
       : {}),
     textLoaded,
+    ...(hasDescription !== undefined ? { hasDescription } : {}),
   };
+}
+
+function inactiveSummaryBodyFields(
+  entry: InactiveSnapshotEntry,
+  includeBodies: boolean,
+): Pick<VaultNoteSummary, "content" | "lore" | "hasDescription"> {
+  if (includeBodies) {
+    return entry.textLoaded
+      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+      : {};
+  }
+  const hasDescription =
+    entry.hasDescription !== undefined
+      ? entry.hasDescription
+      : entry.textLoaded
+        ? hasEntityDescription({
+            summary: entry.summary,
+            content: entry.content,
+            lore: entry.lore,
+          })
+        : undefined;
+  return hasDescription !== undefined ? { hasDescription } : {};
 }
 
 function toInactiveNoteSummary(
   entry: InactiveSnapshotEntry,
   hidden: boolean,
+  includeBodies = true,
 ): VaultNoteSummary {
   return {
     id: entry.id,
@@ -172,9 +214,7 @@ function toInactiveNoteSummary(
     ...(entry.contentPreview !== undefined
       ? { contentPreview: entry.contentPreview }
       : {}),
-    ...(entry.textLoaded
-      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
-      : {}),
+    ...inactiveSummaryBodyFields(entry, includeBodies),
     textLoaded: entry.textLoaded,
     ...(entry.image !== undefined ? { image: entry.image } : {}),
     ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
@@ -615,6 +655,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
 
     const entriesSnapshot = new Map<string, InactiveSnapshotEntry>();
     let snapshotLoaded = false;
+    let snapshotHasBodies = false;
 
     let released = false;
     const isStillValid = async (requireWrite = false): Promise<boolean> => {
@@ -631,42 +672,57 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const isSecret = (entry: VaultEntry): boolean =>
       !isPlayerSafeEntity(entry as Entity, defaultVisibility);
 
-    const refreshSnapshot = async (): Promise<Map<
-      string,
-      InactiveSnapshotEntry
-    > | null> => {
+    const invalidateSnapshot = (): void => {
+      snapshotLoaded = false;
+      snapshotHasBodies = false;
+      entriesSnapshot.clear();
+    };
+
+    const isAuthorized = async (): Promise<boolean> => {
+      if (await isStillValid(false)) return true;
+      invalidateSnapshot();
+      return false;
+    };
+
+    const refreshSnapshot = async (
+      options?: ListNotesOptions,
+    ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
+      const includeBodies = options?.includeBodies !== false;
       const latest = await listInactiveVaultEntities(
         vaultId,
         accessDeps,
         envelope,
+        options,
       );
-      if (!latest.ok) return null;
+      if (!latest.ok || !(await isAuthorized())) {
+        invalidateSnapshot();
+        return null;
+      }
       entriesSnapshot.clear();
       for (const [id, entity] of latest.value) {
-        entriesSnapshot.set(id, toSnapshotEntry(entity));
+        entriesSnapshot.set(id, toSnapshotEntry(entity, includeBodies));
       }
       snapshotLoaded = true;
+      snapshotHasBodies = includeBodies;
       return entriesSnapshot;
     };
 
-    const ensureSnapshot = async (): Promise<Map<
-      string,
-      InactiveSnapshotEntry
-    > | null> => {
-      if (snapshotLoaded) return entriesSnapshot;
-      return await refreshSnapshot();
-    };
-
-    const invalidateSnapshot = (): void => {
-      snapshotLoaded = false;
-      entriesSnapshot.clear();
+    const ensureSnapshot = async (
+      options?: ListNotesOptions,
+    ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
+      const needsBodies = options?.includeBodies !== false;
+      if (snapshotLoaded && (!needsBodies || snapshotHasBodies)) {
+        return entriesSnapshot;
+      }
+      return await refreshSnapshot(options);
     };
 
     const source: VaultScopedNoteSource = {
       vaultId,
       activeVaultId: () => (released ? null : vaultId),
+      isAuthorized,
       findNotes: async (query, limit) => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         return await searchInactiveVaultNoteIds({
           vaultId,
           query,
@@ -676,7 +732,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         });
       },
       findExactNotes: async (queryKey) => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         return await findInactiveVaultExactNotes({
           vaultId,
           queryKey,
@@ -684,15 +740,17 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           db: this.db,
         });
       },
-      readNote: async (id) => {
-        if (!(await isStillValid(false))) return null;
+      readNote: async (id, options?: ReadNoteOptions) => {
+        if (!(await isAuthorized())) return null;
         const readResult = await readInactiveVaultEntity(
           vaultId,
           id,
           accessDeps,
           envelope,
+          options,
         );
         if (!readResult.ok || !readResult.value) return null;
+        if (!(await isAuthorized())) return null;
         const entity = readResult.value;
         const snapshotEntry = toSnapshotEntry(entity);
         entriesSnapshot.set(entity.id, snapshotEntry);
@@ -712,7 +770,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         );
       },
       listLabels: async () => {
-        if (!(await isStillValid(false))) return [];
+        if (!(await isAuthorized())) return [];
         const snapshot = await ensureSnapshot();
         if (!snapshot) return [];
         return aggregateLabels(
@@ -723,16 +781,31 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           })(),
         );
       },
-      listNotes: async () => {
-        if (!(await isStillValid(false))) return [];
-        const snapshot = await ensureSnapshot();
+      listNotes: async (options?: ListNotesOptions) => {
+        if (!(await isAuthorized())) return [];
+        const includeBodies = options?.includeBodies !== false;
+        const snapshot = await ensureSnapshot(options);
         if (!snapshot) return [];
-        return [...snapshot.values()].map((entry) =>
-          toInactiveNoteSummary(entry, isSecret(entry)),
-        );
+        const maxExamined = options?.maxExamined;
+        const summaries: VaultNoteSummary[] = [];
+        let examined = 0;
+        for (const entry of snapshot.values()) {
+          examined++;
+          if (maxExamined !== undefined && examined > maxExamined) {
+            throw new VaultGraphAnalysisLimitError(
+              "entities",
+              examined,
+              maxExamined,
+            );
+          }
+          summaries.push(
+            toInactiveNoteSummary(entry, isSecret(entry), includeBodies),
+          );
+        }
+        return summaries;
       },
       readEntityImages: async (id) => {
-        if (!(await isStillValid(false))) return null;
+        if (!(await isAuthorized())) return null;
         const readResult = await readInactiveVaultEntity(
           vaultId,
           id,
@@ -740,6 +813,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           envelope,
         );
         if (!readResult.ok || !readResult.value) return null;
+        if (!(await isAuthorized())) return null;
         const vaultEntry = toVaultEntry(readResult.value);
         return toEntityImageDiscoverySource(vaultEntry, isSecret(vaultEntry));
       },

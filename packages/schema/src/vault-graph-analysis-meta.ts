@@ -15,9 +15,11 @@ export function compareByTitleAndId(
   a: { title: string; id: string },
   b: { title: string; id: string },
 ): number {
-  const lower = compareCodeUnits(a.title.toLowerCase(), b.title.toLowerCase());
+  const aTitle = typeof a?.title === "string" ? a.title : "";
+  const bTitle = typeof b?.title === "string" ? b.title : "";
+  const lower = compareCodeUnits(aTitle.toLowerCase(), bTitle.toLowerCase());
   if (lower !== 0) return lower;
-  const raw = compareCodeUnits(a.title, b.title);
+  const raw = compareCodeUnits(aTitle, bTitle);
   return raw !== 0 ? raw : compareCodeUnits(a.id, b.id);
 }
 
@@ -88,8 +90,12 @@ export function collectNodeMeta(
       : { inbound: 0, outbound: 0, total: 0 };
     nodes[i] = {
       id,
-      title: (entity?.title ?? "").slice(0, MAX_GRAPH_NODE_TITLE_CHARS),
-      type: entity?.type ?? "",
+      title: (typeof entity?.title === "string" ? entity.title : "").slice(
+        0,
+        MAX_GRAPH_NODE_TITLE_CHARS,
+      ),
+      type:
+        typeof entity?.type === "string" && entity.type ? entity.type : "note",
       hidden: resolveEntityHidden(entity, defaultVisibility),
       summary,
     };
