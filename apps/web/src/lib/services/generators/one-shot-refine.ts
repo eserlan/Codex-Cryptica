@@ -193,3 +193,59 @@ export function refineOneShotPart(
   const service = deps ? new OneShotRefineService(deps) : oneShotRefineService;
   return service.refinePart(adventure, target, options);
 }
+
+export function canUseOneShotAI(useAI: boolean, storeOnline: boolean): boolean {
+  const navigatorOnline =
+    typeof navigator === "undefined" ? true : navigator.onLine;
+  return useAI && storeOnline && navigatorOnline;
+}
+
+/** Manages abort lifecycle and stale-response guarding for UI part refinement. */
+export class OneShotRefineRunner {
+  private token = 0;
+  private controller: AbortController | null = null;
+
+  dispose(): void {
+    this.controller?.abort();
+    this.controller = null;
+    this.token += 1;
+  }
+
+  async run(
+    service: Pick<OneShotRefineService, "refinePart">,
+    adventure: OneShotAdventure,
+    target: OneShotRegenTarget,
+    options: Omit<OneShotRefineOptions, "signal">,
+    isSameAdventure: () => boolean,
+  ): Promise<
+    | { status: "applied"; result: OneShotRefineResult }
+    | { status: "stale" }
+    | { status: "error"; message: string }
+  > {
+    const token = ++this.token;
+    const controller = new AbortController();
+    this.controller = controller;
+    try {
+      const result = await service.refinePart(adventure, target, {
+        ...options,
+        signal: controller.signal,
+      });
+      if (token !== this.token || !isSameAdventure())
+        return { status: "stale" };
+      return { status: "applied", result };
+    } catch (err) {
+      if (controller.signal.aborted || token !== this.token) {
+        return { status: "stale" };
+      }
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "That didn't work. Nothing was changed.";
+      return { status: "error", message };
+    } finally {
+      if (token === this.token) {
+        this.controller = null;
+      }
+    }
+  }
+}

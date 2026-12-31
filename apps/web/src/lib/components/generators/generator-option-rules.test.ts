@@ -36,6 +36,15 @@ describe("generator option rules", () => {
     expect(
       getNextOptionValues("encounter", { partySize: 0 }, false).partySize,
     ).toBe(0);
+    expect(getNextOptionValues("one-shot", {}, true).system).toBe(
+      "Tales of the Valiant",
+    );
+    expect(getNextOptionValues("one-shot", {}, false).system).toBe(
+      "System-neutral",
+    );
+    expect(
+      getNextOptionValues("one-shot", { system: "D&D 5e" }, true).system,
+    ).toBe("D&D 5e");
     expect(previous.obsolete).toBe("discard");
   });
 

@@ -14,7 +14,9 @@
   import CampaignReviewPlayActions from "./CampaignReviewPlayActions.svelte";
   import {
     campaignGeneratorSaver,
+    CONTEXTUAL_THEME_STYLE,
     toBusinessSource,
+    toOneShotExistingEntities,
     type CampaignSaveOptions,
     type CampaignSaveContext,
   } from "./campaign-generator-save.js";
@@ -133,6 +135,9 @@
         ([id, e]) => [e.title.trim().toLowerCase(), id] as const,
       ),
     ),
+  );
+  const oneShotExistingEntities = $derived(
+    toOneShotExistingEntities(vault.entities),
   );
   /** Any entity a contextual generator workflow was opened from. */
   const magicSystemSource = $derived.by(() => {
@@ -303,6 +308,7 @@
           businessExistingTitles,
           businessSource,
           magicSystemSource,
+          requestVaultId: generation.requestVaultId,
           options,
           themeId,
           generatorOptions: generation.lastRunContext?.options,
@@ -346,16 +352,7 @@
 
   const useContextualTheme = $derived(workflow.launchMode === "contextual");
   const contextualThemeVars = $derived(
-    useContextualTheme
-      ? [
-          "--color-chrome-bg: var(--color-theme-bg)",
-          "--color-chrome-surface: var(--color-theme-surface)",
-          "--color-chrome-border: var(--color-theme-border)",
-          "--color-chrome-text: var(--color-theme-text)",
-          "--color-chrome-muted: var(--color-theme-muted)",
-          "--color-chrome-accent: var(--color-theme-primary)",
-        ].join("; ")
-      : undefined,
+    useContextualTheme ? CONTEXTUAL_THEME_STYLE : undefined,
   );
 </script>
 
@@ -447,6 +444,8 @@
       <CampaignGeneratorReview
         bind:this={reviewRef}
         {businessExistingTitles}
+        {oneShotExistingEntities}
+        requestVaultId={generation.requestVaultId}
         {businessSource}
         {magicSystemSource}
         businessUseAI={aiPolicy.isEnabled && aiPolicy.isAvailable}

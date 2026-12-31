@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { generateBusinessLocal } from "generator-engine/business-local";
 import { generateMagicSystemLocal } from "generator-engine/public-magic-system";
+import { generateOneShotLocal } from "generator-engine/public-one-shot";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
 import {
   CampaignGeneratorSaver,
@@ -21,6 +22,7 @@ const draft: GeneratedDraft = {
 function setup() {
   const deps = {
     vault: {
+      activeVaultId: "vault-1" as string | null,
       entities: {
         target: { title: "  Nearby  " },
         source: { title: "Source" },
@@ -38,6 +40,12 @@ function setup() {
       systemId: "magic-system-id",
       institutionId: "inst-id",
       resourceId: "res-id",
+    })),
+    saveOneShotToVault: vi.fn(async () => ({
+      noteId: "one-shot-note-id",
+      createdNpcIds: {},
+      createdLocationIds: {},
+      linkedEntityIds: ["source"],
     })),
     savePointCrawlToVault: vi.fn(async () => ({ overviewNoteId: "overview" })),
     openSavedEntityInEditor: vi.fn(),
@@ -349,5 +357,78 @@ describe("campaign generator saving", () => {
       saver.save(npcDraft, false, context, service),
     ).resolves.toBeUndefined();
     expect(deps.openSavedEntityInEditor).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves one-shot drafts through saveOneShotToVault with existing entity refs and requestVaultId", async () => {
+    const { deps, saver, context, service } = setup();
+    const out = generateOneShotLocal({ durationHours: 3 });
+    context.requestVaultId = "vault-1";
+    context.options = {
+      oneShotChoices: {
+        noteTitle: "Renamed One-Shot",
+        gmOnly: true,
+        sourceTicked: true,
+      },
+    };
+    await saver.save(
+      {
+        ...draft,
+        title: out.title,
+        entityType: "note",
+        sourceGeneratorId: "one-shot",
+        oneShot: out.oneShot,
+      },
+      true,
+      context,
+      service,
+    );
+
+    expect(deps.saveOneShotToVault).toHaveBeenCalledWith(
+      expect.objectContaining({
+        note: expect.objectContaining({ kind: "one-shot", gmOnly: true }),
+        source: expect.objectContaining({ entityId: "source" }),
+      }),
+      expect.any(Object),
+      expect.objectContaining({
+        noteTitle: "Renamed One-Shot",
+        requestVaultId: "vault-1",
+      }),
+    );
+    expect(deps.vault.selectedEntityId).toBe("one-shot-note-id");
+    expect(deps.openSavedEntityInEditor).toHaveBeenCalledWith(
+      "one-shot-note-id",
+      "Renamed One-Shot",
+      expect.any(Object),
+    );
+    expect(service.saveDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses to save a one-shot when the active vault changed since generation", async () => {
+    const { deps, saver, context, service } = setup();
+    const { saveOneShotToVault: realSaveOneShotToVault } =
+      await vi.importActual<
+        typeof import("#lib/services/generators/one-shot-vault-save.js")
+      >("#lib/services/generators/one-shot-vault-save.js");
+    deps.saveOneShotToVault.mockImplementation(realSaveOneShotToVault as never);
+    deps.vault.activeVaultId = "vault-2";
+    context.requestVaultId = "vault-1";
+    const out = generateOneShotLocal({ durationHours: 3 });
+
+    await expect(
+      saver.save(
+        {
+          ...draft,
+          title: out.title,
+          entityType: "note",
+          sourceGeneratorId: "one-shot",
+          oneShot: out.oneShot,
+        },
+        false,
+        context,
+        service,
+      ),
+    ).rejects.toThrow(/World changed/);
+    expect(deps.vault.createEntity).not.toHaveBeenCalled();
+    expect(deps.publishGeneratedSaved).not.toHaveBeenCalled();
   });
 });

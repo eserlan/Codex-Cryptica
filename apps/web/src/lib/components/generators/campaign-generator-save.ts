@@ -1,5 +1,6 @@
 import { buildBusinessSavePlan } from "generator-engine/business-save";
 import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
+import { buildOneShotSavePlan } from "generator-engine/one-shot-save";
 import { composeDraftVaultFields } from "generator-engine/campaign-generator-service-core";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
 import type { CampaignGeneratorService } from "generator-engine/campaign-generator-service";
@@ -14,6 +15,14 @@ import {
   saveMagicSystemToVault,
   type MagicSystemSaveChoices,
 } from "#lib/services/generators/magic-system-vault-save.js";
+import {
+  buildOneShotPersistChoices,
+  resolveOneShotSource,
+  saveOneShotToVault,
+  toOneShotExistingEntities,
+  type OneShotSaveChoices,
+} from "#lib/services/generators/one-shot-vault-save.js";
+export { toOneShotExistingEntities };
 import { savePointCrawlToVault } from "#lib/services/generators/point-crawl-vault-save.js";
 import { openSavedEntityInEditor } from "#lib/services/generators/generator-save-handoff.js";
 import { publishGeneratedSaved } from "#lib/services/generator-journal-capture.js";
@@ -32,6 +41,7 @@ export interface CampaignSaveOptions {
   openInGraph?: boolean;
   businessChoices?: BusinessSaveChoices;
   magicSystemChoices?: MagicSystemSaveChoices;
+  oneShotChoices?: OneShotSaveChoices;
 }
 
 export interface CampaignSaveContext {
@@ -49,6 +59,7 @@ export interface CampaignSaveContext {
     entityId: string;
     entityType: string;
   };
+  requestVaultId?: string | null;
   options?: CampaignSaveOptions;
   themeId?: string;
   generatorOptions?: Record<string, unknown>;
@@ -56,6 +67,15 @@ export interface CampaignSaveContext {
   exportConstellation?: () => Promise<Blob | null>;
   exportPointCrawl?: () => Promise<Blob | null>;
 }
+
+export const CONTEXTUAL_THEME_STYLE = [
+  "--color-chrome-bg: var(--color-theme-bg)",
+  "--color-chrome-surface: var(--color-theme-surface)",
+  "--color-chrome-border: var(--color-theme-border)",
+  "--color-chrome-text: var(--color-theme-text)",
+  "--color-chrome-muted: var(--color-theme-muted)",
+  "--color-chrome-accent: var(--color-theme-primary)",
+].join("; ");
 
 const BUSINESS_SOURCE_TYPES = new Set(["location", "character", "faction"]);
 
@@ -75,6 +95,7 @@ const defaultDeps = {
   revisionService,
   saveBusinessToVault,
   saveMagicSystemToVault,
+  saveOneShotToVault,
   savePointCrawlToVault,
   openSavedEntityInEditor,
   publishGeneratedSaved,
@@ -88,8 +109,9 @@ const defaultDeps = {
 
 export type CampaignGeneratorSaverDeps = Omit<
   typeof defaultDeps,
-  "themeStore" | "autoAttachGeneratedPortrait"
+  "themeStore" | "autoAttachGeneratedPortrait" | "saveOneShotToVault"
 > & {
+  saveOneShotToVault?: typeof saveOneShotToVault;
   themeStore?: { worldThemeId?: string | null };
   autoAttachGeneratedPortrait?: (
     input: AutoAttachPortraitInput,
@@ -386,12 +408,48 @@ export class CampaignGeneratorSaver {
     this.openSaved(result.entityId, reviewed.title);
   }
 
+  private async saveOneShot(
+    reviewed: GeneratedDraft,
+    createRelationship: boolean,
+    context: CampaignSaveContext,
+  ) {
+    const { vault } = this.deps;
+    const persistOneShot = this.deps.saveOneShotToVault ?? saveOneShotToVault;
+    const source = resolveOneShotSource(context);
+    const plan = buildOneShotSavePlan(reviewed.oneShot!, {
+      existingEntities: toOneShotExistingEntities(vault.entities ?? {}),
+      source,
+    });
+    const choices = context.options?.oneShotChoices;
+    const requestVaultId = choices?.requestVaultId ?? context.requestVaultId;
+    const persistChoices = buildOneShotPersistChoices(
+      choices,
+      createRelationship,
+      Boolean(source),
+      requestVaultId,
+      () => (vault as { activeVaultId?: string | null }).activeVaultId ?? null,
+    );
+    const result = await persistOneShot(
+      plan,
+      this.createVaultGateway(),
+      persistChoices,
+    );
+    const savedDraft = {
+      ...reviewed,
+      title: choices?.noteTitle?.trim() || reviewed.title,
+    };
+    this.recordSaved(savedDraft);
+    this.finishBatchSave(result.noteId, savedDraft, context);
+  }
+
   async save(
     reviewed: GeneratedDraft,
     createRelationship: boolean,
     context: CampaignSaveContext,
     service: Pick<CampaignGeneratorService, "saveDraft">,
   ): Promise<void> {
+    if (reviewed.oneShot)
+      return this.saveOneShot(reviewed, createRelationship, context);
     if (reviewed.business) return this.saveBusiness(reviewed, context);
     if (reviewed.magicSystem) return this.saveMagicSystem(reviewed, context);
     if (reviewed.pointCrawl)

@@ -852,4 +852,103 @@ describe("CampaignGeneratorModal", () => {
     );
     saveSpy.mockRestore();
   });
+
+  describe("one-shot review and save step", () => {
+    async function oneShotDraft(matchedNpcTitle?: string) {
+      const { generateOneShotLocal } =
+        await vi.importActual<typeof import("generator-engine")>(
+          "generator-engine",
+        );
+      const out = generateOneShotLocal({ durationHours: 3 });
+      if (matchedNpcTitle && out.oneShot?.npcs[0]) {
+        out.oneShot.npcs[0].name = matchedNpcTitle;
+      }
+      return {
+        title: out.title,
+        summary: out.summary ?? "",
+        content: out.content,
+        lore: out.lore ?? "",
+        labels: out.labels,
+        entityType: "note",
+        sourceGeneratorId: "one-shot" as const,
+        oneShot: out.oneShot,
+        oneShotMeta: { aiFallback: true },
+        templateApplied: false,
+      };
+    }
+
+    it("renders OneShotReviewPanel + OneShotSaveStep and commits zero entities on Cancel", async () => {
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, await oneShotDraft());
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByTestId("one-shot-review-panel");
+      expect(screen.getByTestId("one-shot-save-step")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: /Open in Editor/ }),
+      ).toBeNull();
+
+      await fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+      expect(vaultMock.createEntity).not.toHaveBeenCalled();
+      expect(vaultMock.addConnection).not.toHaveBeenCalled();
+      expect(saveDraftMock).not.toHaveBeenCalled();
+      expect(
+        await screen.findByRole("button", { name: "Generate" }),
+      ).toBeTruthy();
+    });
+
+    it("propagates edited title, links matched vault entities, and passes requestVaultId on Save", async () => {
+      const { campaignGeneratorSaver } =
+        await import("./campaign-generator-save.js");
+      const saveSpy = vi
+        .spyOn(campaignGeneratorSaver, "save")
+        .mockResolvedValue(undefined);
+      (vaultMock as any).activeVaultId = "vault-1";
+      vaultMock.entities = {
+        "npc-1": { id: "npc-1", title: "Captain Vance", type: "character" },
+      };
+      try {
+        store._workflow.generatorId = "one-shot";
+        Object.assign(draftOverrides, await oneShotDraft("Captain Vance"));
+        render(CampaignGeneratorModal);
+
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("one-shot-review-panel");
+
+        const titleInput = screen.getByLabelText("Title") as HTMLInputElement;
+        await fireEvent.input(titleInput, {
+          target: { value: "Edited Vault One-Shot" },
+        });
+        expect(
+          (
+            screen.getByLabelText(
+              "Action for Captain Vance",
+            ) as HTMLSelectElement
+          ).value,
+        ).toBe("link");
+
+        await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+        await vi.waitFor(() => expect(saveSpy).toHaveBeenCalledOnce());
+
+        expect(saveSpy.mock.calls[0]?.[0].title).toBe("Edited Vault One-Shot");
+        expect(saveSpy.mock.calls[0]?.[2]).toEqual(
+          expect.objectContaining({
+            requestVaultId: "vault-1",
+            options: expect.objectContaining({
+              oneShotChoices: expect.objectContaining({
+                noteTitle: "Edited Vault One-Shot",
+                gmOnly: true,
+                requestVaultId: "vault-1",
+              }),
+            }),
+          }),
+        );
+      } finally {
+        saveSpy.mockRestore();
+        vaultMock.entities = {};
+        delete (vaultMock as any).activeVaultId;
+      }
+    });
+  });
 });

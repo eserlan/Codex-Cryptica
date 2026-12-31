@@ -93,15 +93,20 @@ export function getThemedChoices(
 }
 
 function defaultOptionValue(
+  id: GeneratorId,
   option: GeneratorOptionDefinition,
   defaults: OptionValues,
   isTovVault: boolean,
 ): unknown {
-  if (option.id !== "gameSystem")
-    return defaults[option.id] ?? option.defaultValue ?? "";
-  return isTovVault
-    ? "tales-of-the-valiant"
-    : (defaults[option.id] ?? "system-neutral");
+  if (id === "one-shot" && option.id === "system") {
+    return isTovVault ? "Tales of the Valiant" : "System-neutral";
+  }
+  if (option.id === "gameSystem") {
+    return isTovVault
+      ? "tales-of-the-valiant"
+      : (defaults.gameSystem ?? "system-neutral");
+  }
+  return defaults[option.id] ?? option.defaultValue ?? "";
 }
 
 export function getNextOptionValues(
@@ -115,7 +120,7 @@ export function getNextOptionValues(
       option.id,
       typeof previous[option.id] !== "undefined"
         ? previous[option.id]
-        : defaultOptionValue(option, definition.defaults, isTovVault),
+        : defaultOptionValue(id, option, definition.defaults, isTovVault),
     ]),
   );
 }

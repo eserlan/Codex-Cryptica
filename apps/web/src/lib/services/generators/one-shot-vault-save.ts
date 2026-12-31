@@ -7,8 +7,12 @@
  * mutating them, and rolls back created entities on any failure or abort.
  */
 
+import { oneShotToOutput } from "generator-engine/public-one-shot";
+import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
+import type { OneShotAdventure } from "generator-engine/one-shot-types";
 import type {
   OneShotEntityDraft,
+  OneShotExistingEntityRef,
   OneShotMatchAction,
   OneShotMatchedEntityItem,
   OneShotPlanItem,
@@ -22,6 +26,75 @@ import {
   rollbackCreatedEntities,
   type MultiEntityVaultGateway,
 } from "./vault-save-helpers";
+
+/** Return an updated draft whose title, summary, content and lore stay synced with an edited OneShotAdventure. */
+export function applyOneShotDraftUpdate(
+  draft: GeneratedDraft,
+  next: OneShotAdventure,
+): GeneratedDraft {
+  const out = oneShotToOutput(next);
+  return {
+    ...draft,
+    title: next.title,
+    summary: out.summary ?? "",
+    content: out.content,
+    lore: out.lore ?? "",
+    oneShot: next,
+  };
+}
+
+/** Build lightweight entity references for one-shot exact-match reuse planning. */
+export function toOneShotExistingEntities(
+  entities: Record<
+    string,
+    {
+      id?: string;
+      title: string;
+      type?: string;
+      aliases?: readonly string[];
+      visibility?: "visible" | "hidden";
+    }
+  >,
+): OneShotExistingEntityRef[] {
+  return Object.entries(entities).map(([id, entity]) => ({
+    id: entity.id ?? id,
+    title: entity.title,
+    type: entity.type ?? "note",
+    ...(entity.aliases?.length ? { aliases: entity.aliases } : {}),
+    ...(entity.visibility ? { visibility: entity.visibility } : {}),
+  }));
+}
+
+export function resolveOneShotSource(context: {
+  magicSystemSource?: { entityId: string; entityType: string };
+  workflow: { sourceEntityId: string | null };
+  businessSource?: { entityType: string };
+}) {
+  if (context.magicSystemSource) return context.magicSystemSource;
+  if (!context.workflow.sourceEntityId) return undefined;
+  return {
+    entityId: context.workflow.sourceEntityId,
+    entityType: context.businessSource?.entityType ?? "note",
+  };
+}
+
+export function buildOneShotPersistChoices(
+  choices: OneShotSaveChoices | undefined,
+  createRelationship: boolean,
+  hasSource: boolean,
+  requestVaultId: string | null | undefined,
+  getActiveVaultId: () => string | null,
+): OneShotSaveChoices {
+  return {
+    ...choices,
+    ...(choices?.sourceTicked === undefined && hasSource
+      ? { sourceTicked: createRelationship }
+      : {}),
+    ...(requestVaultId !== undefined
+      ? { requestVaultId, getActiveVaultId }
+      : {}),
+  };
+}
 
 export type OneShotVaultGateway = MultiEntityVaultGateway<
   "note" | "character" | "location"
