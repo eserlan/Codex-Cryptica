@@ -2129,4 +2129,45 @@ describe("answerCommand", () => {
       expect(tailPage.results[5]).not.toHaveProperty("ambiguousMatch");
     });
   });
+
+  it("returns full-note revision on truncated get_entity replies and stays within MAX_REPLY_CHARS (#6799)", async () => {
+    const { revisionOf } = await import("../src/edits");
+    const longNote: SharedNote = {
+      id: "the-upstream-bell",
+      title: "The Upstream Bell",
+      type: "note",
+      content: `${'Line "quoted"\n'.repeat(3_500)}END_OF_CONTENT_MARKER`,
+      lore: `${"GM secret \\path\n".repeat(900)}END_OF_LORE_MARKER`,
+      labels: ["one-shot", "mystery"],
+      aliases: ["Upstream Bell"],
+      parentId: null,
+      hidden: false,
+    };
+    const source: NoteSource = {
+      activeVaultId: () => "v1",
+      readNote: async (id) => (id === longNote.id ? longNote : null),
+      findNotes: async () => [],
+      connectionsOf: () => [],
+    };
+    const grant: ShareGrant = {
+      vaultId: "v1",
+      expiresAt: 10_000,
+    };
+    const raw = await answerCommand(
+      { name: "get_entity", value: longNote.id },
+      grant,
+      source,
+      () => 1_000,
+      () => true,
+      { includeRevision: true },
+    );
+    expect(raw).not.toBeNull();
+    expect(JSON.stringify(raw!).length).toBeLessThanOrEqual(MAX_REPLY_CHARS);
+    const parsed = JSON.parse(raw!);
+    expect(parsed.truncated).toBe(true);
+    expect(parsed.revision).toBe(await revisionOf(longNote));
+    expect(parsed.id).toBe("the-upstream-bell");
+    expect(parsed.title).toBe("The Upstream Bell");
+    expect(parsed.text.length).toBeLessThan(longNote.content.length);
+  });
 });

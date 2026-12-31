@@ -19,6 +19,7 @@ import {
   type Edit,
   type Snapshot,
 } from "./edits";
+import { isNoteFieldTruncated } from "./entity-revision";
 import { toSharedNote, type VaultEntry } from "./entries";
 import {
   createTransferId,
@@ -259,11 +260,17 @@ type Refusal = {
   status: "invalid" | "conflict";
   message: string;
   reason?: MoveRefusalReason;
+  errorCode?: string;
 };
 
-const invalid = (message: string, reason?: MoveRefusalReason): Refusal => ({
+const invalid = (
+  message: string,
+  reason?: MoveRefusalReason,
+  errorCode?: string,
+): Refusal => ({
   status: "invalid",
   ...(reason ? { reason } : {}),
+  ...(errorCode ? { errorCode } : {}),
   message: NOTHING + message,
 });
 const conflict = (message: string, reason?: MoveRefusalReason): Refusal => ({
@@ -325,6 +332,26 @@ async function planEdit(
     revisionOptions,
   );
   if ("status" in before) return before;
+  if (edit.field === "content" || edit.field === "gmOnlyLore") {
+    const entry = view.byId.get(edit.id);
+    const text = view.texts.get(edit.id);
+    const note = entry && text ? toSharedNote(entry, text, false) : null;
+    if (
+      note &&
+      isNoteFieldTruncated(
+        note,
+        edit.field,
+        undefined,
+        revisionOptions?.isScoped ? revisionOptions.vaultId : undefined,
+      )
+    ) {
+      return invalid(
+        "This field is too long to replace completely from chat because get_entity truncates it. You can still update the title, labels, aliases, or parent.",
+        undefined,
+        "field_truncated",
+      );
+    }
+  }
   if (edit.field === "title" && edit.preserveOldTitleAsAlias) {
     const planned = planTitleRenameAliases(before, edit.body, true);
     if (!planned.ok) return invalid(planned.message);

@@ -14,7 +14,7 @@ import {
   type StoredChange,
   type StoredVault,
 } from "./changes";
-import { addRevision, attachVaultIdToReply } from "./edits";
+import { attachVaultIdToReply } from "./edits";
 import {
   connectionsOf,
   toEntityImageDiscoverySource,
@@ -465,11 +465,6 @@ class BackgroundRun {
     { id, ...command }: Request,
   ) {
     const envelope = command.envelope;
-    const isScoped = envelope?.contractVersion === 2;
-    const targetVaultId =
-      this.multiVaultEnabled && envelope
-        ? envelope.vaultId
-        : share.grant.vaultId;
     const effectiveGrant = this.effectiveGrantFor(share, envelope);
     let text: string | null;
     let refusedBeforeRun = false;
@@ -497,13 +492,8 @@ class BackgroundRun {
         source,
         this.now,
         isLive,
-      )
-        .then((found) =>
-          found && command.name === "get_entity"
-            ? addRevision(found, isScoped ? targetVaultId : undefined)
-            : found,
-        )
-        .catch(() => null);
+        { includeRevision: true },
+      ).catch(() => null);
     }
     // The user can end the share or disable AI while the vault loads.
     if (await this.isDisabled()) return;

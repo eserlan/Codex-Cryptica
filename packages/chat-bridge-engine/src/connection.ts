@@ -1,6 +1,6 @@
 import { parseRequestEnvelope, type RequestEnvelope } from "schema";
 import { Creations } from "./creations";
-import { addRevision, NoteEdits } from "./edits";
+import { NoteEdits } from "./edits";
 import { Heartbeat, PING } from "./heartbeat";
 import { ImageMutations } from "./image-mutations";
 import {
@@ -622,13 +622,15 @@ export class ChatBridgeConnection {
       return attempt.aliasEdits.apply(value, current, scope);
     if (name === "move_entity" && attempt.moves)
       return attempt.moves.apply(value, current, scope);
-    return answerCommand(
-      command,
-      grant,
-      this.deps.source,
-      this.now,
-      current,
-    ).catch(() => null);
+    const hasWriter = Boolean(
+      attempt.edits ||
+      attempt.labelEdits ||
+      attempt.aliasEdits ||
+      attempt.moves,
+    );
+    return answerCommand(command, grant, this.deps.source, this.now, current, {
+      includeRevision: hasWriter,
+    }).catch(() => null);
   }
 
   private dispatchVaultAvailability(
@@ -974,27 +976,6 @@ export class ChatBridgeConnection {
     );
   }
 
-  private async maybeAttachEntityRevision(
-    attempt: Attempt,
-    name: string,
-    text: string | null,
-    envelope: RequestEnvelope | undefined,
-    capturedVaultId: string,
-  ): Promise<string | null> {
-    if (name !== "get_entity" || !text) return text;
-    if (
-      !attempt.edits &&
-      !attempt.labelEdits &&
-      !attempt.aliasEdits &&
-      !attempt.moves
-    )
-      return text;
-    return addRevision(
-      text,
-      envelope?.contractVersion === 2 ? capturedVaultId : undefined,
-    );
-  }
-
   private createCurrentCheck(
     attempt: Attempt,
     socket: BridgeSocket,
@@ -1051,14 +1032,7 @@ export class ChatBridgeConnection {
       capturedVaultId,
       capturedGrantId,
     );
-    const rawText = await this.dispatch(attempt, command, current);
-    const text = await this.maybeAttachEntityRevision(
-      attempt,
-      name,
-      rawText,
-      envelope,
-      capturedVaultId,
-    );
+    const text = await this.dispatch(attempt, command, current);
     if (!this.isLive(attempt, socket)) return null;
     // A write may have been saved just before the pause, so claim nothing. The
     // relay then reports the outcome as unknown.
@@ -1102,16 +1076,6 @@ export class ChatBridgeConnection {
     );
   }
 
-  private async maybeAttachScopedRevision(
-    name: string,
-    text: string | null,
-    hasWriter: boolean,
-    vaultId: string,
-  ): Promise<string | null> {
-    if (name !== "get_entity" || !text || !hasWriter) return text;
-    return addRevision(text, vaultId);
-  }
-
   private async replyToActiveScopedVault(
     attempt: Attempt,
     socket: BridgeSocket,
@@ -1126,12 +1090,6 @@ export class ChatBridgeConnection {
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
     };
-    const hasWriter = Boolean(
-      snapshot.edits ||
-      snapshot.labelEdits ||
-      snapshot.aliasEdits ||
-      snapshot.moves,
-    );
     const activeCurrent = () =>
       this.isLive(attempt, socket) &&
       this.hasUnchangedWriters(attempt, snapshot) &&
@@ -1139,17 +1097,11 @@ export class ChatBridgeConnection {
       !this.hasExpired(attempt) &&
       this.deps.source.activeVaultId() === envelope.vaultId &&
       isEnvelopeCurrent(envelope, this.now(), false);
-    const rawText = await this.dispatch(
+    const text = await this.dispatch(
       attempt,
       command,
       activeCurrent,
       effectiveGrant,
-    );
-    const text = await this.maybeAttachScopedRevision(
-      command.name,
-      rawText,
-      hasWriter,
-      envelope.vaultId,
     );
     if (!this.isLive(attempt, socket)) return null;
     return text === null ? { refused: true } : { text };
@@ -1240,12 +1192,20 @@ export class ChatBridgeConnection {
     ) {
       return attempt.imageTransfers.status(command.value, envelope);
     }
+    const hasScopedWriter = Boolean(
+      attempt.canWrite &&
+      (scoped.commitNote ||
+        scoped.commitLabels ||
+        scoped.commitAliases ||
+        scoped.commitMove),
+    );
     return answerCommand(
       command,
       effectiveGrant,
       scoped.source,
       this.now,
       scopedCurrent,
+      { includeRevision: hasScopedWriter },
     ).catch(() => null);
   }
 
@@ -1266,26 +1226,13 @@ export class ChatBridgeConnection {
         this.current.status === "paired" &&
         !this.hasExpired(attempt) &&
         isEnvelopeCurrent(envelope, this.now(), false);
-      const rawText = await this.dispatchScopedCommand(
+      const text = await this.dispatchScopedCommand(
         attempt,
         command,
         envelope,
         effectiveGrant,
         scoped,
         scopedCurrent,
-      );
-      const hasScopedWriter = Boolean(
-        attempt.canWrite &&
-        (scoped.commitNote ||
-          scoped.commitLabels ||
-          scoped.commitAliases ||
-          scoped.commitMove),
-      );
-      const text = await this.maybeAttachScopedRevision(
-        command.name,
-        rawText,
-        hasScopedWriter,
-        envelope.vaultId,
       );
       if (!this.isLive(attempt, socket)) return null;
       return text === null ? { refused: true } : { text };

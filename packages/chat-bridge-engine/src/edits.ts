@@ -14,7 +14,8 @@ import {
   verifyScopedRevision,
   type ScopeContext,
 } from "./scope";
-import type { NoteSource, SharedNote } from "./types";
+import { isNoteFieldTruncated } from "./entity-revision";
+import { MAX_REPLY_CHARS, type NoteSource, type SharedNote } from "./types";
 
 const MAX_ENTITY_ALIASES = 16;
 
@@ -270,8 +271,21 @@ export async function revisionOfScoped(
 export async function addRevision(
   text: string,
   vaultId?: string,
+  fullNote?: SharedNote,
 ): Promise<string> {
   const answer = JSON.parse(text);
+  if (fullNote) {
+    if (typeof answer?.id !== "string" || typeof answer?.text !== "string") {
+      return text;
+    }
+    const revision = vaultId
+      ? await revisionOfScoped(vaultId, fullNote)
+      : await revisionOf(fullNote);
+    const withRevision = JSON.stringify({ ...answer, revision });
+    return JSON.stringify(withRevision).length <= MAX_REPLY_CHARS
+      ? withRevision
+      : text;
+  }
   if (!isEditable(answer, text)) return text;
   // From what the client was sent, so it can only replace text it has seen.
   const {
@@ -428,7 +442,8 @@ export class NoteEdits {
   private receipts = new Receipts();
   constructor(
     private commit: CommitNote,
-    private source: Pick<NoteSource, "readNote">,
+    private source: Pick<NoteSource, "readNote"> &
+      Partial<Pick<NoteSource, "connectionsOf">>,
   ) {}
   async apply(payload: string, current: () => boolean, scope?: ScopeContext) {
     const isScoped = Boolean(
@@ -482,6 +497,17 @@ export class NoteEdits {
     });
     if (!revOk) return "conflict";
     const { id, title, content, lore, labels, aliases, parentId } = note;
+    if (
+      (edit.field === "content" || edit.field === "gmOnlyLore") &&
+      isNoteFieldTruncated(
+        note,
+        edit.field,
+        this.source.connectionsOf?.(edit.id),
+        isScoped ? targetVaultId : undefined,
+      )
+    ) {
+      return { outcome: "invalid" as const, errorCode: "field_truncated" };
+    }
     const normalizedAliases = normalizeEntityAliases(aliases);
     if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
       const planned = planTitleRenameAliases(

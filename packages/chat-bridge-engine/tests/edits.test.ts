@@ -240,3 +240,99 @@ it("forgets only its own outcome, not a newer one with the same ID", async () =>
   await Promise.resolve();
   expect(receipts.find("a", "x")).toBe(saved);
 });
+
+it("attaches full-note revision when fullNote is passed to addRevision, and fails closed without it (#6799)", async () => {
+  const longNote = {
+    id: "the-upstream-bell",
+    title: "The Upstream Bell",
+    type: "note",
+    content: "A".repeat(45_000),
+    lore: "SECRET".repeat(2_000),
+    labels: ["one-shot"],
+    aliases: ["Bell"],
+    parentId: null,
+    hidden: false,
+  };
+  const truncatedReply = JSON.stringify({
+    id: longNote.id,
+    title: longNote.title,
+    type: longNote.type,
+    text: longNote.content.slice(0, 1000),
+    gmOnlyLore: longNote.lore.slice(0, 1000),
+    truncated: true,
+    labels: longNote.labels,
+    aliases: longNote.aliases,
+    parentId: null,
+  });
+  const withoutFull = JSON.parse(await addRevision(truncatedReply));
+  expect(withoutFull.revision).toBeUndefined();
+
+  const withFull = JSON.parse(
+    await addRevision(truncatedReply, undefined, longNote),
+  );
+  expect(withFull.revision).toBe(await revisionOf(longNote));
+});
+
+it("allows title rename on truncated notes and rejects body overwrites with field_truncated (#6799)", async () => {
+  const longNote = {
+    id: "the-upstream-bell",
+    title: "The Upstream Bell",
+    type: "note",
+    content: "B".repeat(42_000),
+    lore: "GM_SECRET_TAIL".repeat(2_500),
+    labels: ["one-shot"],
+    aliases: [],
+    parentId: null,
+    hidden: false,
+  };
+  const revision = await revisionOf(longNote);
+  const commit = vi.fn(async () => "saved" as const);
+  const edits = new NoteEdits(commit, {
+    readNote: async () => longNote,
+  });
+
+  const bodyRes = JSON.parse(
+    await edits.apply(
+      JSON.stringify({
+        id: longNote.id,
+        revision,
+        field: "content",
+        body: "truncated snippet",
+        requestId: "r-content",
+      }),
+      () => true,
+    ),
+  );
+  expect(bodyRes).toEqual({ status: "invalid", errorCode: "field_truncated" });
+  expect(commit).not.toHaveBeenCalled();
+
+  const loreRes = JSON.parse(
+    await edits.apply(
+      JSON.stringify({
+        id: longNote.id,
+        revision,
+        field: "gmOnlyLore",
+        body: "partial lore",
+        requestId: "r-lore",
+      }),
+      () => true,
+    ),
+  );
+  expect(loreRes).toEqual({ status: "invalid", errorCode: "field_truncated" });
+  expect(commit).not.toHaveBeenCalled();
+
+  const titleRes = JSON.parse(
+    await edits.apply(
+      JSON.stringify({
+        id: longNote.id,
+        revision,
+        field: "title",
+        body: "The Upstream Bell (Revised)",
+        requestId: "r-title",
+      }),
+      () => true,
+    ),
+  );
+  expect(titleRes).toEqual({ status: "saved" });
+  expect(commit).toHaveBeenCalledOnce();
+});
