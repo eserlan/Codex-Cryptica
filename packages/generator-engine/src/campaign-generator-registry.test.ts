@@ -1,3 +1,4 @@
+import { NEWS_SHEET_REPORTING_RULES } from "./news-sheet-reporting-rules";
 import { describe, it, expect } from "vitest";
 import {
   contextChain,
@@ -1980,6 +1981,15 @@ describe("story generator concept block", () => {
     }
     expect(getGenerator("quest").buildPrompt(run("quest"))).not.toContain(
       "Spread these choices across them",
+    );
+  });
+
+  it("gives campaign news sheets the shared reporting rules (#6711)", () => {
+    expect(getGenerator("news-sheet").buildPrompt(run("news-sheet"))).toContain(
+      NEWS_SHEET_REPORTING_RULES,
+    );
+    expect(getGenerator("rumour").buildPrompt(run("rumour"))).not.toContain(
+      NEWS_SHEET_REPORTING_RULES,
     );
   });
 

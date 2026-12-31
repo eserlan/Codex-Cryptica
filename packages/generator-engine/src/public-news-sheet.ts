@@ -21,11 +21,17 @@ import {
   type Rng,
   defaultRng,
   pickFrom,
-  pickRandomItems,
-  generatePlaceholderName as generateName,
+  indefiniteArticle,
 } from "./random-utils";
 import { parseFencedJson, asString } from "./llm-response-utils";
 import { formatCampaignContextBlock } from "./campaign-context";
+import { newsLexicon, newsPeople } from "./news-sheet-lexicon";
+import {
+  headlineCase,
+  rollIssueIncidents,
+  type NewsIncident,
+} from "./news-sheet-incidents";
+import { NEWS_SHEET_REPORTING_RULES } from "./news-sheet-reporting-rules";
 
 export const newsSheetConfig = {
   genres: [
@@ -243,10 +249,12 @@ OUTPUT FORMAT — return ONLY a valid JSON object, no markdown fences:
 {
   "title": "The publication's name — genre-appropriate and specific (e.g. 'The Gutter Signal', 'The Scrap Yard Crier', 'Relay Nine Bulletin'). Avoid stock names like The Daily News or The Gazette on its own.",
   "summary": "One sentence: what this publication is, who runs it, and the issue's biggest story.",
-  "content": "Markdown. This is the PLAYER-SAFE handout — never reveal GM secrets, the truth behind stories, or adventure-hook framing here. Use exactly this structure:\\n# <publication name>\\n*<tagline> — <issue number or in-world date>*\\n\\n## <LEAD HEADLINE IN THE PUBLICATION'S VOICE>\\nLead story: 3-5 sentences in the publication's voice, shaped by its bias and censor level.\\n\\n### <Second headline>\\n2-3 sentences.\\n\\n### <Third headline>\\n2-3 sentences.\\n\\n(2-4 secondary stories total)\\n\\n### Notices & Classifieds\\n- 3-5 short in-world classified ads, public notices, or personal messages\\n\\n### Word on the Street\\n- 2-4 rumours reported as hearsay\\n\\n### A Message from Our Sponsors\\nOne short in-world advert or piece of propaganda, in the sponsor's voice.",
-  "lore": "Markdown. This is the GM VERSION. Use EXACTLY this structure:\\n### Editorial Slant\\n- **Publication**: name and type\\n- **Ownership / Bias**: who really controls it and what they spin\\n- **Censorship**: what was cut, softened, or invented this issue\\n### The Truth Behind the Stories\\n- **<headline>**: what actually happened, one entry per story that hides something\\n### Adventure Hooks\\n- hook (match the requested hook density; each hook ties to a story, rumour, or classified above and names who is involved and what the party can do)\\n### Entity Seeds\\n- 3-4 Codex entity suggestions arising from this issue (e.g. '**Character**: the missing dockhand')",
+  "content": "Markdown. This is the PLAYER-SAFE handout — never reveal GM secrets, the truth behind stories, or adventure-hook framing here. Use exactly this structure:\\n# <publication name>\\n*<tagline> — <issue number or in-world date>*\\n\\n## <Specific lead headline in the publication's voice>\\nLead story: 4-7 sentences in 2-4 short paragraphs, following the reporting rules, shaped by the publication's bias and censor level.\\n\\n### <Second headline>\\n2-3 sentences.\\n\\n### <Third headline>\\n2-3 sentences.\\n\\n(2-4 secondary stories total)\\n\\n### Notices & Classifieds\\n- 3-5 short in-world classified ads, public notices, or personal messages\\n\\n### Word on the Street\\n- 2-4 rumours reported as hearsay\\n\\n### A Message from Our Sponsors\\nOne short in-world advert or piece of propaganda, in the sponsor's voice.",
+  "lore": "Markdown. This is the GM VERSION. Use EXACTLY this structure:\\n### Editorial Slant\\n- **Publication**: name and type\\n- **Ownership / Bias**: who really controls it and what they spin\\n- **Censorship**: what was cut, softened, or invented this issue\\n### The Truth Behind the Stories\\n- **<headline>**: what actually happened, one entry per story that hides something, including which printed rumour is wrong and how\\n### Adventure Hooks\\n- hook (match the requested hook density; each hook ties to a story, rumour, or classified above and names who is involved and what the party can do)\\n### Entity Seeds\\n- 3-4 Codex entity suggestions arising from this issue (e.g. '**Character**: the missing dockhand')",
   "labels": ["2-4 lowercase genre-appropriate tags, plus 'rpg-handout', 'news-sheet-generator', 'imported-draft'"]
 }
+
+${NEWS_SHEET_REPORTING_RULES}
 
 QUALITY RULES:
 - Every story, ad, and rumour must fit the genre's technology, slang, and concerns.
@@ -349,59 +357,12 @@ const TAGLINES = [
   "If we printed everything, we'd be dead",
 ];
 
-const LEAD_EVENTS = [
-  "a warehouse fire that officials call an accident and witnesses call anything but",
-  "the disappearance of a well-known local figure, three days gone and counting",
-  "a sudden shortage that has doubled prices overnight",
-  "an arrest that has more to do with who was arrested than what they did",
-  "an unexplained closure of a route everyone depends on",
-  "a body found somewhere bodies are not supposed to be found",
-];
-
-const SECONDARY_STORIES = [
-  {
-    headline: "Local Authority Denies Everything, Twice",
-    body: "A spokesperson dismissed the reports as rumour, then dismissed the follow-up questions as hostile. Observers note the denial arrived before anyone had made an accusation.",
-  },
-  {
-    headline: "Prices Up, Patience Down at the Market",
-    body: "Traders blame the routes. The routes blame the weather. The weather, as usual, declines to comment. Locals are stockpiling what they can carry.",
-  },
-  {
-    headline: "Night Watch Doubled After 'Isolated Incident'",
-    body: "The third isolated incident this month. Patrols have been doubled around the old quarter, though nobody official will say what they are watching for.",
-  },
-  {
-    headline: "Notable Visitor Arrives With Unusual Escort",
-    body: "A traveller of some means took rooms in the better part of town this week, accompanied by guards who do not dress like hired help. Their business here is unstated.",
-  },
-  {
-    headline: "Repairs Announced for Structure That Was Fine Last Week",
-    body: "Workers have sealed off the lower levels for 'long-planned maintenance'. Residents report the work crews arrive at night and leave before dawn.",
-  },
-];
-
-const CLASSIFIEDS = [
-  "LOST: One key, iron, old. No questions asked on return. Reward negotiable. Enquire at the sign of the lantern.",
-  "WANTED: Discreet persons for short-term escort work. Must not be squeamish. Pay in advance, half on survival.",
-  "FOR SALE: Storage space, dry, private, recently vacated. Owner motivated. Viewing by night only.",
-  "SEEKING: Anyone with knowledge of a vessel, cart, or caravan that left in a hurry last week. Family is worried. Others are also asking.",
+/** Small ads that make no claim about the week's events. */
+const SMALL_ADS = [
+  "LOST: One key, iron, old. No questions asked on return. Reward negotiable.",
+  "FOR SALE: Storage space, dry, private, recently vacated. Viewing by night only.",
   "NOTICE: The establishment formerly known for its back room wishes it known that there is no back room and never was.",
   "PERSONAL: M — the arrangement stands. Same place. Bring what you owe. — V",
-];
-
-const RUMOURS = [
-  "Someone has been buying up debts around the old quarter — quietly, and at full price",
-  "A watchman resigned mid-shift last week and has not been seen since",
-  "The recent 'accident' left marks no accident leaves, according to one who saw it",
-  "There is a new face collecting protection money, and the old faces have not objected",
-  "Cargo is moving through town at night without paying tolls — which means someone important already got paid",
-];
-
-const NOTICES = [
-  "By order of the authority: the curfew remains in effect for everyone it has always applied to.",
-  "Public reminder: reporting suspicious activity is a civic duty. Reporting it accurately is appreciated but optional.",
-  "The census has been postponed again. Citizens are asked to remain countable.",
 ];
 
 const ADVERTS = [
@@ -410,19 +371,168 @@ const ADVERTS = [
   "THE HONEST SCALES, PURVEYORS OF GOODS — everything legitimate, receipts on request, no refunds.",
 ];
 
-const HOOKS = [
-  "The lead story is wrong about one load-bearing detail — a name. Whoever fed the publication that name wanted the real person protected, and will pay to keep it that way.",
-  "The classified about lost property was placed by someone who cannot go to the authorities. What they lost is worth far more than the reward, and others have noticed the ad.",
-  "One of the rumours is entirely true, and the person it concerns knows the sheet printed it. They want to know who talked, and they are hiring outsiders to find out.",
-  "The publication's editor is sitting on the real story and is looking for deniable freelancers to confirm one final fact before printing it — or selling it back to its subject.",
-  "The advert is a coded message. Anyone who answers it precisely as written receives a very different offer than the one printed.",
-  "A censor's redaction in this issue was sloppy — part of a location is still legible. The party are not the only readers who noticed.",
-];
+type Voice = "sober" | "loud" | "doubt" | "official" | "gonzo";
 
-function hookCount(hookDensity: string): number {
-  if (hookDensity.startsWith("Light")) return 1;
-  if (hookDensity.startsWith("Dense")) return 4;
-  return 2;
+/** How ownership, tone and censorship change what gets printed. */
+interface EditorialSlant {
+  voice: Voice;
+  /** The owner's side is told first, and awkward questions are left out. */
+  officialLed: boolean;
+  censorship: "none" | "light" | "redacted" | "rewritten";
+  /** The publication protects its source as a matter of course. */
+  shieldsSources: boolean;
+}
+
+const VOICE_BY_TONE: Record<string, Voice> = {
+  "Tabloid & sensational": "loud",
+  "Paranoid & conspiratorial": "doubt",
+  "State propaganda": "official",
+  "Gonzo & unhinged": "gonzo",
+};
+
+const OWNER_LED_BIASES = new Set([
+  "State or ruler-owned mouthpiece",
+  "Corporate / guild-owned",
+  "Faction propaganda organ",
+]);
+
+const CENSORSHIP_BY_LEVEL: Record<string, EditorialSlant["censorship"]> = {
+  "Lightly edited": "light",
+  "Heavily censored (redactions show)": "redacted",
+  "Rewritten by the censor's office": "rewritten",
+};
+
+function editorialSlant(resolved: ResolvedNewsSheet): EditorialSlant {
+  const censorship = CENSORSHIP_BY_LEVEL[resolved.censorLevel] ?? "none";
+  const voice =
+    censorship === "rewritten"
+      ? "official"
+      : (VOICE_BY_TONE[resolved.tone] ?? "sober");
+  return {
+    voice,
+    officialLed: voice === "official" || OWNER_LED_BIASES.has(resolved.bias),
+    censorship,
+    shieldsSources: resolved.bias === "Underground / pirate press",
+  };
+}
+
+function headlineFor(incident: NewsIncident, voice: Voice): string {
+  const { plain, loud, official } = incident.headlines;
+  switch (voice) {
+    case "loud":
+      return loud.toUpperCase();
+    case "official":
+      return headlineCase(official);
+    case "doubt":
+      return `${headlineCase(plain)}; Questions Go Unanswered`;
+    case "gonzo":
+      return `We Went to Look: ${headlineCase(plain)}`;
+    default:
+      return headlineCase(plain);
+  }
+}
+
+const CLOSING_LINE_BY_VOICE: Record<Voice, string> = {
+  sober: "",
+  loud: "Did you see it happen? This paper wants to hear from you.",
+  doubt:
+    "This paper has asked to see the records. In our opinion, the silence is an answer.",
+  official: "The public is thanked for its patience and cooperation.",
+  gonzo:
+    "Your correspondent stood there for an hour, was moved on twice, and recommends neither the view nor the company.",
+};
+
+function namesWitness({ censorship, shieldsSources }: EditorialSlant) {
+  return censorship === "none" && !shieldsSources;
+}
+
+function printsOpenQuestion({ censorship, officialLed }: EditorialSlant) {
+  return censorship === "none" && !officialLed;
+}
+
+function witnessParagraph(incident: NewsIncident, slant: EditorialSlant) {
+  if (slant.censorship === "rewritten") return "";
+  const { name, role } = incident.witness;
+  const described = `${indefiniteArticle(role)} ${role}`;
+  const source = namesWitness(slant)
+    ? `${name}, ${described}`
+    : slant.censorship === "redacted"
+      ? `█████ ███████, ${described}`
+      : `${described} who asked not to be named`;
+  return `"${incident.quote}," said ${source}.`;
+}
+
+function officialParagraph(
+  incident: NewsIncident,
+  slant: EditorialSlant,
+  authority: string,
+) {
+  const question = printsOpenQuestion(slant)
+    ? incident.unknown
+    : slant.censorship === "redacted"
+      ? `[One sentence removed by order of the ${authority}.]`
+      : "";
+  return [incident.officialLine, question].filter(Boolean).join(" ");
+}
+
+function leadStory(
+  incident: NewsIncident,
+  slant: EditorialSlant,
+  authority: string,
+): string {
+  const sources = [
+    witnessParagraph(incident, slant),
+    officialParagraph(incident, slant, authority),
+  ];
+  if (slant.officialLed) sources.reverse();
+  return [
+    `${incident.lead} ${incident.detail}`,
+    ...sources,
+    CLOSING_LINE_BY_VOICE[slant.voice],
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function censorshipNote(
+  resolved: ResolvedNewsSheet,
+  slant: EditorialSlant,
+  lead: NewsIncident,
+): string {
+  const notes = [
+    slant.censorship === "none"
+      ? "Uncensored. The issue ran as filed, though the editor's own bias still shaped the framing."
+      : `${resolved.censorLevel}. The lead was softened, and one other story this issue was killed entirely.`,
+  ];
+  if (!printsOpenQuestion(slant)) {
+    notes.push(`Left out of the lead: "${lead.unknown}"`);
+  }
+  if (!namesWitness(slant)) {
+    notes.push(
+      `The lead's source, not named in print, is ${lead.witness.name}, ${indefiniteArticle(lead.witness.role)} ${lead.witness.role}.`,
+    );
+  }
+  return notes.join(" ");
+}
+
+function selectHooks(incidents: NewsIncident[], hookDensity: string): string[] {
+  const [lead, ...briefs] = incidents;
+  if (hookDensity.startsWith("Light")) return [lead.hooks[0]];
+  if (hookDensity.startsWith("Dense")) {
+    const hooks = [...lead.hooks, ...briefs.map((brief) => brief.hooks[0])];
+    // A headline event can rule out every stock story; keep the promised four.
+    const short = Math.max(0, 4 - hooks.length);
+    return [...hooks, ...(lead.spareHooks ?? []).slice(0, short)];
+  }
+  return [...lead.hooks];
+}
+
+function bulletList(items: string[]): string {
+  return items.map((item) => `- ${item}`).join("\n");
+}
+
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function generateNewsSheetLocal(
@@ -435,65 +545,80 @@ export function generateNewsSheetLocal(
     `The ${pickFrom(PUBLICATION_ADJECTIVES, rng)} ${pickFrom(publicationNouns(resolved.genre), rng)}`;
   const tagline = pickFrom(TAGLINES, rng);
   const issueNumber = Math.floor(rng() * 900) + 12;
-  const leadEvent = resolved.headlineEvent || pickFrom(LEAD_EVENTS, rng);
-  const stories = pickRandomItems(SECONDARY_STORIES, 3, rng);
-  const classifieds = pickRandomItems(CLASSIFIEDS, 4, rng);
-  const rumours = pickRandomItems(RUMOURS, 3, rng);
-  const notice = pickFrom(NOTICES, rng);
-  const advert = pickFrom(ADVERTS, rng);
-  const hooks = pickRandomItems(HOOKS, hookCount(resolved.hookDensity), rng);
-  const witnessName = generateName(rng);
-  const editorName = generateName(rng);
+  const lex = newsLexicon(resolved.genre);
+  const [editorName, ...people] = newsPeople(resolved.genre, rng);
+  const incidents = rollIssueIncidents(
+    lex,
+    people,
+    resolved.headlineEvent,
+    rng,
+  );
+  const [lead, ...briefs] = incidents;
+  const slant = editorialSlant(resolved);
+  const leadHeadline = headlineFor(lead, slant.voice);
+  const followUpHeadline = headlineCase(lead.followUp.headline);
+  const briefHeadlines = briefs.map((brief) =>
+    headlineCase(
+      slant.officialLed ? brief.headlines.official : brief.headlines.plain,
+    ),
+  );
+  const advert = slant.officialLed
+    ? `THE ${lex.authority.toUpperCase()} — working for you, whether or not you have noticed. Report concerns to the ${lex.watch}.`
+    : pickFrom(ADVERTS, rng);
 
-  const summary = `Issue ${issueNumber} of ${publicationName}, a ${resolved.tone.toLowerCase()} ${resolved.publicationType.toLowerCase()} whose lead story concerns this: ${leadEvent}.`;
+  const publicationType = resolved.publicationType.toLowerCase();
+  const summary = `Issue ${issueNumber} of ${publicationName}, ${indefiniteArticle(publicationType)} ${publicationType}. Lead story: ${leadHeadline}.`;
 
   const content = `# ${publicationName}
 *${tagline} — Issue No. ${issueNumber}*
 
-## THE STORY THEY DIDN'T WANT ON THE FRONT PAGE
-This publication has confirmed what the street already suspects: ${leadEvent}. Official sources describe the situation as under control, which readers will recognise as the phrase officials use when it is not. A witness, ${witnessName}, spoke to us on condition that we print their account exactly as given — we have, minus the parts our ${resolved.censorLevel === "Uncensored" ? "lawyers" : "censors"} removed.${resolved.campaignContext ? ` Readers following events in ${resolved.campaignContext} will draw their own conclusions.` : ""}
+## ${leadHeadline}
+${leadStory(lead, slant, lex.authority)}
 
-### ${stories[0].headline}
-${stories[0].body}
+### ${followUpHeadline}
+${lead.followUp.body}
 
-### ${stories[1].headline}
-${stories[1].body}
-
-### ${stories[2].headline}
-${stories[2].body}
+${briefs
+  .map(
+    (brief, i) =>
+      `### ${briefHeadlines[i]}\n${brief.lead} ${brief.officialLine}`,
+  )
+  .join("\n\n")}
 
 ### Notices & Classifieds
-- ${notice}
-${classifieds.map((c) => `- ${c}`).join("\n")}
+${bulletList([
+  lead.notice,
+  ...incidents.map((incident) => incident.classified),
+  pickFrom(SMALL_ADS, rng),
+])}
 
 ### Word on the Street
-${rumours.map((r) => `- ${r}`).join("\n")}
+${bulletList(incidents.map((incident) => sentence(incident.rumour)))}
 
 ### A Message from Our Sponsors
 ${advert}`;
 
-  const censorshipNote =
-    resolved.censorLevel === "Uncensored"
-      ? "Uncensored. The issue ran as filed, though the editor's own bias still shaped the framing."
-      : `${resolved.censorLevel}. Assume at least one story this issue was softened, and one was killed entirely.`;
-
   const lore = `### Editorial Slant
 - **Publication**: ${publicationName} — ${resolved.publicationType}
 - **Ownership / Bias**: ${resolved.bias}. Editor ${editorName} decides what runs — and what gets buried.
-- **Censorship**: ${censorshipNote}
+- **Censorship**: ${censorshipNote(resolved, slant, lead)}${
+    resolved.campaignContext
+      ? `\n- **Campaign context**: ${resolved.campaignContext.replace(/\s+/g, " ")}`
+      : ""
+  }
 
 ### The Truth Behind the Stories
-- **The lead story**: The witness ${witnessName} saw more than was printed; the missing detail identifies someone with the power to make witnesses disappear.
-- **${stories[0].headline}**: The official denial is technically accurate and completely misleading.
+- **${leadHeadline}**: ${lead.truth}
+- **${followUpHeadline}**: ${lead.followUpTruth}
+${briefs.map((brief, i) => `- **${briefHeadlines[i]}**: ${brief.truth}`).join("\n")}
 
 ### Adventure Hooks
-${hooks.map((h) => `- ${h}`).join("\n")}
+${bulletList(selectHooks(incidents, resolved.hookDensity))}
 
 ### Entity Seeds
-- **📰 ${publicationName}**: The publication itself — its office, press, and archive are all scene-worthy locations.
-- **👤 ${editorName} (editor)**: Knows more than the sheet prints, and owes protection to the people who let it keep printing.
-- **👤 ${witnessName} (witness)**: The lead story's source, now a loose end someone may want tidied.
-- **👥 Whoever is behind the lead story**: The faction or figure the printed version carefully fails to name.`;
+- **${publicationName}** (Organisation): the publication itself. Its office, press and archive are all usable locations.
+- **${editorName}** (Character): the editor, who knows more than the sheet prints.
+${bulletList(incidents.map((incident) => incident.seed))}`;
 
   return {
     type: "note",
