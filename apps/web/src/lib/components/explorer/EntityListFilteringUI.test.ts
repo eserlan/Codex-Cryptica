@@ -211,4 +211,20 @@ describe("EntityList Filtering", () => {
     expect(container?.className).toContain("md:order-none");
     expect(container?.className).toContain("md:w-auto");
   });
+
+  it("exposes accessible filter labels and aria-pressed state on label pills", async () => {
+    render(EntityList);
+
+    const guardPill = screen.getAllByText("GUARD")[0];
+    expect(guardPill.getAttribute("aria-pressed")).toBe("false");
+    expect(guardPill.getAttribute("aria-label")).toBe("Filter by label #Guard");
+
+    await fireEvent.click(guardPill);
+    await waitFor(() => {
+      expect(guardPill.getAttribute("aria-pressed")).toBe("true");
+      expect(guardPill.getAttribute("aria-label")).toBe(
+        "Clear filter for label #Guard",
+      );
+    });
+  });
 });

@@ -3,6 +3,7 @@
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import { guestChatStore } from "#lib/stores/guest-chat.svelte.js";
   import LabelBadge from "#lib/components/labels/LabelBadge.svelte";
+  import { isLabelFilterActive } from "#lib/components/labels/label-filter-action.js";
   import LabelInput from "#lib/components/labels/LabelInput.svelte";
   import EntityLabelSuggestions from "#lib/components/labels/EntityLabelSuggestions.svelte";
   import ZenConnections from "./ZenConnections.svelte";
@@ -28,6 +29,8 @@
     onNavigate,
     onDelete,
     isPopout = false,
+    activeLabels,
+    onFilterLabel,
   }: {
     entity: Entity | null;
     editState: any;
@@ -38,6 +41,8 @@
     onNavigate: (id: string) => void;
     onDelete: () => Promise<void>;
     isPopout?: boolean;
+    activeLabels?: ReadonlySet<string>;
+    onFilterLabel?: (label: string, event: MouseEvent) => void;
   } = $props();
 
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -231,6 +236,9 @@
                   <LabelBadge
                     {label}
                     removable={!vault.isGuest}
+                    active={isLabelFilterActive(activeLabels, label)}
+                    activeCount={activeLabels?.size ?? 0}
+                    onFilter={onFilterLabel}
                     onRemove={() => {
                       if (entity) {
                         vault.removeLabel(entity.id, label).catch((err) => {

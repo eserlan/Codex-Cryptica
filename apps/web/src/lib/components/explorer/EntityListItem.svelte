@@ -4,6 +4,11 @@
   import { getIconClass } from "#lib/utils/icon.js";
   import type { Entity } from "schema";
   import { explorerUIStore } from "#lib/stores/ui/explorer-ui.svelte.js";
+  import {
+    applyEntityLabelFilter,
+    getLabelFilterAriaLabel,
+    isLabelFilterActive,
+  } from "#lib/components/labels/label-filter-action.js";
   import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
   import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
   import { detectCycle } from "#lib/stores/vault/entities.js";
@@ -203,16 +208,22 @@
       class="w-full md:w-auto order-last md:order-none pl-9 pr-2 md:px-2 pb-2 md:pb-0 flex gap-1.5 flex-nowrap justify-start md:justify-end max-w-full md:max-w-[45%] shrink-0"
     >
       {#each entity.labels.slice(0, 2) as label, index (`${entity.id}-label-${index}`)}
+        {@const isLabelActive = isLabelFilterActive(labelFilters, label)}
+        {@const labelAria = getLabelFilterAriaLabel(
+          label,
+          isLabelActive,
+          labelFilters.size,
+        )}
         <button
           type="button"
+          aria-label={labelAria}
+          aria-pressed={isLabelActive}
+          title={labelAria}
           onclick={(e) => {
-            e.stopPropagation();
-            explorerUIStore.toggleLabelFilter(label, e.ctrlKey || e.metaKey);
+            applyEntityLabelFilter(label, e);
           }}
           onmousedown={(e) => e.stopPropagation()}
-          class="text-nano px-2 py-0.5 rounded-md uppercase font-header font-bold tracking-wider truncate max-w-[90px] transition-all border {labelFilters.has(
-            label,
-          )
+          class="text-nano px-2 py-0.5 rounded-md uppercase font-header font-bold tracking-wider truncate max-w-[90px] transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-primary {isLabelActive
             ? 'bg-theme-primary text-theme-bg border-theme-primary shadow-sm'
             : label.toLowerCase() === 'chatty'
               ? 'bg-theme-secondary/20 text-theme-secondary border-theme-secondary/35 hover:border-theme-secondary/60 hover:bg-theme-secondary/30'
