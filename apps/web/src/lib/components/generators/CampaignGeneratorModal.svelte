@@ -155,6 +155,7 @@
     publishGeneratedCapture,
     clock: systemClock,
     idGenerator: () => crypto.randomUUID(),
+    getActiveVaultId: () => vault.activeVaultId,
   });
 
   function openPlotTwistFromQuestHook() {
@@ -429,6 +430,7 @@
       <CampaignGenerationProgress
         {themeId}
         currentPhase={generation.currentPhase}
+        progressSteps={generation.progressSteps}
         streamedFields={generation.streamedFields}
         spoilerShield={generatorId === "rumour" ||
           shouldShieldSpoilers(generatorId)}

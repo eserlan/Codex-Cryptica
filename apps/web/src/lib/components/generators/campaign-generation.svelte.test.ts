@@ -217,4 +217,109 @@ describe("campaign generation lifecycle", () => {
     state.reset();
     expect(state.lastRunContext).toBeNull();
   });
+
+  it("tracks staged progressSteps across phase events and clears them on completion, cancel, reset, and error", async () => {
+    const steps: NonNullable<
+      Extract<GenerationEvent, { type: "phase" }>["steps"]
+    > = [
+      { id: "core", label: "Premise, villain and stakes", status: "done" },
+      {
+        id: "scenes",
+        label: "Writing the scenes",
+        status: "active",
+        detail: "2 of 4",
+      },
+    ];
+    const { state, deps } = setup();
+    deps.service.generateDraftStream.mockImplementation(async function* () {
+      yield { type: "phase", label: "Writing the scenes (2 of 4)", steps };
+      expect(state.progressSteps).toEqual(steps);
+      yield { type: "draft", draft };
+    });
+
+    await state.generate(request, null, policy);
+    expect(state.stage).toBe("review");
+    expect(state.progressSteps).toBeNull();
+
+    // Clears on cancel mid-stream
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    deps.service.generateDraftStream.mockImplementation(async function* () {
+      yield { type: "phase", label: "Writing the scenes (2 of 4)", steps };
+      await wait;
+      yield { type: "draft", draft };
+    });
+    const pending = state.generate(request, null, policy);
+    await vi.waitFor(() => expect(state.progressSteps).toEqual(steps));
+    state.cancel();
+    expect(state.progressSteps).toBeNull();
+    release();
+    await pending;
+
+    // Clears on error
+    deps.service.generateDraftStream.mockImplementation(async function* () {
+      yield { type: "phase", label: "Writing the scenes (2 of 4)", steps };
+      throw new Error("stream boom");
+    });
+    await state.generate(request, null, policy);
+    expect(state.stage).toBe("error");
+    expect(state.progressSteps).toBeNull();
+    state.reset();
+    expect(state.progressSteps).toBeNull();
+  });
+
+  it("captures requestVaultId and discards Vault A's draft cleanly if the active vault switches mid-stream", async () => {
+    let activeVaultId: string | null = "vault-a";
+    let observedSignal: AbortSignal | undefined;
+    const deps = {
+      requestBuilder: {
+        build: vi.fn(async () => request as GeneratorRunRequest),
+      },
+      service: {
+        generateDraftStream: vi.fn(async function* (
+          _req: GeneratorRunRequest,
+          signal?: AbortSignal,
+        ) {
+          observedSignal = signal;
+          yield {
+            type: "phase" as const,
+            label: "Premise, villain and stakes",
+            steps: [
+              {
+                id: "core" as const,
+                label: "Premise, villain and stakes",
+                status: "active" as const,
+              },
+            ],
+          };
+          // User switches from Vault A to Vault B mid-generation
+          activeVaultId = "vault-b";
+          yield { type: "draft" as const, draft };
+        }),
+      },
+      publishGeneratedCapture: vi.fn(),
+      clock: { now: () => 123 },
+      getActiveVaultId: () => activeVaultId,
+    };
+    const state = new CampaignGeneration(
+      deps as unknown as ConstructorParameters<typeof CampaignGeneration>[0],
+    );
+
+    await state.generate(request, null, policy);
+
+    expect(observedSignal?.aborted).toBe(true);
+    expect(state.stage).toBe("configure");
+    expect(state.draft).toBeNull();
+    expect(state.progressSteps).toBeNull();
+    expect(state.requestVaultId).toBeNull();
+    expect(state.errorMsg).toBeNull();
+    expect(deps.publishGeneratedCapture).not.toHaveBeenCalled();
+
+    // When active vault stays unchanged, requestVaultId stays set for review/save
+    await state.generate(request, null, policy);
+    expect(state.stage).toBe("review");
+    expect(state.requestVaultId).toBe("vault-b");
+  });
 });

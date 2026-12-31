@@ -1,0 +1,256 @@
+import { describe, expect, it } from "vitest";
+import { generateOneShotLocal } from "./public-one-shot";
+import { buildOneShotSavePlan } from "./one-shot-save";
+import type { OneShotAdventure } from "./one-shot-types";
+
+function seeded(seed = 17) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+function makeAdventure(): OneShotAdventure {
+  const base = generateOneShotLocal(
+    {
+      durationHours: 3,
+      genre: "Gothic Horror",
+      emphasis: "Investigation / mystery",
+      premise: "A winter fog traps travellers at the relay.",
+    },
+    seeded(),
+  ).oneShot!;
+  return {
+    ...base,
+    title: "The Frost Relay",
+    briefing: {
+      ...base.briefing,
+      premise: "A winter fog traps travellers at the relay.",
+      secret: "GM_SECRET_TRUTH: The warden broke the beacon.",
+      hook: "The bell rings for the Iron Watch.",
+    },
+    epilogueHook: "Emissaries of Ash keep asking questions.",
+    npcs: base.npcs.map((npc, idx) =>
+      idx === 1
+        ? {
+            ...npc,
+            name: "Vesper Thorne",
+            backstory: "GM_SECRET_BACKSTORY",
+            knows: "GM_SECRET_KNOWS",
+            stopIf: "GM_SECRET_STOP_IF",
+            limits: "GM_SECRET_LIMITS",
+          }
+        : npc,
+    ),
+    antagonistId: base.npcs[1]?.id,
+  };
+}
+
+describe("buildOneShotSavePlan", () => {
+  it("defaults the adventure note to GM-only hidden visibility with player-safe content and full GM lore", () => {
+    const adventure = makeAdventure();
+    const plan = buildOneShotSavePlan(adventure, { existingEntities: [] });
+
+    expect(plan.note.type).toBe("note");
+    expect(plan.note.kind).toBe("one-shot");
+    expect(plan.note.title).toBe("The Frost Relay");
+    expect(plan.note.gmOnly).toBe(true);
+    expect(plan.note.visibility).toBe("hidden");
+    expect(plan.note.labels).toContain("hidden");
+    expect(plan.note.labels).toContain("one-shot");
+    expect(plan.note.content).toBe(
+      "A winter fog traps travellers at the relay.",
+    );
+    expect(plan.note.content).not.toContain("GM_SECRET_TRUTH");
+    expect(plan.note.content).not.toContain("GM_SECRET_BACKSTORY");
+    expect(plan.note.content).not.toContain("GM Cheat Sheet");
+    expect(plan.note.lore).toContain("GM_SECRET_TRUTH");
+    expect(plan.note.lore).toContain("GM Cheat Sheet");
+  });
+
+  it("allows disabling GM-only default visibility", () => {
+    const adventure = makeAdventure();
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [],
+      gmOnlyDefault: false,
+    });
+
+    expect(plan.note.gmOnly).toBe(false);
+    expect(plan.note.visibility).toBe("visible");
+    expect(plan.note.labels).not.toContain("hidden");
+    const antagonist = plan.npcs.find(
+      (n) => n.itemId === adventure.antagonistId,
+    );
+    expect(antagonist?.kind).toBe("create");
+    if (antagonist?.kind === "create") {
+      expect(antagonist.draft.visibility).toBe("visible");
+      expect(antagonist.draft.labels).not.toContain("hidden");
+    }
+  });
+
+  it("detects note title collisions by exact case-insensitive trimmed title or alias without colliding with non-notes", () => {
+    const adventure = makeAdventure();
+    const withoutNoteCollision = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        { id: "loc-relay", title: "The Frost Relay", type: "location" },
+      ],
+    });
+    expect(withoutNoteCollision.note.collision).toBeUndefined();
+
+    const withTitleCollision = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        { id: "note-1", title: "  the frost relay ", type: "note" },
+      ],
+    });
+    expect(withTitleCollision.note.collision).toBe("note-1");
+
+    const withAliasCollision = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        {
+          id: "note-2",
+          title: "Relay Incident",
+          type: "note",
+          aliases: ["THE FROST RELAY"],
+        },
+      ],
+    });
+    expect(withAliasCollision.note.collision).toBe("note-2");
+  });
+
+  it("includes a ticked source link when generated via Generate Related and omits it otherwise", () => {
+    const adventure = makeAdventure();
+    expect(
+      buildOneShotSavePlan(adventure, { existingEntities: [] }).source,
+    ).toBeUndefined();
+
+    const withSource = buildOneShotSavePlan(adventure, {
+      existingEntities: [],
+      source: { entityId: "src-loc-1", entityType: "location" },
+    });
+    expect(withSource.source).toEqual({
+      entityId: "src-loc-1",
+      entityType: "location",
+      labelOptions: [
+        "related",
+        "set in",
+        "involves",
+        "triggered by",
+        "features",
+      ],
+      label: "related",
+      ticked: true,
+    });
+  });
+
+  it("matches existing NPCs and unique scene locations by exact title or alias as Link existing, leaving unmatched entities unticked", () => {
+    const adventure = makeAdventure();
+    const patron = adventure.npcs[0]!;
+    const sceneLoc0 = adventure.scenes[0]!.location;
+    const sharedLocAdventure: OneShotAdventure = {
+      ...adventure,
+      scenes: adventure.scenes.map((s, i) =>
+        i < 2 ? { ...s, location: sceneLoc0 } : s,
+      ),
+    };
+
+    const plan = buildOneShotSavePlan(sharedLocAdventure, {
+      existingEntities: [
+        { id: "note-dup", title: patron.name, type: "note" },
+        {
+          id: "char-patron",
+          title: "Patron Alias Target",
+          type: "character",
+          aliases: [` ${patron.name.toLowerCase()} `],
+        },
+        {
+          id: "loc-0",
+          title: sceneLoc0.toUpperCase(),
+          type: "location",
+        },
+      ],
+    });
+
+    const patronItem = plan.npcs.find((n) => n.itemId === patron.id);
+    expect(patronItem).toMatchObject({
+      kind: "match",
+      entityId: "char-patron",
+      action: "link",
+      relationLabel: "features",
+    });
+
+    const antagonistItem = plan.npcs.find(
+      (n) => n.itemId === sharedLocAdventure.antagonistId,
+    );
+    expect(antagonistItem?.kind).toBe("create");
+    if (antagonistItem?.kind === "create") {
+      expect(antagonistItem.ticked).toBe(false);
+      expect(antagonistItem.entityType).toBe("character");
+      expect(antagonistItem.draft.visibility).toBe("hidden");
+      expect(antagonistItem.draft.labels).toContain("hidden");
+      expect(antagonistItem.draft.content).not.toContain("GM_SECRET_BACKSTORY");
+      expect(antagonistItem.draft.content).not.toContain("GM_SECRET_KNOWS");
+      expect(antagonistItem.draft.content).not.toContain("GM_SECRET_STOP_IF");
+      expect(antagonistItem.draft.lore).toContain("GM_SECRET_BACKSTORY");
+      expect(antagonistItem.draft.lore).toContain("GM_SECRET_KNOWS");
+      expect(antagonistItem.draft.lore).toContain("GM_SECRET_STOP_IF");
+      expect(antagonistItem.draft.lore).toContain("GM_SECRET_LIMITS");
+    }
+
+    // Repeated scene locations are deduplicated.
+    expect(plan.locations.length).toBeLessThan(
+      sharedLocAdventure.scenes.length,
+    );
+    const matchedLoc = plan.locations[0];
+    expect(matchedLoc).toMatchObject({
+      kind: "match",
+      entityId: "loc-0",
+      action: "link",
+      relationLabel: "set in",
+    });
+    const unmatchedLoc = plan.locations.find((l) => l.kind === "create");
+    expect(unmatchedLoc?.kind).toBe("create");
+    if (unmatchedLoc?.kind === "create") {
+      expect(unmatchedLoc.ticked).toBe(false);
+      expect(unmatchedLoc.entityType).toBe("location");
+    }
+  });
+
+  it("offers whole-word prose-mentioned characters, locations, and factions as optional links without duplicating matched or source entities", () => {
+    const adventure = makeAdventure();
+    const patron = adventure.npcs[0]!;
+    const plan = buildOneShotSavePlan(adventure, {
+      source: { entityId: "src-1", entityType: "faction" },
+      existingEntities: [
+        { id: "src-1", title: "Winter Fog", type: "faction" },
+        { id: "char-patron", title: patron.name, type: "character" },
+        { id: "fac-iron", title: "iron watch", type: "faction" },
+        {
+          id: "char-emissary",
+          title: "Kaelen Vance",
+          type: "character",
+          aliases: ["Ash"],
+        },
+        // Partial substring only ("relay" vs "relays" or "ash" inside "wash"):
+        { id: "loc-sub", title: "Ques", type: "location" },
+        // Non-character/location/faction note should not appear in mentions:
+        { id: "note-bell", title: "Bell", type: "note" },
+      ],
+    });
+
+    const mentionIds = plan.mentions.map((m) => m.entityId);
+    expect(mentionIds).toContain("fac-iron");
+    expect(mentionIds).toContain("char-emissary");
+    expect(mentionIds).not.toContain("src-1");
+    expect(mentionIds).not.toContain("char-patron");
+    expect(mentionIds).not.toContain("loc-sub");
+    expect(mentionIds).not.toContain("note-bell");
+
+    const ironMention = plan.mentions.find((m) => m.entityId === "fac-iron");
+    expect(ironMention).toMatchObject({
+      kind: "match",
+      action: "link",
+      relationLabel: "involves",
+    });
+  });
+});

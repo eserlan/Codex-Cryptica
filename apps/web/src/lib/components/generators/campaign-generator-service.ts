@@ -12,7 +12,7 @@ import { createVaultToolDepsSnapshot } from "#lib/services/generators/generator-
 import { generatorSessionManager } from "#lib/services/generators/generator-session-manager.js";
 import { logDungeonStagedStats } from "#lib/services/generators/generator-staged-diagnostics.js";
 
-const inAppAiGeneratorGateway = new ProxyAIGeneratorGateway(
+export const inAppAiGeneratorGateway = new ProxyAIGeneratorGateway(
   undefined,
   undefined,
   () => createVaultToolDepsSnapshot(vault, searchService),

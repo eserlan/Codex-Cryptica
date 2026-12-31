@@ -10,6 +10,7 @@ export interface MultiEntityVaultGateway<TType extends string> {
       lore?: string;
       labels?: string[];
       status?: "active" | "draft";
+      visibility?: "visible" | "hidden";
     },
   ): Promise<string | { id: string }>;
   addConnection(
@@ -22,6 +23,18 @@ export interface MultiEntityVaultGateway<TType extends string> {
     failedIds: string[];
     cancelledIds: string[];
   }>;
+}
+
+export function applyVisibilityLabels(
+  labels: readonly string[],
+  visibility?: "visible" | "hidden",
+): string[] {
+  const withoutHidden = labels.filter(
+    (label) => label.trim().toLowerCase() !== "hidden",
+  );
+  if (visibility === "hidden") return [...withoutHidden, "hidden"];
+  if (visibility === "visible") return withoutHidden;
+  return [...labels];
 }
 
 export function createdEntityId(created: string | { id: string }): string {
