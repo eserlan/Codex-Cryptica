@@ -1413,6 +1413,9 @@ describe("storedVault", () => {
         labels: ["royalty", "hidden"],
         aliases: ["Rex"],
         hidden: true,
+        content: "Rules the north.",
+        lore: "Poisoned his brother.",
+        textLoaded: true,
       },
       {
         id: "duke",
@@ -1421,6 +1424,10 @@ describe("storedVault", () => {
         labels: ["nobility"],
         aliases: [],
         hidden: false,
+        content: "Serves the king.",
+        lore: "",
+        textLoaded: true,
+        connections: [{ target: "king", type: "enemy" }],
       },
     ]);
   });
@@ -1607,6 +1614,141 @@ describe("storedVault", () => {
     expect(byId["r-revoked"]).toMatchObject({
       id: "r-revoked",
       refused: "true",
+    });
+  });
+
+  it("answers graph, orphan, and completeness search_entities queries in background including pending withChanges writes", async () => {
+    const bgEntries = [
+      {
+        id: "keep",
+        title: "Stone Keep",
+        type: "location",
+        labels: ["stronghold"],
+        image: "images/keep.webp",
+      },
+      {
+        id: "crypt",
+        title: "Hidden Crypt",
+        type: "location",
+        parent: "keep",
+        contentPreview: "Secret vault beneath the keep.",
+        visibility: "hidden",
+      },
+      {
+        id: "draft-npc",
+        title: "Draft Spy",
+        type: "character",
+        status: "draft",
+        connections: [{ target: "keep", type: "infiltrates" }],
+      },
+    ];
+    const bgTexts = new Map([
+      ["keep", { content: "A cold stone keep.", lore: "" }],
+      ["crypt", { content: "", lore: "Secret vault beneath the keep." }],
+      ["draft-npc", { content: "Draft spy notes.", lore: "" }],
+    ]);
+    const bgChanges: StoredChange[] = [];
+    const runBg = (batches: (object | number)[]) => {
+      const s = setup(batches);
+      return {
+        ...s,
+        runCustom: () =>
+          s.run(
+            async () => ({
+              entries: bgEntries,
+              texts: bgTexts,
+              changes: [...bgChanges],
+              isSecret: (entry) => entry.visibility === "hidden",
+            }),
+            async (_share, change) => {
+              bgChanges.push(change);
+              return "added";
+            },
+          ),
+      };
+    };
+
+    // Pending create_entity (orphan with lore-only) + create_relationship linking keep->shrine
+    const createShrine = send("c1", "create_entity", {
+      requestId: "cr-shrine",
+      title: "Sunken Shrine",
+      type: "location",
+      gmOnlyLore: "Beneath the marsh.",
+    });
+    const createHermit = send("c2", "create_entity", {
+      requestId: "cr-hermit",
+      title: "Marsh Hermit",
+      type: "character",
+    });
+    const linkShrine = send("l1", "create_relationship", {
+      requestId: "ln-shrine",
+      sourceId: "keep",
+      targetId: "sunken-shrine",
+      relation: "related_to",
+      label: "guards",
+    });
+
+    const res = runBg([
+      batch([createShrine, createHermit, linkShrine]),
+      batch(
+        [],
+        [
+          send("q-orphans", "search_entities", {
+            maxConnections: 0,
+            includeContainment: true,
+            includeConnectionCount: true,
+          }),
+          send("q-miss-summary", "search_entities", {
+            missingSummary: true,
+          }),
+          send("q-miss-desc", "search_entities", {
+            missingDescription: true,
+          }),
+          send("q-drafts", "search_entities", {
+            draftPolicy: "only",
+            includeConnectionCount: true,
+          }),
+        ],
+      ),
+    ]);
+    await res.runCustom();
+
+    const byId = Object.fromEntries(
+      res.calls.map((c) => [c.fields.id, JSON.parse(c.fields.text)]),
+    );
+    // Keep is linked to crypt (containment) + sunken-shrine; crypt is contained in keep; only marsh-hermit is an orphan.
+    expect(byId["q-orphans"]).toMatchObject({
+      results: [
+        {
+          id: "marsh-hermit",
+          connectionCount: { inbound: 0, outbound: 0, total: 0 },
+        },
+      ],
+      truncated: false,
+      totalMatches: 1,
+    });
+    // missingSummary excludes lore: crypt (lore-only with contentPreview from lore), marsh-hermit (empty), sunken-shrine (lore-only pending create)
+    expect(
+      byId["q-miss-summary"].results.map((r: { id: string }) => r.id),
+    ).toEqual(["crypt", "marsh-hermit", "sunken-shrine"]);
+    expect(byId["q-miss-summary"].totalMatches).toBe(3);
+
+    // missingDescription includes lore: only marsh-hermit lacks description
+    expect(
+      byId["q-miss-desc"].results.map((r: { id: string }) => r.id),
+    ).toEqual(["marsh-hermit"]);
+    expect(byId["q-miss-desc"].totalMatches).toBe(1);
+
+    // draftPolicy: "only" isolates drafts; edge to non-draft keep is dropped
+    expect(byId["q-drafts"]).toMatchObject({
+      results: [
+        {
+          id: "draft-npc",
+          connectionCount: { inbound: 0, outbound: 0, total: 0 },
+        },
+      ],
+      truncated: false,
+      totalMatches: 1,
     });
   });
 });

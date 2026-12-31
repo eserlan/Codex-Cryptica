@@ -17,8 +17,12 @@ export interface VaultEntry {
   id: string;
   title: string;
   type: string;
+  status?: string;
   aliases?: string[];
   labels?: string[];
+  tags?: string[];
+  summary?: string;
+  contentPreview?: string;
   parent?: string | null;
   filePath?: string;
   _path?: string | string[];

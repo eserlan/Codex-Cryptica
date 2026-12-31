@@ -48,7 +48,7 @@ export interface VaultLabelSummary {
   hiddenCount: number;
 }
 
-/** Lightweight vault entry metadata used for label/type filtering before reads. */
+/** Lightweight vault entry metadata used for label/type/graph filtering before reads. */
 export interface VaultNoteSummary {
   id: string;
   title: string;
@@ -56,6 +56,20 @@ export interface VaultNoteSummary {
   labels: string[];
   aliases?: string[];
   hidden: boolean;
+  status?: string;
+  tags?: string[];
+  summary?: string;
+  contentPreview?: string;
+  content?: string;
+  lore?: string;
+  textLoaded?: boolean;
+  image?: string;
+  parent?: string;
+  connections?: ReadonlyArray<{
+    target: string;
+    type?: string;
+    hidden?: boolean;
+  }>;
 }
 
 /** A link between the entry being read and another entry. */

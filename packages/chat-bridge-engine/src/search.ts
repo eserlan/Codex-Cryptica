@@ -6,6 +6,14 @@ import {
   normalizeEntityLabels,
   SCOPED_CURSOR_PREFIX,
 } from "schema";
+import {
+  buildExtendedCursorFingerprintPayload,
+  EXTENDED_SEARCH_KEYS,
+  hasExtendedSearchFields,
+  hasExtendedSearchTarget,
+  parseExtendedSearchFields,
+  type ExtendedSearchFields,
+} from "./search-graph";
 import { MAX_REPLY_CHARS, type VaultNoteSummary } from "./types";
 
 export const DEFAULT_SEARCH_LIMIT = 10;
@@ -18,16 +26,17 @@ export const MAX_UNFILTERED_CANDIDATES = 200;
 
 const CURSOR_RE = /^(0|[1-9]\d{0,5})$/;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
-const ALLOWED_SEARCH_KEYS = new Set([
+const ALLOWED_SEARCH_KEYS = new Set<string>([
   "query",
   "labels",
   "labelMatch",
   "type",
   "limit",
   "cursor",
+  ...EXTENDED_SEARCH_KEYS,
 ]);
 
-export interface SearchEntitiesRequest {
+export interface SearchEntitiesRequest extends ExtendedSearchFields {
   query: string;
   labels?: string[];
   labelMatch: "all" | "any";
@@ -153,23 +162,28 @@ export function parseSearchEntitiesArgs(
   const limit = parseLimitField(obj);
   const cursor = parseCursorField(obj);
   const labelMatch = parseLabelMatchField(obj, Array.isArray(labels));
+  const extended = parseExtendedSearchFields(obj);
   if (
     query === null ||
     labels === null ||
     type === null ||
     limit === null ||
     cursor === null ||
-    labelMatch === null
+    labelMatch === null ||
+    extended === null
   ) {
     return null;
   }
-  if (!query.trim() && !labels && !type) return null;
+  if (!query.trim() && !labels && !type && !hasExtendedSearchTarget(extended)) {
+    return null;
+  }
 
   const structured = Boolean(
     labels ||
     type ||
     Object.hasOwn(obj, "limit") ||
-    Object.hasOwn(obj, "cursor"),
+    Object.hasOwn(obj, "cursor") ||
+    hasExtendedSearchFields(extended),
   );
   return {
     query,
@@ -180,12 +194,18 @@ export function parseSearchEntitiesArgs(
     offset: cursor.offset,
     ...(cursor.rawCursor !== undefined ? { rawCursor: cursor.rawCursor } : {}),
     structured,
+    ...extended,
   };
 }
 
 function computeSearchCursorFingerprint(
-  req: Pick<SearchEntitiesRequest, "query" | "labels" | "labelMatch" | "type">,
+  req: SearchEntitiesRequest,
 ): Promise<string> {
+  if (hasExtendedSearchFields(req)) {
+    return computeCursorFingerprint(
+      JSON.stringify(buildExtendedCursorFingerprintPayload(req)),
+    );
+  }
   return computeCursorFingerprint(
     JSON.stringify({
       q: req.query,
@@ -271,6 +291,7 @@ export interface SearchPageScope {
 export interface SearchPageMeta {
   ambiguousMatch?: true;
   ambiguousCount?: number;
+  totalMatches?: number;
 }
 
 /**
