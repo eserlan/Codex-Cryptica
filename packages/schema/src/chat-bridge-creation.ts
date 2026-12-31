@@ -65,6 +65,7 @@ const guidance =
 export const creationTools = [
   {
     name: "create_entity",
+    title: "Create entry",
     description:
       "Create a vault entity. Supply a title, optional type (default note), Markdown content, private gmOnlyLore, optional labels, optional aliases and optional existing parentId for containment. Returns the new id." +
       guidance,
@@ -87,6 +88,7 @@ export const creationTools = [
   },
   {
     name: "create_relationship",
+    title: "Create relationship",
     description:
       "Add one directed connection between distinct existing IDs. Use relation related_to with a custom label such as uses. Visible on the graph by default. No family links or reparenting." +
       guidance,

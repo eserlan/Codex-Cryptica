@@ -429,7 +429,9 @@ describe("/mcp", () => {
     ]);
     // OpenAI's listing rules: all three hints on every tool, and destructive
     // for whatever can overwrite or remove something (#6647).
-    for (const { name, description, annotations } of result.tools) {
+    // Claude's directory also wants a title on every tool (#6649).
+    for (const { name, title, description, annotations } of result.tools) {
+      expect(title, `${name} title`).toMatch(/^[A-Z]/);
       expect(description, name).toBeTruthy();
       for (const hint of ["readOnlyHint", "destructiveHint", "openWorldHint"])
         expect(annotations?.[hint], `${name} ${hint}`).toBeTypeOf("boolean");
@@ -449,6 +451,8 @@ describe("/mcp", () => {
     }
     const namesWith = (hint) =>
       result.tools.filter((t) => t.annotations[hint]).map((t) => t.name);
+    const titles = result.tools.map((tool) => tool.title);
+    expect(new Set(titles).size).toBe(titles.length);
     expect(namesWith("destructiveHint")).toEqual([
       "update_entity",
       "update_entity_labels",

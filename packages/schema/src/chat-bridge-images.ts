@@ -71,6 +71,7 @@ const CAN_OVERWRITE = {
 
 export const requestImageTransferTool = {
   name: "request_image_transfer",
+  title: "Request image transfer",
   description:
     "Transfer or request a PNG, JPEG, or WebP image for an entity in Codex Cryptica without base64 in chat. When the user attached or generated an image in chat, pass it in `file` for direct transfer: this requires a connection that includes images and the Codex Cryptica tab open in front, and temporarily fetches and holds the bytes in Codex Cryptica's Cloudflare relay memory for up to 120 seconds for a single-use pull. Otherwise omit `file` to open a 10-minute browser-local handoff session where bytes never leave the browser, and poll get_image_transfer_status.",
   annotations: {
@@ -108,6 +109,7 @@ export const requestImageTransferTool = {
 
 export const getImageTransferStatusTool = {
   name: "get_image_transfer_status",
+  title: "Get image transfer status",
   description:
     "Check the status of a local image handoff session opened by request_image_transfer. Returns transferState (awaiting_upload, validating, ready, consumed, expired, cancelled, or failed) and validated asset metadata (mimeType, bytes, width, height, sourceSha256) once ready—never raw bytes or base64.",
   annotations: {
@@ -154,6 +156,7 @@ const PROVENANCE_INPUT_SCHEMA = {
 
 export const addEntityImageTool = {
   name: "add_entity_image",
+  title: "Add entry image",
   description:
     "Attach a validated 'ready' local image transfer (intent: 'add') to an entity in the active Codex Cryptica vault. Requires expectedImageRevision from list_entity_images and a unique requestId. Defaults setAsPrimary to false (leaving existing primary image and prose intact) and visibility to the vault default (forced hidden if the parent entity is hidden from players). Never send base64, raw paths, content, internalNotes, or sourceSha256. Only outcome: 'saved' confirms persistence.",
   // With setAsPrimary it replaces the main image.
@@ -189,6 +192,7 @@ export const addEntityImageTool = {
 
 export const updateEntityImageTool = {
   name: "update_entity_image",
+  title: "Update entry image",
   description:
     "Update metadata on an existing entity image attachment (by stable imageId, including 'legacy-primary'), or atomically replace its bytes using a 'ready' transferId requested with intent: 'replace' and matching targetImageId. Requires expectedImageRevision from list_entity_images and a unique requestId. Pass null for label, caption, or alt to clear them. Never send base64, raw paths, content, internalNotes, or sourceSha256. On byte replacement, old provenance is never copied onto new bytes (resets to 'unknown' when provenance is omitted). To remove a cover/attachment, call detach_entity_image rather than setAsPrimary: false.",
   annotations: CAN_OVERWRITE,
@@ -219,6 +223,7 @@ export const updateEntityImageTool = {
 
 export const detachEntityImageTool = {
   name: "detach_entity_image",
+  title: "Detach entry image",
   description:
     "Unlink an image attachment (by stable imageId, including 'legacy-primary') from an entity in the active Codex Cryptica vault. Requires expectedImageRevision from list_entity_images and a unique requestId. Retains all vault image files on disk, leaves prose and other attachments intact, and clears primary cover fields if the detached image was primary without silently promoting another attachment.",
   annotations: CAN_OVERWRITE,

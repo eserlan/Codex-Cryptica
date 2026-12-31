@@ -56,6 +56,7 @@ const ALLOWED_LABEL_EDIT_KEYS = new Set([
 ]);
 export const updateTool = {
   name: "update_entity",
+  title: "Update entry",
   description:
     "Immediately replace ONE field of an existing note. Get the full note first. Use its revision once and a unique requestId. The content field is what get_entity returns as text. Supply complete Markdown including links. Keep GM secrets in gmOnlyLore. The title field renames the entry: body is then its new name, on one line and at most 180 characters. By default the ID, connections and aliases stay the same; set preserveOldTitleAsAlias to true (only with field: title) to atomically add the previous title as an alias within the 16-alias cap. Mentions of the old name in any text and [[Old Title]] links are not rewritten. Players see the title and aliases unless the entry is hidden, so never put a secret in a visible title, and remember a preserved old title becomes visible if a hidden entry is later revealed. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
@@ -95,6 +96,7 @@ const labelListSchema = {
 };
 export const updateLabelsTool = {
   name: "update_entity_labels",
+  title: "Update entry labels",
   description:
     "Add and/or remove labels on an existing note without replacing unrelated labels. Supply add and/or remove arrays (up to 64 labels each, normalised to lowercase, deduplicated, and non-overlapping). Adding an already-present label or removing an absent label is idempotent. Adding or removing 'hidden' or 'revealed' labels updates labels without mutating entity visibility or status: draft status, report kind, and hidden: true or visibility: 'hidden' always keep an entry hidden from players, and the 'hidden' label overrides 'revealed'. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
@@ -129,6 +131,7 @@ const aliasListSchema = {
 };
 export const updateAliasesTool = {
   name: "update_entity_aliases",
+  title: "Update entry aliases",
   description:
     "Add and/or remove aliases on an existing note without replacing unrelated aliases. Supply add and/or remove arrays (up to 16 aliases each, and at most 16 total after the change). Aliases preserve display casing and are matched case/whitespace/NFC-insensitively: adding an alias that already exists in different casing keeps the existing casing, and add/remove may not overlap on the same normalised key. Two entities may share the same alias without overwriting either entity. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {

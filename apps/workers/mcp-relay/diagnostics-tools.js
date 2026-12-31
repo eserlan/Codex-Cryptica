@@ -52,6 +52,7 @@ const COMMON_PROPERTIES = {
 
 const auditVaultTool = {
   name: "audit_vault",
+  title: "Audit vault",
   description:
     "Return native Vault Audit counts (totalEntities, missingImages, missingDescriptions, zeroConnections, unlabelled, incomplete) and optional bounded/paginated compact entity lists per finding category in a single read-only call. Optional type and labels scopes are applied after full-vault connection indexing so cross-type and cross-label connections remain intact. Compact items never include body text, lore, summaries, or image paths. entries with hiddenFromPlayers: true are GM secrets players must not learn.",
   annotations: READ_ONLY_ANNOTATIONS,
@@ -118,6 +119,7 @@ const auditVaultTool = {
 
 const analyzeGraphTool = {
   name: "analyze_graph",
+  title: "Analyse connections",
   description:
     "Analyze structural vault graph topology and return bounded summaries across orphans, disconnectedComponents, hubs, degreeDistribution, relationshipDistribution, underconnected, bridges, articulationPoints, and directedStats (with optional reachabilityFrom). Distinguishes weak connectivity from directed reachability, isolated nodes from clusters of size >= 2, and multigraph parallel/reciprocal edges from true bridges. Compact items never include body text, lore, summaries, or image paths. entries with hiddenFromPlayers: true are GM secrets players must not learn.",
   annotations: READ_ONLY_ANNOTATIONS,
