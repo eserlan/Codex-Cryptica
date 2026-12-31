@@ -253,6 +253,19 @@ export async function validateVaultImageBlob(
   return { ok: true, bytes, validated };
 }
 
+/** Whether players may not see this attachment, for any reason. */
+export function isAttachmentHidden(
+  entity: Entity,
+  target: ResolvedEntityImage,
+  defaultVisibility: "visible" | "hidden",
+): boolean {
+  return (
+    !isPlayerSafeEntity(entity, defaultVisibility) ||
+    target.visibility === "hidden" ||
+    isPrivateImagePath(target.image)
+  );
+}
+
 function buildOutboundAsset(
   entityId: string,
   imageId: string,
@@ -263,11 +276,11 @@ function buildOutboundAsset(
   validated: ValidatedImageMeta,
   defaultVisibility: "visible" | "hidden",
 ): OutboundEntityImageAsset {
-  const isSecret = !isPlayerSafeEntity(entity, defaultVisibility);
-  const hiddenFromPlayers =
-    isSecret ||
-    target.visibility === "hidden" ||
-    isPrivateImagePath(target.image);
+  const hiddenFromPlayers = isAttachmentHidden(
+    entity,
+    target,
+    defaultVisibility,
+  );
   const fileName = segments[segments.length - 1];
   return {
     entityId,

@@ -28,6 +28,7 @@ const mill = {
   type: "location",
   image: "images/mill.png",
 } as Entity;
+const coverImage = { id: "cover", image: "images/mill.png" };
 const record = (over: Partial<VaultMap> = {}): VaultMap => ({
   id: "map-mill",
   name: "Mill plan",
@@ -62,7 +63,8 @@ async function connect(
     entities: { mill },
     allEntities: [mill],
     maps: (map ? { [map.id]: map } : {}) as Record<string, VaultMap>,
-    readFullEntity: async (id: string) => (id === "mill" ? mill : null),
+    readFullEntity: async (id: string) =>
+      id === "mill" ? vault.entities.mill : null,
     loadEntityContent: async () => {},
     isContentVerified: () => true,
     getActiveVaultHandle: async () =>
@@ -295,6 +297,40 @@ describe("setting an entry's map image through the bridge", () => {
     ).toMatchObject({ outcome: "invalid", code: "image_hidden" });
     expect(vault.maps["map-mill"].assetPath).toBe("maps/old.webp");
   });
+
+  it.each([
+    [
+      "hides the image",
+      { ...mill, images: [{ ...coverImage, visibility: "hidden" }] },
+      "image_hidden",
+    ],
+    ["hides the entry", { ...mill, visibility: "hidden" }, "stale_revision"],
+    ["removes the image", { ...mill, image: undefined }, "image_not_found"],
+    [
+      "replaces the image",
+      { ...mill, image: "images/other.png" },
+      "image_not_found",
+    ],
+  ])(
+    "keeps the old picture when the user %s while the file is written",
+    async (_, changed, code) => {
+      const before = record({ playerVisible: true } as Partial<VaultMap>);
+      const { set, revision, vault, writeFile, deleteFile } = await connect(
+        before,
+        { entities: { mill: { ...mill, images: [coverImage] } } },
+      );
+      const expectedRevision = await revision();
+      writeFile.mockImplementation(async () => {
+        vault.entities = { mill: changed as Entity };
+      });
+      expect(
+        await set({ mapId: "map-mill", expectedRevision, imageId: "cover" }),
+      ).toMatchObject({ code });
+      expect(vault.maps["map-mill"]).toEqual(before);
+      expect(vault.saveMapsWithResult).not.toHaveBeenCalled();
+      expect(deleteFile).toHaveBeenCalledOnce();
+    },
+  );
 
   it("puts the old picture back when the replacement cannot be saved", async () => {
     const before = record();

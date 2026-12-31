@@ -1,4 +1,8 @@
-import type { Map as VaultMap, SetMapImageErrorCode } from "schema";
+import {
+  resolveEntityImages,
+  type Map as VaultMap,
+  type SetMapImageErrorCode,
+} from "schema";
 import type {
   CommitMapImage,
   CommitMapImageResult,
@@ -8,6 +12,7 @@ import { convertToWebP } from "#lib/utils/image-processing.js";
 import { deleteOpfsEntry, writeOpfsFile } from "#lib/utils/opfs.js";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import { toVaultSharedMap } from "./chat-bridge-maps";
+import { isAttachmentHidden } from "./chat-bridge-outbound-images";
 import type { VaultStore } from "./vault.svelte";
 
 type MapWriteVault = Pick<
@@ -49,6 +54,8 @@ export interface VaultMapImageWriterDeps {
 
 const newId = () => systemIdGenerator.uuid();
 
+type Edit = Parameters<CommitMapImage>[0];
+type IsExpected = Parameters<CommitMapImage>[2];
 type Refusal = Extract<CommitMapImageResult, { ok: false }>;
 
 const refuse = (
@@ -112,6 +119,45 @@ async function findTarget(
     : staleMap();
 }
 
+const hiddenImage = () =>
+  refuse(
+    "invalid",
+    "image_hidden",
+    "Players can see this map, and this image is hidden from them. Ask the user to change one of the two in Codex Cryptica first.",
+  );
+
+/** The attachment as the entry has it now. */
+function attachmentOf(vault: MapWriteVault, { entityId, imageId }: Edit) {
+  const entity = vault.entities[entityId];
+  const image =
+    entity && resolveEntityImages(entity).find(({ id }) => id === imageId);
+  return image
+    ? {
+        path: image.image,
+        isHidden: isAttachmentHidden(entity, image, vault.defaultVisibility),
+      }
+    : null;
+}
+
+/** Why the map or the image that was read may no longer be used, or null. */
+function changeBlockerOf(
+  vault: MapWriteVault,
+  edit: Edit,
+  path: string | undefined,
+  target: VaultMap | null,
+): Refusal | null {
+  if (target && vault.maps[target.id] !== target) return staleMap();
+  const now = attachmentOf(vault, edit);
+  if (!now || now.path !== path) {
+    return refuse(
+      "invalid",
+      "image_not_found",
+      "The image was removed or replaced in the meantime.",
+    );
+  }
+  return target?.playerVisible && now.isHidden ? hiddenImage() : null;
+}
+
 async function readAttachedImage(
   { vault, readImage }: VaultMapImageWriterDeps,
   { entityId, imageId }: Parameters<CommitMapImage>[0],
@@ -135,11 +181,7 @@ async function readAttachedImage(
   }
   const { bytes, mimeType, hiddenFromPlayers } = read.asset;
   if (target?.playerVisible && hiddenFromPlayers) {
-    return refuse(
-      "invalid",
-      "image_hidden",
-      "Players can see this map, and this image is hidden from them. Ask the user to change one of the two in Codex Cryptica first.",
-    );
+    return hiddenImage();
   }
   return {
     ok: true,
@@ -174,9 +216,6 @@ function restore(
   return true;
 }
 
-type Edit = Parameters<CommitMapImage>[0];
-type IsExpected = Parameters<CommitMapImage>[2];
-
 /** Why the vault cannot be written to now, or null. */
 function blockerOf(
   vault: MapWriteVault,
@@ -210,7 +249,10 @@ async function prepareImage(
   edit: Edit,
   isExpected: IsExpected,
   blocker: () => Refusal | null,
-): Promise<{ ok: true; title: string; webp: Blob } | Refusal> {
+): Promise<
+  | { ok: true; title: string; webp: Blob; imagePath: string | undefined }
+  | Refusal
+> {
   const entity = await deps.vault.readFullEntity(edit.entityId);
   const blocked = blocker();
   if (blocked) return blocked;
@@ -219,12 +261,13 @@ async function prepareImage(
   }
   const target = await findTarget(deps.vault, edit, isExpected);
   if (!target.ok) return target;
+  const imagePath = attachmentOf(deps.vault, edit)?.path;
   const image = await readAttachedImage(deps, edit, target.map);
   if (!image.ok) return image;
   const { convert = convertToWebP } = deps;
   const webp = await convert(image.blob, 0.85).catch(() => null);
   return webp
-    ? { ok: true, title: entity.title, webp }
+    ? { ok: true, title: entity.title, webp, imagePath }
     : refuse("invalid", "image_unusable", "The image could not be converted.");
 }
 
@@ -263,19 +306,28 @@ async function storeMaps(
   return refuse("unavailable", "save_failed", "The map could not be saved.");
 }
 
+interface WrittenImage {
+  title: string;
+  writtenPath: string;
+  /** Where the entry had the image when it was read. */
+  imagePath: string | undefined;
+}
+
 /** Points the entry's map, or a new one, at a file that has been written. */
 async function commitRecord(
   { vault, onSaved, uuid = newId }: VaultMapImageWriterDeps,
   edit: Edit,
   isExpected: IsExpected,
   blocker: () => Refusal | null,
-  { title, writtenPath }: { title: string; writtenPath: string },
+  { title, writtenPath, imagePath }: WrittenImage,
 ): Promise<CommitMapImageResult> {
   const target = await findTargetAgain(vault, edit, isExpected, blocker);
   if (!target.ok) return target;
   const before = target.map;
   const mapId = before ? before.id : uuid();
-  if (before && vault.maps[mapId] !== before) return staleMap();
+  // Nothing may be awaited from here until the map has changed.
+  const blocked = changeBlockerOf(vault, edit, imagePath, before);
+  if (blocked) return blocked;
   const undo = before && {
     vaultId: vault.activeVaultId!,
     mapId,
@@ -339,6 +391,7 @@ export function createVaultMapImageWriter(
     const result = await commitRecord(deps, edit, isExpected, blocker, {
       title: prepared.title,
       writtenPath: file.join("/"),
+      imagePath: prepared.imagePath,
     });
     if (!result.ok && result.code !== "save_failed") await discard();
     return result;
