@@ -5,6 +5,7 @@ import {
   parseCredential,
   readThrough,
 } from "./relay-client.js";
+import { parseOutboundProbeAck } from "./outbound-export.js";
 import {
   partitionTakeItems,
   parseDirectProbeAck,
@@ -81,17 +82,89 @@ describe("relay protocol policy", () => {
     });
     expect(partitionTakeItems([write], false).pageWrites).toEqual([write]);
   });
-  it("requires an affirmative visible and consented probe", () => {
+  it("accepts tabLive or legacy visible probes and enforces consent ordering", () => {
+    // New app in live background tab
+    expect(
+      parseDirectProbeAck({
+        text: JSON.stringify({
+          tabLive: true,
+          tabVisible: false,
+          directTransferConsented: true,
+        }),
+      }).ok,
+    ).toBe(true);
+    // New app with explicit visible: false still passes when tabLive: true
+    expect(
+      parseDirectProbeAck({
+        text: JSON.stringify({
+          tabLive: true,
+          visible: false,
+          directTransferConsented: true,
+        }),
+      }).ok,
+    ).toBe(true);
+    // Legacy app in foreground
     expect(
       parseDirectProbeAck({
         text: JSON.stringify({ visible: true, directTransferConsented: true }),
       }).ok,
     ).toBe(true);
+    // Legacy app in background (no tabLive, visible: false) fails fast with 503
+    expect(
+      parseDirectProbeAck({
+        text: JSON.stringify({
+          visible: false,
+          directTransferConsented: true,
+        }),
+      }).status,
+    ).toBe(503);
     expect(
       parseDirectProbeAck({ text: JSON.stringify({ visible: true }) }).status,
     ).toBe(403);
     for (const text of [undefined, "{", "null", "{}"])
       expect(parseDirectProbeAck({ text }).status).toBe(503);
+
+    // Outbound probe compatibility matrix + consent-first ordering
+    expect(
+      parseOutboundProbeAck({
+        text: JSON.stringify({
+          tabLive: true,
+          tabVisible: false,
+          outboundImageConsented: true,
+        }),
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseOutboundProbeAck({
+        text: JSON.stringify({
+          tabLive: true,
+          visible: false,
+          outboundImageConsented: true,
+        }),
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseOutboundProbeAck({
+        text: JSON.stringify({ visible: true, outboundImageConsented: true }),
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseOutboundProbeAck({
+        text: JSON.stringify({ visible: false, outboundImageConsented: true }),
+      }).status,
+    ).toBe(503);
+    // Consent false checked BEFORE liveness
+    expect(
+      parseOutboundProbeAck({
+        text: JSON.stringify({
+          visible: false,
+          tabLive: false,
+          outboundImageConsented: false,
+        }),
+      }).status,
+    ).toBe(403);
+    for (const text of [undefined, "{", "null", "{}"])
+      expect(parseOutboundProbeAck({ text }).status).toBe(503);
   });
   it("checks the paired client and write permission before allowing a command", () => {
     const session = { client: { id: "client" } };

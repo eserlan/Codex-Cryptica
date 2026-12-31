@@ -71,10 +71,12 @@ export function partitionTakeItems(items, wantsChanges) {
 }
 // No tab knows this name, so an awake one refuses it and changes nothing.
 export const PROBE = { name: "awake", value: "" };
-// Direct image transfers require an affirmative visible-tab + consent probe reply.
+// Direct image transfers require an affirmative live-tab + consent probe reply.
+// Accept `tabLive === true` (new app, including live background tabs) or legacy
+// `visible === true` (old app in foreground; old app in background sends neither).
 export const DIRECT_IMAGE_PROBE = { name: "awake", value: "direct_image" };
 export const TAB_OFFLINE_MESSAGE =
-  "Codex Cryptica is not open in front, so the image could not be transferred directly. No bytes were stored. Ask the user to open Codex Cryptica and retry, or call request_image_transfer without file for a manual handoff.";
+  "Codex Cryptica is not open in a browser tab with the paired vault, so the image could not be transferred directly. No bytes were stored. Ask the user to keep Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab) and retry, or call request_image_transfer without file for a manual handoff.";
 export const CONSENT_REQUIRED_MESSAGE =
   "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again, or call request_image_transfer without file for a browser-local handoff.";
 
@@ -87,7 +89,7 @@ export function parseDirectProbeAck(message) {
     if (!parsed || typeof parsed !== "object") {
       return { ok: false, status: 503, errorCode: "tab_offline" };
     }
-    if (parsed.visible !== true) {
+    if (parsed.tabLive !== true && parsed.visible !== true) {
       return { ok: false, status: 503, errorCode: "tab_offline" };
     }
     if (parsed.directTransferConsented !== true) {

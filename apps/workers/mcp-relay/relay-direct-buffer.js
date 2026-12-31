@@ -44,6 +44,7 @@ export function revokeDirectTransfers(relay) {
       item.onProbeAck?.({
         text: JSON.stringify({
           visible: true,
+          tabLive: true,
           directTransferConsented: false,
         }),
       });

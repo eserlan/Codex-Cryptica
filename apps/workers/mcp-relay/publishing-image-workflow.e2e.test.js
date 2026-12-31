@@ -526,12 +526,11 @@ describe("MCP publishing image workflow & regressions (#6597)", () => {
     ]);
   });
 
-  it("Suite B.1: handles offline tab (503/tab_offline), SW changes withholding, and reconnect recovery without duplicates", async () => {
-    // (a) Backgrounded tab refuses direct transfer with 503 tab_offline & 0 upstream fetches
+  it("Suite B.1: allows live background tab direct transfer, handles offline socket (503/tab_offline), SW changes withholding, and reconnect recovery without duplicates", async () => {
+    // (a) Live backgrounded tab succeeds with direct transfer
     const vault = createSyntheticVault();
-    let foreground = false;
     const session = await pairVault(vault, clientId1, {
-      isForeground: () => foreground,
+      isForeground: () => false,
     });
     cleanups.push(() => session.bridge.disconnect());
 
@@ -542,16 +541,13 @@ describe("MCP publishing image workflow & regressions (#6597)", () => {
       intent: "add",
       file: { download_url: `${h.mockOrigin}/exterior.png`, file_id: "f_off" },
     });
-    expect(bgReply.isError).toBe(true);
+    expect(bgReply.isError).toBe(false);
     expect(bgReply.body).toMatchObject({
-      status: "unavailable",
-      transferState: "failed",
-      errorCode: "tab_offline",
+      transferState: "ready",
     });
-    expect(h.mockFetches.length).toBe(fetchesBefore);
+    expect(h.mockFetches.length).toBeGreaterThan(fetchesBefore);
 
     // (b) Stage transfer, drop socket, reconnect, and complete add_entity_image cleanly
-    foreground = true;
     const xfer = await h.callTool(session.bearer, "request_image_transfer", {
       requestId: "off-pathb-1",
       entityId: "the-crooked-copper",

@@ -237,7 +237,7 @@ async function authorize(r, env) {
       "<h2>What this allows</h2><ul>" +
       "<li>It can read this vault, create entries and relationships, and rename or move entries and change their text and GM lore immediately without individual review.</li>" +
       "<li>This lasts until you disconnect it in Codex Cryptica or delete the vault, or until it goes unused for 30 days. It pauses while another vault is open there.</li>" +
-      "<li>It can see and download the images in this vault and add new ones, but only while Codex Cryptica is open in front. They pass through our Cloudflare relay, which keeps them in memory for up to 120 seconds.</li></ul>",
+      "<li>It can see and download the images in this vault and add new ones, but only while Codex Cryptica is open in a browser tab with this vault (it may be behind another tab). They pass through our Cloudflare relay, which keeps them in memory for up to 120 seconds.</li></ul>",
     env,
     nonce,
   );

@@ -353,18 +353,16 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       expect(readCount).toBe(0);
       aiDisabled = false;
 
-      // 4. A background tab sends nothing. The request waits, and goes through
-      // once the user brings the app to the front.
+      // 4. A live open background tab (`visible = false`, live WS) succeeds
+      // without waiting to be brought to the front.
       visible = false;
-      const waiting = callMcp(bearer, "tools/call", {
+      const bgPreview = await callMcp(bearer, "tools/call", {
         name: "get_entity_image_preview",
         arguments: { entityId: "secret-map", imageId: "img_hidden" },
       });
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      expect(readCount).toBe(0);
-      visible = true;
-      expect((await waiting).result.isError).toBe(false);
+      expect(bgPreview.result.isError).toBe(false);
       expect(readCount).toBe(1);
+      visible = true;
 
       // 5. Probe A (get_entity_image_preview) happy path + hiddenFromPlayers + zero content/base64 in text
       const preview = await callMcp(bearer, "tools/call", {

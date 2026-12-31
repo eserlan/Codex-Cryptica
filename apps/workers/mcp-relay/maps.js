@@ -38,7 +38,7 @@ export const mapReadTools = [
     name: MAP_PREVIEW,
     title: "View map",
     description:
-      "See a small picture (at most 512 px and 32 KiB) of a map's image, by its mapId from list_entity_maps. Shows the image only, without markers, tokens or fog. Requires the Codex Cryptica tab open in front. Waits up to 25 seconds for Codex Cryptica to come to the front, so tell a user on a phone to switch to it now and stay there for a few seconds. Maps marked hiddenFromPlayers are secrets the players must not learn.",
+      "See a small picture (at most 512 px and 32 KiB) of a map's image, by its mapId from list_entity_maps. Shows the image only, without markers, tokens or fog. Requires Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab). Waits up to 25 seconds for a live tab, so on a phone ask the user to switch to it briefly if it was suspended. Maps marked hiddenFromPlayers are secrets the players must not learn.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
