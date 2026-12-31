@@ -161,15 +161,7 @@ export async function sendWrite(relay, item) {
   }
 }
 
-function buildErrorDiagnosticHeaders(item, status, hadPage) {
-  if (status !== 404 && status !== 503) return undefined;
-  if (status === 404) {
-    return diagnosticHeaders({
-      responder: item.responder ?? "none",
-      meta: item.responderMeta ?? item.workerMeta ?? null,
-      reason: item.responderReason ?? "legacy_refusal",
-    });
-  }
+function errorReasonAndResponder(item, hadPage) {
   const reason = item.workerOutdated
     ? "app_outdated"
     : hadPage
@@ -181,11 +173,20 @@ function buildErrorDiagnosticHeaders(item, status, hadPage) {
       : hadPage
         ? "foreground"
         : "none";
-  return diagnosticHeaders({
-    responder,
-    meta: item.responderMeta ?? item.workerMeta ?? null,
-    reason,
-  });
+  return { reason, responder };
+}
+
+function buildErrorDiagnosticHeaders(item, status, hadPage) {
+  if (status !== 404 && status !== 503) return undefined;
+  const meta = item.responderMeta ?? item.workerMeta ?? null;
+  if (status === 404) {
+    return diagnosticHeaders({
+      responder: item.responder ?? "none",
+      meta,
+      reason: item.responderReason ?? "legacy_refusal",
+    });
+  }
+  return diagnosticHeaders({ ...errorReasonAndResponder(item, hadPage), meta });
 }
 
 function needsReadScope(relay, grants, envelope) {

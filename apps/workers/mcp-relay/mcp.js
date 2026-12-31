@@ -329,6 +329,26 @@ const VAULT_WIDE_READS = new Set([
   listLabelsTool.name,
   ...diagnosticsReadTools.map((t) => t.name),
 ]);
+const UNAVAILABLE_MESSAGES = {
+  429: TOO_MANY,
+  [PAUSED]: PAUSED_MESSAGE,
+};
+const UNAVAILABLE_ERROR_CODES = {
+  [PAUSED]: "vault_paused",
+  403: "grant_revoked",
+};
+const unavailablePayload = (errorCode, message, envelope, diagnostics) => ({
+  isError: true,
+  ...text(
+    JSON.stringify({
+      status: "unavailable",
+      errorCode,
+      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
+      message,
+      ...(diagnostics ? { diagnostics } : {}),
+    }),
+  ),
+});
 const unavailable = (
   status,
   envelope = null,
@@ -336,64 +356,23 @@ const unavailable = (
   diagnostics = null,
 ) => {
   const message =
-    status === 404
-      ? refused
-      : status === 429
-        ? TOO_MANY
-        : status === PAUSED
-          ? PAUSED_MESSAGE
-          : NOT_ANSWERING;
+    status === 404 ? refused : (UNAVAILABLE_MESSAGES[status] ?? NOT_ANSWERING);
   if (status === 404 && diagnostics && refused === NOT_CARRIED_OUT) {
-    return {
-      isError: true,
-      ...text(
-        JSON.stringify({
-          status: "unavailable",
-          errorCode:
-            diagnostics.reason === "app_outdated"
-              ? "app_outdated"
-              : "legacy_refusal",
-          ...(envelope?.contractVersion === 2
-            ? { vaultId: envelope.vaultId }
-            : {}),
-          message,
-          diagnostics,
-        }),
-      ),
-    };
+    const errorCode =
+      diagnostics.reason === "app_outdated" ? "app_outdated" : "legacy_refusal";
+    return unavailablePayload(errorCode, message, envelope, diagnostics);
   }
   if (envelope?.contractVersion === 2) {
-    const errorCode =
-      status === PAUSED
-        ? "vault_paused"
-        : status === 403
-          ? "grant_revoked"
-          : "vault_unavailable";
-    return {
-      isError: true,
-      ...text(
-        JSON.stringify({
-          status: "unavailable",
-          errorCode,
-          vaultId: envelope.vaultId,
-          message,
-          ...(diagnostics ? { diagnostics } : {}),
-        }),
-      ),
-    };
+    const errorCode = UNAVAILABLE_ERROR_CODES[status] ?? "vault_unavailable";
+    return unavailablePayload(errorCode, message, envelope, diagnostics);
   }
   if (status === 503 && diagnostics) {
-    return {
-      isError: true,
-      ...text(
-        JSON.stringify({
-          status: "unavailable",
-          errorCode: "vault_unavailable",
-          message,
-          diagnostics,
-        }),
-      ),
-    };
+    return unavailablePayload(
+      "vault_unavailable",
+      message,
+      envelope,
+      diagnostics,
+    );
   }
   return { isError: true, ...text(message) };
 };
