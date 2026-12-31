@@ -42,7 +42,7 @@
       }}
       onmousedown={(e) => e.stopPropagation()}
       class="min-w-0 cursor-pointer break-words rounded-sm text-left uppercase transition-colors focus-visible:outline-none focus-visible:ring-2 {active
-        ? 'focus-visible:ring-theme-on-primary focus-visible:ring-offset-1 focus-visible:ring-offset-theme-primary hover:opacity-90' /* ui-check-ignore: rendered inside bg-theme-primary wrapper, not page bg */
+        ? 'focus-visible:ring-theme-on-primary focus-visible:ring-offset-1 focus-visible:ring-offset-theme-primary hover:underline' /* ui-check-ignore: rendered inside bg-theme-primary wrapper, not page bg */
         : 'focus-visible:ring-theme-primary hover:underline'}"
     >
       {label}

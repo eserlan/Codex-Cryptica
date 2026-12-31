@@ -48,6 +48,8 @@ describe("LabelBadge", () => {
     );
     expect(btn.className).toContain("focus-visible:ring-theme-on-primary");
     expect(btn.className).not.toContain("focus-visible:ring-theme-primary");
+    expect(btn.className).not.toMatch(/\bhover:opacity-/);
+    expect(btn.className).toContain("hover:underline");
   });
 
   it("keeps filter button and remove button as siblings and isolates their clicks", async () => {
