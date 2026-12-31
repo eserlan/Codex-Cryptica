@@ -26,312 +26,36 @@ import {
   resolveEffectiveSelection,
 } from "./vaults.js";
 import { Waker } from "./wake.js";
-
-// Until a client pairs. Nothing is shared yet.
-const UNPAIRED_MS = 4 * 60 * 60 * 1000;
-/** A pairing ends after this long without a request from its client. */
-export const IDLE_MS = 30 * 24 * 60 * 60 * 1000;
-// Moves the end at most this often, so that a busy hour costs one write.
-const RENEW_STEP_MS = 60 * 60 * 1000;
-// Keep above MAX_REPLY_CHARS in packages/chat-bridge-engine.
-const MAX_MESSAGE_CHARS = 65_536;
-const CODE_MS = 10 * 60 * 1000;
-// Long enough for the user to switch to a tab that the phone has frozen.
-const HOLD_MS = 25_000;
-// Short awake probe before fetching OpenAI signed URLs into DO RAM.
-const PROBE_MS = 2_000;
-// How often a waiting picture request asks whether the app is in front yet.
-const FRONT_CHECK_MS = 500;
-// Maximum time to wait for the paired tab to pull and validate staged bytes.
-const PULL_HOLD_MS = 15_000;
-// Hard safety ceiling for any orphaned in-memory staged buffer.
-const STAGED_TRANSFER_TTL_MS = 120_000;
-const MAX_STAGED_TRANSFERS_PER_SESSION = 2;
-const MAX_STAGED_TRANSFER_BYTES_PER_SESSION = 15 * 1024 * 1024;
-const DIRECT_TRANSFER_ID_RE = /^tr_[0-9a-f]{32}$/;
-const DIRECT_TRANSFER_TOKEN_RE = /^[0-9a-f]{64}$/;
-// An awake page answers well within this. After it, the phone is woken.
-const GRACE_MS = 1500;
-// ChatGPT may ask for a whole batch at once. A page answers them in order.
-const MAX_WAITING = 40;
-const READS = new Set([
-  "get_entity",
-  "search_entities",
-  "list_labels",
-  "list_entity_images",
-  "get_image_transfer_status",
-]);
-// Binary image commits require live tab memory (`InMemoryTransferSessionStore`)
-// and must never be queued into the service worker's `changes` store.
-const FOREGROUND_WRITES = new Set([
-  "add_entity_image",
-  "update_entity_image",
-  "detach_entity_image",
-]);
-// Outbound image probes/exports are read-scoped (`vault:read` allowed) and
-// strictly foreground-only (never queued to background service-worker `/take` or `/answer`).
-const FOREGROUND_READS = new Set([
-  "get_entity_image_preview",
-  "export_entity_image",
-]);
-
-function partitionTakeItems(items, wantsChanges) {
-  const reads = [];
-  const workerWrites = [];
-  const pageWrites = [];
-  const pictures = [];
-  for (const item of items) {
-    if (FOREGROUND_READS.has(item.command.name)) pictures.push(item);
-    else if (READS.has(item.command.name)) reads.push(item);
-    else if (wantsChanges && !FOREGROUND_WRITES.has(item.command.name))
-      workerWrites.push(item);
-    else pageWrites.push(item);
-  }
-  return { reads, workerWrites, pageWrites, pictures };
-}
-// No tab knows this name, so an awake one refuses it and changes nothing.
-const PROBE = { name: "awake", value: "" };
-// Direct image transfers require an affirmative visible-tab + consent probe reply.
-const DIRECT_IMAGE_PROBE = { name: "awake", value: "direct_image" };
-const TAB_OFFLINE_MESSAGE =
-  "Codex Cryptica is not open in front, so the image could not be transferred directly. No bytes were stored. Ask the user to open Codex Cryptica and retry, or call request_image_transfer without file for a manual handoff.";
-const CONSENT_REQUIRED_MESSAGE =
-  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again, or call request_image_transfer without file for a browser-local handoff.";
-
-function parseDirectProbeAck(message) {
-  if (typeof message?.text !== "string") {
-    return { ok: false, status: 503, errorCode: "tab_offline" };
-  }
-  try {
-    const parsed = JSON.parse(message.text);
-    if (!parsed || typeof parsed !== "object") {
-      return { ok: false, status: 503, errorCode: "tab_offline" };
-    }
-    if (parsed.visible !== true) {
-      return { ok: false, status: 503, errorCode: "tab_offline" };
-    }
-    if (parsed.directTransferConsented !== true) {
-      return { ok: false, status: 403, errorCode: "consent_required" };
-    }
-    return { ok: true, status: 200 };
-  } catch {
-    return { ok: false, status: 503, errorCode: "tab_offline" };
-  }
-}
-const CREDENTIAL =
-  /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.([0-9a-f]{64})$/;
-
-const newTransferId = () =>
-  "tr_" +
-  [...crypto.getRandomValues(new Uint8Array(16))]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-async function hash(value) {
-  return [...(await sha256Bytes(value))].join();
-}
-
-const object = (env, session) =>
-  env.SESSIONS.get(env.SESSIONS.idFromName(session));
-const ask = (env, session, path, body) =>
-  object(env, session).fetch("https://relay" + path, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-
-/** The session and secret in a browser key or pairing code, or null. */
-export function parseCredential(value) {
-  const match = typeof value === "string" && CREDENTIAL.exec(value.trim());
-  return match ? { session: match[1], secret: match[2] } : null;
-}
-
-/** Starts one private session: a key for the browser, a code for the client. */
-export async function openSession(env) {
-  const session = crypto.randomUUID();
-  const browser = newSecret();
-  const code = newSecret();
-  const response = await ask(env, session, "/open", { browser, code, session });
-  return {
-    browserKey: session + "." + browser,
-    pairingCode: session + "." + code,
-    ...(await response.json()),
-  };
-}
-
-/** Uses up a pairing code. Returns its session, or null when refused. */
-export async function claimSession(env, value, client, initialGrant = null) {
-  const credential = parseCredential(value);
-  if (!credential) return null;
-  const { session, secret } = credential;
-  const response = await ask(env, session, "/claim", {
-    secret,
-    client,
-    ...(initialGrant ? { initialGrant } : {}),
-  });
-  return response.ok ? session : null;
-}
-
-export async function revokeSession(env, value) {
-  const credential = parseCredential(value);
-  if (!credential) return false;
-  const { session, secret } = credential;
-  return (await ask(env, session, "/revoke", { secret })).ok;
-}
-
-/** One call from the browser that holds this session's key. */
-export const askSession = (env, { session, secret }, path, body) =>
-  ask(env, session, path, { ...body, secret });
-
-export function connectBrowser(env, { session, secret }) {
-  return object(env, session).fetch("https://relay/connect", {
-    headers: { Upgrade: "websocket", "X-Browser-Secret": secret },
-  });
-}
-
-export function pullRelayTransfer(
-  env,
-  { session, secret },
-  transferId,
-  relayTransferToken,
-) {
-  return object(env, session).fetch(`https://relay/transfer/${transferId}`, {
-    method: "GET",
-    headers: {
-      "X-Browser-Secret": secret,
-      "X-Relay-Transfer-Token": relayTransferToken,
-    },
-  });
-}
-
-/** `props` come from the OAuth grant, never from the caller's arguments. */
-export const resolveScopeThrough = async (env, props, payload) => {
-  const response = await ask(env, props.session, "/resolve-scope", {
-    sessionId: props.session,
-    client: props.client,
-    canWrite: props.canWrite === true,
-    ...payload,
-  });
-  return response.json();
-};
-export const readThrough = (env, props, command) =>
-  sendRead(env, props, command).catch(() =>
-    // A new version of the relay restarts the object, which forgets what it
-    // was doing. A read can simply be asked again. A write may have run.
-    READS.has(command.name)
-      ? sendRead(env, props, command).catch(() => empty(503))
-      : empty(504),
-  );
-export const directTransferThrough = (env, props, payload) =>
-  ask(env, props.session, "/direct-transfer", {
-    client: props.client,
-    vaultId: payload.envelope?.vaultId,
-    ...payload,
-  }).catch(() => empty(503));
-export const outboundPreviewThrough = (env, props, command) =>
-  ask(env, props.session, "/outbound-preview", {
-    client: props.client,
-    vaultId: command.envelope?.vaultId,
-    command,
-  }).catch(() => empty(503));
-export const outboundExportThrough = (env, props, command) =>
-  ask(env, props.session, "/outbound-export", {
-    client: props.client,
-    session: props.session,
-    vaultId: command.envelope?.vaultId,
-    command,
-  }).catch(() => empty(503));
-export function pushOutboundExport(
-  env,
-  { session, secret },
-  exportId,
-  request,
-) {
-  const headers = new Headers();
-  headers.set("X-Browser-Secret", secret);
-  for (const key of [
-    "X-Relay-Export-Upload-Token",
-    "X-Export-Sha256",
-    "Content-Type",
-    "Content-Length",
-  ]) {
-    const value = request.headers.get(key);
-    if (value !== null) headers.set(key, value);
-  }
-  return object(env, session).fetch(`https://relay/outbound/${exportId}`, {
-    method: "POST",
-    headers,
-    body: request.body,
-  });
-}
-export function pullOutboundExport(env, session, exportId, token) {
-  return object(env, session).fetch(`https://relay/export/${exportId}`, {
-    method: "GET",
-    headers: { "X-Relay-Export-Download-Token": token },
-  });
-}
-const sendRead = (env, props, command) =>
-  ask(env, props.session, "/read", {
-    client: props.client,
-    vaultId: command.envelope?.vaultId,
-    envelope: command.envelope,
-    command: { name: command.name, value: command.value },
-  });
-
-const empty = (status) => new Response(null, { status });
-
-/** Why this client may not run this command now, as a status, or null. */
-function refusal(
-  session,
-  { client, command, vaultId, envelope },
-  grants = null,
-) {
-  if (!session) return 410;
-  if (!session.client || session.client.id !== client) return 403;
-  if (
-    !(
-      session.client.canWrite ||
-      READS.has(command.name) ||
-      FOREGROUND_READS.has(command.name)
-    )
-  ) {
-    return 403;
-  }
-  const targetVaultId = envelope?.vaultId ?? vaultId;
-  if (grants && !grants.allowsSync(command, targetVaultId)) {
-    return 403;
-  }
-  if (envelope) {
-    const check = revalidateEnvelope({
-      envelope,
-      session,
-      grantsState: grants?.cached,
-      toolName: command.name,
-    });
-    if (!check.ok) return check.status;
-  }
-  return null;
-}
-
-function abortedDirectResponse(signal, failJson, hasSocket) {
-  if (!signal?.aborted) return null;
-  if (signal.reason === "gone") {
-    return { ok: false, status: 410, hadPage: hasSocket };
-  }
-  if (signal.reason === "consent_revoked") {
-    return {
-      ok: false,
-      response: failJson(
-        403,
-        "consent_required",
-        CONSENT_REQUIRED_MESSAGE,
-        hasSocket,
-      ),
-    };
-  }
-  return {
-    ok: false,
-    response: failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false),
-  };
-}
+import {
+  UNPAIRED_MS,
+  IDLE_MS,
+  RENEW_STEP_MS,
+  MAX_MESSAGE_CHARS,
+  CODE_MS,
+  HOLD_MS,
+  PROBE_MS,
+  FRONT_CHECK_MS,
+  PULL_HOLD_MS,
+  STAGED_TRANSFER_TTL_MS,
+  MAX_STAGED_TRANSFERS_PER_SESSION,
+  MAX_STAGED_TRANSFER_BYTES_PER_SESSION,
+  DIRECT_TRANSFER_ID_RE,
+  DIRECT_TRANSFER_TOKEN_RE,
+  GRACE_MS,
+  MAX_WAITING,
+  READS,
+  partitionTakeItems,
+  PROBE,
+  DIRECT_IMAGE_PROBE,
+  TAB_OFFLINE_MESSAGE,
+  CONSENT_REQUIRED_MESSAGE,
+  parseDirectProbeAck,
+  newTransferId,
+  hash,
+  empty,
+  refusal,
+  abortedDirectResponse,
+} from "./relay-protocol.js";
 
 /** One object per pairing. It stores hashes and expiry, never note text. */
 export class Relay {
@@ -2433,3 +2157,21 @@ export class Relay {
     this.release(ws);
   }
 }
+
+export { IDLE_MS } from "./relay-protocol.js";
+export {
+  parseCredential,
+  openSession,
+  claimSession,
+  revokeSession,
+  askSession,
+  connectBrowser,
+  pullRelayTransfer,
+  resolveScopeThrough,
+  readThrough,
+  directTransferThrough,
+  outboundPreviewThrough,
+  outboundExportThrough,
+  pushOutboundExport,
+  pullOutboundExport,
+} from "./relay-client.js";
