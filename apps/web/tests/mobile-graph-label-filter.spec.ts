@@ -7,19 +7,29 @@ const LABELS = Array.from(
 );
 
 async function seedLabels(page: import("@playwright/test").Page) {
-  await page.evaluate((labels) => {
+  const seeded = await page.evaluate((labels) => {
     const w = window as unknown as {
       vault?: { labelIndex: string[]; labelCounts: Record<string, number> };
     };
-    if (w.vault) {
-      w.vault.labelIndex = labels;
-      w.vault.labelCounts = Object.fromEntries(labels.map((l) => [l, 1]));
-    }
+    if (!w.vault) return false;
+    w.vault.labelIndex = labels;
+    w.vault.labelCounts = Object.fromEntries(labels.map((l) => [l, 1]));
+    return true;
   }, LABELS);
+  expect(seeded, "window.vault must be exposed to seed labels").toBe(true);
 }
 
 test.describe("Mobile Graph Label Filter (#6796)", () => {
   test.use({ hasTouch: true });
+
+  test.beforeEach(async ({ page }) => {
+    // Exposes `window.vault` in production preview builds used by CI.
+    await page.addInitScript(() => {
+      (
+        globalThis as { __CODEX_PERFORMANCE_CAPTURE__?: boolean }
+      ).__CODEX_PERFORMANCE_CAPTURE__ = true;
+    });
+  });
 
   test("stays above PhoneActivityBar, scrolls to last label, and keeps Clear All reachable on portrait phone", async ({
     page,
