@@ -29,6 +29,11 @@ import {
   encodeOutboundPreviewImage,
 } from "./chat-bridge-outbound-images";
 import {
+  createVaultMapImageWriter,
+  undoMapImage,
+  type MapImageUndoInfo,
+} from "./chat-bridge-map-writer";
+import {
   createVaultMapPreviewReader,
   listSharedMaps,
 } from "./chat-bridge-maps";
@@ -39,6 +44,7 @@ import type {
   CommitLabels,
   CommitMove,
   CommitNote,
+  CommitMapImage,
   MapPreviewReader,
   OutboundImageReader,
   PreviewImageEncoder,
@@ -145,6 +151,8 @@ export interface ChatBridgeStoreDependencies {
     onDetached?: (undo: DetachedEntityImageUndoInfo) => void;
   }) => CommitEntityImage;
   undoEntityImage: (undo: AddedEntityImageUndoInfo) => Promise<boolean>;
+  writeMapImage?: (onSaved: (undo: MapImageUndoInfo) => void) => CommitMapImage;
+  undoMapImage?: (undo: MapImageUndoInfo) => Promise<boolean>;
   undoUpdatedImage?: (undo: UpdatedEntityImageUndoInfo) => Promise<boolean>;
   undoDetachedImage?: (undo: DetachedEntityImageUndoInfo) => Promise<boolean>;
   createBridge: (deps: BridgeDependencies) => Bridge;
@@ -446,6 +454,16 @@ const defaults = (): ChatBridgeStoreDependencies => ({
       commitDetach: vaultEntityImageDetacher(vault, editing, callbacks),
     };
   },
+  writeMapImage: (onSaved) =>
+    createVaultMapImageWriter({
+      vault,
+      readImage: createVaultOutboundImageReader({
+        vault,
+        isAiDisabled: () => discoveryPolicyStore.aiDisabled,
+      }),
+      onSaved,
+    }),
+  undoMapImage: (undo) => undoMapImage(vault, undo),
   undoEntityImage: (undo) =>
     undoAddedEntityImage(
       vault,
@@ -702,6 +720,16 @@ export class ChatBridgeStore {
         },
       });
     const baseImageWriter = imageWriter();
+    const mapImageWriter = (client = this.clientName) =>
+      this.deps.writeMapImage?.((undo) =>
+        this.deps.notifyEdit(
+          `${client} ${undo.previous ? "replaced the map image" : "added a map"} for ${undo.entityTitle}.`,
+          {
+            label: "Undo",
+            run: () => void this.deps.undoMapImage?.(undo),
+          },
+        ),
+      );
     const isMultiVault =
       this.deps.isMultiVaultEnabled ??
       (() => featureFlags.isEnabled("chatBridgeMultiVault"));
@@ -804,6 +832,14 @@ export class ChatBridgeStore {
                 snapshot,
                 command,
                 () => this.deps.isAllowed() && current(),
+              )
+          : undefined,
+        commitMapImage: this.deps.writeMapImage
+          ? (edit, current, isExpected) =>
+              mapImageWriter()!(
+                edit,
+                () => this.deps.isAllowed() && current(),
+                isExpected,
               )
           : undefined,
       },

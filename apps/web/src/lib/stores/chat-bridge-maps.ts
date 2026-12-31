@@ -20,10 +20,10 @@ type MapView = Pick<VaultStore, "defaultVisibility" | "entities" | "isGuest"> &
 /** The active vault's maps, or null while they are not loaded. */
 export function listSharedMaps(view: MapView): SharedMap[] | null {
   if (view.isGuest || !view.areMapsLoaded || !view.maps) return null;
-  return Object.values(view.maps).map((map) => share(view, map));
+  return Object.values(view.maps).map((map) => toVaultSharedMap(view, map));
 }
 
-const share = (view: MapView, map: VaultMap): SharedMap =>
+export const toVaultSharedMap = (view: MapView, map: VaultMap): SharedMap =>
   toSharedMap(map, (id) => {
     const entity = view.entities[id];
     return !entity || !isPlayerSafeEntity(entity, view.defaultVisibility);

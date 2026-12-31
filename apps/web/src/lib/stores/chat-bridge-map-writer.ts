@@ -1,0 +1,332 @@
+import type { Map as VaultMap, SetMapImageErrorCode } from "schema";
+import type {
+  CommitMapImage,
+  CommitMapImageResult,
+  OutboundImageReader,
+} from "chat-bridge-engine";
+import { convertToWebP } from "#lib/utils/image-processing.js";
+import { deleteOpfsEntry, writeOpfsFile } from "#lib/utils/opfs.js";
+import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
+import { toVaultSharedMap } from "./chat-bridge-maps";
+import type { VaultStore } from "./vault.svelte";
+
+type MapWriteVault = Pick<
+  VaultStore,
+  | "activeVaultId"
+  | "areMapsLoaded"
+  | "defaultVisibility"
+  | "deleteMap"
+  | "entities"
+  | "getActiveVaultHandle"
+  | "isGuest"
+  | "maps"
+  | "readFullEntity"
+  | "saveMapsWithResult"
+>;
+
+export interface MapImageUndoInfo {
+  vaultId: string;
+  mapId: string;
+  entityTitle: string;
+  writtenPath: string;
+  /** What the map showed before. Null when the map is new. */
+  previous: Pick<VaultMap, "assetPath" | "dimensions"> | null;
+}
+
+export interface VaultMapImageWriterDeps {
+  vault: MapWriteVault;
+  readImage: OutboundImageReader;
+  onSaved?: (undo: MapImageUndoInfo) => void;
+  uuid?: () => string;
+  convert?: (blob: Blob, quality?: number) => Promise<Blob>;
+  writeFile?: typeof writeOpfsFile;
+  deleteFile?: typeof deleteOpfsEntry;
+}
+
+const newId = () => systemIdGenerator.uuid();
+
+type Refusal = Extract<CommitMapImageResult, { ok: false }>;
+
+const refuse = (
+  outcome: Refusal["outcome"],
+  code: SetMapImageErrorCode | undefined,
+  message: string,
+): Refusal => ({
+  ok: false,
+  outcome,
+  ...(code ? { code } : {}),
+  message: `Nothing was changed. ${message}`,
+});
+
+const linkedMapOf = (vault: MapWriteVault, entityId: string) =>
+  Object.values(vault.maps).find((map) => map.parentEntityId === entityId);
+
+/** The map to change, or null for a new one, or why neither is possible. */
+async function findTarget(
+  vault: MapWriteVault,
+  { entityId, mapId }: Parameters<CommitMapImage>[0],
+  isExpected: Parameters<CommitMapImage>[2],
+): Promise<{ ok: true; map: VaultMap | null } | Refusal> {
+  const linked = linkedMapOf(vault, entityId);
+  if (mapId === undefined) {
+    return linked
+      ? refuse(
+          "conflict",
+          "map_exists",
+          `This entry already has a map (mapId ${linked.id}). To replace its picture, send that mapId and its revision from list_entity_maps.`,
+        )
+      : { ok: true, map: null };
+  }
+  const map = Object.hasOwn(vault.maps, mapId) ? vault.maps[mapId] : null;
+  if (!map || map.parentEntityId !== entityId) {
+    return refuse(
+      "invalid",
+      "map_not_found",
+      "This entry has no map with that ID. Use list_entity_maps.",
+    );
+  }
+  return (await isExpected(toVaultSharedMap(vault, map)))
+    ? { ok: true, map }
+    : refuse(
+        "conflict",
+        "stale_revision",
+        "The map has changed. Call list_entity_maps again and use the new revision.",
+      );
+}
+
+async function readAttachedImage(
+  { vault, readImage }: VaultMapImageWriterDeps,
+  { entityId, imageId }: Parameters<CommitMapImage>[0],
+  target: VaultMap | null,
+): Promise<{ ok: true; blob: Blob } | Refusal> {
+  const read = await readImage(
+    entityId,
+    imageId,
+    undefined,
+    vault.activeVaultId ?? undefined,
+  );
+  if (!read.ok) {
+    if (read.errorCode === "unavailable") {
+      return refuse("unavailable", undefined, read.message);
+    }
+    return refuse(
+      "invalid",
+      read.errorCode === "not_found" ? "image_not_found" : "image_unusable",
+      read.message,
+    );
+  }
+  const { bytes, mimeType, hiddenFromPlayers } = read.asset;
+  if (target?.playerVisible && hiddenFromPlayers) {
+    return refuse(
+      "invalid",
+      "image_hidden",
+      "Players can see this map, and this image is hidden from them. Ask the user to change one of the two in Codex Cryptica first.",
+    );
+  }
+  return {
+    ok: true,
+    blob: new Blob([new Uint8Array(bytes)], { type: mimeType }),
+  };
+}
+
+const newMap = (
+  id: string,
+  name: string,
+  entityId: string,
+  assetPath: string,
+): VaultMap => ({
+  id,
+  name,
+  assetPath,
+  // Measured by the app when the map is first opened.
+  dimensions: { width: 0, height: 0 },
+  parentEntityId: entityId,
+  pins: [],
+  fogOfWar: { maskPath: `maps/${id}_mask.png` },
+});
+
+/** Puts a map record back, unless something else has changed it since. */
+function restore(
+  vault: MapWriteVault,
+  { mapId, writtenPath, previous }: MapImageUndoInfo,
+): boolean {
+  const live = vault.maps[mapId];
+  if (live?.assetPath !== writtenPath) return false;
+  if (previous) vault.maps[mapId] = { ...live, ...previous };
+  else delete vault.maps[mapId];
+  return true;
+}
+
+type Edit = Parameters<CommitMapImage>[0];
+type IsExpected = Parameters<CommitMapImage>[2];
+
+/** Why the vault cannot be written to now, or null. */
+function blockerOf(
+  vault: MapWriteVault,
+  vaultId: string | null,
+  current: () => boolean,
+): Refusal | null {
+  if (
+    !current() ||
+    vault.isGuest ||
+    !vaultId ||
+    vault.activeVaultId !== vaultId
+  )
+    return refuse(
+      "unavailable",
+      undefined,
+      "The vault or the connection changed.",
+    );
+  // Saving before they are read would replace every map with this one.
+  return vault.areMapsLoaded
+    ? null
+    : refuse(
+        "unavailable",
+        "maps_unavailable",
+        "The maps of this vault are not loaded yet. Try again in a few seconds.",
+      );
+}
+
+/** Everything that can be refused before a file is written. */
+async function prepareImage(
+  deps: VaultMapImageWriterDeps,
+  edit: Edit,
+  isExpected: IsExpected,
+  blocker: () => Refusal | null,
+): Promise<{ ok: true; title: string; webp: Blob } | Refusal> {
+  const entity = await deps.vault.readFullEntity(edit.entityId);
+  const blocked = blocker();
+  if (blocked) return blocked;
+  if (!entity) {
+    return refuse("invalid", "entity_not_found", "There is no such entry.");
+  }
+  const target = await findTarget(deps.vault, edit, isExpected);
+  if (!target.ok) return target;
+  const image = await readAttachedImage(deps, edit, target.map);
+  if (!image.ok) return image;
+  const { convert = convertToWebP } = deps;
+  const webp = await convert(image.blob, 0.85).catch(() => null);
+  return webp
+    ? { ok: true, title: entity.title, webp }
+    : refuse("invalid", "image_unusable", "The image could not be converted.");
+}
+
+/** Points the entry's map, or a new one, at a file that has been written. */
+async function commitRecord(
+  { vault, onSaved, uuid = newId }: VaultMapImageWriterDeps,
+  edit: Edit,
+  isExpected: IsExpected,
+  blocker: () => Refusal | null,
+  { title, writtenPath }: { title: string; writtenPath: string },
+): Promise<CommitMapImageResult> {
+  // The steps before this took time, so look again.
+  const target = await findTarget(vault, edit, isExpected);
+  const blocked = blocker();
+  if (blocked) return blocked;
+  if (!target.ok) return target;
+  const before = target.map;
+  const mapId = before?.id ?? uuid();
+  const undo: MapImageUndoInfo = {
+    vaultId: vault.activeVaultId!,
+    mapId,
+    entityTitle: title,
+    writtenPath,
+    previous: before && {
+      assetPath: before.assetPath,
+      dimensions: before.dimensions,
+    },
+  };
+  vault.maps[mapId] = before
+    ? { ...before, assetPath: writtenPath, dimensions: { width: 0, height: 0 } }
+    : newMap(mapId, `${title} Map`, edit.entityId, writtenPath);
+  if (!(await vault.saveMapsWithResult())) {
+    restore(vault, undo);
+    return refuse("unavailable", "save_failed", "The map could not be saved.");
+  }
+  onSaved?.(undo);
+  return {
+    ok: true,
+    replaced: before !== null,
+    map: toVaultSharedMap(vault, vault.maps[mapId]),
+  };
+}
+
+/**
+ * Copies an attached image into the vault's maps and points the entry's map at
+ * it. Unlike the app's own upload, it never changes which map is open, and it
+ * keeps the old file so that the user can undo.
+ */
+export function createVaultMapImageWriter(
+  deps: VaultMapImageWriterDeps,
+): CommitMapImage {
+  const {
+    vault,
+    uuid = newId,
+    writeFile = writeOpfsFile,
+    deleteFile = deleteOpfsEntry,
+  } = deps;
+
+  return async (edit, current, isExpected) => {
+    const vaultId = vault.activeVaultId;
+    const blocker = () => blockerOf(vault, vaultId, current);
+    const prepared =
+      blocker() ?? (await prepareImage(deps, edit, isExpected, blocker));
+    if (!prepared.ok) return prepared;
+    const dir = await vault.getActiveVaultHandle();
+    const blocked = blocker();
+    if (blocked) return blocked;
+    if (!dir) {
+      return refuse("unavailable", undefined, "The vault is not open.");
+    }
+
+    const file = ["maps", `${uuid()}.webp`];
+    const discard = () => deleteFile(dir, file, dir.name).catch(() => {});
+    try {
+      await writeFile(file, prepared.webp, dir, dir.name);
+    } catch {
+      await discard();
+      return refuse(
+        "unavailable",
+        "save_failed",
+        "The image could not be saved. The device may be out of space.",
+      );
+    }
+    // If this throws, the map may have been saved, so the file has to stay.
+    const result = await commitRecord(deps, edit, isExpected, blocker, {
+      title: prepared.title,
+      writtenPath: file.join("/"),
+    });
+    if (!result.ok) await discard();
+    return result;
+  };
+}
+
+/** Undoes a picture that ChatGPT set, unless the map has changed since. */
+export async function undoMapImage(
+  vault: MapWriteVault,
+  undo: MapImageUndoInfo,
+): Promise<boolean> {
+  const live = vault.maps[undo.mapId];
+  if (
+    vault.isGuest ||
+    vault.activeVaultId !== undo.vaultId ||
+    live?.assetPath !== undo.writtenPath
+  ) {
+    return false;
+  }
+  if (!undo.previous) {
+    // The user has started to use the new map.
+    if (live.pins.length > 0 || live.hexCrawl) return false;
+    await vault.deleteMap(undo.mapId);
+    return true;
+  }
+  const { assetPath, dimensions } = live;
+  restore(vault, undo);
+  if (await vault.saveMapsWithResult()) return true;
+  restore(vault, {
+    ...undo,
+    writtenPath: undo.previous.assetPath,
+    previous: { assetPath, dimensions },
+  });
+  return false;
+}

@@ -42,6 +42,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "add_entity_image",
   "update_entity_image",
   "detach_entity_image",
+  "set_entity_map_image",
 ]);
 
 /** The answer to a command that this version does not know, or null. */

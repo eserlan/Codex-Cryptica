@@ -140,7 +140,10 @@ export {
   MAP_READ_ERROR_CODES,
   parseGetMapPreview,
   parseListEntityMaps,
+  parseSetEntityMapImage,
   type GetMapPreviewInput,
   type ListEntityMapsInput,
   type MapReadErrorCode,
+  type SetEntityMapImageInput,
+  type SetMapImageErrorCode,
 } from "./chat-bridge-maps";
