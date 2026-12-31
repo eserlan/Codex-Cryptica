@@ -146,6 +146,8 @@ export {
   canonicalAddImagePayload,
   ImageMutations,
   type CommitEntityImage,
+  type CommitMapImage,
+  type CommitMapImageResult,
   type DetachEntityImage,
   type EntityImageMutationResult,
   type EntityImageSnapshot,

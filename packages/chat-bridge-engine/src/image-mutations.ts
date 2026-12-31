@@ -5,6 +5,7 @@ import {
   normalizeEntityImagesForWrite,
   parseAddEntityImage,
   parseDetachEntityImage,
+  parseSetEntityMapImage,
   parseUpdateEntityImage,
   resolveEntityImages,
   SCOPED_REVISION_PREFIX,
@@ -16,6 +17,8 @@ import {
   type EntityImageMutationErrorCode,
   type EntityImageSource,
   type RequestEnvelope,
+  type SetEntityMapImageInput,
+  type SetMapImageErrorCode,
   type UpdateEntityImageInput,
   type UpdateEntityImageOutput,
 } from "schema";
@@ -25,6 +28,7 @@ import type {
   StagedTransferPayload,
   TransferSessionStore,
 } from "./image-transfers";
+import { mapRevision, type SharedMap } from "./map-reads";
 import { makeScopedReceiptKey, resolveRequestScope } from "./scope";
 import type { NoteSource, ShareGrant } from "./types";
 
@@ -58,6 +62,22 @@ export type DetachEntityImage = (
   current: () => boolean,
 ) => Promise<DetachEntityImageOutput>;
 
+export type CommitMapImageResult =
+  | { ok: true; map: SharedMap; replaced: boolean }
+  | {
+      ok: false;
+      outcome: "invalid" | "conflict" | "unavailable";
+      code?: SetMapImageErrorCode;
+      message: string;
+    };
+
+/** Sets the picture of an entry's map. `isExpected` checks its revision. */
+export type CommitMapImage = (
+  edit: SetEntityMapImageInput,
+  current: () => boolean,
+  isExpected: (map: SharedMap) => Promise<boolean>,
+) => Promise<CommitMapImageResult>;
+
 export interface CommitEntityImage {
   /** Loads/verifies entity content and checks editing lock without mutating or consuming transfer. */
   prepareEntity(
@@ -75,6 +95,8 @@ export interface CommitEntityImage {
   commitUpdate?: UpdateEntityImage;
   /** Soft-unlinks an attachment without deleting OPFS bytes. */
   commitDetach?: DetachEntityImage;
+  /** Makes an attached image the picture of the entry's map. */
+  commitMapImage?: CommitMapImage;
 }
 
 export interface ImageMutationsDependencies {
@@ -375,6 +397,7 @@ export class ImageMutations {
     execute: () => Promise<T>,
     project: (result: T) => unknown,
     envelope?: RequestEnvelope,
+    readBackWith = "list_entity_images",
   ): Promise<string> {
     const { isScoped, vaultId, receiptScope } = this.scopeFor(envelope);
     const responseVaultId = isScoped ? vaultId : undefined;
@@ -389,7 +412,7 @@ export class ImageMutations {
           JSON.stringify(
             failReply(
               "unknown",
-              "The image change may have been saved. Read list_entity_images before retrying.",
+              `The image change may have been saved. Read ${readBackWith} before retrying.`,
             ),
           ),
           responseVaultId,
@@ -411,7 +434,67 @@ export class ImageMutations {
       return this.update(rawPayload, current, envelope);
     if (name === "detach_entity_image")
       return this.detach(rawPayload, current, envelope);
+    if (name === "set_entity_map_image")
+      return this.setMapImage(rawPayload, current, envelope);
     return undefined;
+  }
+
+  private async setMapImage(
+    rawPayload: string,
+    current: () => boolean,
+    envelope?: RequestEnvelope,
+  ): Promise<string> {
+    const { isScoped, vaultId } = this.scopeFor(envelope);
+    const refuse = (outcome: "invalid" | "unavailable", message: string) =>
+      attachVaultIdToReply(
+        JSON.stringify(failReply(outcome, `Nothing was changed. ${message}`)),
+        isScoped ? vaultId : undefined,
+      );
+    const isActive = () => this.hasActiveShare(current, this.now(), envelope);
+    if (!isActive()) {
+      return refuse("unavailable", "The vault share is not active.");
+    }
+    const parsed = parseSetEntityMapImage(parseJson(rawPayload));
+    if (!parsed)
+      return refuse("invalid", "The map image request is not valid.");
+    const scopeError = this.validateEnvelopeOrExpected(
+      parsed.expectedVaultId,
+      envelope,
+    );
+    if (scopeError) return scopeError;
+    const commit = this.deps.commitEntityImage.commitMapImage;
+    if (!commit) {
+      return refuse("unavailable", "Maps cannot be changed on this device.");
+    }
+    const revisionOf = (map: SharedMap) =>
+      mapRevision(map, isScoped ? vaultId : undefined);
+    return this.runQueued(
+      parsed.requestId,
+      canonicalOperationPayload("set_entity_map_image", parsed),
+      async () => {
+        const result = await commit(
+          parsed,
+          isActive,
+          async (map) => (await revisionOf(map)) === parsed.expectedRevision,
+        );
+        if (!result.ok) {
+          const { outcome, code, message } = result;
+          return { outcome, ...(code ? { code } : {}), message };
+        }
+        const { map, replaced } = result;
+        return {
+          outcome: "saved",
+          entityId: parsed.entityId,
+          mapId: map.id,
+          replaced,
+          hiddenFromPlayers: map.hiddenFromPlayers,
+          revision: await revisionOf(map),
+        };
+      },
+      (reply) => reply,
+      envelope,
+      "list_entity_maps",
+    );
   }
 
   async apply(

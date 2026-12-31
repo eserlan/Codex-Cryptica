@@ -499,8 +499,11 @@ export class VaultStore {
   saveMaps() {
     return mapRegistry.saveMaps().then(() => undefined);
   }
-  saveMapsWithResult() {
-    return mapRegistry.saveMaps();
+  saveMapsWithResult(options?: { onlyIfCurrent?: boolean }) {
+    return mapRegistry.saveMaps(options);
+  }
+  areMapsCurrent() {
+    return mapRegistry.areMapsCurrent();
   }
   deleteMap(id: string) {
     return mapRegistry.deleteMap(id);
