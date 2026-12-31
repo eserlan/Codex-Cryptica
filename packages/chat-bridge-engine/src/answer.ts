@@ -1012,6 +1012,30 @@ async function runDiagnosticCommand(
   return isCurrent() ? result : null;
 }
 
+async function dispatchStandardRead(
+  command: BridgeCommand,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  targetVaultId: string | undefined,
+): Promise<string | null> {
+  const { envelope } = command;
+  if (command.name === "search_entities") {
+    return search(command.value, grant, source, now, envelope);
+  }
+  if (command.name === "list_labels") {
+    return listLabelsCommand(command.value, grant, source, now, envelope);
+  }
+  if (command.name === "list_entity_images") {
+    return listEntityImagesCommand(command.value, grant, source, now, envelope);
+  }
+  if (command.name !== "get_entity") return null;
+  const note = await readShared(command.value, grant, source, now, envelope);
+  return note
+    ? describe(note, source.connectionsOf(note.id), targetVaultId)
+    : null;
+}
+
 /** Answers one request from the shared vault, or null to refuse it. */
 export async function answerCommand(
   command: BridgeCommand,
@@ -1021,47 +1045,22 @@ export async function answerCommand(
   isLive: () => boolean = () => true,
 ): Promise<string | null> {
   const { envelope } = command;
-  if (!isLive() || !isGrantCurrent(grant, source, now(), envelope)) return null;
-  const isMultiVault = envelope?.contractVersion === 2;
-  const targetVaultId = isMultiVault
-    ? (envelope?.vaultId ?? grant.vaultId)
-    : undefined;
-  if (command.name === "search_entities") {
-    const results = await search(command.value, grant, source, now, envelope);
-    return isLive() && isGrantCurrent(grant, source, now(), envelope)
-      ? results
-      : null;
-  }
-  if (command.name === "list_labels") {
-    const results = await listLabelsCommand(
-      command.value,
-      grant,
-      source,
-      now,
-      envelope,
-    );
-    return isLive() && isGrantCurrent(grant, source, now(), envelope)
-      ? results
-      : null;
-  }
-  if (command.name === "list_entity_images") {
-    const results = await listEntityImagesCommand(
-      command.value,
-      grant,
-      source,
-      now,
-      envelope,
-    );
-    return isLive() && isGrantCurrent(grant, source, now(), envelope)
-      ? results
-      : null;
-  }
+  const isCurrent = () =>
+    isLive() && isGrantCurrent(grant, source, now(), envelope);
+  if (!isCurrent()) return null;
   if (command.name === "audit_vault" || command.name === "analyze_graph") {
     return runDiagnosticCommand(command, grant, source, now, envelope, isLive);
   }
-  if (command.name !== "get_entity") return null;
-  const note = await readShared(command.value, grant, source, now, envelope);
-  return note && isLive()
-    ? describe(note, source.connectionsOf(note.id), targetVaultId)
-    : null;
+  const targetVaultId =
+    envelope?.contractVersion === 2
+      ? (envelope?.vaultId ?? grant.vaultId)
+      : undefined;
+  const result = await dispatchStandardRead(
+    command,
+    grant,
+    source,
+    now,
+    targetVaultId,
+  );
+  return isCurrent() ? result : null;
 }
