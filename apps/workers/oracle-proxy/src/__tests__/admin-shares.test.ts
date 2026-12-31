@@ -8,6 +8,7 @@ import {
 } from "../../../../../packages/schema/src/admin-moderation";
 import type { AdminArtworkEnv } from "../admin-artwork-http";
 import { handleAdminRoutes } from "../admin-routes";
+import { handleAdminShareDelete } from "../admin-shares";
 import {
   getGeneratorShareKey,
   handleGetGeneratorShare,
@@ -359,15 +360,24 @@ describe("admin shares routes (/api/admin/shares)", () => {
         (await call(env, "DELETE", `/api/admin/shares/${tooLongId}`)).status,
       ).toBe(404);
 
-      const del1 = await call(env, "DELETE", `/api/admin/shares/${longId}`);
+      const revokedAt = "2026-12-31T12:34:56.000Z";
+      const del1 = await handleAdminShareDelete(
+        new Request(`https://worker.test/api/admin/shares/${longId}`, {
+          method: "DELETE",
+        }),
+        env,
+        longId,
+        { now: () => Date.parse(revokedAt) },
+      );
+      const del1Body = await del1.json();
       expect(del1.status).toBe(200);
-      const parsed1 = AdminShareDeleteResponseSchema.parse(del1.body);
+      const parsed1 = AdminShareDeleteResponseSchema.parse(del1Body);
       expect(parsed1).toMatchObject({
         revoked: true,
         alreadyRevoked: false,
         source: "d1",
+        revokedAt,
       });
-      expect(parsed1.revokedAt).toBeTypeOf("string");
 
       // Public GET immediately returns 404
       const pubGet = await handleGetGeneratorShare(
