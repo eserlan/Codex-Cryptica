@@ -190,7 +190,7 @@ describe("answerInBackground", () => {
       },
     ]);
     await run();
-    expect(calls.map((call) => call.fields)).toEqual([
+    expect(calls.map((call) => call.fields)).toMatchObject([
       { id: "1", refused: "true" },
       { id: "2", refused: "true" },
     ]);
@@ -636,7 +636,7 @@ describe("changes in the background", () => {
 
     const never = setup([batch([created])]);
     await never.run(undefined, async () => "changed");
-    expect(never.calls[0].fields).toEqual({ id: "c", refused: "true" });
+    expect(never.calls[0].fields).toMatchObject({ id: "c", refused: "true" });
   });
 
   it("says that nothing changed when there is no room or it fails", async () => {
@@ -650,7 +650,7 @@ describe("changes in the background", () => {
     await broken.run(undefined, async () => {
       throw new Error("disk full");
     });
-    expect(broken.calls[0].fields).toEqual({ id: "c", refused: "true" });
+    expect(broken.calls[0].fields).toMatchObject({ id: "c", refused: "true" });
     expect([...full.told, ...broken.told]).toEqual([]);
   });
   it("includes normalised labels and answers list_labels across pending changes", async () => {
@@ -2133,5 +2133,82 @@ describe("storedVault", () => {
     expect(reply).toBeNull();
     expect(readIds).toHaveLength(8);
     expect(readIds.some((id) => Number(id.slice(2)) >= 8)).toBe(false);
+  });
+
+  it("sends client capability metadata on /take and /answer and returns safe handler_error on thrown errors", async () => {
+    const seenCalls: Array<{ path: string; fields: Record<string, string> }> =
+      [];
+    const batches = [
+      batch(
+        [],
+        [
+          read(
+            "bg-err-1",
+            "analyze_graph",
+            JSON.stringify({ sections: ["orphans"] }),
+          ),
+        ],
+      ),
+    ];
+    let step = 0;
+    await answerInBackground({
+      clientVersion: "0.40.1+swbuild",
+      loadShare: async () => share,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => {
+        const boomEntry = { id: "boom", title: "Boom", type: "note" };
+        Object.defineProperty(boomEntry, "labels", {
+          enumerable: true,
+          get() {
+            throw new RangeError("SECRET_SW_VAULT_DATA");
+          },
+        });
+        return {
+          entries: [boomEntry],
+          texts: new Map([["boom", { content: "x", lore: "" }]]),
+          changes: [],
+          isSecret: () => false,
+        };
+      },
+      addChange: async () => ({ kind: "added", waiting: 0 }),
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => 100,
+      fetch: async (url, init) => {
+        const path = new URL(url).pathname;
+        const fields = Object.fromEntries(init.body as URLSearchParams);
+        seenCalls.push({ path, fields });
+        if (path === "/take") {
+          return new Response(
+            JSON.stringify(batches[step++] ?? { reads: [], writes: 0 }),
+          );
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const takeCall = seenCalls.find((c) => c.path === "/take");
+    expect(takeCall?.fields.protocolVersion).toBe("2");
+    expect(takeCall?.fields.clientVersion).toBe("0.40.1+swbuild");
+    expect(takeCall?.fields.capabilities).toContain("analyze_graph");
+
+    const answerCall = seenCalls.find(
+      (c) => c.path === "/answer" && c.fields.id === "bg-err-1",
+    );
+    expect(answerCall?.fields.protocolVersion).toBe("2");
+    expect(answerCall?.fields.clientVersion).toBe("0.40.1+swbuild");
+    expect(answerCall?.fields.text).not.toContain("SECRET_SW_VAULT_DATA");
+    expect(JSON.parse(answerCall!.fields.text)).toMatchObject({
+      status: "unavailable",
+      errorCode: "handler_error",
+      diagnostics: {
+        clientVersion: "0.40.1+swbuild",
+        protocolVersion: 2,
+        responder: "background",
+        reason: "RangeError",
+        stage: "dispatch",
+      },
+    });
   });
 });

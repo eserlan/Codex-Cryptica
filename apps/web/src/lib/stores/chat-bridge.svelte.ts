@@ -759,6 +759,8 @@ export class ChatBridgeStore {
     };
     this.bridge = this.deps.createBridge({
       relayUrl: CHAT_BRIDGE_RELAY_URL,
+      clientVersion:
+        typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : undefined,
       beforeReply: async () => this.deps.changes.settle?.(),
       source: this.deps.source,
       vaultAccess: this.vaultAccessProvider,

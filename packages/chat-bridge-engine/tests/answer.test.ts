@@ -2172,4 +2172,99 @@ describe("answerCommand", () => {
     expect(parsed.title).toBe("The Upstream Bell");
     expect(parsed.text.length).toBeLessThan(longNote.content.length);
   });
+
+  it("emits structured invalid_arguments and app_outdated only when structuredErrors is true, and still returns null when not current", async () => {
+    const source: NoteSource = {
+      activeVaultId: () => "v1",
+      readNote: async () => null,
+      findNotes: async () => [],
+      connectionsOf: () => [],
+    };
+    const grant: ShareGrant = { vaultId: "v1", expiresAt: 10_000 };
+    const diagnostics = {
+      clientVersion: "0.40.1+abc123",
+      protocolVersion: 2,
+      responder: "foreground" as const,
+    };
+
+    // Omitting structuredErrors preserves legacy null behavior
+    expect(
+      await answerCommand(
+        { name: "analyze_graph", value: "{bad json" },
+        grant,
+        source,
+        () => 1_000,
+      ),
+    ).toBeNull();
+
+    // Missing listNotes capability with structuredErrors: true
+    const missingCap = JSON.parse(
+      (await answerCommand(
+        { name: "analyze_graph", value: "{}" },
+        grant,
+        source,
+        () => 1_000,
+        () => true,
+        { structuredErrors: true, diagnostics },
+      ))!,
+    );
+    expect(missingCap).toMatchObject({
+      status: "unavailable",
+      errorCode: "app_outdated",
+      diagnostics: {
+        clientVersion: "0.40.1+abc123",
+        protocolVersion: 2,
+        responder: "foreground",
+        reason: "source_capability_missing",
+      },
+    });
+
+    // Invalid args with listNotes present returns invalid_arguments
+    const withList: NoteSource = { ...source, listNotes: async () => [] };
+    const badArgs = JSON.parse(
+      (await answerCommand(
+        { name: "analyze_graph", value: "{bad json" },
+        grant,
+        withList,
+        () => 1_000,
+        () => true,
+        { structuredErrors: true, diagnostics },
+      ))!,
+    );
+    expect(badArgs).toMatchObject({
+      status: "invalid",
+      errorCode: "invalid_arguments",
+      diagnostics: { reason: "argument_validation_failed" },
+    });
+
+    // Invalid args on audit_vault and search_entities
+    for (const [name, value] of [
+      ["audit_vault", "{bad json"],
+      ["search_entities", JSON.stringify({ limit: -1 })],
+    ] as const) {
+      const reply = JSON.parse(
+        (await answerCommand(
+          { name, value },
+          grant,
+          withList,
+          () => 1_000,
+          () => true,
+          { structuredErrors: true, diagnostics },
+        ))!,
+      );
+      expect(reply.errorCode).toBe("invalid_arguments");
+    }
+
+    // Revoked / not-current guard still returns null even with structuredErrors: true
+    expect(
+      await answerCommand(
+        { name: "analyze_graph", value: "{bad json" },
+        grant,
+        withList,
+        () => 1_000,
+        () => false,
+        { structuredErrors: true, diagnostics },
+      ),
+    ).toBeNull();
+  });
 });
