@@ -1,20 +1,21 @@
 import {
-  isPlaceholderImageUrl,
+  evaluateEntityMissingFields,
+  getConnectionTotal,
+  getEffectiveEntityLabels,
+  hasEntityImage,
+  hasEntitySummary,
+  type ConnectionSummaryLike,
   type Entity,
   type SearchOptions,
   type SearchResult,
 } from "schema";
 import { matchesEntityQuery } from "#lib/utils/entity-search-match.js";
 
-export function hasEntityImage(entity: Entity): boolean {
-  if (!entity.image || typeof entity.image !== "string") return false;
-  const trimmed = entity.image.trim();
-  if (trimmed.length === 0) return false;
-  if (trimmed.startsWith("silhouette:") || trimmed === "placeholder")
-    return false;
-  if (isPlaceholderImageUrl(trimmed)) return false;
-  return true;
-}
+export {
+  evaluateEntityMissingFields,
+  hasEntityImage,
+  type ConnectionSummaryLike,
+};
 
 export interface EntitySearchService {
   search(query: string, options?: SearchOptions): Promise<SearchResult[]>;
@@ -110,14 +111,6 @@ export type EntityWithPreview = Entity & {
   summary?: string;
 };
 
-export interface EntityMissingFields {
-  summary: boolean;
-  labels: boolean;
-  connections: boolean;
-  image: boolean;
-  isIncomplete: boolean;
-}
-
 export type ImageFilterMode = "all" | "has_image" | "missing_image";
 export type LabelFilterMode = "all" | "has_any" | "missing" | "has_none";
 export type ConnectionsFilterMode = "all" | "zero" | "has_connections";
@@ -134,46 +127,6 @@ export interface TableColumnFilters {
   summaryMode?: SummaryFilterMode;
   createdMode?: DateFilterMode;
   modifiedMode?: DateFilterMode;
-}
-
-export interface ConnectionSummaryLike {
-  inbound?: number;
-  outbound?: number;
-  total?: number;
-}
-
-export function evaluateEntityMissingFields(
-  entity: EntityWithPreview,
-  connectionSummary?: ConnectionSummaryLike,
-): EntityMissingFields {
-  const hasSummary = Boolean(
-    entity.summary?.trim() ||
-    entity.contentPreview?.trim() ||
-    entity.content?.trim() ||
-    entity.lore?.trim(),
-  );
-  const effectiveLabels: string[] = entity.labels?.length
-    ? entity.labels
-    : ((entity as { tags?: string[] }).tags ?? []);
-  const hasLabels = effectiveLabels.length > 0;
-  const total =
-    connectionSummary?.total ??
-    (connectionSummary?.inbound ?? 0) + (connectionSummary?.outbound ?? 0);
-  const hasConnections = total > 0;
-  const hasImage = hasEntityImage(entity);
-
-  const summaryMissing = !hasSummary;
-  const labelsMissing = !hasLabels;
-  const connectionsMissing = !hasConnections;
-  const imageMissing = !hasImage;
-
-  return {
-    summary: summaryMissing,
-    labels: labelsMissing,
-    connections: connectionsMissing,
-    image: imageMissing,
-    isIncomplete: summaryMissing || connectionsMissing,
-  };
 }
 
 export interface FilterOptions {
@@ -233,9 +186,9 @@ export function filterEntities(
 
     // AND logic for sidebar label pills. Legacy entities without labels fall
     // back to tags, matching how label chips are rendered (Constitution XII).
-    const effectiveLabels: string[] = e.labels?.length
-      ? e.labels
-      : ((e as { tags?: string[] }).tags ?? []);
+    const effectiveLabels = getEffectiveEntityLabels(
+      e as EntityWithPreview & { tags?: string[] },
+    );
     const matchesLabels =
       activeLabels.length === 0 ||
       activeLabels.every((f: string) => effectiveLabels.includes(f));
@@ -295,29 +248,16 @@ export function filterEntities(
       }
 
       if (colFilters.connectionsMode === "zero") {
-        const total =
-          options.connectionCounts?.[e.id]?.total ??
-          (options.connectionCounts?.[e.id]?.inbound ?? 0) +
-            (options.connectionCounts?.[e.id]?.outbound ?? 0);
-        if (total > 0) continue;
+        if (getConnectionTotal(options.connectionCounts?.[e.id]) > 0) continue;
       } else if (colFilters.connectionsMode === "has_connections") {
-        const total =
-          options.connectionCounts?.[e.id]?.total ??
-          (options.connectionCounts?.[e.id]?.inbound ?? 0) +
-            (options.connectionCounts?.[e.id]?.outbound ?? 0);
-        if (total === 0) continue;
+        if (getConnectionTotal(options.connectionCounts?.[e.id]) === 0)
+          continue;
       }
 
       if (colFilters.summaryMode === "missing_summary") {
-        const hasSummary = Boolean(
-          e.summary?.trim() || e.contentPreview?.trim() || e.content?.trim(),
-        );
-        if (hasSummary) continue;
+        if (hasEntitySummary(e)) continue;
       } else if (colFilters.summaryMode === "has_summary") {
-        const hasSummary = Boolean(
-          e.summary?.trim() || e.contentPreview?.trim() || e.content?.trim(),
-        );
-        if (!hasSummary) continue;
+        if (!hasEntitySummary(e)) continue;
       }
 
       if (colFilters.createdMode === "has_date") {

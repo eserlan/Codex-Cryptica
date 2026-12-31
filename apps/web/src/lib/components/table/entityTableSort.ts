@@ -1,4 +1,6 @@
-import type { Entity } from "schema";
+import type { ConnectionSummary, Entity } from "schema";
+
+export type { ConnectionSummary };
 
 /** Columns the Entity Table can be sorted by. */
 export const SORT_KEYS = [
@@ -41,13 +43,6 @@ export function parseSortState(raw: unknown): SortState | undefined {
     key: candidate.key as SortKey,
     direction: candidate.direction,
   };
-}
-
-/** Directional connection counts for a single entity. */
-export interface ConnectionSummary {
-  inbound: number;
-  outbound: number;
-  total: number;
 }
 
 /** Resolve an entity's creation timestamp (epoch ms), if known. */

@@ -132,5 +132,6 @@ export {
 } from "./chat-bridge-outbound-images";
 export * from "./aliases";
 export * from "./labels";
+export * from "./vault-audit";
 
 export { readBoundedImageBytes } from "./image-transfer-bytes";
