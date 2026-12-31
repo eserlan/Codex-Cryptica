@@ -111,7 +111,7 @@ const OneShotSchema = sr({
         requires: br.optional(),
       }),
     )
-    .min(1),
+    .min(2),
   turn: sr({ sceneId: ne, ...sf("trigger change after") }).optional(),
   threads: optArr({ ...sf("setup payoff", "about kind"), sceneIds: sa }),
   decisions: optArr({

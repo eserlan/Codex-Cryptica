@@ -262,10 +262,10 @@ function validateOneShotStructure(
       });
     }
   }
-  if (oneShot.endings.length === 0) {
+  if (oneShot.endings.length < 2) {
     errors.push({
       code: "SCHEMA_VALIDATION_ERROR",
-      message: "One-shot must include at least one ending.",
+      message: "One-shot must include at least two endings.",
       path: "endings",
     });
   }

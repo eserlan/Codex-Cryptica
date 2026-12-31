@@ -107,6 +107,12 @@ export const makeOneShot = (): M.MaterialisableOneShotInput => ({
       consequence: "Safe.",
       requires: { dec_amnesty: true },
     },
+    {
+      id: "end-dark",
+      title: "Shoals Claim the Convoy",
+      condition: "Beacon stays dark.",
+      consequence: "Cargo lost.",
+    },
   ],
   turn: {
     sceneId: "scene-1",

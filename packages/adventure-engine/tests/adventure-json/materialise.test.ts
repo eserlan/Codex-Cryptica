@@ -485,10 +485,10 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
     ];
     await checkErr(swapped);
 
-    const noEndings = { ...makeOneShot(), endings: [] };
-    await checkErr(noEndings);
-    expect(validateOneShot(noEndings).some((e) => e.path === "endings")).toBe(
-      true,
-    );
+    for (const endings of [[], makeOneShot().endings.slice(0, 1)]) {
+      const bad = { ...makeOneShot(), endings };
+      await checkErr(bad);
+      expect(validateOneShot(bad).some((e) => e.path === "endings")).toBe(true);
+    }
   });
 });
