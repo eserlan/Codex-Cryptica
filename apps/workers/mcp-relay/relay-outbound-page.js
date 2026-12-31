@@ -25,6 +25,7 @@ export function revokeOutboundExports(relay) {
       item.onProbeAck?.({
         text: JSON.stringify({
           visible: true,
+          tabLive: true,
           outboundImageConsented: false,
         }),
       });

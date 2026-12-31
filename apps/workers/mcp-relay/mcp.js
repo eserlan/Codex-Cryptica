@@ -318,7 +318,7 @@ const tools = [
 ];
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
-  "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to open Codex Cryptica and keep it in front.";
+  "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to keep Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab).";
 const TOO_MANY =
   "Too many requests are waiting. Codex Cryptica is connected, so send this again once the others are done.";
 const TOO_FAST =
@@ -631,7 +631,7 @@ function foregroundUnconfirmedAnswer(status, vaultField, name) {
       code: "tab_offline",
       ...vaultField,
       message:
-        "Open Codex Cryptica in the foreground to finish this image change. Any staged transfer stays ready until it expires.",
+        "Keep Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab) to finish this image change. Any staged transfer stays ready until it expires.",
     };
   }
   return {

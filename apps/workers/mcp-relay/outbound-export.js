@@ -19,7 +19,7 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 export const OUTBOUND_IMAGE_PROBE = { name: "awake", value: "outbound_image" };
 
 export const OUTBOUND_TAB_OFFLINE_MESSAGE =
-  "Codex Cryptica was not open in front, so the vault image could not be read or exported. No bytes were stored. The request waits up to 25 seconds for it. If the user is on a phone, tell them to switch to Codex Cryptica as soon as you retry and to stay there for a few seconds, then call this tool again.";
+  "Codex Cryptica was not open in a browser tab with the paired vault, so the vault image could not be read or exported. No bytes were stored. The request waits up to 25 seconds for a live tab. Ask the user to keep Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab; on a phone, switch to it briefly), then call this tool again.";
 
 export const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
   "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again.";
@@ -107,11 +107,11 @@ export function parseOutboundProbeAck(message) {
   }
   try {
     const parsed = JSON.parse(message.text);
-    // First, because coming to the front would not help without it.
+    // First, because an open tab would not help without it.
     if (parsed?.outboundImageConsented === false) {
       return { ok: false, status: 403, errorCode: "consent_required" };
     }
-    if (parsed?.visible !== true) {
+    if (parsed?.tabLive !== true && parsed?.visible !== true) {
       return { ok: false, status: 503, errorCode: "tab_offline" };
     }
     if (parsed.outboundImageConsented !== true) {

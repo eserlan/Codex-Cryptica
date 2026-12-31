@@ -571,14 +571,8 @@ describe("Direct ChatGPT-to-CC image transfer cross-layer contract (#6593)", () 
     expect(mockFetches.length).toBe(fetchesBefore);
   });
 
-  it("refuses to fetch download_url when the tab is hidden or lacks direct-transfer consent", async () => {
+  it("refuses to fetch download_url when direct-transfer consent is disabled (live hidden tab is allowed)", async () => {
     const scenarios = [
-      {
-        name: "hidden tab",
-        isForeground: () => false,
-        allowDirectImageTransfer: true,
-        expectedCode: "tab_offline",
-      },
       {
         name: "consent disabled",
         isForeground: () => true,
