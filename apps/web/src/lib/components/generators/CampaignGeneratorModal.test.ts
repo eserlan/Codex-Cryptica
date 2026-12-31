@@ -99,9 +99,28 @@ const { vaultMock, saveDraftMock, notifyMock } = vi.hoisted(() => {
   return { vaultMock, saveDraftMock, notifyMock };
 });
 
-vi.mock("#lib/stores/vault.svelte.js", () => ({
-  vault: vaultMock,
-}));
+vi.mock("#lib/stores/vault.svelte.js", async () => {
+  const { createSubscriber } = await import("svelte/reactivity");
+  let notifyVault: (() => void) | null = null;
+  const subscribeVault = createSubscriber((update) => {
+    notifyVault = update;
+    return () => {
+      notifyVault = null;
+    };
+  });
+  const proxy = new Proxy(vaultMock, {
+    get(target, prop, receiver) {
+      if (prop === "activeVaultId") subscribeVault();
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value, receiver) {
+      const ok = Reflect.set(target, prop, value, receiver);
+      if (prop === "activeVaultId") notifyVault?.();
+      return ok;
+    },
+  });
+  return { vault: proxy };
+});
 
 vi.mock("#lib/stores/categories.svelte.js", () => ({
   categories: {
@@ -948,6 +967,63 @@ describe("CampaignGeneratorModal", () => {
         saveSpy.mockRestore();
         vaultMock.entities = {};
         delete (vaultMock as any).activeVaultId;
+      }
+    });
+
+    it("hides Revise controls in OneShotReviewPanel when discoveryPolicyStore.aiDisabled is true (Finding 5)", async () => {
+      const { discoveryPolicyStore } =
+        await import("#lib/stores/ui/discovery-policy.svelte.js");
+      discoveryPolicyStore.aiDisabled = true;
+      try {
+        store._workflow.generatorId = "one-shot";
+        Object.assign(draftOverrides, await oneShotDraft());
+        render(CampaignGeneratorModal);
+
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("one-shot-review-panel");
+
+        expect(screen.queryByRole("button", { name: /^Revise /i })).toBeNull();
+      } finally {
+        discoveryPolicyStore.aiDisabled = false;
+      }
+    });
+
+    it("clears stale one-shot review on vault switch without displaying or matching Vault B entities (Finding 6)", async () => {
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      (vault as any).activeVaultId = "vault-1";
+      vaultMock.entities = {};
+      try {
+        store._workflow.generatorId = "one-shot";
+        Object.assign(draftOverrides, await oneShotDraft("Captain Vance"));
+        render(CampaignGeneratorModal);
+
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("one-shot-review-panel");
+
+        const vaultBEntitiesSpy = vi.fn(() => ({
+          "vb-npc": { id: "vb-npc", title: "Captain Vance", type: "character" },
+        }));
+        Object.defineProperty(vaultMock, "entities", {
+          configurable: true,
+          get: vaultBEntitiesSpy,
+        });
+
+        (vault as any).activeVaultId = "vault-2";
+
+        await vi.waitFor(() =>
+          expect(screen.queryByTestId("one-shot-review-panel")).toBeNull(),
+        );
+        expect(screen.queryByLabelText("Action for Captain Vance")).toBeNull();
+        expect(
+          await screen.findByRole("button", { name: "Generate" }),
+        ).toBeTruthy();
+      } finally {
+        Object.defineProperty(vaultMock, "entities", {
+          configurable: true,
+          writable: true,
+          value: {},
+        });
+        (vault as any).activeVaultId = undefined;
       }
     });
   });

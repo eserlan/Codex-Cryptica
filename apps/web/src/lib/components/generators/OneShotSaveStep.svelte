@@ -31,12 +31,19 @@
   // svelte-ignore state_referenced_locally
   let sourceLabel = $state(plan.source?.label ?? "related");
 
+  const MENTION_PAGE_SIZE = 20;
+  let visibleMentionLimit = $state(MENTION_PAGE_SIZE);
+  const visibleMentions = $derived(plan.mentions.slice(0, visibleMentionLimit));
+  const remainingMentions = $derived(
+    Math.max(0, plan.mentions.length - visibleMentions.length),
+  );
+
   const gmOnly = $derived(gmOnlyOverride ?? plan.note.gmOnly);
 
   const labelClass =
     "text-meta font-bold uppercase tracking-wider text-chrome-text";
   const inputClass =
-    "w-full rounded-lg border border-chrome-border bg-chrome-bg/60 px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:opacity-50";
+    "w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:opacity-50";
 
   function actionFor(
     itemId: string,
@@ -179,7 +186,7 @@
       <legend class="text-micro font-bold text-chrome-muted">
         Mentioned existing entries
       </legend>
-      {#each plan.mentions as mention (mention.itemId)}
+      {#each visibleMentions as mention (mention.itemId)}
         <label
           class="flex cursor-pointer items-center gap-2 text-xs text-chrome-text"
         >
@@ -200,6 +207,16 @@
           </span>
         </label>
       {/each}
+      {#if remainingMentions > 0}
+        <button
+          type="button"
+          class="self-start rounded border border-chrome-muted bg-chrome-bg px-2.5 py-1 text-micro font-semibold text-chrome-text transition-colors hover:border-chrome-accent disabled:opacity-50"
+          disabled={busy}
+          onclick={() => (visibleMentionLimit += MENTION_PAGE_SIZE)}
+        >
+          Show more ({remainingMentions} remaining)
+        </button>
+      {/if}
     </fieldset>
   {/if}
 
@@ -208,7 +225,7 @@
   >
     <button
       type="button"
-      class="rounded-lg border border-chrome-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-muted transition-colors hover:border-chrome-accent hover:text-chrome-text disabled:opacity-50"
+      class="rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-text transition-colors hover:border-chrome-accent disabled:opacity-50"
       disabled={busy}
       onclick={onCancel}
     >
@@ -216,7 +233,7 @@
     </button>
     <button
       type="button"
-      class="rounded-lg bg-chrome-accent px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-surface transition-all hover:brightness-110 disabled:opacity-50"
+      class="rounded-lg bg-chrome-accent px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-on-accent transition-opacity hover:opacity-90 disabled:opacity-50"
       disabled={busy}
       onclick={save}
     >

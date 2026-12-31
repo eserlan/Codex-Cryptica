@@ -12,6 +12,7 @@
   import type { OneShotRunMeta } from "generator-engine/campaign-generator-types";
   import type { OneShotAdventure } from "generator-engine/one-shot-types";
   import { onlineStatus } from "#lib/stores/online.svelte.js";
+  import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
   import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
   import GeneratorAiNotice, {
     hasAiNotice,
@@ -31,6 +32,7 @@
     meta = undefined,
     labels = [],
     saving = false,
+    refining = $bindable(false),
     useAI = false,
     requestVaultId = null,
     spoilerShield = false,
@@ -42,6 +44,7 @@
     meta?: OneShotRunMeta;
     labels?: string[];
     saving?: boolean;
+    refining?: boolean;
     useAI?: boolean;
     requestVaultId?: string | null;
     spoilerShield?: boolean;
@@ -51,13 +54,34 @@
   } = $props();
 
   const hideSpoilers = $derived(spoilerShield && !spoilerRevealed);
-  const canUseAI = $derived(canUseOneShotAI(useAI, onlineStatus.current));
+  const canUseAI = $derived(
+    canUseOneShotAI(
+      useAI && !discoveryPolicyStore.aiDisabled,
+      onlineStatus.current,
+    ),
+  );
 
   let noticeDismissed = $state(false);
   let busyId = $state<string | null>(null);
   let warnings = $state<string[]>([]);
   let notice = $state<string | null>(null);
+  let activeRunToken = 0;
   const runner = new OneShotRefineRunner();
+
+  function setBusy(id: string | null): void {
+    busyId = id;
+    refining = id !== null;
+  }
+
+  $effect(() => {
+    if (saving) {
+      runner.cancel();
+      activeRunToken += 1;
+      if (busyId !== null || refining) {
+        setBusy(null);
+      }
+    }
+  });
 
   onDestroy(() => {
     runner.dispose();
@@ -78,33 +102,47 @@
   const bufferMinutes = $derived(adventure.timeBudget.bufferMinutes);
   const showAiNotice = $derived(!noticeDismissed && hasAiNotice(noticeData));
 
-  async function refinePart(
+  function applyRefineOutcome(
+    outcome: Awaited<ReturnType<OneShotRefineRunner["run"]>>,
     target: OneShotRegenTarget,
-    instruction = "",
-  ): Promise<void> {
-    if (busyId || saving) return;
-    busyId = target.id;
-    warnings = [];
-    notice = null;
-    const startedFrom = adventure;
-    const outcome = await runner.run(
-      refineService,
-      $state.snapshot(startedFrom),
-      target,
-      { useAI: canUseAI, instruction, requestVaultId },
-      () => adventure === startedFrom,
-    );
+    startedFrom: OneShotAdventure,
+    instruction: string,
+  ): void {
     if (outcome.status === "stale") return;
-    busyId = null;
     if (outcome.status === "error") {
       notice = outcome.message;
       return;
     }
     warnings = outcome.result.warnings;
-    if (outcome.result.adventure === startedFrom) return;
+    if (outcome.result.adventure === startedFrom || saving) return;
     onUpdateAdventure(outcome.result.adventure);
     const part = target.kind === "scene" ? "the scene" : "the NPC";
     notice = `${instruction ? "Revised" : "Rewrote"} ${part}. Everything else is unchanged.`;
+  }
+
+  async function refinePart(
+    target: OneShotRegenTarget,
+    instruction = "",
+  ): Promise<void> {
+    if (busyId || saving) return;
+    const token = ++activeRunToken;
+    setBusy(target.id);
+    warnings = [];
+    notice = null;
+    const startedFrom = adventure;
+    try {
+      const outcome = await runner.run(
+        refineService,
+        $state.snapshot(startedFrom),
+        target,
+        { useAI: canUseAI, instruction, requestVaultId },
+        () => adventure === startedFrom,
+      );
+      if (token !== activeRunToken || saving) return;
+      applyRefineOutcome(outcome, target, startedFrom, instruction);
+    } finally {
+      if (token === activeRunToken) setBusy(null);
+    }
   }
 
   async function copyGmSheet(): Promise<void> {
@@ -120,7 +158,7 @@
 <!-- Map theme tokens used inside reused SEO subcomponents onto modal chrome tokens for dark/light contrast. -->
 <div
   class="flex flex-col gap-4"
-  style="--color-theme-bg: var(--color-chrome-bg); --color-theme-surface: var(--color-chrome-surface); --color-theme-border: var(--color-chrome-border); --color-theme-text: var(--color-chrome-text); --color-theme-muted: var(--color-chrome-muted); --color-theme-primary: var(--color-chrome-accent); --color-theme-accent: var(--color-chrome-accent);"
+  style="--color-theme-bg: var(--color-chrome-bg); --color-theme-surface: var(--color-chrome-surface); --color-theme-border: var(--color-chrome-border); --color-theme-text: var(--color-chrome-text); --color-theme-muted: var(--color-chrome-muted); --color-theme-primary: var(--color-chrome-accent); --color-theme-accent: var(--color-chrome-accent); --color-theme-on-primary: var(--color-chrome-on-accent);"
   data-testid="one-shot-review-panel"
 >
   {#if showAiNotice}
@@ -156,7 +194,7 @@
       <button
         type="button"
         onclick={() => (spoilerRevealed = true)}
-        class="self-start rounded-lg border border-chrome-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-muted transition-colors hover:border-chrome-accent hover:text-chrome-text"
+        class="self-start rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-text transition-colors hover:border-chrome-accent"
         data-testid="spoiler-reveal"
       >
         Reveal the full adventure
@@ -196,7 +234,7 @@
 
     <OneShotRefineSection
       {adventure}
-      {busyId}
+      busyId={saving ? "__saving__" : busyId}
       {canUseAI}
       {notice}
       {warnings}

@@ -18,7 +18,7 @@
   const labelClass =
     "text-micro font-bold uppercase tracking-wider text-chrome-muted";
   const inputClass =
-    "w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-1.5 text-xs text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50";
+    "w-full rounded border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50";
   const textareaClass = `${inputClass} resize-y leading-relaxed`;
 
   function patchClue(index: number, patch: Partial<OneShotClue>): void {

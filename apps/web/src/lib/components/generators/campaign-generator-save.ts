@@ -68,27 +68,6 @@ export interface CampaignSaveContext {
   exportPointCrawl?: () => Promise<Blob | null>;
 }
 
-export const CONTEXTUAL_THEME_STYLE = [
-  "--color-chrome-bg: var(--color-theme-bg)",
-  "--color-chrome-surface: var(--color-theme-surface)",
-  "--color-chrome-border: var(--color-theme-border)",
-  "--color-chrome-text: var(--color-theme-text)",
-  "--color-chrome-muted: var(--color-theme-muted)",
-  "--color-chrome-accent: var(--color-theme-primary)",
-].join("; ");
-
-const BUSINESS_SOURCE_TYPES = new Set(["location", "character", "faction"]);
-
-/** Narrow a contextual vault source entity to the types accepted by business saves. */
-export function toBusinessSource(source?: {
-  entityId: string;
-  entityType: string;
-}): CampaignSaveContext["businessSource"] {
-  return source && BUSINESS_SOURCE_TYPES.has(source.entityType)
-    ? (source as NonNullable<CampaignSaveContext["businessSource"]>)
-    : undefined;
-}
-
 const defaultDeps = {
   vault,
   layoutUIStore,
@@ -408,11 +387,32 @@ export class CampaignGeneratorSaver {
     this.openSaved(result.entityId, reviewed.title);
   }
 
+  private getActiveVaultId(): string | null {
+    return (
+      (this.deps.vault as { activeVaultId?: string | null }).activeVaultId ??
+      null
+    );
+  }
+
+  private resolveOneShotRequestVault(
+    context: CampaignSaveContext,
+  ): string | null | undefined {
+    const requestVaultId =
+      context.options?.oneShotChoices?.requestVaultId ?? context.requestVaultId;
+    if (requestVaultId && this.getActiveVaultId() !== requestVaultId) {
+      throw new Error(
+        "World changed while saving this one-shot. Please review and retry.",
+      );
+    }
+    return requestVaultId;
+  }
+
   private async saveOneShot(
     reviewed: GeneratedDraft,
     createRelationship: boolean,
     context: CampaignSaveContext,
   ) {
+    const requestVaultId = this.resolveOneShotRequestVault(context);
     const { vault } = this.deps;
     const persistOneShot = this.deps.saveOneShotToVault ?? saveOneShotToVault;
     const source = resolveOneShotSource(context);
@@ -421,13 +421,12 @@ export class CampaignGeneratorSaver {
       source,
     });
     const choices = context.options?.oneShotChoices;
-    const requestVaultId = choices?.requestVaultId ?? context.requestVaultId;
     const persistChoices = buildOneShotPersistChoices(
       choices,
       createRelationship,
       Boolean(source),
       requestVaultId,
-      () => (vault as { activeVaultId?: string | null }).activeVaultId ?? null,
+      () => this.getActiveVaultId(),
     );
     const result = await persistOneShot(
       plan,

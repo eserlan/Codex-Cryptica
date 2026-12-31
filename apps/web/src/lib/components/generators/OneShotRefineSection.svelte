@@ -25,7 +25,7 @@
   const labelClass =
     "text-micro font-bold uppercase tracking-wider text-chrome-muted";
   const partButtonClass =
-    "flex items-center gap-1.5 rounded-lg border border-chrome-border bg-chrome-bg/50 px-2.5 py-1 text-micro font-bold uppercase tracking-wider text-chrome-text transition-colors hover:border-chrome-accent hover:bg-chrome-accent hover:text-chrome-surface disabled:cursor-not-allowed disabled:opacity-50";
+    "flex items-center gap-1.5 rounded-lg border border-chrome-muted bg-chrome-bg px-2.5 py-1 text-micro font-bold uppercase tracking-wider text-chrome-text transition-colors hover:border-chrome-accent hover:bg-chrome-accent hover:text-chrome-on-accent disabled:cursor-not-allowed disabled:opacity-50";
 </script>
 
 <section

@@ -431,4 +431,36 @@ describe("campaign generator saving", () => {
     expect(deps.vault.createEntity).not.toHaveBeenCalled();
     expect(deps.publishGeneratedSaved).not.toHaveBeenCalled();
   });
+
+  it("never reads vault.entities when active vault switched before saveOneShot (Finding 6)", async () => {
+    const { deps, saver, context, service } = setup();
+    const entitiesSpy = vi.fn(() => ({
+      "vault-b-npc": { title: "Vault B Secret NPC", type: "character" },
+    }));
+    Object.defineProperty(deps.vault, "entities", {
+      get: entitiesSpy,
+      configurable: true,
+    });
+    deps.vault.activeVaultId = "vault-2";
+    context.requestVaultId = "vault-1";
+    const out = generateOneShotLocal({ durationHours: 3 });
+
+    await expect(
+      saver.save(
+        {
+          ...draft,
+          title: out.title,
+          entityType: "note",
+          sourceGeneratorId: "one-shot",
+          oneShot: out.oneShot,
+        },
+        false,
+        context,
+        service,
+      ),
+    ).rejects.toThrow(/World changed/);
+
+    expect(entitiesSpy).not.toHaveBeenCalled();
+    expect(deps.saveOneShotToVault).not.toHaveBeenCalled();
+  });
 });

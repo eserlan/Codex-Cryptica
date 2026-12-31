@@ -38,7 +38,7 @@
       disabled={busy}
       onchange={(e) =>
         onMatchAction(e.currentTarget.value as OneShotMatchAction)}
-      class="rounded border border-chrome-border bg-chrome-bg px-2 py-1 text-xs text-chrome-text"
+      class="rounded border border-chrome-muted bg-chrome-bg px-2 py-1 text-xs text-chrome-text"
     >
       <option value="link">Link existing</option>
       <option value="create">Create new (rename)</option>

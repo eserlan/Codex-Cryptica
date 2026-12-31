@@ -205,10 +205,14 @@ export class OneShotRefineRunner {
   private token = 0;
   private controller: AbortController | null = null;
 
-  dispose(): void {
+  cancel(): void {
     this.controller?.abort();
     this.controller = null;
     this.token += 1;
+  }
+
+  dispose(): void {
+    this.cancel();
   }
 
   async run(

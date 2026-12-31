@@ -193,4 +193,38 @@ describe("OneShotSaveStep", () => {
         .disabled,
     ).toBe(true);
   });
+
+  it("paginates mention rows to 20 initially and reveals the rest on Show more (Finding 7)", async () => {
+    const basePlan = makePlan();
+    const mentions = Array.from({ length: 30 }, (_, index) => ({
+      kind: "match" as const,
+      itemId: `mention-${index}`,
+      entityId: `ent-${index}`,
+      entityTitle: `Mentioned Guild ${index + 1}`,
+      entityType: "faction",
+      relationLabel: "related",
+      action: "link" as const,
+    }));
+    const plan: OneShotSavePlan = { ...basePlan, mentions };
+
+    render(OneShotSaveStep, {
+      props: { plan, busy: false, onSave: vi.fn(), onCancel: vi.fn() },
+    });
+
+    expect(
+      screen.getAllByRole("checkbox", { name: /Link Mentioned Guild/i }),
+    ).toHaveLength(20);
+    expect(screen.queryByText(/Mentioned Guild 21/)).toBeNull();
+
+    const showMore = screen.getByRole("button", {
+      name: /Show more \(10 remaining\)/i,
+    });
+    await fireEvent.click(showMore);
+
+    expect(
+      screen.getAllByRole("checkbox", { name: /Link Mentioned Guild/i }),
+    ).toHaveLength(30);
+    expect(screen.getByText(/Mentioned Guild 30/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show more/i })).toBeNull();
+  });
 });

@@ -4,10 +4,7 @@
   import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
   import { renderBusinessContent } from "generator-engine/business-state";
   import type { BusinessDocument } from "generator-engine/business-state";
-  import {
-    buildOneShotSavePlan,
-    type OneShotExistingEntityRef,
-  } from "generator-engine/one-shot-save";
+  import { type OneShotExistingEntityRef } from "generator-engine/one-shot-save";
   import type { OneShotAdventure } from "generator-engine/one-shot-types";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import type { BusinessSaveChoices } from "#lib/services/generators/business-vault-save.js";
@@ -16,12 +13,12 @@
     applyOneShotDraftUpdate,
     type OneShotSaveChoices,
   } from "#lib/services/generators/one-shot-vault-save.js";
+  import type { OneShotRefineService } from "#lib/services/generators/one-shot-refine.js";
   import BusinessFallbackNote from "#lib/components/seo/BusinessFallbackNote.svelte";
   import BusinessRefinePanel from "#lib/components/seo/BusinessRefinePanel.svelte";
   import BusinessSaveStep from "./BusinessSaveStep.svelte";
   import MagicSystemSaveStep from "./MagicSystemSaveStep.svelte";
-  import OneShotReviewPanel from "./OneShotReviewPanel.svelte";
-  import OneShotSaveStep from "./OneShotSaveStep.svelte";
+  import OneShotDraftReview from "./OneShotDraftReview.svelte";
   import DraftContextBanners from "./DraftContextBanners.svelte";
   import type { Category } from "schema";
   import { getDelveLocationTypeLabel } from "#lib/utils/delve-terminology.js";
@@ -62,6 +59,7 @@
     businessExistingTitles?: ReadonlyMap<string, string>;
     oneShotExistingEntities?: readonly OneShotExistingEntityRef[];
     requestVaultId?: string | null;
+    oneShotRefineService?: Pick<OneShotRefineService, "refinePart">;
     /** The entity the generator was opened from, if any. */
     businessSource?: {
       entityId: string;
@@ -93,6 +91,7 @@
     businessExistingTitles = new Map(),
     oneShotExistingEntities = [],
     requestVaultId = null,
+    oneShotRefineService = undefined,
     businessSource = undefined,
     magicSystemSource = undefined,
     businessUseAI = false,
@@ -101,14 +100,6 @@
 
   const isOneShot = $derived(
     draft.sourceGeneratorId === "one-shot" && Boolean(draft.oneShot),
-  );
-  const oneShotPlan = $derived(
-    isOneShot && draft.oneShot
-      ? buildOneShotSavePlan(draft.oneShot, {
-          existingEntities: oneShotExistingEntities,
-          source: magicSystemSource ?? businessSource,
-        })
-      : undefined,
   );
   function onUpdateOneShot(next: OneShotAdventure) {
     title = next.title;
@@ -234,32 +225,25 @@
 
 <!-- fallow-ignore-next-line complexity -->
 {#if isOneShot && draft.oneShot}
-  <div class="flex flex-col gap-4" data-testid="one-shot-review">
-    <DraftContextBanners
-      {showPrimaryLanguage}
-      primaryLanguageTitle={draft.primaryLanguageTitle}
-      {visibleProvenance}
-    />
-    <OneShotReviewPanel
-      adventure={draft.oneShot}
-      meta={draft.oneShotMeta}
-      labels={draft.labels}
-      {saving}
-      useAI={businessUseAI}
-      {requestVaultId}
-      {spoilerShield}
-      bind:spoilerRevealed
-      onUpdateAdventure={onUpdateOneShot}
-    />
-    {#if oneShotPlan}
-      <OneShotSaveStep
-        plan={oneShotPlan}
-        busy={saving}
-        onSave={handleOneShotSave}
-        onCancel={onback}
-      />
-    {/if}
-  </div>
+  <OneShotDraftReview
+    adventure={draft.oneShot}
+    meta={draft.oneShotMeta}
+    labels={draft.labels}
+    {saving}
+    useAI={businessUseAI}
+    {requestVaultId}
+    {spoilerShield}
+    bind:spoilerRevealed
+    {showPrimaryLanguage}
+    primaryLanguageTitle={draft.primaryLanguageTitle}
+    {visibleProvenance}
+    existingEntities={oneShotExistingEntities}
+    source={magicSystemSource ?? businessSource}
+    refineService={oneShotRefineService}
+    onUpdateAdventure={onUpdateOneShot}
+    onSave={handleOneShotSave}
+    onCancel={onback}
+  />
 {:else}
   <form onsubmit={handleSave} class="flex flex-col gap-4">
     <p class="text-xs text-chrome-muted">

@@ -237,4 +237,173 @@ describe("OneShotReviewPanel", () => {
     expect(screen.getByTestId("one-shot-gm-truth")).toBeTruthy();
     expect(screen.getByTestId("one-shot-refine-panel")).toBeTruthy();
   });
+
+  it("aborts in-flight refinement when saving starts and ignores late resolution (Finding 1)", async () => {
+    const adventure = makeAdventure();
+    const scene = adventure.scenes[1];
+    let resolveDeferred!: (value: {
+      adventure: OneShotAdventure;
+      warnings: string[];
+      aiFallback: boolean;
+    }) => void;
+    let capturedSignal: AbortSignal | undefined;
+    const refinePart = vi.fn(
+      (
+        _adv: OneShotAdventure,
+        _target: unknown,
+        opts: { signal?: AbortSignal },
+      ) => {
+        capturedSignal = opts.signal;
+        return new Promise<{
+          adventure: OneShotAdventure;
+          warnings: string[];
+          aiFallback: boolean;
+        }>((resolve) => {
+          resolveDeferred = resolve;
+        });
+      },
+    );
+    const onUpdateAdventure = vi.fn();
+
+    const { rerender } = render(OneShotReviewPanel, {
+      props: {
+        adventure,
+        saving: false,
+        refineService: { refinePart },
+        onUpdateAdventure,
+      },
+    });
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: `Regenerate scene ${scene.title}` }),
+    );
+    await waitFor(() => expect(capturedSignal).toBeInstanceOf(AbortSignal));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await rerender({
+      adventure,
+      saving: true,
+      refineService: { refinePart },
+      onUpdateAdventure,
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+
+    resolveDeferred({
+      adventure: {
+        ...adventure,
+        title: "Stale Late Refine Overwrite",
+      },
+      warnings: [],
+      aiFallback: false,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onUpdateAdventure).not.toHaveBeenCalled();
+  });
+
+  it("clears busyId and preserves user edit when edited while refinement is pending (Finding 4)", async () => {
+    const adventure = makeAdventure();
+    const scene = adventure.scenes[1];
+    let resolveDeferred!: (value: {
+      adventure: OneShotAdventure;
+      warnings: string[];
+      aiFallback: boolean;
+    }) => void;
+    const refinePart = vi.fn(
+      () =>
+        new Promise<{
+          adventure: OneShotAdventure;
+          warnings: string[];
+          aiFallback: boolean;
+        }>((resolve) => {
+          resolveDeferred = resolve;
+        }),
+    );
+
+    let current = adventure;
+    const onUpdateAdventure = vi.fn((next: OneShotAdventure) => {
+      current = next;
+    });
+
+    const { rerender } = render(OneShotReviewPanel, {
+      props: {
+        adventure: current,
+        refineService: { refinePart },
+        onUpdateAdventure,
+      },
+    });
+
+    const regenBtn = screen.getByRole("button", {
+      name: `Regenerate scene ${scene.title}`,
+    }) as HTMLButtonElement;
+    await fireEvent.click(regenBtn);
+    await waitFor(() => expect(regenBtn.disabled).toBe(true));
+
+    await fireEvent.input(screen.getByLabelText("Title"), {
+      target: { value: "User Edited While Pending" },
+    });
+    await rerender({
+      adventure: current,
+      refineService: { refinePart },
+      onUpdateAdventure,
+    });
+    expect(current.title).toBe("User Edited While Pending");
+
+    resolveDeferred({
+      adventure: {
+        ...adventure,
+        title: "Stale Refined Title",
+      },
+      warnings: [],
+      aiFallback: false,
+    });
+
+    await waitFor(() => expect(regenBtn.disabled).toBe(false));
+    expect(current.title).toBe("User Edited While Pending");
+    expect(onUpdateAdventure).toHaveBeenCalledTimes(1);
+  });
+
+  it("hides Revise controls and makes 0 gateway calls when discoveryPolicyStore.aiDisabled is true (Finding 5)", async () => {
+    const { discoveryPolicyStore } =
+      await import("#lib/stores/ui/discovery-policy.svelte.js");
+    const { OneShotRefineService } =
+      await import("#lib/services/generators/one-shot-refine.js");
+
+    const adventure = makeAdventure();
+    const scene = adventure.scenes[1];
+    const complete = vi.fn();
+    const service = new OneShotRefineService({
+      gateway: { complete },
+      getAIPolicy: () => ({
+        isEnabled: !discoveryPolicyStore.aiDisabled,
+        isAvailable: true,
+      }),
+      getActiveVaultId: () => "vault-1",
+    });
+    const onUpdateAdventure = vi.fn();
+
+    discoveryPolicyStore.aiDisabled = true;
+    try {
+      render(OneShotReviewPanel, {
+        props: {
+          adventure,
+          useAI: true,
+          requestVaultId: "vault-1",
+          refineService: service,
+          onUpdateAdventure,
+        },
+      });
+
+      expect(screen.queryByRole("button", { name: /^Revise /i })).toBeNull();
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Regenerate scene ${scene.title}` }),
+      );
+      await waitFor(() => expect(onUpdateAdventure).toHaveBeenCalledOnce());
+      expect(complete).not.toHaveBeenCalled();
+    } finally {
+      discoveryPolicyStore.aiDisabled = false;
+    }
+  });
 });
