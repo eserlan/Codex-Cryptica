@@ -23,6 +23,13 @@ export interface MultiEntityVaultGateway<TType extends string> {
     failedIds: string[];
     cancelledIds: string[];
   }>;
+  deleteInVault?: (
+    vaultId: string,
+    ids: string[],
+  ) => Promise<{
+    failedIds: string[];
+    cancelledIds: string[];
+  }>;
 }
 
 export function applyVisibilityLabels(
@@ -62,13 +69,21 @@ export async function rollbackCreatedEntities<TType extends string>(
   contextLabel: string,
   incompleteErrorMessage: string,
   shouldRollback: () => boolean = () => true,
+  targetVaultId?: string | null,
 ): Promise<never> {
-  if (created.length > 0 && shouldRollback()) {
+  const canDeleteInVault =
+    typeof vault.deleteInVault === "function" &&
+    typeof targetVaultId === "string" &&
+    targetVaultId.length > 0;
+  if (created.length > 0 && (canDeleteInVault || shouldRollback())) {
     let cleanup: Awaited<
       ReturnType<MultiEntityVaultGateway<TType>["bulkDelete"]>
     >;
     try {
-      cleanup = await vault.bulkDelete(created);
+      cleanup =
+        canDeleteInVault && vault.deleteInVault && targetVaultId
+          ? await vault.deleteInVault(targetVaultId, created)
+          : await vault.bulkDelete(created);
     } catch (cleanupErr) {
       console.error(`Could not remove a partial ${contextLabel}:`, cleanupErr);
       throw new Error(incompleteErrorMessage, { cause: cleanupErr });

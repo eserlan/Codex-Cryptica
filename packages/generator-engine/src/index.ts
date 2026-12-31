@@ -368,10 +368,13 @@ export {
   type StreamOneShotDeps,
 } from "./campaign-one-shot-generation";
 export {
+  buildOneShotEntityIndex,
   buildOneShotSavePlan,
+  MAX_MENTION_WORDS,
   type BuildOneShotSavePlanOptions,
   type OneShotCreateEntityItem,
   type OneShotEntityDraft,
+  type OneShotEntityIndex,
   type OneShotExistingEntityRef,
   type OneShotMatchAction,
   type OneShotMatchedEntityItem,

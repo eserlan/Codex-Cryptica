@@ -14,13 +14,14 @@ tags:
     holidays,
     festivals,
     calendar,
+    one-shot,
   ]
 rank: 7
 ---
 
 ## Generate Campaign Entities From Inside Your Vault
 
-The **Campaign Generators** let you create NPCs, factions, settlements, point crawl travel maps, businesses (with their people and rivals), magic items, and more directly inside your active campaign vault. The **Holiday & Festival** generator creates one observance or a connected calendar. Every result is previewed before you choose to open it as an entity draft.
+The **Campaign Generators** let you create NPCs, factions, settlements, point crawl travel maps, businesses (with their people and rivals), one-shot adventures, magic items, and more directly inside your active campaign vault. The **Holiday & Festival** generator creates one observance or a connected calendar. Every result is previewed before you choose to open it as an entity draft.
 
 ### Use generators with AI turned off
 
@@ -34,8 +35,8 @@ Turn off AI with **AI Disabled** in Settings to use local generator templates; n
 
 ### Configuring a Generator
 
-1. Pick a generator type, such as **NPC**, **Faction**, **Settlement**, **Magic Item**, or **Holiday & Festival**.
-2. Adjust any available options (race, type, rarity, calendar size, etc.). For a holiday calendar, choose a scope and size, then optionally add cultural, seasonal, religious, or historical context and important people or events.
+1. Pick a generator type, such as **NPC**, **Faction**, **Settlement**, **Magic Item**, **Holiday & Festival**, or **One-Shot Adventure Builder** (under **Adventures & Scenarios**).
+2. Adjust any available options (race, type, rarity, calendar size, session length, etc.). For a holiday calendar, choose a scope and size, then optionally add cultural, seasonal, religious, or historical context and important people or events.
 3. Click **Generate** to produce a draft. Holiday calendars include individual observances with traditions, timing, who observes them, and table-ready tensions. With AI enabled, the Oracle writes the draft for you; if AI is unavailable or turned off, generators fall back to a built-in local template — so you always get a result, no AI key required.
 
 ### Reviewing and Saving
@@ -47,6 +48,16 @@ After generation you see a **review screen** showing the full draft. You can:
 - Click **Open in Editor** to review the entity draft, or **Back** to refine the configuration.
 
 **Open in Editor** creates a temporary entity record and opens its suggested Chronicle and Lore for review. **Apply Changes** keeps the generated content; **Discard** removes the new draft entity. Before you choose Open in Editor, the preview does not create an entity.
+
+### One-Shot Adventure Builder
+
+Choose **One-Shot Adventure Builder** under **Adventures & Scenarios** to generate a timed, single-session adventure grounded in your campaign:
+
+- **Staged progress:** With AI enabled, Codex builds the core premise, structure, finale, individual scenes, cast, and playability review step by step. You can click **Cancel** at any time without saving anything to your vault.
+- **Edit and refine before saving:** Review and edit the title, premise, hook, objective, stakes, clearly badged **GM-only central truth**, scenes (with live minute-budget checks), NPCs, clues, clock, and endings. You can also copy the **GM cheat sheet** or use **Revise** / **Regenerate** on a single scene or NPC.
+- **Entity reuse and linking:** Before saving, matched existing characters, locations, and factions default to **Link existing** (or switch to **Create new (rename)** or **Skip**), while newly proposed NPCs and locations start un-ticked so your vault stays tidy.
+- **GM-only secrecy:** The saved adventure note hides GM-only material (the central truth, finale procedure, NPC secrets, and GM cheat sheet) from player views by default, while keeping the player-safe premise in the main text.
+- **AI Disabled fallback:** With **AI Disabled** or when offline, the builder generates a complete local outline on your device and clearly notes that a local fallback was used.
 
 ### Quick Names
 

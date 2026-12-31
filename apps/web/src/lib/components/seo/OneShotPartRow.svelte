@@ -74,7 +74,7 @@
       Regenerate
     </button>
   </div>
-  {#if revising}
+  {#if revising && useAI}
     <form class="flex w-full items-center gap-1.5" onsubmit={submit}>
       <input
         type="text"
@@ -82,7 +82,7 @@
         maxlength="500"
         placeholder="What should change? e.g. make the guard bribable"
         aria-label={`How to revise ${label}`}
-        class="min-w-0 flex-1 rounded-lg border border-theme-border/60 bg-theme-bg px-2.5 py-1 text-xs text-theme-text placeholder:text-theme-muted focus:border-theme-primary focus:outline-none"
+        class="min-w-0 flex-1 rounded-lg border border-theme-muted bg-theme-bg px-2.5 py-1 text-xs text-theme-text placeholder:text-theme-muted focus:border-theme-primary focus:outline-none"
         onkeydown={(event) => {
           if (event.key === "Escape") revising = false;
         }}

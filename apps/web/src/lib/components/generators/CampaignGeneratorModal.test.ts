@@ -99,9 +99,28 @@ const { vaultMock, saveDraftMock, notifyMock } = vi.hoisted(() => {
   return { vaultMock, saveDraftMock, notifyMock };
 });
 
-vi.mock("#lib/stores/vault.svelte.js", () => ({
-  vault: vaultMock,
-}));
+vi.mock("#lib/stores/vault.svelte.js", async () => {
+  const { createSubscriber } = await import("svelte/reactivity");
+  let notifyVault: (() => void) | null = null;
+  const subscribeVault = createSubscriber((update) => {
+    notifyVault = update;
+    return () => {
+      notifyVault = null;
+    };
+  });
+  const proxy = new Proxy(vaultMock, {
+    get(target, prop, receiver) {
+      if (prop === "activeVaultId") subscribeVault();
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value, receiver) {
+      const ok = Reflect.set(target, prop, value, receiver);
+      if (prop === "activeVaultId") notifyVault?.();
+      return ok;
+    },
+  });
+  return { vault: proxy };
+});
 
 vi.mock("#lib/stores/categories.svelte.js", () => ({
   categories: {
@@ -851,5 +870,188 @@ describe("CampaignGeneratorModal", () => {
       }),
     );
     saveSpy.mockRestore();
+  });
+
+  describe("one-shot review and save step", () => {
+    async function oneShotDraft(matchedNpcTitle?: string) {
+      const { generateOneShotLocal } =
+        await vi.importActual<typeof import("generator-engine")>(
+          "generator-engine",
+        );
+      const out = generateOneShotLocal({ durationHours: 3 });
+      if (matchedNpcTitle && out.oneShot?.npcs[0]) {
+        out.oneShot.npcs[0].name = matchedNpcTitle;
+      }
+      return {
+        title: out.title,
+        summary: out.summary ?? "",
+        content: out.content,
+        lore: out.lore ?? "",
+        labels: out.labels,
+        entityType: "note",
+        sourceGeneratorId: "one-shot" as const,
+        oneShot: out.oneShot,
+        oneShotMeta: { aiFallback: true },
+        templateApplied: false,
+      };
+    }
+
+    it("renders OneShotReviewPanel + OneShotSaveStep and commits zero entities on Cancel", async () => {
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, await oneShotDraft());
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByTestId("one-shot-review-panel");
+      expect(screen.getByTestId("one-shot-save-step")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: /Open in Editor/ }),
+      ).toBeNull();
+
+      await fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+      expect(vaultMock.createEntity).not.toHaveBeenCalled();
+      expect(vaultMock.addConnection).not.toHaveBeenCalled();
+      expect(saveDraftMock).not.toHaveBeenCalled();
+      expect(
+        await screen.findByRole("button", { name: "Generate" }),
+      ).toBeTruthy();
+    });
+
+    it("propagates edited title, links matched vault entities, and passes requestVaultId on Save", async () => {
+      const { campaignGeneratorSaver } =
+        await import("./campaign-generator-save.js");
+      const saveSpy = vi
+        .spyOn(campaignGeneratorSaver, "save")
+        .mockResolvedValue(undefined);
+      (vaultMock as any).activeVaultId = "vault-1";
+      vaultMock.entities = {
+        "npc-1": { id: "npc-1", title: "Captain Vance", type: "character" },
+      };
+      try {
+        store._workflow.generatorId = "one-shot";
+        Object.assign(draftOverrides, await oneShotDraft("Captain Vance"));
+        render(CampaignGeneratorModal);
+
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("one-shot-review-panel");
+
+        const titleInput = screen.getByLabelText("Title") as HTMLInputElement;
+        await fireEvent.input(titleInput, {
+          target: { value: "Edited Vault One-Shot" },
+        });
+        expect(
+          (
+            screen.getByLabelText(
+              "Action for Captain Vance",
+            ) as HTMLSelectElement
+          ).value,
+        ).toBe("link");
+
+        await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+        await vi.waitFor(() => expect(saveSpy).toHaveBeenCalledOnce());
+
+        expect(saveSpy.mock.calls[0]?.[0].title).toBe("Edited Vault One-Shot");
+        expect(saveSpy.mock.calls[0]?.[2]).toEqual(
+          expect.objectContaining({
+            requestVaultId: "vault-1",
+            options: expect.objectContaining({
+              oneShotChoices: expect.objectContaining({
+                noteTitle: "Edited Vault One-Shot",
+                gmOnly: true,
+                requestVaultId: "vault-1",
+              }),
+            }),
+          }),
+        );
+      } finally {
+        saveSpy.mockRestore();
+        vaultMock.entities = {};
+        delete (vaultMock as any).activeVaultId;
+      }
+    });
+
+    it("hides Revise controls in OneShotReviewPanel when discoveryPolicyStore.aiDisabled is true (Finding 5)", async () => {
+      const { discoveryPolicyStore } =
+        await import("#lib/stores/ui/discovery-policy.svelte.js");
+      discoveryPolicyStore.aiDisabled = true;
+      try {
+        store._workflow.generatorId = "one-shot";
+        Object.assign(draftOverrides, await oneShotDraft());
+        render(CampaignGeneratorModal);
+
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("one-shot-review-panel");
+
+        expect(screen.queryByRole("button", { name: /^Revise /i })).toBeNull();
+      } finally {
+        discoveryPolicyStore.aiDisabled = false;
+      }
+    });
+
+    it("clears stale one-shot review on vault switch without displaying or matching Vault B entities (Finding 6)", async () => {
+      const { vault } = await import("#lib/stores/vault.svelte.js");
+      (vault as any).activeVaultId = "vault-1";
+      vaultMock.entities = {};
+      try {
+        store._workflow.generatorId = "one-shot";
+        Object.assign(draftOverrides, await oneShotDraft("Captain Vance"));
+        render(CampaignGeneratorModal);
+
+        await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+        await screen.findByTestId("one-shot-review-panel");
+
+        const vaultBEntitiesSpy = vi.fn(() => ({
+          "vb-npc": { id: "vb-npc", title: "Captain Vance", type: "character" },
+        }));
+        Object.defineProperty(vaultMock, "entities", {
+          configurable: true,
+          get: vaultBEntitiesSpy,
+        });
+
+        (vault as any).activeVaultId = "vault-2";
+
+        await vi.waitFor(() =>
+          expect(screen.queryByTestId("one-shot-review-panel")).toBeNull(),
+        );
+        expect(screen.queryByLabelText("Action for Captain Vance")).toBeNull();
+        expect(
+          await screen.findByRole("button", { name: "Generate" }),
+        ).toBeTruthy();
+      } finally {
+        Object.defineProperty(vaultMock, "entities", {
+          configurable: true,
+          writable: true,
+          value: {},
+        });
+        (vault as any).activeVaultId = undefined;
+      }
+    });
+
+    it("provides --color-chrome-on-accent on the shared contextual dialog container for both OneShotSaveStep and OneShotRefineSection", async () => {
+      store._workflow.launchMode = "contextual";
+      store._workflow.sourceEntityId = "src-1";
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, await oneShotDraft());
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      const reviewPanel = await screen.findByTestId("one-shot-review-panel");
+      const refinePanel = screen.getByTestId("one-shot-refine-panel");
+      const saveStep = screen.getByTestId("one-shot-save-step");
+      const dialog = screen.getByRole("dialog");
+
+      expect(dialog.getAttribute("data-themed")).toBe("theme");
+      expect(dialog.style.getPropertyValue("--color-chrome-accent")).toBe(
+        "var(--color-theme-primary)",
+      );
+      expect(dialog.style.getPropertyValue("--color-chrome-on-accent")).toBe(
+        "var(--color-theme-on-primary)",
+      );
+      expect(dialog.contains(saveStep)).toBe(true);
+      expect(dialog.contains(refinePanel)).toBe(true);
+      expect(
+        reviewPanel.style.getPropertyValue("--color-chrome-on-accent"),
+      ).toBe("");
+    });
   });
 });

@@ -1,12 +1,16 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { businessGeneratorOutput } from "generator-engine/business-output";
 import { generateBusinessLocal } from "generator-engine/business-local";
 import { generateMagicSystemLocal } from "generator-engine/public-magic-system";
+import { generateOneShotLocal } from "generator-engine/public-one-shot";
+import { buildOneShotSavePlan } from "generator-engine/one-shot-save";
 import type { GeneratedDraft } from "generator-engine";
+import type { OneShotAdventure } from "generator-engine/one-shot-types";
 import GeneratorDraftReview from "./GeneratorDraftReview.svelte";
+import OneShotDraftReview from "./OneShotDraftReview.svelte";
 
 function dungeonDraft(overrides: Partial<GeneratedDraft> = {}): GeneratedDraft {
   return {
@@ -633,5 +637,268 @@ describe("GeneratorDraftReview magic-system drafts", () => {
       saveResource: true,
       sourceTicked: true,
     });
+  });
+});
+
+describe("GeneratorDraftReview one-shot drafts", () => {
+  it("disables Save while refinement is pending and prevents late refinement from overwriting draft once saving starts (Finding 1)", async () => {
+    const out = generateOneShotLocal({ durationHours: 3 });
+    const oneShot = out.oneShot!;
+    const scene = oneShot.scenes[1];
+    let resolveDeferred!: (value: {
+      adventure: OneShotAdventure;
+      warnings: string[];
+      aiFallback: boolean;
+    }) => void;
+    let capturedSignal: AbortSignal | undefined;
+    const refinePart = vi.fn(
+      (
+        _adv: OneShotAdventure,
+        _target: unknown,
+        opts: { signal?: AbortSignal },
+      ) => {
+        capturedSignal = opts.signal;
+        return new Promise<{
+          adventure: OneShotAdventure;
+          warnings: string[];
+          aiFallback: boolean;
+        }>((resolve) => {
+          resolveDeferred = resolve;
+        });
+      },
+    );
+
+    const draft = dungeonDraft({
+      title: out.title,
+      entityType: "note",
+      summary: out.summary ?? "",
+      content: out.content,
+      lore: out.lore ?? "",
+      labels: out.labels,
+      sourceGeneratorId: "one-shot",
+      oneShot,
+    });
+
+    const { rerender } = render(GeneratorDraftReview, {
+      props: {
+        draft,
+        categories: [{ id: "note", label: "Note" }] as never,
+        saving: false,
+        oneShotRefineService: { refinePart },
+        onsave: vi.fn(),
+        onback: vi.fn(),
+      },
+    });
+
+    const saveButton = screen.getByRole("button", {
+      name: /^Save$/i,
+    }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: `Regenerate scene ${scene.title}` }),
+    );
+    await waitFor(() => expect(capturedSignal).toBeInstanceOf(AbortSignal));
+    expect(saveButton.disabled).toBe(true);
+
+    await rerender({
+      draft,
+      categories: [{ id: "note", label: "Note" }] as never,
+      saving: true,
+      oneShotRefineService: { refinePart },
+      onsave: vi.fn(),
+      onback: vi.fn(),
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+
+    resolveDeferred({
+      adventure: {
+        ...oneShot,
+        title: "Overwritten By Late Refine",
+      },
+      warnings: [],
+      aiFallback: false,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(draft.oneShot?.title).toBe(oneShot.title);
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
+      oneShot.title,
+    );
+  });
+
+  it("debounces buildOneShotSavePlan on edits when existingEntities exceeds 200 (Finding 7)", async () => {
+    vi.useFakeTimers();
+    try {
+      const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const existingEntities = Array.from({ length: 205 }, (_, i) => ({
+        id: `e-${i}`,
+        title: `Vault Entry ${i}`,
+        type: "note",
+      }));
+      const planSpy = vi.fn(buildOneShotSavePlan);
+      let current = adventure;
+
+      const { rerender } = render(OneShotDraftReview, {
+        props: {
+          adventure: current,
+          saving: false,
+          existingEntities,
+          planBuilder: planSpy,
+          onUpdateAdventure: (next: OneShotAdventure) => {
+            current = next;
+          },
+          onSave: vi.fn(),
+          onCancel: vi.fn(),
+        },
+      });
+
+      expect(planSpy).toHaveBeenCalledTimes(1);
+
+      for (const nextTitle of ["First Key", "First Keys", "First Keystone"]) {
+        await fireEvent.input(screen.getByLabelText("Title"), {
+          target: { value: nextTitle },
+        });
+        await rerender({
+          adventure: current,
+          saving: false,
+          existingEntities,
+          planBuilder: planSpy,
+          onUpdateAdventure: (next: OneShotAdventure) => {
+            current = next;
+          },
+          onSave: vi.fn(),
+          onCancel: vi.fn(),
+        });
+      }
+
+      expect(planSpy).toHaveBeenCalledTimes(1);
+
+      vi.advanceTimersByTime(200);
+      expect(planSpy).toHaveBeenCalledTimes(2);
+      expect(planSpy.mock.calls[1]?.[0].title).toBe("First Keystone");
+      expect(planSpy.mock.calls[0]?.[1].entityIndex).toBeDefined();
+      expect(planSpy.mock.calls[1]?.[1].entityIndex).toBe(
+        planSpy.mock.calls[0]?.[1].entityIndex,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets stale collision noteTitle to freshPlan.note.title when editing a colliding title during debounce and saving before it fires", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const collidingAdventure: OneShotAdventure = {
+        ...base,
+        title: "Vault Entry 0",
+      };
+      const existingEntities = Array.from({ length: 205 }, (_, i) => ({
+        id: `e-${i}`,
+        title: `Vault Entry ${i}`,
+        type: "note",
+      }));
+      const planSpy = vi.fn(buildOneShotSavePlan);
+      const onSave = vi.fn();
+      let current = collidingAdventure;
+
+      const { rerender } = render(OneShotDraftReview, {
+        props: {
+          adventure: current,
+          saving: false,
+          existingEntities,
+          planBuilder: planSpy,
+          onUpdateAdventure: (next: OneShotAdventure) => {
+            current = next;
+          },
+          onSave,
+          onCancel: vi.fn(),
+        },
+      });
+
+      expect(screen.getByTestId("note-collision-warning")).toBeTruthy();
+      await fireEvent.input(screen.getByLabelText("Rename Vault Entry 0"), {
+        target: { value: "Stale Collision Rename" },
+      });
+
+      await fireEvent.input(screen.getByLabelText("Title"), {
+        target: { value: "Fresh Unique Title" },
+      });
+      await rerender({
+        adventure: current,
+        saving: false,
+        existingEntities,
+        planBuilder: planSpy,
+        onUpdateAdventure: (next: OneShotAdventure) => {
+          current = next;
+        },
+        onSave,
+        onCancel: vi.fn(),
+      });
+
+      // Debounce has not fired yet; click Save immediately.
+      expect(planSpy).toHaveBeenCalledTimes(1);
+      await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+      expect(planSpy).toHaveBeenCalledTimes(2);
+      expect(onSave).toHaveBeenCalledOnce();
+      expect(onSave.mock.calls[0][0].noteTitle).toBe("Fresh Unique Title");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides OneShotSaveStep NPC, location, and mention rows under spoilerShield until revealed", async () => {
+    const out = generateOneShotLocal({ durationHours: 3 });
+    const oneShot = out.oneShot!;
+    oneShot.briefing.hook = `${oneShot.briefing.hook} The Velvet Ledger watches.`;
+    const npcName = oneShot.npcs[0]!.name;
+    const locName = oneShot.scenes[0]!.location;
+    const draft = dungeonDraft({
+      title: out.title,
+      entityType: "note",
+      summary: out.summary ?? "",
+      content: out.content,
+      lore: out.lore ?? "",
+      labels: out.labels,
+      sourceGeneratorId: "one-shot",
+      oneShot,
+    });
+    const onsave = vi.fn();
+
+    render(GeneratorDraftReview, {
+      props: {
+        draft,
+        categories: [{ id: "note", label: "Note" }] as never,
+        saving: false,
+        spoilerShield: true,
+        oneShotExistingEntities: [
+          { id: "fac-1", title: "Velvet Ledger", type: "faction" },
+        ],
+        onsave,
+        onback: vi.fn(),
+      },
+    });
+
+    const saveStep = screen.getByTestId("one-shot-save-step");
+    expect(screen.getByTestId("spoiler-shield")).toBeTruthy();
+    expect(screen.getByTestId("one-shot-save-spoiler-note")).toBeTruthy();
+    expect(saveStep.textContent).not.toContain(npcName);
+    expect(saveStep.textContent).not.toContain(locName);
+    expect(saveStep.textContent).not.toContain("Velvet Ledger");
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(onsave).toHaveBeenCalledOnce();
+    expect(onsave.mock.calls[0][2].oneShotChoices).toMatchObject({
+      gmOnly: true,
+    });
+
+    await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+    expect(screen.queryByTestId("one-shot-save-spoiler-note")).toBeNull();
+    expect(saveStep.textContent).toContain("Velvet Ledger");
+    expect(saveStep.textContent).toContain(`Create ${npcName}`);
+    expect(saveStep.textContent).toContain(`Create ${locName}`);
   });
 });

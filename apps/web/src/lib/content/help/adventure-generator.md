@@ -17,7 +17,7 @@ Pick the scale that matches your table schedule:
 - **Short Arc (2–3 Sessions):** Adds multi-act pacing, faction webs, and a stronger midpoint turn.
 - **Campaign Arc (4–6 Sessions):** Expands into four acts with rival agendas, interlocking gates, and multi-path climax Crucibles.
 
-For a single session, use the **One-Shot Adventure Builder** instead: it plans the night in timed scenes with a GM cheat sheet. One-shot adventures you made here earlier still open as before.
+For a single session, use the **One-Shot Adventure Builder** instead — available both inside your campaign vault (under **Adventures & Scenarios**) and on the public generators page: it plans the night in timed scenes with a GM cheat sheet, entity linking, and GM-only secrecy. One-shot adventures you made here earlier still open as before.
 
 ### Horizon Mode (`Prep Act I Only`)
 

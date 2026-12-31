@@ -4,13 +4,22 @@
   import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
   import { renderBusinessContent } from "generator-engine/business-state";
   import type { BusinessDocument } from "generator-engine/business-state";
+  import { type OneShotExistingEntityRef } from "generator-engine/one-shot-save";
+  import type { OneShotAdventure } from "generator-engine/one-shot-types";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import type { BusinessSaveChoices } from "#lib/services/generators/business-vault-save.js";
   import type { MagicSystemSaveChoices } from "#lib/services/generators/magic-system-vault-save.js";
+  import {
+    applyOneShotDraftUpdate,
+    type OneShotSaveChoices,
+  } from "#lib/services/generators/one-shot-vault-save.js";
+  import type { OneShotRefineService } from "#lib/services/generators/one-shot-refine.js";
   import BusinessFallbackNote from "#lib/components/seo/BusinessFallbackNote.svelte";
   import BusinessRefinePanel from "#lib/components/seo/BusinessRefinePanel.svelte";
   import BusinessSaveStep from "./BusinessSaveStep.svelte";
   import MagicSystemSaveStep from "./MagicSystemSaveStep.svelte";
+  import OneShotDraftReview from "./OneShotDraftReview.svelte";
+  import DraftContextBanners from "./DraftContextBanners.svelte";
   import type { Category } from "schema";
   import { getDelveLocationTypeLabel } from "#lib/utils/delve-terminology.js";
   import DraftBody from "./DraftBody.svelte";
@@ -30,6 +39,7 @@
         openInGraph?: boolean;
         businessChoices?: BusinessSaveChoices;
         magicSystemChoices?: MagicSystemSaveChoices;
+        oneShotChoices?: OneShotSaveChoices;
       },
     ) => void;
     onback: () => void;
@@ -43,14 +53,13 @@
     onGeneratePlotTwist?: () => void;
     /** Open Boss / Key NPC generator seeded from a delve/dungeon draft (#1827). */
     onGenerateBoss?: () => void;
-    /**
-     * Solo play: hide the parts of the draft that spell out what happens
-     * (content and GM reference) until the player chooses to reveal them, so
-     * the person who will play the adventure isn't handed its plot.
-     */
+    /** Solo play: hide plot spoilers until the player chooses to reveal them. */
     spoilerShield?: boolean;
     /** Existing vault titles → entity id, for matching a business's parties and people. */
     businessExistingTitles?: ReadonlyMap<string, string>;
+    oneShotExistingEntities?: readonly OneShotExistingEntityRef[];
+    requestVaultId?: string | null;
+    oneShotRefineService?: Pick<OneShotRefineService, "refinePart">;
     /** The entity the generator was opened from, if any. */
     businessSource?: {
       entityId: string;
@@ -80,11 +89,28 @@
     onGenerateBoss,
     spoilerShield = false,
     businessExistingTitles = new Map(),
+    oneShotExistingEntities = [],
+    requestVaultId = null,
+    oneShotRefineService = undefined,
     businessSource = undefined,
     magicSystemSource = undefined,
     businessUseAI = false,
     portraitCues = [],
   }: Props = $props();
+
+  const isOneShot = $derived(
+    draft.sourceGeneratorId === "one-shot" && Boolean(draft.oneShot),
+  );
+  function onUpdateOneShot(next: OneShotAdventure) {
+    title = next.title;
+    draft = applyOneShotDraftUpdate(draft, next);
+  }
+  function handleOneShotSave(choices: OneShotSaveChoices) {
+    onsave(buildUpdatedDraft(), createRelationship, {
+      openInGraph: false,
+      oneShotChoices: { ...choices, requestVaultId },
+    });
+  }
 
   const businessPlan = $derived(
     draft.business
@@ -198,270 +224,260 @@
 </script>
 
 <!-- fallow-ignore-next-line complexity -->
-<form onsubmit={handleSave} class="flex flex-col gap-4">
-  <p class="text-xs text-chrome-muted">
-    Review the draft below, then open in the editor to accept or discard.
-  </p>
+{#if isOneShot && draft.oneShot}
+  <OneShotDraftReview
+    adventure={draft.oneShot}
+    meta={draft.oneShotMeta}
+    labels={draft.labels}
+    {saving}
+    useAI={businessUseAI}
+    {requestVaultId}
+    {spoilerShield}
+    bind:spoilerRevealed
+    {showPrimaryLanguage}
+    primaryLanguageTitle={draft.primaryLanguageTitle}
+    {visibleProvenance}
+    existingEntities={oneShotExistingEntities}
+    source={magicSystemSource ?? businessSource}
+    refineService={oneShotRefineService}
+    onUpdateAdventure={onUpdateOneShot}
+    onSave={handleOneShotSave}
+    onCancel={onback}
+  />
+{:else}
+  <form onsubmit={handleSave} class="flex flex-col gap-4">
+    <p class="text-xs text-chrome-muted">
+      Review the draft below, then open in the editor to accept or discard.
+    </p>
 
-  {#snippet draftContext()}
-    {#if showPrimaryLanguage}
-      <div
-        class="flex items-center gap-2 rounded border border-chrome-border bg-chrome-bg/30 px-3 py-2 text-xs text-chrome-text"
-        data-testid="primary-language-context"
+    <DraftContextBanners
+      {showPrimaryLanguage}
+      primaryLanguageTitle={draft.primaryLanguageTitle}
+      {visibleProvenance}
+    />
+
+    <div class="flex flex-col gap-1">
+      <label
+        for="draft-title"
+        class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
       >
-        <span
-          aria-hidden="true"
-          class="icon-[lucide--languages] h-4 w-4 text-chrome-accent"
-        ></span>
-        <span class="text-chrome-muted">Naming language:</span>
-        <strong>{draft.primaryLanguageTitle}</strong>
+        Title
+      </label>
+      <input
+        id="draft-title"
+        type="text"
+        bind:value={title}
+        required
+        {disabled}
+        class="w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50"
+      />
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label
+        for="draft-type"
+        class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
+      >
+        Type
+      </label>
+      <select
+        id="draft-type"
+        bind:value={entityType}
+        {disabled}
+        class="w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50"
+      >
+        {#each categories as cat (cat.id)}
+          <option value={cat.id}>
+            {draft.sourceGeneratorId === "dungeon" && cat.id === "location"
+              ? getDelveLocationTypeLabel(themeId)
+              : cat.label}
+          </option>
+        {/each}
+      </select>
+    </div>
+
+    <div class="flex flex-col gap-1">
+      <label
+        for="draft-labels"
+        class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
+      >
+        Labels
+      </label>
+      <input
+        id="draft-labels"
+        type="text"
+        bind:value={labelsRaw}
+        placeholder="comma-separated"
+        {disabled}
+        class="w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50"
+      />
+    </div>
+
+    {#if draft.business}
+      <div class="flex flex-col gap-3" data-testid="business-review">
+        <BusinessFallbackNote
+          fallbackSections={draft.business.fallbackSections}
+          warnings={draft.business.warnings}
+        />
+        <BusinessRefinePanel
+          business={draft.business}
+          useAI={businessUseAI}
+          onReplace={onBusinessReplace}
+        />
+        {#if businessPlan}
+          <BusinessSaveStep
+            plan={businessPlan}
+            busy={saving}
+            onSave={handleBusinessSave}
+            onCancel={onback}
+          />
+        {/if}
       </div>
     {/if}
-  {/snippet}
-  {@render draftContext()}
 
-  {#if visibleProvenance.length}
+    {#if magicSystemPlan}
+      <MagicSystemSaveStep
+        plan={magicSystemPlan}
+        busy={saving}
+        onSave={handleMagicSystemSave}
+        onCancel={onback}
+      />
+    {/if}
+
+    {#if draft.pointCrawl?.nodes?.length}
+      <PointCrawlGraph
+        bind:this={pointCrawlGraphRef}
+        crawl={draft.pointCrawl}
+        bind:selectedNodeIds={selectedPointCrawlNodeIds}
+      />
+    {/if}
+
+    <MysteryClueGraph graph={spoilerShield ? undefined : draft.mysteryGraph} />
+
+    <VaultArt
+      large
+      subject={{
+        title,
+        type: entityType,
+        labels: labelsRaw.split(",").map((value) => value.trim()),
+        ...(portraitCues.length ? { cues: portraitCues } : {}),
+      }}
+    />
+    <DraftBody {draft} {spoilerShield} bind:revealed={spoilerRevealed} />
+
+    {#if draft.mechanics}
+      <div class="flex flex-col gap-1">
+        <span
+          class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
+        >
+          Game Mechanics
+        </span>
+        <GeneratorMechanicsPreview mechanics={draft.mechanics} />
+      </div>
+    {/if}
+
+    {#if draft.connections?.length}
+      <div class="flex flex-col gap-1">
+        <span
+          class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
+        >
+          Suggested Connections
+        </span>
+        <ul class="flex flex-col gap-1">
+          {#each draft.connections as conn (conn.targetTitle + conn.relationship)}
+            <li class="flex items-center gap-2 text-xs text-chrome-text">
+              <span
+                aria-hidden="true"
+                class="icon-[lucide--link] h-3 w-3 text-chrome-muted"
+              ></span>
+              <span class="text-chrome-muted">{conn.relationship}</span>
+              <span class="font-medium">{conn.targetTitle}</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="text-micro text-chrome-muted">
+          Links to entities that already exist will be created on save.
+        </p>
+      </div>
+    {/if}
+
+    {#if showRelationshipToggle && !draft.magicSystem}
+      <label class="flex cursor-pointer items-center gap-2">
+        <input
+          type="checkbox"
+          bind:checked={createRelationship}
+          {disabled}
+          class="accent-chrome-accent"
+        />
+        <span class="text-sm text-chrome-text">Link to source entity</span>
+      </label>
+    {/if}
+
     <div
-      class="flex items-center gap-2 rounded border border-chrome-border bg-chrome-bg/30 px-3 py-2 text-xs text-chrome-text"
-      data-testid="in-vault-provenance"
+      class="flex flex-wrap justify-between gap-2 border-t border-chrome-border pt-4"
     >
-      <span
-        aria-hidden="true"
-        class="icon-[lucide--zap] h-4 w-4 text-chrome-accent shrink-0"
-      ></span>
-      <span class="text-chrome-muted">Used context:</span>
-      <div class="flex flex-wrap items-center gap-x-1 gap-y-0.5 font-medium">
-        {#each visibleProvenance as item, i (item.id)}
-          <span class="text-chrome-text">{item.title}</span>
-          {#if i < visibleProvenance.length - 1}
-            <span class="text-chrome-muted font-normal mr-0.5">,</span>
-          {/if}
-        {/each}
+      <button
+        type="button"
+        onclick={onback}
+        {disabled}
+        class="px-4 py-2 border border-chrome-border rounded-lg text-xs font-bold uppercase tracking-wider text-chrome-muted hover:text-chrome-text hover:border-chrome-accent transition-colors disabled:opacity-50"
+      >
+        {backLabel}
+      </button>
+      <div class="flex flex-wrap justify-end gap-2">
+        {#if onGeneratePlotTwist}
+          <button
+            type="button"
+            onclick={onGeneratePlotTwist}
+            disabled={saving}
+            class="inline-flex items-center gap-2 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-chrome-accent transition-colors hover:bg-chrome-accent/10 disabled:pointer-events-none disabled:opacity-50"
+            data-testid="generate-plot-twist-from-quest"
+          >
+            <span aria-hidden="true" class="icon-[lucide--shuffle] h-3.5 w-3.5"
+            ></span>
+            Generate Plot Twist
+          </button>
+        {/if}
+        {#if onGenerateBoss}
+          <button
+            type="button"
+            onclick={onGenerateBoss}
+            disabled={saving}
+            class="inline-flex items-center gap-2 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-chrome-accent transition-colors hover:bg-chrome-accent/10 disabled:pointer-events-none disabled:opacity-50"
+            data-testid="generate-boss-from-dungeon"
+          >
+            <span aria-hidden="true" class="icon-[lucide--crown] h-3.5 w-3.5"
+            ></span>
+            Generate Boss / Key NPC
+          </button>
+        {/if}
+        {#if draft.pointCrawl}
+          <button
+            type="button"
+            onclick={handleSaveAndOpenGraph}
+            disabled={saving}
+            class="inline-flex items-center gap-2 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-chrome-accent transition-colors hover:bg-chrome-accent/10 disabled:pointer-events-none disabled:opacity-50"
+            data-testid="save-point-crawl-open-graph"
+          >
+            <span aria-hidden="true" class="icon-[lucide--network] h-3.5 w-3.5"
+            ></span>
+            Save & Open in Graph
+          </button>
+        {/if}
+        {#if !draft.business && !draft.magicSystem}
+          <button
+            type="submit"
+            disabled={saving}
+            class="rounded-lg bg-chrome-accent px-5 py-2 text-xs font-bold uppercase tracking-wider text-chrome-surface transition-all hover:brightness-110 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+          >
+            {saving
+              ? "Opening…"
+              : draft.pointCrawl
+                ? `Save ${selectedPointCrawlNodeIds.length} Locations + Overview`
+                : "Open in Editor"}
+          </button>
+        {/if}
       </div>
     </div>
-  {/if}
-
-  <div class="flex flex-col gap-1">
-    <label
-      for="draft-title"
-      class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
-    >
-      Title
-    </label>
-    <input
-      id="draft-title"
-      type="text"
-      bind:value={title}
-      required
-      {disabled}
-      class="w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50"
-    />
-  </div>
-
-  <div class="flex flex-col gap-1">
-    <label
-      for="draft-type"
-      class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
-    >
-      Type
-    </label>
-    <select
-      id="draft-type"
-      bind:value={entityType}
-      {disabled}
-      class="w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50"
-    >
-      {#each categories as cat (cat.id)}
-        <option value={cat.id}>
-          {draft.sourceGeneratorId === "dungeon" && cat.id === "location"
-            ? getDelveLocationTypeLabel(themeId)
-            : cat.label}
-        </option>
-      {/each}
-    </select>
-  </div>
-
-  <div class="flex flex-col gap-1">
-    <label
-      for="draft-labels"
-      class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
-    >
-      Labels
-    </label>
-    <input
-      id="draft-labels"
-      type="text"
-      bind:value={labelsRaw}
-      placeholder="comma-separated"
-      {disabled}
-      class="w-full rounded border border-chrome-border bg-chrome-bg/50 px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50"
-    />
-  </div>
-
-  {#if draft.business}
-    <div class="flex flex-col gap-3" data-testid="business-review">
-      <BusinessFallbackNote
-        fallbackSections={draft.business.fallbackSections}
-        warnings={draft.business.warnings}
-      />
-      <BusinessRefinePanel
-        business={draft.business}
-        useAI={businessUseAI}
-        onReplace={onBusinessReplace}
-      />
-      {#if businessPlan}
-        <BusinessSaveStep
-          plan={businessPlan}
-          busy={saving}
-          onSave={handleBusinessSave}
-          onCancel={onback}
-        />
-      {/if}
-    </div>
-  {/if}
-
-  {#if magicSystemPlan}
-    <MagicSystemSaveStep
-      plan={magicSystemPlan}
-      busy={saving}
-      onSave={handleMagicSystemSave}
-      onCancel={onback}
-    />
-  {/if}
-
-  {#if draft.pointCrawl?.nodes?.length}
-    <PointCrawlGraph
-      bind:this={pointCrawlGraphRef}
-      crawl={draft.pointCrawl}
-      bind:selectedNodeIds={selectedPointCrawlNodeIds}
-    />
-  {/if}
-
-  <MysteryClueGraph graph={spoilerShield ? undefined : draft.mysteryGraph} />
-
-  <VaultArt
-    large
-    subject={{
-      title,
-      type: entityType,
-      labels: labelsRaw.split(",").map((value) => value.trim()),
-      ...(portraitCues.length ? { cues: portraitCues } : {}),
-    }}
-  />
-  <DraftBody {draft} {spoilerShield} bind:revealed={spoilerRevealed} />
-
-  {#if draft.mechanics}
-    <div class="flex flex-col gap-1">
-      <span
-        class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
-      >
-        Game Mechanics
-      </span>
-      <GeneratorMechanicsPreview mechanics={draft.mechanics} />
-    </div>
-  {/if}
-
-  {#if draft.connections?.length}
-    <div class="flex flex-col gap-1">
-      <span
-        class="text-micro font-bold uppercase tracking-wider text-chrome-muted"
-      >
-        Suggested Connections
-      </span>
-      <ul class="flex flex-col gap-1">
-        {#each draft.connections as conn (conn.targetTitle + conn.relationship)}
-          <li class="flex items-center gap-2 text-xs text-chrome-text">
-            <span
-              aria-hidden="true"
-              class="icon-[lucide--link] h-3 w-3 text-chrome-muted"
-            ></span>
-            <span class="text-chrome-muted">{conn.relationship}</span>
-            <span class="font-medium">{conn.targetTitle}</span>
-          </li>
-        {/each}
-      </ul>
-      <p class="text-micro text-chrome-muted">
-        Links to entities that already exist will be created on save.
-      </p>
-    </div>
-  {/if}
-
-  {#if showRelationshipToggle && !draft.magicSystem}
-    <label class="flex cursor-pointer items-center gap-2">
-      <input
-        type="checkbox"
-        bind:checked={createRelationship}
-        {disabled}
-        class="accent-chrome-accent"
-      />
-      <span class="text-sm text-chrome-text">Link to source entity</span>
-    </label>
-  {/if}
-
-  <div
-    class="flex flex-wrap justify-between gap-2 border-t border-chrome-border pt-4"
-  >
-    <button
-      type="button"
-      onclick={onback}
-      {disabled}
-      class="px-4 py-2 border border-chrome-border rounded-lg text-xs font-bold uppercase tracking-wider text-chrome-muted hover:text-chrome-text hover:border-chrome-accent transition-colors disabled:opacity-50"
-    >
-      {backLabel}
-    </button>
-    <div class="flex flex-wrap justify-end gap-2">
-      {#if onGeneratePlotTwist}
-        <button
-          type="button"
-          onclick={onGeneratePlotTwist}
-          disabled={saving}
-          class="inline-flex items-center gap-2 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-chrome-accent transition-colors hover:bg-chrome-accent/10 disabled:pointer-events-none disabled:opacity-50"
-          data-testid="generate-plot-twist-from-quest"
-        >
-          <span aria-hidden="true" class="icon-[lucide--shuffle] h-3.5 w-3.5"
-          ></span>
-          Generate Plot Twist
-        </button>
-      {/if}
-      {#if onGenerateBoss}
-        <button
-          type="button"
-          onclick={onGenerateBoss}
-          disabled={saving}
-          class="inline-flex items-center gap-2 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-chrome-accent transition-colors hover:bg-chrome-accent/10 disabled:pointer-events-none disabled:opacity-50"
-          data-testid="generate-boss-from-dungeon"
-        >
-          <span aria-hidden="true" class="icon-[lucide--crown] h-3.5 w-3.5"
-          ></span>
-          Generate Boss / Key NPC
-        </button>
-      {/if}
-      {#if draft.pointCrawl}
-        <button
-          type="button"
-          onclick={handleSaveAndOpenGraph}
-          disabled={saving}
-          class="inline-flex items-center gap-2 rounded-lg border border-chrome-accent/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-chrome-accent transition-colors hover:bg-chrome-accent/10 disabled:pointer-events-none disabled:opacity-50"
-          data-testid="save-point-crawl-open-graph"
-        >
-          <span aria-hidden="true" class="icon-[lucide--network] h-3.5 w-3.5"
-          ></span>
-          Save & Open in Graph
-        </button>
-      {/if}
-      {#if !draft.business && !draft.magicSystem}
-        <button
-          type="submit"
-          disabled={saving}
-          class="rounded-lg bg-chrome-accent px-5 py-2 text-xs font-bold uppercase tracking-wider text-chrome-surface transition-all hover:brightness-110 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
-        >
-          {saving
-            ? "Opening…"
-            : draft.pointCrawl
-              ? `Save ${selectedPointCrawlNodeIds.length} Locations + Overview`
-              : "Open in Editor"}
-        </button>
-      {/if}
-    </div>
-  </div>
-</form>
+  </form>
+{/if}

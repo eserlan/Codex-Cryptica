@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateOneShotLocal } from "./public-one-shot";
-import { buildOneShotSavePlan } from "./one-shot-save";
+import { buildOneShotEntityIndex, buildOneShotSavePlan } from "./one-shot-save";
 import type { OneShotAdventure } from "./one-shot-types";
 
 function seeded(seed = 17) {
@@ -279,5 +279,285 @@ describe("buildOneShotSavePlan", () => {
       entityType: "location",
       ticked: false,
     });
+  });
+
+  it("carries matched entity aliases onto matched items for rename validation", () => {
+    const adventure = makeAdventure();
+    const patron = adventure.npcs[0]!;
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        {
+          id: "char-patron",
+          title: patron.name,
+          type: "character",
+          aliases: ["Grey Captain", "Harbour Watch"],
+        },
+      ],
+    });
+    const patronItem = plan.npcs.find((n) => n.itemId === patron.id);
+    expect(patronItem).toMatchObject({
+      kind: "match",
+      entityId: "char-patron",
+      entityAliases: ["Grey Captain", "Harbour Watch"],
+    });
+  });
+
+  it("reuses a prebuilt entityIndex for multi-word mention lookup with word boundaries and handles 2,000 entities quickly", () => {
+    const adventure = makeAdventure();
+    adventure.briefing.hook =
+      "Meet the Order of the Silver Lantern near the Iron Watch. Watchman tales ignore Ques and wash.";
+    const existingEntities = Array.from({ length: 2000 }, (_, i) => ({
+      id: `ent-${i}`,
+      title: `Unrelated Guild Entry ${i}`,
+      type: i % 3 === 0 ? "faction" : i % 3 === 1 ? "location" : "character",
+      aliases: [`Alias Token ${i}`],
+    }));
+    existingEntities.push(
+      {
+        id: "fac-lantern",
+        title: "Order of the Silver Lantern",
+        type: "faction",
+        aliases: [],
+      },
+      {
+        id: "fac-iron",
+        title: "Iron Watch",
+        type: "faction",
+        aliases: [],
+      },
+      {
+        id: "fac-partial",
+        title: "Watch",
+        type: "faction",
+        aliases: [],
+      },
+      {
+        id: "loc-ash",
+        title: "Ash",
+        type: "location",
+        aliases: [],
+      },
+      {
+        id: "loc-too-long",
+        title: "One Two Three Four Five Six Seven",
+        type: "location",
+        aliases: [],
+      },
+    );
+
+    const entityIndex = buildOneShotEntityIndex(existingEntities);
+    const start = performance.now();
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities,
+      entityIndex,
+    });
+    const elapsedMs = performance.now() - start;
+
+    const mentionIds = plan.mentions.map((m) => m.entityId);
+    expect(mentionIds).toContain("fac-lantern");
+    expect(mentionIds).toContain("fac-iron");
+    expect(mentionIds).not.toContain("loc-too-long");
+    expect(elapsedMs).toBeLessThan(1000);
+  });
+
+  it("derives stable location itemIds from normalized location names so replacing scene 2 location B with C gives C a distinct itemId", () => {
+    const base = makeAdventure();
+    const firstSceneLoc = base.scenes[0]!.location;
+    const adventureB: OneShotAdventure = {
+      ...base,
+      scenes: base.scenes.map((scene, index) =>
+        index === 1 ? { ...scene, location: "Harbour Vault" } : scene,
+      ),
+    };
+    const adventureC: OneShotAdventure = {
+      ...base,
+      scenes: base.scenes.map((scene, index) =>
+        index === 1 ? { ...scene, location: "Sunken Observatory" } : scene,
+      ),
+    };
+
+    const planB = buildOneShotSavePlan(adventureB, { existingEntities: [] });
+    const planC = buildOneShotSavePlan(adventureC, { existingEntities: [] });
+
+    const loc0B = planB.locations.find(
+      (loc) => loc.kind === "create" && loc.draft.title === firstSceneLoc,
+    );
+    const loc0C = planC.locations.find(
+      (loc) => loc.kind === "create" && loc.draft.title === firstSceneLoc,
+    );
+    const locB = planB.locations.find(
+      (loc) => loc.kind === "create" && loc.draft.title === "Harbour Vault",
+    );
+    const locC = planC.locations.find(
+      (loc) =>
+        loc.kind === "create" && loc.draft.title === "Sunken Observatory",
+    );
+
+    expect(loc0B?.itemId).toBeDefined();
+    expect(loc0C?.itemId).toBe(loc0B?.itemId);
+    expect(locB?.itemId).toBe("loc:harbour vault");
+    expect(locC?.itemId).toBe("loc:sunken observatory");
+    expect(locC?.itemId).not.toBe(locB?.itemId);
+  });
+
+  it("preserves intra-word hyphens and apostrophes so A-Team does not match 'a team of scouts' while 'the A-Team arrives' matches", () => {
+    const base = makeAdventure();
+    const existingEntities = [
+      { id: "fac-ateam", title: "A-Team", type: "faction" },
+      { id: "char-omalley", title: "O'Malley", type: "character" },
+    ];
+
+    const falsePositiveAdventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "A team of scouts crosses the frost bridge.",
+      },
+    };
+    const falsePlan = buildOneShotSavePlan(falsePositiveAdventure, {
+      existingEntities,
+    });
+    expect(falsePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "fac-ateam",
+    );
+
+    const positiveAdventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "Word spreads that the A-Team arrives before O'Malley.",
+      },
+    };
+    const positivePlan = buildOneShotSavePlan(positiveAdventure, {
+      existingEntities,
+    });
+    expect(positivePlan.mentions.map((m) => m.entityId)).toEqual(
+      expect.arrayContaining(["fac-ateam", "char-omalley"]),
+    );
+  });
+
+  it("retains all colliding mention entities sharing a normalized title across eligible types", () => {
+    const base = makeAdventure();
+    const adventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "Rumours whisper of Blackwater along the canal.",
+      },
+    };
+
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        { id: "char-blackwater", title: "Blackwater", type: "character" },
+        { id: "fac-blackwater", title: "Blackwater", type: "faction" },
+      ],
+    });
+
+    const mentionIds = plan.mentions.map((m) => m.entityId);
+    expect(mentionIds).toContain("char-blackwater");
+    expect(mentionIds).toContain("fac-blackwater");
+  });
+
+  it("preserves Unicode en-dash and em-dash tokens so A–Team and A—Team do not split into 'a team', while matching exact dashed mentions", () => {
+    const base = makeAdventure();
+    const existingEntities = [
+      { id: "fac-endash", title: "A–Team", type: "faction" },
+      { id: "fac-emdash", title: "A—Team", type: "faction" },
+    ];
+
+    const falsePositiveAdventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "A team of rangers guards the pass.",
+      },
+    };
+    const falsePlan = buildOneShotSavePlan(falsePositiveAdventure, {
+      existingEntities,
+    });
+    expect(falsePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "fac-endash",
+    );
+    expect(falsePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "fac-emdash",
+    );
+
+    const positiveAdventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "Both the A–Team and the A—Team meet at dawn.",
+      },
+    };
+    const positivePlan = buildOneShotSavePlan(positiveAdventure, {
+      existingEntities,
+    });
+    expect(positivePlan.mentions.map((m) => m.entityId)).toEqual(
+      expect.arrayContaining(["fac-endash", "fac-emdash"]),
+    );
+  });
+
+  it("matches possessive 's and ’s forms cleanly without stripping 's from entity names", () => {
+    const base = makeAdventure();
+    const existingEntities = [
+      { id: "loc-blackwater", title: "Blackwater", type: "location" },
+      { id: "fac-iron", title: "Iron Watch", type: "faction" },
+      { id: "fac-endash", title: "A–Team", type: "faction" },
+      { id: "char-omalley", title: "O'Malley", type: "character" },
+      { id: "loc-kings", title: "King's Landing", type: "location" },
+    ];
+
+    const possessiveProse: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "Blackwater's gate and Blackwater’s pier guard the Iron Watch’s docks alongside O'Malley's crew and the A–Team's scouts.",
+      },
+    };
+    const positivePlan = buildOneShotSavePlan(possessiveProse, {
+      existingEntities,
+    });
+    expect(positivePlan.mentions.map((m) => m.entityId)).toEqual(
+      expect.arrayContaining([
+        "loc-blackwater",
+        "fac-iron",
+        "fac-endash",
+        "char-omalley",
+      ]),
+    );
+    expect(positivePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "loc-kings",
+    );
+
+    const nonPossessiveNegative: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "The king landing a skiff ignores the pier.",
+      },
+    };
+    const negativePlan = buildOneShotSavePlan(nonPossessiveNegative, {
+      existingEntities,
+    });
+    expect(negativePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "loc-kings",
+    );
+  });
+
+  it("deduplicates and indexes 2,000 entities sharing the same title in O(N) time", () => {
+    const sharedEntities = Array.from({ length: 2000 }, (_, i) => ({
+      id: `shared-${i}`,
+      title: "Shared Guild",
+      type: "faction",
+      aliases: ["Shared Guild"],
+    }));
+
+    const start = performance.now();
+    const index = buildOneShotEntityIndex(sharedEntities);
+    const elapsedMs = performance.now() - start;
+
+    const bucket = index.mentionByNormalizedTerm.get("shared guild");
+    expect(bucket).toHaveLength(2000);
+    expect(elapsedMs).toBeLessThan(1000);
   });
 });

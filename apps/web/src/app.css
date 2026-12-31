@@ -35,6 +35,7 @@
   --color-chrome-text: var(--chrome-text);
   --color-chrome-muted: var(--chrome-muted);
   --color-chrome-accent: var(--chrome-accent);
+  --color-chrome-on-accent: var(--chrome-bg);
   --color-chrome-danger: var(--chrome-danger);
 
   /* Override Tailwind colors to make existing UI theme-aware */

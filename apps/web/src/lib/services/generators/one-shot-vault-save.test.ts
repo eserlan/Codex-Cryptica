@@ -9,6 +9,7 @@ import {
   saveOneShotToVault,
   type OneShotVaultGateway,
 } from "./one-shot-vault-save";
+import { reconcileOneShotChoices } from "./one-shot-save-choices";
 
 function seeded(seed = 23): () => number {
   let a = seed >>> 0;
@@ -446,5 +447,234 @@ describe("saveOneShotToVault", () => {
     expect(vault.bulkDelete).toHaveBeenCalledTimes(1);
     expect(vault.bulkDelete.mock.calls[0]![0]).toHaveLength(2);
     expect(Object.keys(vault.entities)).toHaveLength(0);
+  });
+
+  it("rejects blank, unchanged, or alias-matching titles when switching a matched entity to create-new", async () => {
+    const adventure = sampleAdventure();
+    const patron = adventure.npcs[0]!;
+    const existingPatron = createVaultEntity(
+      patron.name,
+      "character",
+      { id: "existing-patron", aliases: ["Dockside Sage"] },
+      {},
+    );
+    const vault = createContractVault({ [existingPatron.id]: existingPatron });
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [existingPatron],
+    });
+
+    for (const badRename of [
+      "",
+      "   ",
+      patron.name,
+      `  ${patron.name.toUpperCase()}  `,
+      "dockside sage",
+    ]) {
+      expect(() =>
+        applyOneShotChoices(plan, {
+          matchActions: { [patron.id]: "create" },
+          renames: { [patron.id]: badRename },
+        }),
+      ).toThrow(/new name|different from/i);
+
+      await expect(
+        saveOneShotToVault(plan, vault.gateway, {
+          matchActions: { [patron.id]: "create" },
+          renames: { [patron.id]: badRename },
+        }),
+      ).rejects.toThrow(/new name|different from/i);
+    }
+
+    expect(vault.createEntity).not.toHaveBeenCalled();
+    expect(vault.addConnection).not.toHaveBeenCalled();
+  });
+
+  it("calls vault-scoped deleteInVault targeting requestVaultId on mid-save vault switch without calling bulkDelete on Vault B", async () => {
+    const adventure = sampleAdventure();
+    const vault = createContractVault();
+    const deleteInVault = vi.fn(async () => ({
+      failedIds: [],
+      cancelledIds: [],
+    }));
+    vault.gateway.deleteInVault = deleteInVault;
+    let createdNoteId = "";
+    vault.createEntity.mockImplementationOnce(async (type, title, data) => {
+      const created = createVaultEntity(title, type, data, vault.entities);
+      vault.entities[created.id] = created;
+      createdNoteId = created.id;
+      vault.setActiveVaultId("vault-b");
+      return created.id;
+    });
+    const plan = buildOneShotSavePlan(adventure, { existingEntities: [] });
+
+    await expect(
+      saveOneShotToVault(plan, vault.gateway, {
+        requestVaultId: "vault-a",
+      }),
+    ).rejects.toThrow(/World changed/i);
+
+    expect(deleteInVault).toHaveBeenCalledOnce();
+    expect(deleteInVault).toHaveBeenCalledWith("vault-a", [createdNoteId]);
+    expect(vault.bulkDelete).not.toHaveBeenCalled();
+
+    deleteInVault.mockResolvedValueOnce({
+      failedIds: [createdNoteId],
+      cancelledIds: [],
+    });
+    vault.createEntity.mockImplementationOnce(async (type, title, data) => {
+      const created = createVaultEntity(title, type, data, vault.entities);
+      vault.entities[created.id] = created;
+      createdNoteId = created.id;
+      vault.setActiveVaultId("vault-a");
+      vault.setActiveVaultId("vault-b");
+      return created.id;
+    });
+    vault.setActiveVaultId("vault-a");
+    await expect(
+      saveOneShotToVault(plan, vault.gateway, {
+        requestVaultId: "vault-a",
+      }),
+    ).rejects.toThrow(/rollback was incomplete/i);
+    expect(vault.bulkDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe("reconcileOneShotChoices", () => {
+  it("resets noteTitle when collision disappears, collision changes, or note title changes, and preserves it when identical", () => {
+    const adventure = sampleAdventure();
+    const prevPlan = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        { id: "note-existing", title: adventure.title, type: "note" },
+      ],
+    });
+
+    const sameCollisionResult = reconcileOneShotChoices(
+      { noteTitle: "Custom Collision Rename" },
+      prevPlan,
+      prevPlan,
+    );
+    expect(sameCollisionResult.noteTitle).toBe("Custom Collision Rename");
+
+    const noCollisionPlan = buildOneShotSavePlan(
+      { ...adventure, title: "Unique New Title" },
+      { existingEntities: [] },
+    );
+    expect(
+      reconcileOneShotChoices(
+        { noteTitle: "Custom Collision Rename" },
+        prevPlan,
+        noCollisionPlan,
+      ).noteTitle,
+    ).toBe("Unique New Title");
+
+    const differentCollisionPlan = buildOneShotSavePlan(
+      { ...adventure, title: "Another Colliding Note" },
+      {
+        existingEntities: [
+          { id: "note-other", title: "Another Colliding Note", type: "note" },
+        ],
+      },
+    );
+    expect(
+      reconcileOneShotChoices(
+        { noteTitle: "Custom Collision Rename" },
+        prevPlan,
+        differentCollisionPlan,
+      ).noteTitle,
+    ).toBe("Another Colliding Note");
+  });
+
+  it("keeps item overrides only when freshPlan retains the same itemId, kind, and matched entityId", () => {
+    const adventure = sampleAdventure();
+    const npc0 = adventure.npcs[0]!;
+    const npc1 = adventure.npcs[1]!;
+    const loc0 = adventure.scenes[0]!.location;
+
+    const prevAdventure: OneShotAdventure = {
+      ...adventure,
+      briefing: {
+        ...adventure.briefing,
+        hook: `${adventure.briefing.hook} Silver Guild watches.`,
+      },
+    };
+    const prevPlan = buildOneShotSavePlan(prevAdventure, {
+      existingEntities: [
+        { id: "char-0", title: npc0.name, type: "character" },
+        { id: "loc-0", title: loc0, type: "location" },
+        { id: "fac-silver", title: "Silver Guild", type: "faction" },
+      ],
+    });
+
+    // Fresh plan: npc0 still matches char-0 (kept), npc1 is still create (kept),
+    // loc0 is replaced by a different entityId ("loc-0b") via title edit, and fac-silver mention disappears.
+    const freshAdventure: OneShotAdventure = {
+      ...adventure,
+      briefing: {
+        ...adventure.briefing,
+        hook: "A quiet dockside evening.",
+      },
+      scenes: adventure.scenes.map((scene, index) =>
+        index === 0 ? { ...scene, location: "Harbour Gate" } : scene,
+      ),
+    };
+    const freshPlan = buildOneShotSavePlan(freshAdventure, {
+      existingEntities: [
+        { id: "char-0", title: npc0.name, type: "character" },
+        { id: "loc-0b", title: "Harbour Gate", type: "location" },
+      ],
+    });
+
+    // Also test same itemId matching a different entityId (e.g. npc0 renamed to match char-other).
+    const changedEntityAdventure: OneShotAdventure = {
+      ...freshAdventure,
+      npcs: freshAdventure.npcs.map((n, idx) =>
+        idx === 0 ? { ...n, name: "Different Existing NPC" } : n,
+      ),
+    };
+    const changedEntityPlan = buildOneShotSavePlan(changedEntityAdventure, {
+      existingEntities: [
+        {
+          id: "char-other",
+          title: "Different Existing NPC",
+          type: "character",
+        },
+        { id: "loc-0b", title: "Harbour Gate", type: "location" },
+      ],
+    });
+
+    const staleLocItemId = `loc:${loc0.toLowerCase()}`;
+    const choices = {
+      noteTitle: prevPlan.note.title,
+      matchActions: {
+        [npc0.id]: "create" as const,
+        [staleLocItemId]: "skip" as const,
+        "mention-fac-silver": "skip" as const,
+      },
+      createTicks: {
+        [npc1.id]: true,
+      },
+      renames: {
+        [npc0.id]: "NPC0 Twin",
+        [staleLocItemId]: "Stale Loc Rename",
+      },
+    };
+
+    const keptSameEntity = reconcileOneShotChoices(
+      choices,
+      prevPlan,
+      freshPlan,
+    );
+    expect(keptSameEntity.matchActions).toEqual({ [npc0.id]: "create" });
+    expect(keptSameEntity.createTicks).toEqual({ [npc1.id]: true });
+    expect(keptSameEntity.renames).toEqual({ [npc0.id]: "NPC0 Twin" });
+
+    const droppedChangedEntity = reconcileOneShotChoices(
+      choices,
+      prevPlan,
+      changedEntityPlan,
+    );
+    expect(droppedChangedEntity.matchActions).toEqual({});
+    expect(droppedChangedEntity.createTicks).toEqual({ [npc1.id]: true });
+    expect(droppedChangedEntity.renames).toEqual({});
   });
 });

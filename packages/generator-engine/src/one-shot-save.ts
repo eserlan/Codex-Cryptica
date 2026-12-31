@@ -8,6 +8,16 @@
 
 import { renderGmSheet, renderOneShotMarkdown } from "./one-shot-render";
 import type { OneShotAdventure, OneShotNpc } from "./one-shot-types";
+import {
+  buildOneShotEntityIndex,
+  MAX_MENTION_WORDS,
+  normalizeOneShotKey,
+  POSSESSIVE_SUFFIX_RE,
+  tokenizeMentionWords,
+  type OneShotEntityIndex,
+} from "./one-shot-save-index";
+
+export { buildOneShotEntityIndex, MAX_MENTION_WORDS, type OneShotEntityIndex };
 
 export interface OneShotExistingEntityRef {
   id: string;
@@ -37,6 +47,8 @@ export interface OneShotMatchedEntityItem {
   entityId: string;
   entityTitle: string;
   entityType: string;
+  /** Aliases of the matched existing entry, used to block duplicate rename titles. */
+  entityAliases?: readonly string[];
   action: OneShotMatchAction;
   relationLabel: string;
   /** Draft used if the user switches action from "link" to "create". */
@@ -85,6 +97,8 @@ export interface OneShotSavePlan {
 
 export interface BuildOneShotSavePlanOptions {
   existingEntities: readonly OneShotExistingEntityRef[];
+  /** Optional prebuilt index from `buildOneShotEntityIndex(existingEntities)`. */
+  entityIndex?: OneShotEntityIndex;
   source?: {
     entityId: string;
     entityType: string;
@@ -103,45 +117,25 @@ const SOURCE_LABEL_OPTIONS = [
 const BASE_NOTE_LABELS = ["one-shot", "adventure", "one-shot-generator"];
 const NPC_PREFERRED_TYPES = ["character", "creature", "npc"];
 const LOCATION_PREFERRED_TYPES = ["location"];
-const MENTION_ELIGIBLE_TYPES = new Set(["character", "location", "faction"]);
-
-function normalizeKey(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function entityMatchesKey(
-  entity: OneShotExistingEntityRef,
-  key: string,
-): boolean {
-  if (normalizeKey(entity.title) === key) return true;
-  return (entity.aliases ?? []).some((alias) => normalizeKey(alias) === key);
-}
 
 function findNoteCollision(
   title: string,
-  existing: readonly OneShotExistingEntityRef[],
+  index: OneShotEntityIndex,
 ): string | undefined {
-  const key = normalizeKey(title);
+  const key = normalizeOneShotKey(title);
   if (!key) return undefined;
-  return existing.find(
-    (entity) =>
-      normalizeKey(entity.type) === "note" && entityMatchesKey(entity, key),
-  )?.id;
+  return index.byTypeAndName.get("note")?.get(key)?.id;
 }
 
 function findExactMatch(
   name: string,
-  existing: readonly OneShotExistingEntityRef[],
+  index: OneShotEntityIndex,
   preferredTypes: readonly string[],
 ): OneShotExistingEntityRef | null {
-  const key = normalizeKey(name);
+  const key = normalizeOneShotKey(name);
   if (!key) return null;
   for (const preferredType of preferredTypes) {
-    const match = existing.find(
-      (entity) =>
-        normalizeKey(entity.type) === preferredType &&
-        entityMatchesKey(entity, key),
-    );
+    const match = index.byTypeAndName.get(preferredType)?.get(key);
     if (match) return match;
   }
   return null;
@@ -218,7 +212,7 @@ function collectUniqueLocations(adventure: OneShotAdventure): string[] {
   const locations: string[] = [];
   for (const scene of adventure.scenes) {
     const trimmed = scene.location.trim();
-    const key = normalizeKey(trimmed);
+    const key = normalizeOneShotKey(trimmed);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     locations.push(trimmed);
@@ -292,53 +286,45 @@ function collectAdventureProse(adventure: OneShotAdventure): string {
   return parts.filter(Boolean).join("\n");
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function proseMentionsTerm(prose: string, rawTerm: string): boolean {
-  const term = rawTerm.trim();
-  if (term.length < 2) return false;
-  const pattern = new RegExp(
-    `(?<![\\p{L}\\p{N}_])${escapeRegExp(term)}(?![\\p{L}\\p{N}_])`,
-    "iu",
-  );
-  return pattern.test(prose);
-}
-
 function relationLabelForType(entityType: string): string {
-  const normalized = normalizeKey(entityType);
+  const normalized = normalizeOneShotKey(entityType);
   if (normalized === "faction") return "involves";
   if (normalized === "location") return "set in";
   return "features";
 }
 
+function toMatchedItem(
+  itemId: string,
+  match: OneShotExistingEntityRef,
+  relationLabel: string,
+  createDraft: OneShotEntityDraft,
+): OneShotMatchedEntityItem {
+  return {
+    kind: "match",
+    itemId,
+    entityId: match.id,
+    entityTitle: match.title,
+    entityType: match.type,
+    ...(match.aliases?.length ? { entityAliases: [...match.aliases] } : {}),
+    action: "link",
+    relationLabel,
+    createDraft,
+  };
+}
+
 function buildNpcItems(
   adventure: OneShotAdventure,
-  existingEntities: readonly OneShotExistingEntityRef[],
+  index: OneShotEntityIndex,
   gmOnly: boolean,
   matchedEntityIds: Set<string>,
 ): OneShotPlanItem[] {
   return adventure.npcs.map((npc) => {
     const isAntagonist = adventure.antagonistId === npc.id;
-    const match = findExactMatch(
-      npc.name,
-      existingEntities,
-      NPC_PREFERRED_TYPES,
-    );
+    const match = findExactMatch(npc.name, index, NPC_PREFERRED_TYPES);
     const draft = buildNpcDraft(npc, isAntagonist, gmOnly, match?.id);
     if (match) {
       matchedEntityIds.add(match.id);
-      return {
-        kind: "match",
-        itemId: npc.id,
-        entityId: match.id,
-        entityTitle: match.title,
-        entityType: match.type,
-        action: "link",
-        relationLabel: "features",
-        createDraft: draft,
-      };
+      return toMatchedItem(npc.id, match, "features", draft);
     }
     return {
       kind: "create",
@@ -353,29 +339,20 @@ function buildNpcItems(
 
 function buildLocationItems(
   adventure: OneShotAdventure,
-  existingEntities: readonly OneShotExistingEntityRef[],
+  index: OneShotEntityIndex,
   matchedEntityIds: Set<string>,
 ): OneShotPlanItem[] {
-  return collectUniqueLocations(adventure).map((locationTitle, index) => {
-    const itemId = `loc-${index + 1}`;
+  return collectUniqueLocations(adventure).map((locationTitle) => {
+    const itemId = `loc:${normalizeOneShotKey(locationTitle)}`;
     const match = findExactMatch(
       locationTitle,
-      existingEntities,
+      index,
       LOCATION_PREFERRED_TYPES,
     );
     const draft = buildLocationDraft(locationTitle, adventure.title, match?.id);
     if (match) {
       matchedEntityIds.add(match.id);
-      return {
-        kind: "match",
-        itemId,
-        entityId: match.id,
-        entityTitle: match.title,
-        entityType: match.type,
-        action: "link",
-        relationLabel: "set in",
-        createDraft: draft,
-      };
+      return toMatchedItem(itemId, match, "set in", draft);
     }
     return {
       kind: "create",
@@ -388,19 +365,20 @@ function buildLocationItems(
   });
 }
 
-function buildMentionItems(
-  adventure: OneShotAdventure,
-  existingEntities: readonly OneShotExistingEntityRef[],
+function lookupMentionPhrase(
+  phrase: string,
+  index: OneShotEntityIndex,
   excludedIds: ReadonlySet<string>,
-): OneShotMatchedEntityItem[] {
-  const prose = collectAdventureProse(adventure);
-  const mentions: OneShotMatchedEntityItem[] = [];
-  for (const entity of existingEntities) {
-    const normalizedType = normalizeKey(entity.type);
-    if (!MENTION_ELIGIBLE_TYPES.has(normalizedType)) continue;
-    if (excludedIds.has(entity.id)) continue;
-    const terms = [entity.title, ...(entity.aliases ?? [])];
-    if (!terms.some((term) => proseMentionsTerm(prose, term))) continue;
+  seenIds: Set<string>,
+  mentions: OneShotMatchedEntityItem[],
+): void {
+  const entities = index.mentionByNormalizedTerm.get(phrase);
+  if (!entities) return;
+  for (const entity of entities) {
+    if (excludedIds.has(entity.id) || seenIds.has(entity.id)) {
+      continue;
+    }
+    seenIds.add(entity.id);
     mentions.push({
       kind: "match",
       itemId: `mention-${entity.id}`,
@@ -410,6 +388,51 @@ function buildMentionItems(
       action: "link",
       relationLabel: relationLabelForType(entity.type),
     });
+  }
+}
+
+function collectMentionsAt(
+  tokens: readonly string[],
+  startIndex: number,
+  maxLen: number,
+  index: OneShotEntityIndex,
+  excludedIds: ReadonlySet<string>,
+  seenIds: Set<string>,
+  mentions: OneShotMatchedEntityItem[],
+): void {
+  let phrase = "";
+  const limit = Math.min(maxLen, tokens.length - startIndex);
+  for (let len = 1; len <= limit; len++) {
+    const token = tokens[startIndex + len - 1]!;
+    const prefix = len === 1 ? "" : `${phrase} `;
+    phrase = `${prefix}${token}`;
+    lookupMentionPhrase(phrase, index, excludedIds, seenIds, mentions);
+    if (POSSESSIVE_SUFFIX_RE.test(token)) {
+      const strippedToken = token.replace(POSSESSIVE_SUFFIX_RE, "");
+      lookupMentionPhrase(
+        `${prefix}${strippedToken}`,
+        index,
+        excludedIds,
+        seenIds,
+        mentions,
+      );
+    }
+  }
+}
+
+function buildMentionItems(
+  adventure: OneShotAdventure,
+  index: OneShotEntityIndex,
+  excludedIds: ReadonlySet<string>,
+): OneShotMatchedEntityItem[] {
+  const maxLen = Math.min(index.maxMentionWords, MAX_MENTION_WORDS);
+  if (maxLen === 0 || index.mentionByNormalizedTerm.size === 0) return [];
+
+  const tokens = tokenizeMentionWords(collectAdventureProse(adventure));
+  const seenIds = new Set<string>();
+  const mentions: OneShotMatchedEntityItem[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    collectMentionsAt(tokens, i, maxLen, index, excludedIds, seenIds, mentions);
   }
   return mentions;
 }
@@ -424,10 +447,9 @@ export function buildOneShotSavePlan(
   options: BuildOneShotSavePlanOptions,
 ): OneShotSavePlan {
   const gmOnly = options.gmOnlyDefault ?? true;
-  const noteCollision = findNoteCollision(
-    adventure.title,
-    options.existingEntities,
-  );
+  const index =
+    options.entityIndex ?? buildOneShotEntityIndex(options.existingEntities);
+  const noteCollision = findNoteCollision(adventure.title, index);
   const note: OneShotNotePlan = {
     type: "note",
     kind: "one-shot",
@@ -447,22 +469,9 @@ export function buildOneShotSavePlan(
     excludedFromMentions.add(options.source.entityId);
   }
 
-  const npcs = buildNpcItems(
-    adventure,
-    options.existingEntities,
-    gmOnly,
-    excludedFromMentions,
-  );
-  const locations = buildLocationItems(
-    adventure,
-    options.existingEntities,
-    excludedFromMentions,
-  );
-  const mentions = buildMentionItems(
-    adventure,
-    options.existingEntities,
-    excludedFromMentions,
-  );
+  const npcs = buildNpcItems(adventure, index, gmOnly, excludedFromMentions);
+  const locations = buildLocationItems(adventure, index, excludedFromMentions);
+  const mentions = buildMentionItems(adventure, index, excludedFromMentions);
 
   const plan: OneShotSavePlan = { note, npcs, locations, mentions };
   if (options.source) {

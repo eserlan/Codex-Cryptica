@@ -20,6 +20,10 @@ In an entity’s detail panel, **Generate Related** opens a generator pre-loaded
 
 **Back** returns to configuration without creating an entity. Open in Editor creates a temporary entity record for review; generating the preview alone does not save a new entity.
 
+### Grounded One-Shot Adventures
+
+You can also choose **One-Shot Adventure Builder** (under **Adventures & Scenarios**) from **Generate Related**. Codex grounds the adventure in the source entity, its immediate connections, and a small world sample while keeping hidden entries GM-only. Before saving, you can review the scene timings and choose whether to link the source entity and any matched existing characters, locations, or factions rather than duplicating them.
+
 The source’s relevant lore is sent to the AI service when AI generation is enabled. With **AI Disabled**, the campaign generators use local templates instead. Generate Related is unavailable in a guest vault.
 
 See [In-App Campaign Generators](/help#help/in-app-generators) for generator configuration and privacy details.
