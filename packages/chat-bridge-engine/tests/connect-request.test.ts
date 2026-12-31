@@ -57,16 +57,31 @@ describe("ConnectRequests", () => {
     expect(await requests.approve("t", "c")).toEqual({ ok: false, reason });
   });
 
-  it.each(["javascript:alert(1)", "http://chatgpt.com/", "nonsense", 7, null])(
-    "does not pass on the address %p",
-    async (redirectTo) => {
-      const { requests } = setup(() => Response.json({ redirectTo }));
-      expect(await requests.approve("t", "c")).toEqual({
-        ok: false,
-        reason: "refused",
-      });
-    },
-  );
+  it.each([
+    "http://localhost:3118/callback?code=c",
+    "http://127.0.0.1:3118/callback?code=c",
+  ])("passes on %s, which stays on this computer", async (redirectTo) => {
+    const { requests } = setup(() => Response.json({ redirectTo }));
+    const passedOn = { ok: true, value: redirectTo };
+    expect(await requests.approve("t", "c")).toEqual(passedOn);
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "http://chatgpt.com/",
+    "http://localhost.evil.example/callback",
+    "http://localhost@evil.example/callback",
+    "ftp://localhost/callback",
+    "nonsense",
+    7,
+    null,
+  ])("does not pass on the address %p", async (redirectTo) => {
+    const { requests } = setup(() => Response.json({ redirectTo }));
+    expect(await requests.approve("t", "c")).toEqual({
+      ok: false,
+      reason: "refused",
+    });
+  });
 
   it("does not retry an approval whose answer was lost", async () => {
     const { requests, calls } = setup(() => {

@@ -18,10 +18,12 @@ const fail = (reason: ConnectRequestFailure) =>
   ({ ok: false, reason }) as const;
 
 function secureAddress(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  return URL.canParse(value) && new URL(value).protocol === "https:"
-    ? value
-    : null;
+  if (typeof value !== "string" || !URL.canParse(value)) return null;
+  const { protocol, hostname } = new URL(value);
+  // Claude Code listens on this computer, so its answer stays off the network.
+  const staysHere =
+    protocol === "http:" && ["localhost", "127.0.0.1"].includes(hostname);
+  return protocol === "https:" || staysHere ? value : null;
 }
 
 /** Reads and answers a sign-in with the ticket from the relay's page. */

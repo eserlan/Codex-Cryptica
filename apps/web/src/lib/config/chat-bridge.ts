@@ -17,9 +17,11 @@ export const CHAT_BRIDGE_RELAY_URL: string =
 /** Older connections were saved without a name, and are all from ChatGPT. */
 export const chatClientName = (client?: string | null): string =>
   client || "ChatGPT";
+/** The relay gives this name to a program on this computer. */
+export const CLAUDE_CODE = "Claude Code";
 /** The company that receives what the chat app reads. */
 export const chatClientCompany = (client: string): string =>
-  client === "Claude" ? "Anthropic" : "OpenAI";
+  client === "Claude" || client === CLAUDE_CODE ? "Anthropic" : "OpenAI";
 
 export const CHATGPT_PLUGINS_URL = "https://chatgpt.com/plugins";
 /** OpenAI's own page on who can add a custom MCP server. */

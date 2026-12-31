@@ -211,11 +211,18 @@ async function authRequest(r, env) {
     pairingScopes.every((scope) => request.scope.includes(scope));
   return allowed ? request : null;
 }
+const localNote = ({ name, isLocal }) =>
+  isLocal
+    ? "<p>The answer goes to a program on this computer. We cannot check that it is " +
+      name +
+      ".</p>"
+    : "";
 async function authorize(r, env) {
   if (r.method !== "GET") return deny();
   const request = await authRequest(r, env);
   if (!request) return deny();
-  const { name } = clientFor(env, request.redirectUri);
+  const client = clientFor(env, request.redirectUri);
+  const { name } = client;
   const nonce = crypto.randomUUID();
   const button = await offerApp(env, request, name, nonce);
   if (!button)
@@ -233,6 +240,7 @@ async function authorize(r, env) {
       "</h1><p>It wants to read and edit your vault. Continue only if you started this from your own " +
       name +
       ".</p>" +
+      localNote(client) +
       button +
       "<h2>What this allows</h2><ul>" +
       "<li>It can read this vault, create entries and relationships, and rename or move entries and change their text and GM lore immediately without individual review.</li>" +

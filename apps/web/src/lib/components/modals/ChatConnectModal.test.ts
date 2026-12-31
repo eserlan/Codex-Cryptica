@@ -90,6 +90,23 @@ describe("ChatConnectModal", () => {
     expect(screen.getByText(/turn on the connector/)).toBeTruthy();
   });
 
+  it("says that Claude Code runs on this computer, and names Anthropic", () => {
+    setup({ name: "asking", client: "Claude Code", error: null });
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("relay to Anthropic");
+    expect(dialog.textContent).toContain("a program on this computer");
+    expect(dialog.textContent).not.toMatch(/ChatGPT|OpenAI/);
+    cleanup();
+    setup({ name: "asking", client: "Claude", error: null });
+    expect(screen.queryByText(/a program on this computer/)).toBeNull();
+    cleanup();
+    const address = "http://localhost:3118/callback?code=c";
+    const client = "Claude Code";
+    setup({ name: "done", client, vaultName: "Dalespire", address });
+    expect(screen.getByText(/To try it, send this/)).toBeTruthy();
+    expect(screen.queryByText(/pick the plugin/)).toBeNull();
+  });
+
   it("cancels, and warns before it replaces a connection", async () => {
     const connect = setup(asking, { client: "Older chat" });
     expect(screen.getByText(/replaces the current connection/)).toBeTruthy();
