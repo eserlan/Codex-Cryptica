@@ -387,6 +387,46 @@ describe("MapRegistryStore", () => {
     });
   });
 
+  describe("maps changed in another tab", () => {
+    beforeEach(async () => {
+      vi.mocked(getVaultDir).mockResolvedValue({} as any);
+      vi.mocked(saveMapsToDisk).mockResolvedValue(undefined);
+      vi.mocked(loadMapsFromDisk).mockResolvedValue({
+        m1: { id: "m1" },
+      } as any);
+      await mapRegistry.loadFromVault("v1");
+    });
+
+    it("does not write over them when asked not to", async () => {
+      vi.mocked(loadMapsFromDisk).mockResolvedValue({
+        m1: { id: "m1", pins: [{ id: "theirs" }] },
+      } as any);
+      await expect(mapRegistry.areMapsCurrent()).resolves.toBe(false);
+      await expect(mapRegistry.saveMaps({ onlyIfCurrent: true })).resolves.toBe(
+        false,
+      );
+      expect(saveMapsToDisk).not.toHaveBeenCalled();
+      expect(mapRegistry.status).toBe("idle");
+    });
+
+    it("knows this tab's own saves and deletions", async () => {
+      let stored: any = { m1: { id: "m1" } };
+      vi.mocked(loadMapsFromDisk).mockImplementation(async () => stored);
+      vi.mocked(saveMapsToDisk).mockImplementation(async (_dir, maps) => {
+        stored = JSON.parse(JSON.stringify(maps));
+      });
+      mapRegistry.maps.m2 = { id: "m2" } as any;
+      await expect(mapRegistry.areMapsCurrent()).resolves.toBe(true);
+      await mapRegistry.saveMaps();
+      await expect(mapRegistry.saveMaps({ onlyIfCurrent: true })).resolves.toBe(
+        true,
+      );
+      await mapRegistry.deleteMap("m1");
+      expect(Object.keys(stored)).toEqual(["m2"]);
+      await expect(mapRegistry.areMapsCurrent()).resolves.toBe(true);
+    });
+  });
+
   describe("allMaps", () => {
     it("should reflect current maps values after assignments and deletions", () => {
       expect(mapRegistry.allMaps).toEqual([]);

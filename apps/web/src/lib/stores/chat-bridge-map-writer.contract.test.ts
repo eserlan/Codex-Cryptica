@@ -10,6 +10,7 @@ import {
 } from "./chat-bridge-map-writer";
 import { createVaultOutboundImageReader } from "./chat-bridge-outbound-images";
 import { createVaultNoteSource } from "./chat-bridge.svelte";
+import { stringifyEntity } from "#lib/utils/markdown.js";
 
 function png(): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(56);
@@ -70,11 +71,15 @@ async function connect(
     getActiveVaultHandle: async () =>
       ({ name: "v1" }) as FileSystemDirectoryHandle,
     saveMapsWithResult: vi.fn(async () => true),
+    areMapsCurrent: vi.fn(async () => true),
     ...over,
   };
   const saves: SavedMapImage[] = [];
   const writeFile = vi.fn(async (..._args: unknown[]) => {});
   const deleteFile = vi.fn(async (..._args: unknown[]) => {});
+  // Like a real file, it does not follow memory at once.
+  const file = stringifyEntity(vault.entities.mill as never);
+  const readText = vi.fn(async () => file);
   let ids = 0;
   const socket = new FakeSocket();
   const connection = new ChatBridgeConnection({
@@ -105,6 +110,7 @@ async function connect(
         convert: async () => new Blob(["webp"]),
         writeFile: writeFile as never,
         deleteFile: deleteFile as never,
+        readText: readText as never,
       }),
     },
   });
@@ -132,7 +138,17 @@ async function connect(
   const revision = async () =>
     (await ask("list_entity_maps", { entityId: "mill" })).maps[0].revision;
   const undo = () => undoMapImage(vault as never, saves.at(-1)!.undo!);
-  return { ask, set, revision, vault, saves, undo, writeFile, deleteFile };
+  return {
+    ask,
+    set,
+    revision,
+    vault,
+    saves,
+    undo,
+    writeFile,
+    deleteFile,
+    readText,
+  };
 }
 
 describe("setting an entry's map image through the bridge", () => {
@@ -304,7 +320,7 @@ describe("setting an entry's map image through the bridge", () => {
       { ...mill, images: [{ ...coverImage, visibility: "hidden" }] },
       "image_hidden",
     ],
-    ["hides the entry", { ...mill, visibility: "hidden" }, "stale_revision"],
+    ["hides the entry", { ...mill, visibility: "hidden" }, "image_hidden"],
     ["removes the image", { ...mill, image: undefined }, "image_not_found"],
     [
       "replaces the image",
@@ -331,6 +347,46 @@ describe("setting an entry's map image through the bridge", () => {
       expect(deleteFile).toHaveBeenCalledOnce();
     },
   );
+
+  it.each([
+    ["hid the image", { images: [{ ...coverImage, visibility: "hidden" }] }],
+    ["hid the entry", { images: [coverImage], visibility: "hidden" }],
+    ["removed the image", { image: undefined }],
+  ])("refuses when another tab %s", async (_, stored) => {
+    const before = record({ playerVisible: true } as Partial<VaultMap>);
+    const entry = { ...mill, images: [coverImage] };
+    const { set, revision, vault, readText, deleteFile } = await connect(
+      before,
+      { entities: { mill: entry } },
+    );
+    const args = {
+      mapId: "map-mill",
+      expectedRevision: await revision(),
+      imageId: "cover",
+    };
+    // Only the file has changed: this tab's memory still shows the image.
+    readText.mockResolvedValue(
+      stringifyEntity({ ...mill, ...stored } as never),
+    );
+    expect(await set(args)).toMatchObject({ code: "image_hidden" });
+    expect(vault.maps["map-mill"]).toEqual(before);
+    expect(deleteFile).toHaveBeenCalledOnce();
+
+    readText.mockResolvedValue(stringifyEntity(entry as never));
+    expect(await set(args)).toMatchObject({ outcome: "saved" });
+  });
+
+  it("refuses when another tab changed the maps", async () => {
+    const { set, vault, deleteFile } = await connect(null, {
+      areMapsCurrent: async () => false,
+    });
+    const reply = await set();
+    expect(reply).toMatchObject({ outcome: "conflict" });
+    expect(reply.message).toContain("reload");
+    expect(vault.maps).toEqual({});
+    expect(vault.saveMapsWithResult).not.toHaveBeenCalled();
+    expect(deleteFile).toHaveBeenCalledOnce();
+  });
 
   it("puts the old picture back when the replacement cannot be saved", async () => {
     const before = record();

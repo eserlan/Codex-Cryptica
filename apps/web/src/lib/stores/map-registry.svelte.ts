@@ -39,6 +39,8 @@ class MapRegistryStore {
   loadedVaultId = $state<string | null>(null);
   private saveQueue: KeyedTaskQueue | null = null;
   private pendingSaveCount = 0;
+  /** Each vault's map list as this tab last read or wrote it. */
+  private knownLists: Record<string, string> = {};
 
   init(saveQueue: KeyedTaskQueue) {
     this.saveQueue = saveQueue;
@@ -50,7 +52,9 @@ class MapRegistryStore {
     this.loadedVaultId = null;
     try {
       const vaultDir = await getVaultDir(vaultRegistry.rootHandle, vaultId);
-      this.maps = await loadMapsFromDisk(vaultDir);
+      const maps = await loadMapsFromDisk(vaultDir);
+      this.knownLists[vaultId] = JSON.stringify(maps);
+      this.maps = maps;
       this.loadedVaultId = vaultId;
       this.status = "idle";
     } catch (e) {
@@ -59,7 +63,31 @@ class MapRegistryStore {
     }
   }
 
-  async saveMaps(): Promise<boolean> {
+  private async isListKnown(vaultDir: FileSystemDirectoryHandle, id: string) {
+    const stored = JSON.stringify(await loadMapsFromDisk(vaultDir));
+    return stored === this.knownLists[id];
+  }
+
+  private async writeList(
+    vaultDir: FileSystemDirectoryHandle,
+    vaultId: string,
+    maps: Record<string, Map>,
+  ) {
+    await saveMapsToDisk(vaultDir, maps);
+    this.knownLists[vaultId] = JSON.stringify(maps);
+  }
+
+  /** False when another tab has changed the active vault's stored maps. */
+  async areMapsCurrent(): Promise<boolean> {
+    const { activeVaultId: vaultId, rootHandle } = vaultRegistry;
+    if (!vaultId || !rootHandle || !this.saveQueue) return false;
+    return this.saveQueue.enqueue(MAP_LIST_QUEUE, async () =>
+      this.isListKnown(await getVaultDir(rootHandle, vaultId), vaultId),
+    );
+  }
+
+  /** With `onlyIfCurrent`, never writes over maps another tab has stored. */
+  async saveMaps({ onlyIfCurrent = false } = {}): Promise<boolean> {
     if (
       !vaultRegistry.activeVaultId ||
       !vaultRegistry.rootHandle ||
@@ -73,11 +101,15 @@ class MapRegistryStore {
     this.pendingSaveCount++;
     this.status = "saving";
     return this.saveQueue.enqueue(MAP_LIST_QUEUE, async () => {
-      let saved = false;
+      let settled = false;
       try {
         const vaultDir = await getVaultDir(vaultRegistry.rootHandle!, vaultId);
-        await saveMapsToDisk(vaultDir, maps);
-        saved = true;
+        if (onlyIfCurrent && !(await this.isListKnown(vaultDir, vaultId))) {
+          settled = true;
+          return false;
+        }
+        await this.writeList(vaultDir, vaultId, maps);
+        settled = true;
 
         try {
           await updateLastInternalChange(vaultId, { kind: "maps" });
@@ -99,7 +131,7 @@ class MapRegistryStore {
         return false;
       } finally {
         this.pendingSaveCount = Math.max(0, this.pendingSaveCount - 1);
-        if (saved && this.pendingSaveCount === 0) {
+        if (settled && this.pendingSaveCount === 0) {
           this.status = "idle";
         }
       }
@@ -144,7 +176,7 @@ class MapRegistryStore {
           );
         }
 
-        await saveMapsToDisk(vaultDir, remaining);
+        await this.writeList(vaultDir, activeVaultId, remaining);
 
         await updateLastInternalChange(activeVaultId, { kind: "maps" });
       } catch (err: any) {

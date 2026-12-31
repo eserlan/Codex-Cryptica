@@ -1,5 +1,6 @@
 import {
   resolveEntityImages,
+  type Entity,
   type Map as VaultMap,
   type SetMapImageErrorCode,
 } from "schema";
@@ -9,7 +10,12 @@ import type {
   OutboundImageReader,
 } from "chat-bridge-engine";
 import { convertToWebP } from "#lib/utils/image-processing.js";
-import { deleteOpfsEntry, writeOpfsFile } from "#lib/utils/opfs.js";
+import { parseMarkdown } from "#lib/utils/markdown.js";
+import {
+  deleteOpfsEntry,
+  readFileAsText,
+  writeOpfsFile,
+} from "#lib/utils/opfs.js";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import { toVaultSharedMap } from "./chat-bridge-maps";
 import { isAttachmentHidden } from "./chat-bridge-outbound-images";
@@ -18,6 +24,7 @@ import type { VaultStore } from "./vault.svelte";
 type MapWriteVault = Pick<
   VaultStore,
   | "activeVaultId"
+  | "areMapsCurrent"
   | "areMapsLoaded"
   | "defaultVisibility"
   | "entities"
@@ -50,6 +57,7 @@ export interface VaultMapImageWriterDeps {
   convert?: (blob: Blob, quality?: number) => Promise<Blob>;
   writeFile?: typeof writeOpfsFile;
   deleteFile?: typeof deleteOpfsEntry;
+  readText?: typeof readFileAsText;
 }
 
 const newId = () => systemIdGenerator.uuid();
@@ -127,8 +135,11 @@ const hiddenImage = () =>
   );
 
 /** The attachment as the entry has it now. */
-function attachmentOf(vault: MapWriteVault, { entityId, imageId }: Edit) {
-  const entity = vault.entities[entityId];
+function attachmentOf(
+  vault: MapWriteVault,
+  { entityId, imageId }: Edit,
+  entity: Entity | undefined = vault.entities[entityId],
+) {
   const image =
     entity && resolveEntityImages(entity).find(({ id }) => id === imageId);
   return image
@@ -137,6 +148,56 @@ function attachmentOf(vault: MapWriteVault, { entityId, imageId }: Edit) {
         isHidden: isAttachmentHidden(entity, image, vault.defaultVisibility),
       }
     : null;
+}
+
+/**
+ * Whether the entry's file still lets players see the image. Another tab may
+ * have hidden it, which reaches this tab's memory only after a moment.
+ */
+async function isStoredImageShown(
+  { vault, readText = readFileAsText }: VaultMapImageWriterDeps,
+  edit: Edit,
+  path: string | undefined,
+): Promise<boolean> {
+  const live = vault.entities[edit.entityId];
+  const dir = await vault.getActiveVaultHandle();
+  if (!live || !dir) return false;
+  const text = await readText(
+    dir,
+    [live._path ?? `${live.id}.md`].flat(),
+  ).catch(() => null);
+  if (!text) return false;
+  const stored = attachmentOf(vault, edit, {
+    ...live,
+    image: undefined,
+    images: undefined,
+    ...parseMarkdown(text).metadata,
+  } as Entity);
+  return stored !== null && stored.path === path && !stored.isHidden;
+}
+
+/** Why another tab's changes rule this edit out, or null. */
+async function otherTabBlockerOf(
+  deps: VaultMapImageWriterDeps,
+  edit: Edit,
+  path: string | undefined,
+): Promise<Refusal | null> {
+  const { vault } = deps;
+  if (!(await vault.areMapsCurrent())) {
+    return refuse(
+      "conflict",
+      "stale_revision",
+      "The maps of this vault were changed in another tab. Ask the user to reload Codex Cryptica, then call list_entity_maps again.",
+    );
+  }
+  const target = edit.mapId ? vault.maps[edit.mapId] : undefined;
+  return !target?.playerVisible || (await isStoredImageShown(deps, edit, path))
+    ? null
+    : refuse(
+        "invalid",
+        "image_hidden",
+        "Players can see this map, and the saved entry does not show them this image. Ask the user to check it in Codex Cryptica first.",
+      );
 }
 
 /** Why the map or the image that was read may no longer be used, or null. */
@@ -300,7 +361,7 @@ async function storeMaps(
   vault: MapWriteVault,
   undo: MapImageUndoInfo | null,
 ): Promise<Refusal | null> {
-  if (await vault.saveMapsWithResult()) return null;
+  if (await vault.saveMapsWithResult({ onlyIfCurrent: true })) return null;
   if (!undo) throw new Error("The new map has not been stored yet.");
   restore(vault, undo);
   return refuse("unavailable", "save_failed", "The map could not be saved.");
@@ -315,13 +376,16 @@ interface WrittenImage {
 
 /** Points the entry's map, or a new one, at a file that has been written. */
 async function commitRecord(
-  { vault, onSaved, uuid = newId }: VaultMapImageWriterDeps,
+  deps: VaultMapImageWriterDeps,
   edit: Edit,
   isExpected: IsExpected,
   blocker: () => Refusal | null,
   { title, writtenPath, imagePath }: WrittenImage,
 ): Promise<CommitMapImageResult> {
-  const target = await findTargetAgain(vault, edit, isExpected, blocker);
+  const { vault, onSaved, uuid = newId } = deps;
+  const target =
+    (await otherTabBlockerOf(deps, edit, imagePath)) ??
+    (await findTargetAgain(vault, edit, isExpected, blocker));
   if (!target.ok) return target;
   const before = target.map;
   const mapId = before ? before.id : uuid();
@@ -409,7 +473,7 @@ export async function undoMapImage(
   if (vault.isGuest || !isOpen() || !vault.areMapsLoaded) return false;
   const live = vault.maps[mapId];
   if (!restore(vault, undo)) return false;
-  if (await vault.saveMapsWithResult()) return true;
+  if (await vault.saveMapsWithResult({ onlyIfCurrent: true })) return true;
   if (isOpen()) {
     restore(vault, {
       ...undo,
