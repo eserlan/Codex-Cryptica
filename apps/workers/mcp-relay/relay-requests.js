@@ -1,3 +1,4 @@
+import { diagnosticHeaders } from "./client-meta.js";
 import { renewIfNeeded } from "./relay-session.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { resolveRelayScope } from "./scope.js";
@@ -66,8 +67,9 @@ function holdRequest(relay, client, command, vaultId, effectiveEnvelope) {
     const later = (run, ms) => timers.push(setTimeout(run, ms));
     later(() => relay.fail(item, 503), HOLD_MS);
     const askedAt = Date.now();
-    const hadPage = !!relay.socket();
+    const hadPage = !!relay.socket(command.name);
     item.done = (status, text = null) => {
+      const headers = buildErrorDiagnosticHeaders(item, status, hadPage);
       // For `wrangler tail` only, which stores nothing. Never add names,
       // entry IDs or text: this may show how it went, not what it was.
       console.log({
@@ -77,6 +79,14 @@ function holdRequest(relay, client, command, vaultId, effectiveEnvelope) {
         ms: Date.now() - askedAt,
         hadPage,
         neededWorker: item.asleep === true,
+        ...(item.responder ? { responder: item.responder } : {}),
+        ...(item.responderMeta?.clientVersion
+          ? { clientVersion: item.responderMeta.clientVersion }
+          : {}),
+        ...(item.responderMeta
+          ? { protocolVersion: item.responderMeta.protocolVersion }
+          : {}),
+        ...(item.responderReason ? { errorReason: item.responderReason } : {}),
         // Tells a lost wake-up from a worker that came but could not answer.
         ...(item.asleep
           ? {
@@ -88,10 +98,10 @@ function holdRequest(relay, client, command, vaultId, effectiveEnvelope) {
       });
       timers.forEach(clearTimeout);
       relay.pending.delete(id);
-      resolve(new Response(text, { status }));
+      resolve(new Response(text, { status, headers }));
     };
     relay.pending.set(id, item);
-    const ws = relay.socket();
+    const ws = relay.socket(command.name);
     // Before the offer, because an answer clears the timers.
     later(
       () => {
@@ -149,6 +159,33 @@ export async function sendWrite(relay, item) {
   } catch {
     relay.fail(item, 503);
   }
+}
+
+function buildErrorDiagnosticHeaders(item, status, hadPage) {
+  if (status !== 404 && status !== 503) return undefined;
+  if (status === 404) {
+    return diagnosticHeaders({
+      responder: item.responder ?? "none",
+      meta: item.responderMeta ?? item.workerMeta ?? null,
+      reason: item.responderReason ?? "legacy_refusal",
+    });
+  }
+  const reason = item.workerOutdated
+    ? "app_outdated"
+    : hadPage
+      ? "timeout"
+      : "no_capable_responder";
+  const responder =
+    item.workerOutdated || item.workerRefused
+      ? "background"
+      : hadPage
+        ? "foreground"
+        : "none";
+  return diagnosticHeaders({
+    responder,
+    meta: item.responderMeta ?? item.workerMeta ?? null,
+    reason,
+  });
 }
 
 function needsReadScope(relay, grants, envelope) {

@@ -27,6 +27,7 @@ import {
   VAULT_CONTEXT_TOOL_NAMES,
   vaultContextTools,
 } from "schema/src/chat-bridge-vaults";
+import { readDiagnosticHeaders } from "./client-meta.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { fillIn } from "./fill-in.js";
 import { overToolLimit } from "./limits.js";
@@ -328,7 +329,12 @@ const VAULT_WIDE_READS = new Set([
   listLabelsTool.name,
   ...diagnosticsReadTools.map((t) => t.name),
 ]);
-const unavailable = (status, envelope = null, refused = NO_ENTRY) => {
+const unavailable = (
+  status,
+  envelope = null,
+  refused = NO_ENTRY,
+  diagnostics = null,
+) => {
   const message =
     status === 404
       ? refused
@@ -337,6 +343,25 @@ const unavailable = (status, envelope = null, refused = NO_ENTRY) => {
         : status === PAUSED
           ? PAUSED_MESSAGE
           : NOT_ANSWERING;
+  if (status === 404 && diagnostics && refused === NOT_CARRIED_OUT) {
+    return {
+      isError: true,
+      ...text(
+        JSON.stringify({
+          status: "unavailable",
+          errorCode:
+            diagnostics.reason === "app_outdated"
+              ? "app_outdated"
+              : "legacy_refusal",
+          ...(envelope?.contractVersion === 2
+            ? { vaultId: envelope.vaultId }
+            : {}),
+          message,
+          diagnostics,
+        }),
+      ),
+    };
+  }
   if (envelope?.contractVersion === 2) {
     const errorCode =
       status === PAUSED
@@ -352,6 +377,20 @@ const unavailable = (status, envelope = null, refused = NO_ENTRY) => {
           errorCode,
           vaultId: envelope.vaultId,
           message,
+          ...(diagnostics ? { diagnostics } : {}),
+        }),
+      ),
+    };
+  }
+  if (status === 503 && diagnostics) {
+    return {
+      isError: true,
+      ...text(
+        JSON.stringify({
+          status: "unavailable",
+          errorCode: "vault_unavailable",
+          message,
+          diagnostics,
         }),
       ),
     };
@@ -700,6 +739,7 @@ async function read(env, props, name, value, envelope = null) {
       response.status,
       envelope,
       VAULT_WIDE_READS.has(name) ? NOT_CARRIED_OUT : NO_ENTRY,
+      readDiagnosticHeaders(response.headers),
     );
   const answer = (await response.text()).trim();
   if (!answer || answer === "{}") return unreadable(envelope);

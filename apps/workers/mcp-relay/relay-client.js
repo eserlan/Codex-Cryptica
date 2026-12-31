@@ -1,3 +1,4 @@
+import { clientMetaToHeaders } from "./client-meta.js";
 import { newSecret } from "./outbound-export.js";
 import { READS, CREDENTIAL, empty } from "./relay-protocol.js";
 
@@ -52,9 +53,13 @@ export async function revokeSession(env, value) {
 export const askSession = (env, { session, secret }, path, body) =>
   ask(env, session, path, { ...body, secret });
 
-export function connectBrowser(env, { session, secret }) {
+export function connectBrowser(env, { session, secret }, clientMeta = null) {
   return object(env, session).fetch("https://relay/connect", {
-    headers: { Upgrade: "websocket", "X-Browser-Secret": secret },
+    headers: {
+      Upgrade: "websocket",
+      "X-Browser-Secret": secret,
+      ...(clientMeta ? clientMetaToHeaders(clientMeta) : {}),
+    },
   });
 }
 

@@ -8,6 +8,7 @@ import {
 // Test only: exercises the real app bridge engine against the Worker handler & Relay.
 // fallow-ignore-next-line boundary-violation
 import * as engine from "chat-bridge-engine";
+import { clientMetaFromSearchParams } from "./client-meta.js";
 import { apiHandler } from "./mcp.js";
 import {
   claimSession,
@@ -171,7 +172,8 @@ function createHarness(multiVault = false) {
         queueMicrotask(async () => {
           const e = relays.get(cred.session);
           const live = await e?.relay.live();
-          if (live) e.relay.adopt(srv, live);
+          const meta = clientMetaFromSearchParams(new URL(_u).searchParams);
+          if (live) e.relay.adopt(srv, live, meta);
         });
         return cli;
       },
@@ -684,6 +686,127 @@ describe("MCP relay graph-audit acceptance suite (WS04 #6763)", () => {
           errorCode: "invalid_cursor",
           vaultId: fixtureEdge.otherVaultId,
         });
+    } finally {
+      dev.bridge.disconnect();
+    }
+  });
+
+  it("handles both exact #6811 reproduction payloads with zero-orphan and draftPolicy parity", async () => {
+    const h = createHarness(false);
+    cleanups.push(h.cleanup);
+    const dev = h.startDevice({
+      source: buildNoteSource(fixture123).source,
+      canWrite: false,
+    });
+    const { ctx } = await dev.pair();
+    try {
+      const graph = await h.callTool(
+        "analyze_graph",
+        {
+          sections: ["orphans"],
+          includeContainment: true,
+          draftPolicy: "include",
+          limit: 50,
+        },
+        ctx,
+      );
+      expect(graph.isError).toBe(false);
+      expect(graph.body.orphans).toMatchObject({ total: 0, items: [] });
+
+      const search = await h.callTool(
+        "search_entities",
+        {
+          maxConnections: 0,
+          includeContainment: true,
+          draftPolicy: "include",
+          limit: 50,
+          includeConnectionCount: true,
+        },
+        ctx,
+      );
+      expect(search.isError).toBe(false);
+      expect(search.body).toEqual({
+        results: [],
+        truncated: false,
+        totalMatches: 0,
+      });
+
+      const audit = await h.callTool(
+        "audit_vault",
+        { categories: ["zeroConnections"], limit: 50 },
+        ctx,
+      );
+      expect(audit.isError).toBe(false);
+      expect(audit.body.counts.zeroConnections).toBe(10);
+    } finally {
+      dev.bridge.disconnect();
+    }
+  });
+
+  it("protects compatible tabs from stale tab displacement and stale SW masking (#6811)", async () => {
+    const h = createHarness(false);
+    cleanups.push(h.cleanup);
+    const dev = h.startDevice({
+      source: buildNoteSource(fixtureEdge).source,
+      canWrite: false,
+    });
+    const { relayEntry } = await dev.pair();
+    try {
+      const liveSession = await relayEntry.relay.live();
+      const compatWs = relayEntry.sockets.find((ws) => ws.readyState === 1);
+      expect(compatWs).toBeDefined();
+
+      // Stale foreground tab connects while compatible tab is live.
+      const staleMessages = [];
+      let staleClosed = false;
+      const staleWs = {
+        readyState: 1,
+        send: (data) => staleMessages.push(JSON.parse(data)),
+        close: () => {
+          staleWs.readyState = 3;
+          staleClosed = true;
+        },
+      };
+      relayEntry.relay.adopt(staleWs, liveSession, { protocolVersion: 0 });
+      expect(staleClosed).toBe(true);
+      expect(staleMessages[0]).toEqual({
+        type: "ended",
+        reason: "Replaced",
+        detail: "newer_client_active",
+      });
+      expect(compatWs.readyState).toBe(1);
+      expect(await relayEntry.relay.live()).not.toBeNull();
+
+      // Stale SW posts refused for a pending read while compatible tab is live.
+      const item = {
+        id: "req-sw-race",
+        client: "client-1",
+        command: {
+          name: "analyze_graph",
+          value: JSON.stringify({ sections: ["orphans"] }),
+        },
+        ws: compatWs,
+        asleep: true,
+        sent: false,
+        done: vi.fn(),
+      };
+      relayEntry.relay.pending.set(item.id, item);
+      const swTake = await relayEntry.relay.take({
+        changes: "false",
+        asksAgain: "false",
+        protocolVersion: "0",
+      });
+      expect((await swTake.json()).reads).toEqual([]);
+
+      const swAnswer = await relayEntry.relay.accept(liveSession, {
+        id: item.id,
+        refused: "true",
+        protocolVersion: "0",
+      });
+      expect(swAnswer.status).toBe(204);
+      expect(item.done).not.toHaveBeenCalled();
+      expect(item.workerRefused).toBe(true);
+      relayEntry.relay.pending.delete(item.id);
     } finally {
       dev.bridge.disconnect();
     }
