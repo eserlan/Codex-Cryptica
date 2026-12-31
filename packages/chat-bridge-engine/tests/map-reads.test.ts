@@ -124,6 +124,19 @@ describe("list_entity_maps", () => {
       errorCode: "tab_offline",
       reason: "foreground_required",
     });
+    expect(
+      await ask("list_entity_maps", { entityId: "nobody" }, source(null)),
+    ).toMatchObject({
+      errorCode: "tab_offline",
+      reason: "foreground_required",
+    });
+    expect(
+      await ask(
+        "list_entity_maps",
+        { entityId: "nobody" },
+        source(async () => null),
+      ),
+    ).toMatchObject({ errorCode: "maps_unavailable" });
   });
 
   it("refuses after the share ends, for another vault, and when the vault changes meanwhile", async () => {

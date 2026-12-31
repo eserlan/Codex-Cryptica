@@ -164,7 +164,33 @@ describe("image-outbound orchestrator & connection wiring", () => {
         { ...baseDeps, isForeground: () => false },
       ),
     );
-    expect(background.errorCode).toBe("tab_offline");
+    expect(background.status).toBe("ok");
+
+    const notCurrent = JSON.parse(
+      await handleGetEntityImagePreview(
+        JSON.stringify({ entityId: "tavern", imageId: "img_1" }),
+        { ...baseDeps, current: () => false },
+      ),
+    );
+    expect(notCurrent.errorCode).toBe("unavailable");
+
+    const expired = JSON.parse(
+      await handleGetEntityImagePreview(
+        JSON.stringify({ entityId: "tavern", imageId: "img_1" }),
+        { ...baseDeps, now: () => 10_000 },
+      ),
+    );
+    expect(expired.errorCode).toBe("unavailable");
+
+    const offlineAbort = new AbortController();
+    offlineAbort.abort("tab_offline");
+    const abortedOffline = JSON.parse(
+      await handleGetEntityImagePreview(
+        JSON.stringify({ entityId: "tavern", imageId: "img_1" }),
+        { ...baseDeps, signal: offlineAbort.signal },
+      ),
+    );
+    expect(abortedOffline.errorCode).toBe("tab_offline");
 
     const svgRes = JSON.parse(
       await handleGetEntityImagePreview(
@@ -444,7 +470,12 @@ describe("image-outbound orchestrator & connection wiring", () => {
     });
     expect(JSON.parse(ws.sent[0])).toEqual({
       id: "probe-ro",
-      text: JSON.stringify({ visible: true, outboundImageConsented: true }),
+      text: JSON.stringify({
+        visible: true,
+        tabLive: true,
+        tabVisible: true,
+        outboundImageConsented: true,
+      }),
     });
 
     // Start upload, then revoke consent mid-upload

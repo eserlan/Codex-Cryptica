@@ -30,7 +30,7 @@ const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
   "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again.";
 
 const OUTBOUND_TAB_OFFLINE_MESSAGE =
-  "Codex Cryptica is not open in front, so the vault image could not be read or exported. Ask the user to open Codex Cryptica and retry.";
+  "Codex Cryptica is not open in a browser tab with the paired vault, so the vault image could not be read or exported. Ask the user to open Codex Cryptica and retry.";
 
 type PreviewErrorCode = OutboundImageErrorCode | MapReadErrorCode;
 
@@ -43,7 +43,8 @@ export interface OutboundImageDependencies {
   now: () => number;
   current: () => boolean;
   isConsentAllowed: () => boolean;
-  isForeground: () => boolean;
+  /** Optional diagnostic signal; no longer gates live open-tab operations. */
+  isForeground?: () => boolean;
   readEntityImageForExport?: OutboundImageReader;
   encodePreviewImage?: PreviewImageEncoder;
   signal?: AbortSignal;
@@ -130,10 +131,6 @@ export function createOutboundGuard(
     if (controller.signal.aborted) return false;
     if (!deps.isConsentAllowed()) {
       abortWith("consent_required");
-      return false;
-    }
-    if (!deps.isForeground()) {
-      abortWith("tab_offline");
       return false;
     }
     if (

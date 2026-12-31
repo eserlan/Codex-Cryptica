@@ -391,19 +391,30 @@ function fitWithinEdge(
   };
 }
 
-async function decodeImageForPreview(
-  bytes: Uint8Array,
-  mimeType: ValidatedImageMeta["mimeType"],
-  signal?: AbortSignal,
-): Promise<HTMLImageElement | null> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const url = URL.createObjectURL(new Blob([copy], { type: mimeType }));
+interface DecodedPreviewImage {
+  source: ImageBitmap | HTMLImageElement;
+  width: number;
+  height: number;
+  close: () => void;
+}
 
-  return await new Promise<HTMLImageElement | null>((resolve) => {
+async function decodeImageWithElement(
+  blob: Blob,
+  signal?: AbortSignal,
+): Promise<DecodedPreviewImage | null> {
+  if (
+    typeof Image === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return null;
+  }
+  const url = URL.createObjectURL(blob);
+
+  return await new Promise<DecodedPreviewImage | null>((resolve) => {
     const img = new Image();
     let settled = false;
-    const finish = (result: HTMLImageElement | null) => {
+    const finish = (result: DecodedPreviewImage | null) => {
       if (settled) return;
       settled = true;
       signal?.removeEventListener("abort", onAbort);
@@ -414,10 +425,52 @@ async function decodeImageForPreview(
     };
     const onAbort = () => finish(null);
     signal?.addEventListener("abort", onAbort, { once: true });
-    img.onload = () => finish(img);
+    img.onload = () =>
+      finish({
+        source: img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        close: () => {},
+      });
     img.onerror = () => finish(null);
     img.src = url;
   });
+}
+
+async function decodeImageForPreview(
+  bytes: Uint8Array,
+  mimeType: ValidatedImageMeta["mimeType"],
+  signal?: AbortSignal,
+): Promise<DecodedPreviewImage | null> {
+  if (signal?.aborted) return null;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy], { type: mimeType });
+
+  if (typeof createImageBitmap === "function") {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(blob);
+      if (signal?.aborted) {
+        bitmap.close();
+        bitmap = null;
+        return null;
+      }
+      const handedOff = bitmap;
+      bitmap = null;
+      return {
+        source: handedOff,
+        width: handedOff.width,
+        height: handedOff.height,
+        close: () => handedOff.close(),
+      };
+    } catch {
+      bitmap?.close();
+      // Fall back to HTMLImageElement below when createImageBitmap rejects.
+    }
+  }
+
+  return await decodeImageWithElement(blob, signal);
 }
 
 async function encodeCanvasType(
@@ -474,11 +527,12 @@ function createPreviewCanvas(
 }
 
 interface PreviewSurface {
-  img: HTMLImageElement;
+  img: CanvasImageSource;
   canvas: HTMLCanvasElement | OffscreenCanvas;
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   srcWidth: number;
   srcHeight: number;
+  close: () => void;
 }
 
 function failPreview(
@@ -490,9 +544,10 @@ function failPreview(
 
 function canDecodePreviewImages(): boolean {
   return (
-    typeof Image !== "undefined" &&
-    typeof URL !== "undefined" &&
-    typeof URL.createObjectURL === "function"
+    typeof createImageBitmap === "function" ||
+    (typeof Image !== "undefined" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function")
   );
 }
 
@@ -519,16 +574,18 @@ async function preparePreviewSurface(
       ),
     };
   }
-  const img = await decodeImageForPreview(bytes, meta.mimeType, signal);
+  const decoded = await decodeImageForPreview(bytes, meta.mimeType, signal);
   if (signal?.aborted) {
+    decoded?.close();
     return {
       ok: false,
       result: failPreview("unavailable", "Preview encoding was cancelled."),
     };
   }
-  const srcWidth = img ? img.naturalWidth || img.width || meta.width : 0;
-  const srcHeight = img ? img.naturalHeight || img.height || meta.height : 0;
-  if (!img || srcWidth < 1 || srcHeight < 1) {
+  const srcWidth = decoded ? decoded.width || meta.width : 0;
+  const srcHeight = decoded ? decoded.height || meta.height : 0;
+  if (!decoded || srcWidth < 1 || srcHeight < 1) {
+    decoded?.close();
     return {
       ok: false,
       result: failPreview(
@@ -540,6 +597,7 @@ async function preparePreviewSurface(
   const first = fitWithinEdge(srcWidth, srcHeight, PREVIEW_EDGE_LADDER[0]);
   const created = createPreviewCanvas(first.width, first.height);
   if (!created) {
+    decoded.close();
     return {
       ok: false,
       result: failPreview(
@@ -550,7 +608,13 @@ async function preparePreviewSurface(
   }
   return {
     ok: true,
-    surface: { img, ...created, srcWidth, srcHeight },
+    surface: {
+      img: decoded.source,
+      ...created,
+      srcWidth,
+      srcHeight,
+      close: decoded.close,
+    },
   };
 }
 
@@ -675,5 +739,9 @@ export const encodeOutboundPreviewImage: PreviewImageEncoder = async (
 ): Promise<PreviewImageEncoderResult> => {
   const prepared = await preparePreviewSurface(bytes, meta, signal);
   if (!prepared.ok) return prepared.result;
-  return encodeAcrossLadder(prepared.surface, signal);
+  try {
+    return await encodeAcrossLadder(prepared.surface, signal);
+  } finally {
+    prepared.surface.close();
+  }
 };

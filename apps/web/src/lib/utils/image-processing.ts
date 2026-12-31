@@ -102,6 +102,38 @@ export async function convertToWebP(
   blob: Blob,
   quality: number = 0.8,
 ): Promise<Blob> {
+  if (typeof createImageBitmap === "function") {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(blob);
+      const canvas =
+        typeof OffscreenCanvas !== "undefined"
+          ? new OffscreenCanvas(bitmap.width, bitmap.height)
+          : document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error(
+          "Failed to initialize canvas context for WebP conversion",
+        );
+      }
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      (ctx as CanvasRenderingContext2D).drawImage(bitmap, 0, 0);
+      return await encodeCanvasBlob(canvas, quality);
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message ===
+          "Failed to initialize canvas context for WebP conversion"
+      ) {
+        throw err;
+      }
+      // Fall back to HTMLImageElement below when createImageBitmap rejects.
+    } finally {
+      bitmap?.close();
+    }
+  }
+
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(blob);

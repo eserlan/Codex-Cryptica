@@ -880,17 +880,29 @@ describe("ChatBridgeConnection", () => {
       {
         id: "probe-1",
         text: JSON.stringify({
-          visible: false,
+          visible: true,
+          tabLive: true,
+          tabVisible: false,
           directTransferConsented: false,
         }),
       },
       {
         id: "probe-2",
-        text: JSON.stringify({ visible: true, directTransferConsented: false }),
+        text: JSON.stringify({
+          visible: true,
+          tabLive: true,
+          tabVisible: true,
+          directTransferConsented: false,
+        }),
       },
       {
         id: "probe-3",
-        text: JSON.stringify({ visible: true, directTransferConsented: true }),
+        text: JSON.stringify({
+          visible: true,
+          tabLive: true,
+          tabVisible: true,
+          directTransferConsented: true,
+        }),
       },
       {
         id: "ingest-denied",

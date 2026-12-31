@@ -141,7 +141,7 @@ async function loadMaps({
         reason: "foreground_required",
         ...(vaultId ? { vaultId } : {}),
         message:
-          "Maps can only be read while Codex Cryptica is open with that vault. This does not mean the entry has no map. Ask the user to open it, then try again.",
+          "Maps can only be read while Codex Cryptica is open in a browser tab with that vault. This does not mean the entry has no map. Ask the user to open it, then try again.",
       }),
     };
   }
@@ -166,11 +166,11 @@ export async function listEntityMapsCommand(
   const args = parseListEntityMaps(parseJson(rawValue));
   if (!args) return null;
   const { source, envelope, isCurrent } = options;
-  const note = await source.readNote(args.entityId);
-  if (!isCurrent() || note?.id !== args.entityId) return null;
   const loaded = await loadMaps(options);
   if (!isCurrent()) return null;
   if (!loaded.ok) return loaded.reply;
+  const note = await source.readNote(args.entityId);
+  if (!isCurrent() || note?.id !== args.entityId) return null;
 
   const vaultId = scopedVaultId(envelope);
   const linked = loaded.maps.filter(
