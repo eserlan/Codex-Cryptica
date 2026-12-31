@@ -599,7 +599,7 @@ describe("changes in the background", () => {
           targetId: "nobody",
         }),
       ],
-      ["invalid", read("5", "delete_entity", "{}")],
+      ["unavailable", read("5", "delete_entity", "{}")],
       ["invalid", read("6", "create_entity", "not json")],
     ] as const;
     const { answers, changes, run } = setup([

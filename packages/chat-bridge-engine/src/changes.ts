@@ -48,6 +48,7 @@ import {
   type MoveEdit,
   type MoveRefusalReason,
 } from "./move-edits";
+import { answerIfOutdated, type AppOutdated } from "./outdated-app";
 import {
   isEnvelopeCurrent,
   resolveRequestScope,
@@ -505,6 +506,8 @@ function planImageTransfer(
 }
 
 function planCreation({ name, value }: BridgeCommand, view: View) {
+  const outdated = answerIfOutdated(name);
+  if (outdated) return outdated;
   const command = parseCreation(name, parseJson(value));
   if (!command) return invalid("The request is not valid.");
   return command.name === "create_entity"
@@ -567,7 +570,7 @@ function planCommand(
   now: number,
   appOrigin?: string,
   revisionOptions?: { vaultId?: string; isScoped?: boolean },
-): Promise<StoredChange | Refusal> | StoredChange | Refusal {
+): Promise<StoredChange | Refusal> | StoredChange | Refusal | AppOutdated {
   if (command.name === "update_entity")
     return planEdit(command.value, view, revisionOptions);
   if (command.name === "update_entity_labels")

@@ -45,6 +45,7 @@ import {
   hasExtendedSearchFields,
   shouldEmitTotalMatches,
 } from "./search-graph";
+import { answerIfOutdated } from "./outdated-app";
 import type { DiagnosticCommandOps } from "./diagnostics-shared";
 import { executeAnalyzeGraph } from "./graph-analysis-command";
 import { isEnvelopeCurrent } from "./scope";
@@ -1042,7 +1043,10 @@ async function dispatchStandardRead(
   if (command.name === "list_entity_images") {
     return listEntityImagesCommand(command.value, grant, source, now, envelope);
   }
-  if (command.name !== "get_entity") return null;
+  if (command.name !== "get_entity") {
+    const outdated = answerIfOutdated(command.name);
+    return outdated && JSON.stringify(outdated);
+  }
   const note = await readShared(command.value, grant, source, now, envelope);
   return note
     ? describe(note, source.connectionsOf(note.id), targetVaultId)
