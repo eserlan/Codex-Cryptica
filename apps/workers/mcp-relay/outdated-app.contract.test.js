@@ -89,6 +89,7 @@ describe("an app that is older than the relay", () => {
       capabilities: [...CLIENT_CAPABILITIES],
     };
     for (const cmd of [
+      "get_entity_field",
       "search_entities",
       "audit_vault",
       "analyze_graph",

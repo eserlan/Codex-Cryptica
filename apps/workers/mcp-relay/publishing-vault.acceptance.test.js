@@ -38,6 +38,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
       ).toEqual([
         "search_entities",
         "get_entity",
+        "get_entity_field",
         "list_labels",
         "list_entity_images",
         "get_image_transfer_status",
@@ -64,6 +65,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
       ).toEqual([
         "search_entities",
         "get_entity",
+        "get_entity_field",
         "list_labels",
         "list_entity_images",
         "get_image_transfer_status",

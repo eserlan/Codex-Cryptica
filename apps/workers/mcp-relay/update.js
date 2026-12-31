@@ -26,7 +26,7 @@ const changeInputs = {
   revision: {
     ...identifier,
     description:
-      "The entry's current revision, as get_entity returned it. Only used to refuse the change if the entry was edited since, so that newer work is not overwritten. Works once.",
+      "The entry's current revision, as get_entity returned it (or, when get_entity truncated that field, the complete: true revision proof from get_entity_field for that exact field). Only used to refuse the change if the entry was edited since, so that newer work is not overwritten. Works once.",
   },
   requestId: {
     ...identifier,
@@ -58,7 +58,7 @@ export const updateTool = {
   name: "update_entity",
   title: "Update entry",
   description:
-    "Immediately replace ONE field of an existing note. Get the full note first. Use its revision once and a unique requestId. The content field is what get_entity returns as text. Supply complete Markdown including links. Keep GM secrets in gmOnlyLore. The title field renames the entry: body is then its new name, on one line and at most 180 characters. By default the ID, connections and aliases stay the same; set preserveOldTitleAsAlias to true (only with field: title) to atomically add the previous title as an alias within the 16-alias cap. Mentions of the old name in any text and [[Old Title]] links are not rewritten. Players see the title and aliases unless the entry is hidden, so never put a secret in a visible title, and remember a preserved old title becomes visible if a hidden entry is later revealed. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
+    "Immediately replace ONE field of an existing note. Get the full note first; if get_entity reports truncated: true for content or gmOnlyLore, read that field from offset 0 through complete: true with get_entity_field and pass its proof revision. Use its revision once and a unique requestId. The content field is what get_entity returns as text. Supply complete Markdown including links. Keep GM secrets in gmOnlyLore. The title field renames the entry: body is then its new name, on one line and at most 180 characters. By default the ID, connections and aliases stay the same; set preserveOldTitleAsAlias to true (only with field: title) to atomically add the previous title as an alias within the 16-alias cap. Mentions of the old name in any text and [[Old Title]] links are not rewritten. Players see the title and aliases unless the entry is hidden, so never put a secret in a visible title, and remember a preserved old title becomes visible if a hidden entry is later revealed. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On uncertainty re-read before doing anything else.",
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,

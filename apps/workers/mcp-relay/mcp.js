@@ -44,6 +44,10 @@ import {
 } from "./update.js";
 import { moveEntityTool, encodeMove } from "./move.js";
 import {
+  encodeGetEntityFieldArgs,
+  getEntityFieldTool,
+} from "./entity-field.js";
+import {
   encodeMapRead,
   encodeSetMapImage,
   isMapRead,
@@ -218,7 +222,7 @@ const getEntityTool = {
   name: "get_entity",
   title: "Get entry",
   description:
-    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Returns normalised, deduplicated aliases (capped at 16, with optional aliasesOmitted). parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
+    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Returns normalised, deduplicated aliases (capped at 16, with optional aliasesOmitted). parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. If truncated is true, call get_entity_field from offset 0 to read the complete field losslessly before calling update_entity. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
   annotations: {
     readOnlyHint: true,
     openWorldHint: false,
@@ -309,6 +313,7 @@ const listEntityImagesTool = {
 const tools = [
   searchEntitiesTool,
   getEntityTool,
+  getEntityFieldTool,
   listLabelsTool,
   listEntityImagesTool,
   ...imageTransferReadTools,
@@ -574,6 +579,9 @@ const IMAGE_READ_PARSERS = {
 function readArgument(tool, args) {
   if (tool.name === "search_entities") {
     return searchArgument(tool.inputSchema, args);
+  }
+  if (tool.name === "get_entity_field") {
+    return encodeGetEntityFieldArgs(args);
   }
   if (tool.name === "audit_vault" || tool.name === "analyze_graph") {
     return encodeDiagnosticArgument(tool.name, args, objectArgument);

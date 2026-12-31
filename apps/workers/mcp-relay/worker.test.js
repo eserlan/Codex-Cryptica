@@ -303,6 +303,7 @@ describe("/mcp", () => {
     ).toEqual([
       "search_entities",
       "get_entity",
+      "get_entity_field",
       "list_labels",
       "list_entity_images",
       "get_image_transfer_status",
@@ -406,6 +407,7 @@ describe("/mcp", () => {
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
       "get_entity",
+      "get_entity_field",
       "list_labels",
       "list_entity_images",
       "get_image_transfer_status",
@@ -3420,7 +3422,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(22);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(23);
   });
 
   it("limits the password and pairing pages as well", async () => {
