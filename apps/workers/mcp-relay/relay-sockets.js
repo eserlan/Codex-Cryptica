@@ -1,3 +1,11 @@
+import {
+  compareClientCapability,
+  getSocketMeta,
+  isOutdatedReplyText,
+  parseClientMeta,
+  setSocketMeta,
+  socketSupportsCommand,
+} from "./client-meta.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { isPausedReply, PAUSED } from "./paused.js";
 import { MAX_MESSAGE_CHARS, READS, refusal } from "./relay-protocol.js";
@@ -10,27 +18,56 @@ export function broadcastState(relay, session) {
   }
 }
 
-export function adopt(relay, server, session) {
+export function adopt(relay, server, session, clientMeta = null) {
+  const incomingMeta = parseClientMeta(clientMeta);
+  const liveSockets = relay.ctx
+    .getWebSockets()
+    .filter((ws) => ws.readyState === 1);
+  if (
+    liveSockets.some(
+      (old) => compareClientCapability(incomingMeta, getSocketMeta(old)) < 0,
+    )
+  ) {
+    // Send "Replaced" (never an unknown reason) so legacy tabs do not call /revoke.
+    relay.ctx.acceptWebSocket(server);
+    relay.dismiss(server, "Replaced", "newer_client_active");
+    return;
+  }
   // The same tab coming back after a drop we have not noticed yet.
   for (const [controller, ownerWs] of [...relay.activeDirectTransfers]) {
     if (ownerWs !== server) controller.abort("tab_offline");
   }
   for (const old of relay.ctx.getWebSockets()) relay.dismiss(old, "Replaced");
   relay.ctx.acceptWebSocket(server);
+  setSocketMeta(server, incomingMeta);
   relay.announce(server, session);
   for (const item of [...relay.pending.values()]) {
     adoptPendingItem(relay, item, server, session);
   }
 }
 
-export function dismiss(relay, ws, reason) {
+export function dismiss(relay, ws, reason, detail = null) {
   // Clients can report a close late, so say it in a message first.
-  if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ended", reason }));
+  if (ws.readyState === 1)
+    ws.send(
+      JSON.stringify({
+        type: "ended",
+        reason,
+        ...(detail ? { detail } : {}),
+      }),
+    );
   ws.close(4001, reason);
 }
 
-export function socket(relay) {
-  return relay.ctx.getWebSockets().find((ws) => ws.readyState === 1);
+export function socket(relay, commandName = null) {
+  const liveSockets = relay.ctx
+    .getWebSockets()
+    .filter((ws) => ws.readyState === 1);
+  if (!commandName) return liveSockets[0];
+  return (
+    liveSockets.find((ws) => socketSupportsCommand(ws, commandName)) ??
+    liveSockets[0]
+  );
 }
 
 export function announce(relay, ws, { client, until }) {
@@ -58,8 +95,18 @@ export function handlePendingReply(relay, item, message) {
   // The app says this only when it is certain that nothing was changed.
   if (isPausedReply(message)) return item.done(PAUSED);
   if (!item.sent && !READS.has(item.command.name)) return relay.sendWrite(item);
-  if (typeof message.text === "string") item.done(200, message.text);
-  else if (message.refused === true) item.done(404);
+  if (typeof message.text === "string") {
+    item.responder = "foreground";
+    item.responderMeta = getSocketMeta(item.ws);
+    if (isOutdatedReplyText(message.text))
+      item.responderReason = "app_outdated";
+    item.done(200, message.text);
+  } else if (message.refused === true) {
+    item.responder = "foreground";
+    item.responderMeta = getSocketMeta(item.ws);
+    item.responderReason = "legacy_refusal";
+    item.done(404);
+  }
 }
 
 export function webSocketMessage(relay, ws, data) {

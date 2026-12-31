@@ -1,3 +1,4 @@
+import { clientMetaFromHeaders } from "./client-meta.js";
 import { countToday } from "./limits.js";
 import { revalidateEnvelope } from "./scope.js";
 
@@ -5,7 +6,10 @@ import { revalidateEnvelope } from "./scope.js";
 
 export function fetchHttpBinaryRoute(relay, request, path) {
   if (path === "/connect")
-    return relay.connect(request.headers.get("X-Browser-Secret"));
+    return relay.connect(
+      request.headers.get("X-Browser-Secret"),
+      clientMetaFromHeaders(request.headers),
+    );
   if (request.method === "GET" && path.startsWith("/transfer/")) {
     return relay.pullTransfer(
       path.slice("/transfer/".length),

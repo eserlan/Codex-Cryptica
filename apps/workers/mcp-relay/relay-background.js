@@ -1,3 +1,10 @@
+import {
+  hasRequiredCapability,
+  isOutdatedReplyText,
+  parseClientMeta,
+  setWorkerMeta,
+  socketSupportsCommand,
+} from "./client-meta.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { PAUSED } from "./paused.js";
 import {
@@ -22,7 +29,9 @@ export async function serve(relay, path, body) {
   return empty((await relay.waker.subscribe(body.address)) ? 204 : 400);
 }
 
-export async function take(relay, { changes, asksAgain }) {
+export async function take(relay, body) {
+  const { changes, asksAgain } = body;
+  const workerMeta = setWorkerMeta(relay, parseClientMeta(body));
   const wantsChanges = changes === "true";
   relay.waker.arrived();
   const waited = relay.asleep().length === 0;
@@ -32,7 +41,8 @@ export async function take(relay, { changes, asksAgain }) {
   const grants = await relay.ensureGrantsLoaded();
   const items = relay
     .asleep()
-    .filter((item) => !refusal(session, item, grants));
+    .filter((item) => !refusal(session, item, grants))
+    .filter((item) => !shouldHoldForCompatibleTab(item, workerMeta));
   const { reads, workerWrites, pageWrites, pictures } = partitionTakeItems(
     items,
     wantsChanges,
@@ -71,7 +81,9 @@ export function asleep(relay) {
   );
 }
 
-export async function accept(relay, session, { id, text, refused, paused }) {
+export async function accept(relay, session, body) {
+  const { id, text, refused, paused } = body;
+  const workerMeta = setWorkerMeta(relay, parseClientMeta(body));
   const item = relay.pending.get(id);
   const isTheirs = item?.taken || READS.has(item?.command.name);
   if (!item?.asleep || !isTheirs) return empty(404);
@@ -79,7 +91,21 @@ export async function accept(relay, session, { id, text, refused, paused }) {
   const status = refusal(session, item, grants);
   const usable = typeof text === "string" && text.length <= MAX_MESSAGE_CHARS;
   if (!status && !refused && !usable) return empty(400);
-  return completeWorkerReply(item, status, { text, refused, paused });
+  const isStaleRefusal =
+    !status &&
+    ((Boolean(refused) && paused !== "true") || isOutdatedReplyText(text));
+  if (isStaleRefusal && shouldHoldForCompatibleTab(item, workerMeta)) {
+    item.workerMeta = workerMeta;
+    if (isOutdatedReplyText(text)) item.workerOutdated = true;
+    else item.workerRefused = true;
+    return empty(204);
+  }
+  return completeWorkerReply(
+    item,
+    status,
+    { text, refused, paused },
+    workerMeta,
+  );
 }
 
 async function syncGrants(relay, body, session) {
@@ -109,15 +135,34 @@ async function syncGrants(relay, body, session) {
   return res;
 }
 
-function completeWorkerReply(item, status, { text, refused, paused }) {
+function shouldHoldForCompatibleTab(item, workerMeta) {
+  if (!READS.has(item.command.name)) return false;
+  if (item.ws?.readyState !== 1) return false;
+  if (!socketSupportsCommand(item.ws, item.command.name)) return false;
+  return !hasRequiredCapability(workerMeta, item.command.name);
+}
+
+function completeWorkerReply(
+  item,
+  status,
+  { text, refused, paused },
+  workerMeta,
+) {
   // For the log. A worker that was already waiting did not arrive since.
   item.answered = true;
+  item.responder = "background";
+  item.responderMeta = workerMeta;
   if (status) {
     item.done(status);
     return empty(status === 403 ? 403 : 204);
   }
-  if (refused) item.done(paused === "true" ? PAUSED : 404);
-  else item.done(200, text);
+  if (refused) {
+    if (paused !== "true") item.responderReason = "legacy_refusal";
+    item.done(paused === "true" ? PAUSED : 404);
+  } else {
+    if (isOutdatedReplyText(text)) item.responderReason = "app_outdated";
+    item.done(200, text);
+  }
   return empty(204);
 }
 

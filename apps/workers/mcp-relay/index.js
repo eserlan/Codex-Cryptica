@@ -6,6 +6,7 @@ import {
   STYLE,
   showRequest,
 } from "./consent.js";
+import { clientMetaFromSearchParams } from "./client-meta.js";
 import { clientFor, hasValidCallback, isClientOrigin } from "./clients.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { hasLimiters, overLimit, refuseNewConnection } from "./limits.js";
@@ -192,7 +193,8 @@ function connect(r, env) {
     !credential
   )
     return deny();
-  return connectBrowser(env, credential);
+  const clientMeta = clientMetaFromSearchParams(new URL(r.url).searchParams);
+  return connectBrowser(env, credential, clientMeta);
 }
 
 const pairingScopes = ["vault:read", "vault:write"];

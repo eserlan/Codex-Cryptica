@@ -57,7 +57,7 @@ export async function renew(relay, session) {
     if (ws.readyState === 1) relay.announce(ws, renewed);
 }
 
-export async function connect(relay, secret) {
+export async function connect(relay, secret, clientMeta = null) {
   const offered = await hash(secret ?? "");
   const session = await relay.live();
   if (session && session.browser !== offered) return empty(403);
@@ -71,7 +71,7 @@ export async function connect(relay, secret) {
   if (!session) {
     server.accept();
     relay.dismiss(server, "Gone");
-  } else relay.adopt(server, session);
+  } else relay.adopt(server, session, clientMeta);
   return new Response(null, {
     status: 101,
     webSocket: client,

@@ -27,6 +27,7 @@ import {
   VAULT_CONTEXT_TOOL_NAMES,
   vaultContextTools,
 } from "schema/src/chat-bridge-vaults";
+import { readDiagnosticHeaders } from "./client-meta.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { fillIn } from "./fill-in.js";
 import { overToolLimit } from "./limits.js";
@@ -328,33 +329,50 @@ const VAULT_WIDE_READS = new Set([
   listLabelsTool.name,
   ...diagnosticsReadTools.map((t) => t.name),
 ]);
-const unavailable = (status, envelope = null, refused = NO_ENTRY) => {
+const UNAVAILABLE_MESSAGES = {
+  429: TOO_MANY,
+  [PAUSED]: PAUSED_MESSAGE,
+};
+const UNAVAILABLE_ERROR_CODES = {
+  [PAUSED]: "vault_paused",
+  403: "grant_revoked",
+};
+const unavailablePayload = (errorCode, message, envelope, diagnostics) => ({
+  isError: true,
+  ...text(
+    JSON.stringify({
+      status: "unavailable",
+      errorCode,
+      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
+      message,
+      ...(diagnostics ? { diagnostics } : {}),
+    }),
+  ),
+});
+const unavailable = (
+  status,
+  envelope = null,
+  refused = NO_ENTRY,
+  diagnostics = null,
+) => {
   const message =
-    status === 404
-      ? refused
-      : status === 429
-        ? TOO_MANY
-        : status === PAUSED
-          ? PAUSED_MESSAGE
-          : NOT_ANSWERING;
-  if (envelope?.contractVersion === 2) {
+    status === 404 ? refused : (UNAVAILABLE_MESSAGES[status] ?? NOT_ANSWERING);
+  if (status === 404 && diagnostics && refused === NOT_CARRIED_OUT) {
     const errorCode =
-      status === PAUSED
-        ? "vault_paused"
-        : status === 403
-          ? "grant_revoked"
-          : "vault_unavailable";
-    return {
-      isError: true,
-      ...text(
-        JSON.stringify({
-          status: "unavailable",
-          errorCode,
-          vaultId: envelope.vaultId,
-          message,
-        }),
-      ),
-    };
+      diagnostics.reason === "app_outdated" ? "app_outdated" : "legacy_refusal";
+    return unavailablePayload(errorCode, message, envelope, diagnostics);
+  }
+  if (envelope?.contractVersion === 2) {
+    const errorCode = UNAVAILABLE_ERROR_CODES[status] ?? "vault_unavailable";
+    return unavailablePayload(errorCode, message, envelope, diagnostics);
+  }
+  if (status === 503 && diagnostics) {
+    return unavailablePayload(
+      "vault_unavailable",
+      message,
+      envelope,
+      diagnostics,
+    );
   }
   return { isError: true, ...text(message) };
 };
@@ -700,6 +718,7 @@ async function read(env, props, name, value, envelope = null) {
       response.status,
       envelope,
       VAULT_WIDE_READS.has(name) ? NOT_CARRIED_OUT : NO_ENTRY,
+      readDiagnosticHeaders(response.headers),
     );
   const answer = (await response.text()).trim();
   if (!answer || answer === "{}") return unreadable(envelope);
