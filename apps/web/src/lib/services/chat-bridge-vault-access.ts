@@ -699,34 +699,11 @@ async function hydrateTextEditedEntities(
   }
 }
 
-async function loadBoundedGraphRecords(
-  db: EntityDb,
-  vaultId: string,
-  maxExamined: number | undefined,
-): Promise<GraphEntityRecord[]> {
-  const graphQuery = db.graphEntities.where("vaultId").equals(vaultId);
-  const graphRecords =
-    maxExamined !== undefined
-      ? await graphQuery.limit(Math.max(0, maxExamined + 1)).toArray()
-      : await graphQuery.toArray();
-  if (maxExamined !== undefined && graphRecords.length > maxExamined) {
-    throw new VaultGraphAnalysisLimitError(
-      "entities",
-      maxExamined + 1,
-      maxExamined,
-    );
-  }
-  return graphRecords;
-}
-
-async function scanOpfsEntitiesBounded(
+async function collectBoundedOpfsEntityEntries(
   vaultDir: FileSystemDirectoryHandle,
-  vaultId: string,
-  db: EntityDb,
-  byFilePath: ReadonlyMap<string, GraphEntityRecord>,
   maxExamined: number | undefined,
-): Promise<Map<string, LocalEntity>> {
-  const result = new Map<string, LocalEntity>();
+): Promise<FileEntry[]> {
+  const entries: FileEntry[] = [];
   let examined = 0;
 
   for await (const entry of iterateOpfsFiles(vaultDir)) {
@@ -735,6 +712,41 @@ async function scanOpfsEntitiesBounded(
     if (maxExamined !== undefined && examined > maxExamined) {
       throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
     }
+    entries.push(entry);
+  }
+
+  return entries;
+}
+
+async function loadBoundedGraphRecords(
+  db: EntityDb,
+  vaultId: string,
+  maxExamined: number | undefined,
+): Promise<GraphEntityRecord[]> {
+  const graphQuery = db.graphEntities.where("vaultId").equals(vaultId);
+  if (maxExamined === undefined) {
+    return await graphQuery.toArray();
+  }
+  const graphRecords = await graphQuery
+    .limit(Math.max(0, maxExamined + 1))
+    .toArray();
+  if (graphRecords.length > maxExamined) {
+    // Stale cache rows exceed maxExamined while actual OPFS files are within cap;
+    // ignore the partial cache and read the <= maxExamined OPFS files directly.
+    return [];
+  }
+  return graphRecords;
+}
+
+async function readOpfsEntityEntries(
+  entries: readonly FileEntry[],
+  vaultId: string,
+  db: EntityDb,
+  byFilePath: ReadonlyMap<string, GraphEntityRecord>,
+): Promise<Map<string, LocalEntity>> {
+  const result = new Map<string, LocalEntity>();
+
+  for (const entry of entries) {
     const filePath = entry.path.join("/");
     const cached = byFilePath.get(filePath);
     const file = await entry.handle.getFile();
@@ -815,18 +827,21 @@ export async function listInactiveVaultEntities(
   const db = resolveDb(deps);
   const vaultDir = access.value;
   const maxExamined = options?.maxExamined;
+  const opfsEntries = await collectBoundedOpfsEntityEntries(
+    vaultDir,
+    maxExamined,
+  );
   const [graphRecords, changes] = await Promise.all([
     loadBoundedGraphRecords(db, vaultId, maxExamined),
     readPendingChanges(db, vaultId),
   ]);
 
   const byFilePath = new Map(graphRecords.map((r) => [r.filePath, r]));
-  const result = await scanOpfsEntitiesBounded(
-    vaultDir,
+  const result = await readOpfsEntityEntries(
+    opfsEntries,
     vaultId,
     db,
     byFilePath,
-    maxExamined,
   );
 
   if (changes.length > 0) {

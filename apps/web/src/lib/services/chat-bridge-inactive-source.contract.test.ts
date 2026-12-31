@@ -1062,7 +1062,7 @@ describe("InactiveVaultAccessProvider contract", () => {
     reopened?.release();
   });
 
-  it("enforces maxExamined across Dexie graph-cache, OPFS scan, and cached snapshot paths without reading past-limit entries", async () => {
+  it("enforces maxExamined across OPFS scan and cached snapshot paths without calling getFile() or touching Dexie", async () => {
     const env = makeEnvelope(now, "vault-b", "read");
 
     const seedExtraEntity = (id: string, title: string) => ({
@@ -1081,6 +1081,7 @@ describe("InactiveVaultAccessProvider contract", () => {
 
     const extra1 = seedExtraEntity("extra-1", "Extra One");
     const extra2 = seedExtraEntity("extra-2", "Extra Two");
+    const extra3 = seedExtraEntity("extra-3", "Extra Three");
     opfs.seedFile(
       ["vaults", "vault-b", "extra-1.md"],
       stringifyEntity(extra1 as any),
@@ -1091,11 +1092,16 @@ describe("InactiveVaultAccessProvider contract", () => {
       stringifyEntity(extra2 as any),
       100,
     );
+    opfs.seedFile(
+      ["vaults", "vault-b", "extra-3.md"],
+      stringifyEntity(extra3 as any),
+      100,
+    );
     await cacheService.set("vault-b:extra-1.md", 100, extra1 as any);
     await cacheService.set("vault-b:extra-2.md", 100, extra2 as any);
 
-    // 1. Dexie graph-cache path: 4 graphEntities rows exceed maxExamined=3 without touching OPFS
     const entriesSpy = vi.fn();
+    const anyGetFileSpy = vi.fn();
     let fourthGetFileSpy = vi.fn();
     let fifthVisited = false;
     const originalGetDir = opfs.rootHandle.getDirectoryHandle.bind(
@@ -1123,21 +1129,25 @@ describe("InactiveVaultAccessProvider contract", () => {
                     entryName.toLowerCase().endsWith(".md")
                   ) {
                     mdSeen++;
+                    const fileHandle = handle as FileSystemFileHandle;
+                    const wrappedGetFile = vi.fn(() => {
+                      anyGetFileSpy(entryName);
+                      return fileHandle.getFile();
+                    });
                     if (mdSeen === 4) {
-                      const fileHandle = handle as FileSystemFileHandle;
-                      fourthGetFileSpy = vi.fn(() => fileHandle.getFile());
-                      yield [
-                        entryName,
-                        {
-                          ...fileHandle,
-                          getFile: fourthGetFileSpy,
-                        } as FileSystemFileHandle,
-                      ];
-                      continue;
+                      fourthGetFileSpy = wrappedGetFile;
                     }
                     if (mdSeen >= 5) {
                       fifthVisited = true;
                     }
+                    yield [
+                      entryName,
+                      {
+                        ...fileHandle,
+                        getFile: wrappedGetFile,
+                      } as FileSystemFileHandle,
+                    ];
+                    continue;
                   }
                   yield [entryName, handle];
                 }
@@ -1156,33 +1166,8 @@ describe("InactiveVaultAccessProvider contract", () => {
       now: () => now,
     });
 
-    const openedDexie = await instrumentedProvider.openScopedSource(env);
-    expect(openedDexie).not.toBeNull();
-    try {
-      await openedDexie!.source.listNotes?.({ maxExamined: 3 });
-      expect.unreachable("Should have thrown VaultGraphAnalysisLimitError");
-    } catch (err) {
-      expect(err).toBeInstanceOf(VaultGraphAnalysisLimitError);
-      expect(err).toMatchObject({
-        errorCode: "vault_too_large",
-        resource: "entities",
-        actual: 4,
-        limit: 3,
-      });
-    }
-    expect(entriesSpy).not.toHaveBeenCalled();
-    expect(fourthGetFileSpy).not.toHaveBeenCalled();
-    openedDexie?.release();
-
-    // 2. OPFS scan path (cold Dexie cache): stops on 4th .md file before reading/parsing it or visiting 5th
-    await entityDb.graphEntities.where("vaultId").equals("vault-b").delete();
-    const extra3 = seedExtraEntity("extra-3", "Extra Three");
-    opfs.seedFile(
-      ["vaults", "vault-b", "extra-3.md"],
-      stringifyEntity(extra3 as any),
-      100,
-    );
-
+    // 1. Over-limit OPFS scan path: stops on 4th .md file without calling getFile(), visiting 5th, or touching Dexie
+    const graphWhereSpy = vi.spyOn(entityDb.graphEntities, "where");
     const openedOpfs = await instrumentedProvider.openScopedSource(env);
     expect(openedOpfs).not.toBeNull();
     try {
@@ -1198,10 +1183,13 @@ describe("InactiveVaultAccessProvider contract", () => {
       });
     }
     expect(entriesSpy).toHaveBeenCalledTimes(1);
+    expect(anyGetFileSpy).not.toHaveBeenCalled();
     expect(fourthGetFileSpy).not.toHaveBeenCalled();
     expect(fifthVisited).toBe(false);
+    expect(graphWhereSpy).not.toHaveBeenCalled();
+    graphWhereSpy.mockRestore();
 
-    // 3. Cached snapshot path: an unbounded load followed by a bounded call still enforces maxExamined
+    // 2. Cached snapshot path: an unbounded load followed by a bounded call still enforces maxExamined
     const allNotes = await openedOpfs!.source.listNotes?.();
     expect(allNotes?.length).toBe(5);
     try {
@@ -1217,5 +1205,76 @@ describe("InactiveVaultAccessProvider contract", () => {
       });
     }
     openedOpfs?.release();
+  });
+
+  it("succeeds when stale Dexie graphEntities rows exceed maxExamined while actual OPFS files are within limit", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+
+    // 2 actual OPFS .md files (hero.md, keep.md) + 5 stale Dexie graphEntities rows
+    await entityDb.graphEntities.where("vaultId").equals("vault-b").delete();
+    await entityDb.graphEntities.bulkPut(
+      Array.from({ length: 5 }, (_, idx) => ({
+        vaultId: "vault-b",
+        id: `stale-${idx + 1}`,
+        title: `Stale ${idx + 1}`,
+        type: "note",
+        status: "active",
+        labels: [],
+        aliases: [],
+        connections: [],
+        visibility: "visible" as const,
+        filePath: `stale-${idx + 1}.md`,
+        _path: [`stale-${idx + 1}.md`],
+        lastModified: 100,
+        updatedAt: 100,
+      })),
+    );
+
+    const limitCalls: number[] = [];
+    const returnedCounts: number[] = [];
+    const origWhere = entityDb.graphEntities.where.bind(entityDb.graphEntities);
+    const whereSpy = vi
+      .spyOn(entityDb.graphEntities, "where")
+      .mockImplementation(((index: string) => {
+        const whereClause = origWhere(index);
+        if (index !== "vaultId") return whereClause;
+        const origEquals = whereClause.equals.bind(whereClause);
+        return {
+          ...whereClause,
+          equals: (key: string) => {
+            const collection = origEquals(key);
+            const origLimit = collection.limit.bind(collection);
+            return {
+              ...collection,
+              limit: (n: number) => {
+                limitCalls.push(n);
+                const limited = origLimit(n);
+                const origToArray = limited.toArray.bind(limited);
+                return {
+                  ...limited,
+                  toArray: async () => {
+                    const rows = await origToArray();
+                    returnedCounts.push(rows.length);
+                    return rows;
+                  },
+                };
+              },
+            };
+          },
+        } as unknown as ReturnType<typeof origWhere>;
+      }) as typeof entityDb.graphEntities.where);
+
+    try {
+      const opened = await provider.openScopedSource(env);
+      expect(opened).not.toBeNull();
+      const notes = await opened!.source.listNotes?.({ maxExamined: 3 });
+      expect(notes).toHaveLength(2);
+      expect(notes!.map((n) => n.id).sort()).toEqual(["hero", "keep"]);
+      expect(limitCalls).toEqual([4]);
+      expect(returnedCounts).toEqual([4]);
+      opened?.release();
+    } finally {
+      whereSpy.mockRestore();
+    }
   });
 });
