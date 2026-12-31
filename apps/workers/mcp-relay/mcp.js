@@ -309,10 +309,20 @@ const TOO_MANY =
   "Too many requests are waiting. Codex Cryptica is connected, so send this again once the others are done.";
 const TOO_FAST =
   "Too many requests in a short time, so this one was not carried out. Wait a minute, then send it again.";
-const unavailable = (status, envelope = null) => {
+const NO_ENTRY = "No entry with that ID, or it could not be read.";
+// These take no entry ID, so a refusal says nothing about an entry. An app from
+// before the tool, or before one of its arguments, refuses it like this.
+const NOT_CARRIED_OUT =
+  "Codex Cryptica could not carry out this request. The copy that answered may be an older version that does not support it. Ask the user to reload every open Codex Cryptica tab, and to accept the update if one is offered. Then try again.";
+const VAULT_WIDE_READS = new Set([
+  searchEntitiesTool.name,
+  listLabelsTool.name,
+  ...diagnosticsReadTools.map((t) => t.name),
+]);
+const unavailable = (status, envelope = null, refused = NO_ENTRY) => {
   const message =
     status === 404
-      ? "No entry with that ID, or it could not be read."
+      ? refused
       : status === 429
         ? TOO_MANY
         : status === PAUSED
@@ -674,7 +684,12 @@ function isErrorJsonPayload(rawText) {
 async function read(env, props, name, value, envelope = null) {
   const response = await readThrough(env, props, { name, value, envelope });
   if (response.status === 410) return ended(envelope);
-  if (!response.ok) return unavailable(response.status, envelope);
+  if (!response.ok)
+    return unavailable(
+      response.status,
+      envelope,
+      VAULT_WIDE_READS.has(name) ? NOT_CARRIED_OUT : NO_ENTRY,
+    );
   const answer = (await response.text()).trim();
   if (!answer || answer === "{}") return unreadable(envelope);
   const scopedAnswer = ensureVaultIdOnJson(answer, envelope);
