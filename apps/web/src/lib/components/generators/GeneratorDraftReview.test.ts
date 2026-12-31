@@ -787,6 +787,69 @@ describe("GeneratorDraftReview one-shot drafts", () => {
     }
   });
 
+  it("resets stale collision noteTitle to freshPlan.note.title when editing a colliding title during debounce and saving before it fires", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const collidingAdventure: OneShotAdventure = {
+        ...base,
+        title: "Vault Entry 0",
+      };
+      const existingEntities = Array.from({ length: 205 }, (_, i) => ({
+        id: `e-${i}`,
+        title: `Vault Entry ${i}`,
+        type: "note",
+      }));
+      const planSpy = vi.fn(buildOneShotSavePlan);
+      const onSave = vi.fn();
+      let current = collidingAdventure;
+
+      const { rerender } = render(OneShotDraftReview, {
+        props: {
+          adventure: current,
+          saving: false,
+          existingEntities,
+          planBuilder: planSpy,
+          onUpdateAdventure: (next: OneShotAdventure) => {
+            current = next;
+          },
+          onSave,
+          onCancel: vi.fn(),
+        },
+      });
+
+      expect(screen.getByTestId("note-collision-warning")).toBeTruthy();
+      await fireEvent.input(screen.getByLabelText("Rename Vault Entry 0"), {
+        target: { value: "Stale Collision Rename" },
+      });
+
+      await fireEvent.input(screen.getByLabelText("Title"), {
+        target: { value: "Fresh Unique Title" },
+      });
+      await rerender({
+        adventure: current,
+        saving: false,
+        existingEntities,
+        planBuilder: planSpy,
+        onUpdateAdventure: (next: OneShotAdventure) => {
+          current = next;
+        },
+        onSave,
+        onCancel: vi.fn(),
+      });
+
+      // Debounce has not fired yet; click Save immediately.
+      expect(planSpy).toHaveBeenCalledTimes(1);
+      await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+      expect(planSpy).toHaveBeenCalledTimes(2);
+      expect(onSave).toHaveBeenCalledOnce();
+      expect(onSave.mock.calls[0][0].noteTitle).toBe("Fresh Unique Title");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("hides OneShotSaveStep NPC, location, and mention rows under spoilerShield until revealed", async () => {
     const out = generateOneShotLocal({ durationHours: 3 });
     const oneShot = out.oneShot!;

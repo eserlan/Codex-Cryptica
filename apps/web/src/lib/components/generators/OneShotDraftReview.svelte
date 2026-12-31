@@ -11,7 +11,10 @@
     GeneratedDraft,
     OneShotRunMeta,
   } from "generator-engine/campaign-generator-types";
-  import type { OneShotSaveChoices } from "#lib/services/generators/one-shot-vault-save.js";
+  import {
+    reconcileOneShotChoices,
+    type OneShotSaveChoices,
+  } from "#lib/services/generators/one-shot-save-choices.js";
   import type { OneShotRefineService } from "#lib/services/generators/one-shot-refine.js";
   import DraftContextBanners from "./DraftContextBanners.svelte";
   import OneShotReviewPanel from "./OneShotReviewPanel.svelte";
@@ -114,19 +117,19 @@
   });
 
   function handleSave(choices: OneShotSaveChoices) {
-    const prevPlanTitle = oneShotPlan?.note.title;
     let finalChoices = choices;
     if (planDebounceTimer) {
       clearTimeout(planDebounceTimer);
       planDebounceTimer = undefined;
+      const prevPlan = oneShotPlan;
       const freshPlan = planBuilder(adventure, {
         existingEntities,
         entityIndex,
         source,
       });
       oneShotPlan = freshPlan;
-      if (choices.noteTitle === prevPlanTitle) {
-        finalChoices = { ...choices, noteTitle: freshPlan.note.title };
+      if (prevPlan) {
+        finalChoices = reconcileOneShotChoices(choices, prevPlan, freshPlan);
       }
     }
     onSave(finalChoices);

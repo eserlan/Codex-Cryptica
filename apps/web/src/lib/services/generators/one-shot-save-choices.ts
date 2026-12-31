@@ -225,3 +225,89 @@ export function applyOneShotChoices(
     mentions,
   };
 }
+
+function indexPlanItems(plan: OneShotSavePlan): Map<string, OneShotPlanItem> {
+  const items = new Map<string, OneShotPlanItem>();
+  for (const item of plan.npcs) items.set(item.itemId, item);
+  for (const item of plan.locations) items.set(item.itemId, item);
+  for (const mention of plan.mentions) items.set(mention.itemId, mention);
+  return items;
+}
+
+function isSamePlanItem(
+  prevItem: OneShotPlanItem | undefined,
+  freshItem: OneShotPlanItem | undefined,
+): boolean {
+  if (!prevItem || !freshItem || prevItem.kind !== freshItem.kind) {
+    return false;
+  }
+  if (prevItem.kind === "match" && freshItem.kind === "match") {
+    return prevItem.entityId === freshItem.entityId;
+  }
+  return true;
+}
+
+function filterRecordByItemIds<T>(
+  record: Record<string, T> | undefined,
+  keep: (itemId: string) => boolean,
+): Record<string, T> | undefined {
+  if (!record) return undefined;
+  const filtered: Record<string, T> = {};
+  for (const [itemId, value] of Object.entries(record)) {
+    if (keep(itemId)) {
+      filtered[itemId] = value;
+    }
+  }
+  return filtered;
+}
+
+/**
+ * Reconcile UI save choices collected against `prevPlan` with a `freshPlan`
+ * flushed when saving before the plan debounce completes.
+ */
+export function reconcileOneShotChoices(
+  choices: OneShotSaveChoices,
+  prevPlan: OneShotSavePlan,
+  freshPlan: OneShotSavePlan,
+): OneShotSaveChoices {
+  const resetNoteTitle =
+    !freshPlan.note.collision ||
+    freshPlan.note.collision !== prevPlan.note.collision ||
+    freshPlan.note.title !== prevPlan.note.title;
+
+  const prevItems = indexPlanItems(prevPlan);
+  const freshItems = indexPlanItems(freshPlan);
+  const isValidItem = (itemId: string) =>
+    isSamePlanItem(prevItems.get(itemId), freshItems.get(itemId));
+
+  const matchActions = filterRecordByItemIds(
+    choices.matchActions,
+    (itemId) => isValidItem(itemId) && freshItems.get(itemId)?.kind === "match",
+  );
+  const createTicks = filterRecordByItemIds(
+    choices.createTicks,
+    (itemId) =>
+      isValidItem(itemId) && freshItems.get(itemId)?.kind === "create",
+  );
+  const renames = filterRecordByItemIds(choices.renames, (itemId) =>
+    itemId === "note" ? !resetNoteTitle : isValidItem(itemId),
+  );
+  const relationLabels = filterRecordByItemIds(
+    choices.relationLabels,
+    isValidItem,
+  );
+
+  const reconciled: OneShotSaveChoices = {
+    ...choices,
+    noteTitle: resetNoteTitle ? freshPlan.note.title : choices.noteTitle,
+    ...(matchActions ? { matchActions } : {}),
+    ...(createTicks ? { createTicks } : {}),
+    ...(renames ? { renames } : {}),
+    ...(relationLabels ? { relationLabels } : {}),
+  };
+  if (!freshPlan.source) {
+    delete reconciled.sourceTicked;
+    delete reconciled.sourceLabel;
+  }
+  return reconciled;
+}

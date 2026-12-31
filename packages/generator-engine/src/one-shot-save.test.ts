@@ -457,4 +457,107 @@ describe("buildOneShotSavePlan", () => {
     expect(mentionIds).toContain("char-blackwater");
     expect(mentionIds).toContain("fac-blackwater");
   });
+
+  it("preserves Unicode en-dash and em-dash tokens so A–Team and A—Team do not split into 'a team', while matching exact dashed mentions", () => {
+    const base = makeAdventure();
+    const existingEntities = [
+      { id: "fac-endash", title: "A–Team", type: "faction" },
+      { id: "fac-emdash", title: "A—Team", type: "faction" },
+    ];
+
+    const falsePositiveAdventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "A team of rangers guards the pass.",
+      },
+    };
+    const falsePlan = buildOneShotSavePlan(falsePositiveAdventure, {
+      existingEntities,
+    });
+    expect(falsePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "fac-endash",
+    );
+    expect(falsePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "fac-emdash",
+    );
+
+    const positiveAdventure: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "Both the A–Team and the A—Team meet at dawn.",
+      },
+    };
+    const positivePlan = buildOneShotSavePlan(positiveAdventure, {
+      existingEntities,
+    });
+    expect(positivePlan.mentions.map((m) => m.entityId)).toEqual(
+      expect.arrayContaining(["fac-endash", "fac-emdash"]),
+    );
+  });
+
+  it("matches possessive 's and ’s forms cleanly without stripping 's from entity names", () => {
+    const base = makeAdventure();
+    const existingEntities = [
+      { id: "loc-blackwater", title: "Blackwater", type: "location" },
+      { id: "fac-iron", title: "Iron Watch", type: "faction" },
+      { id: "fac-endash", title: "A–Team", type: "faction" },
+      { id: "char-omalley", title: "O'Malley", type: "character" },
+      { id: "loc-kings", title: "King's Landing", type: "location" },
+    ];
+
+    const possessiveProse: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "Blackwater's gate and Blackwater’s pier guard the Iron Watch’s docks alongside O'Malley's crew and the A–Team's scouts.",
+      },
+    };
+    const positivePlan = buildOneShotSavePlan(possessiveProse, {
+      existingEntities,
+    });
+    expect(positivePlan.mentions.map((m) => m.entityId)).toEqual(
+      expect.arrayContaining([
+        "loc-blackwater",
+        "fac-iron",
+        "fac-endash",
+        "char-omalley",
+      ]),
+    );
+    expect(positivePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "loc-kings",
+    );
+
+    const nonPossessiveNegative: OneShotAdventure = {
+      ...base,
+      briefing: {
+        ...base.briefing,
+        hook: "The king landing a skiff ignores the pier.",
+      },
+    };
+    const negativePlan = buildOneShotSavePlan(nonPossessiveNegative, {
+      existingEntities,
+    });
+    expect(negativePlan.mentions.map((m) => m.entityId)).not.toContain(
+      "loc-kings",
+    );
+  });
+
+  it("deduplicates and indexes 2,000 entities sharing the same title in O(N) time", () => {
+    const sharedEntities = Array.from({ length: 2000 }, (_, i) => ({
+      id: `shared-${i}`,
+      title: "Shared Guild",
+      type: "faction",
+      aliases: ["Shared Guild"],
+    }));
+
+    const start = performance.now();
+    const index = buildOneShotEntityIndex(sharedEntities);
+    const elapsedMs = performance.now() - start;
+
+    const bucket = index.mentionByNormalizedTerm.get("shared guild");
+    expect(bucket).toHaveLength(2000);
+    expect(elapsedMs).toBeLessThan(1000);
+  });
 });

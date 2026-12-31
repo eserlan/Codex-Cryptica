@@ -14,7 +14,8 @@ export const MENTION_ELIGIBLE_TYPES = new Set([
   "faction",
 ]);
 
-const WORD_TOKEN_RE = /[\p{L}\p{N}_]+(?:['’-][\p{L}\p{N}_]+)*/gu;
+const WORD_TOKEN_RE = /[\p{L}\p{N}_]+(?:['’\p{Pd}][\p{L}\p{N}_]+)*/gu;
+export const POSSESSIVE_SUFFIX_RE = /['’]s$/u;
 
 export interface OneShotEntityIndex {
   byTypeAndName: Map<string, Map<string, OneShotExistingEntityRef>>;
@@ -27,7 +28,7 @@ export function normalizeOneShotKey(value: string): string {
 }
 
 export function tokenizeMentionWords(value: string): string[] {
-  return value.toLowerCase().match(WORD_TOKEN_RE) ?? [];
+  return value.toLowerCase().replaceAll("’", "'").match(WORD_TOKEN_RE) ?? [];
 }
 
 function addTypeNameEntry(
@@ -49,6 +50,7 @@ function addTypeNameEntry(
 
 function addMentionTerm(
   mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef[]>,
+  seenByTerm: Map<string, Set<string>>,
   term: string,
   entity: OneShotExistingEntityRef,
 ): number {
@@ -58,11 +60,15 @@ function addMentionTerm(
   if (tokens.length === 0 || tokens.length > MAX_MENTION_WORDS) return 0;
   const phraseKey = tokens.join(" ");
   let bucket = mentionByNormalizedTerm.get(phraseKey);
-  if (!bucket) {
+  let seen = seenByTerm.get(phraseKey);
+  if (!bucket || !seen) {
     bucket = [];
+    seen = new Set<string>();
     mentionByNormalizedTerm.set(phraseKey, bucket);
+    seenByTerm.set(phraseKey, seen);
   }
-  if (!bucket.some((existing) => existing.id === entity.id)) {
+  if (!seen.has(entity.id)) {
+    seen.add(entity.id);
     bucket.push(entity);
   }
   return tokens.length;
@@ -72,6 +78,7 @@ function indexEntity(
   entity: OneShotExistingEntityRef,
   byTypeAndName: Map<string, Map<string, OneShotExistingEntityRef>>,
   mentionByNormalizedTerm: Map<string, OneShotExistingEntityRef[]>,
+  seenByTerm: Map<string, Set<string>>,
 ): number {
   const typeKey = normalizeOneShotKey(entity.type);
   const mentionEligible = MENTION_ELIGIBLE_TYPES.has(typeKey);
@@ -82,7 +89,7 @@ function indexEntity(
     if (mentionEligible) {
       maxWords = Math.max(
         maxWords,
-        addMentionTerm(mentionByNormalizedTerm, term, entity),
+        addMentionTerm(mentionByNormalizedTerm, seenByTerm, term, entity),
       );
     }
   }
@@ -101,12 +108,13 @@ export function buildOneShotEntityIndex(
     Map<string, OneShotExistingEntityRef>
   >();
   const mentionByNormalizedTerm = new Map<string, OneShotExistingEntityRef[]>();
+  const seenByTerm = new Map<string, Set<string>>();
   let maxMentionWords = 0;
 
   for (const entity of existingEntities) {
     maxMentionWords = Math.max(
       maxMentionWords,
-      indexEntity(entity, byTypeAndName, mentionByNormalizedTerm),
+      indexEntity(entity, byTypeAndName, mentionByNormalizedTerm, seenByTerm),
     );
   }
 

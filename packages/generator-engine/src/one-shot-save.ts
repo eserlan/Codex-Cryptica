@@ -12,6 +12,7 @@ import {
   buildOneShotEntityIndex,
   MAX_MENTION_WORDS,
   normalizeOneShotKey,
+  POSSESSIVE_SUFFIX_RE,
   tokenizeMentionWords,
   type OneShotEntityIndex,
 } from "./one-shot-save-index";
@@ -364,6 +365,32 @@ function buildLocationItems(
   });
 }
 
+function lookupMentionPhrase(
+  phrase: string,
+  index: OneShotEntityIndex,
+  excludedIds: ReadonlySet<string>,
+  seenIds: Set<string>,
+  mentions: OneShotMatchedEntityItem[],
+): void {
+  const entities = index.mentionByNormalizedTerm.get(phrase);
+  if (!entities) return;
+  for (const entity of entities) {
+    if (excludedIds.has(entity.id) || seenIds.has(entity.id)) {
+      continue;
+    }
+    seenIds.add(entity.id);
+    mentions.push({
+      kind: "match",
+      itemId: `mention-${entity.id}`,
+      entityId: entity.id,
+      entityTitle: entity.title,
+      entityType: entity.type,
+      action: "link",
+      relationLabel: relationLabelForType(entity.type),
+    });
+  }
+}
+
 function collectMentionsAt(
   tokens: readonly string[],
   startIndex: number,
@@ -376,26 +403,19 @@ function collectMentionsAt(
   let phrase = "";
   const limit = Math.min(maxLen, tokens.length - startIndex);
   for (let len = 1; len <= limit; len++) {
-    phrase =
-      len === 1
-        ? tokens[startIndex]!
-        : `${phrase} ${tokens[startIndex + len - 1]!}`;
-    const entities = index.mentionByNormalizedTerm.get(phrase);
-    if (!entities) continue;
-    for (const entity of entities) {
-      if (excludedIds.has(entity.id) || seenIds.has(entity.id)) {
-        continue;
-      }
-      seenIds.add(entity.id);
-      mentions.push({
-        kind: "match",
-        itemId: `mention-${entity.id}`,
-        entityId: entity.id,
-        entityTitle: entity.title,
-        entityType: entity.type,
-        action: "link",
-        relationLabel: relationLabelForType(entity.type),
-      });
+    const token = tokens[startIndex + len - 1]!;
+    const prefix = len === 1 ? "" : `${phrase} `;
+    phrase = `${prefix}${token}`;
+    lookupMentionPhrase(phrase, index, excludedIds, seenIds, mentions);
+    if (POSSESSIVE_SUFFIX_RE.test(token)) {
+      const strippedToken = token.replace(POSSESSIVE_SUFFIX_RE, "");
+      lookupMentionPhrase(
+        `${prefix}${strippedToken}`,
+        index,
+        excludedIds,
+        seenIds,
+        mentions,
+      );
     }
   }
 }
