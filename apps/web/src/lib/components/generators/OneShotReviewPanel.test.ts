@@ -406,4 +406,180 @@ describe("OneShotReviewPanel", () => {
       discoveryPolicyStore.aiDisabled = false;
     }
   });
+
+  it("edits structured scene, NPC, and clue fields while preserving stable IDs", async () => {
+    const base = makeAdventure();
+    const firstScene = base.scenes[0]!;
+    const secondScene = base.scenes[1]!;
+    const thirdScene = base.scenes[2] ?? base.scenes[1]!;
+    const firstClue = base.clues[0]!;
+    const firstNpc = base.npcs[0]!;
+    let current: OneShotAdventure = {
+      ...base,
+      scenes: base.scenes.map((scene, idx) =>
+        idx === 0
+          ? {
+              ...scene,
+              routes: [
+                {
+                  to: secondScene.id,
+                  risk: "Guards spot you",
+                  find: "A chalk mark",
+                },
+              ],
+            }
+          : scene,
+      ),
+      clues: base.clues.map((clue, idx) =>
+        idx === 0
+          ? {
+              ...clue,
+              label: "Salt Seal",
+              routes: [{ sceneId: firstScene.id, method: "Check the ledger" }],
+            }
+          : clue,
+      ),
+    };
+
+    const { rerender } = render(OneShotReviewPanel, {
+      props: {
+        adventure: current,
+        onUpdateAdventure: (next: OneShotAdventure) => {
+          current = next;
+        },
+      },
+    });
+    const sync = () =>
+      rerender({
+        adventure: current,
+        onUpdateAdventure: (next: OneShotAdventure) => {
+          current = next;
+        },
+      });
+
+    await fireEvent.input(
+      screen.getByLabelText("Scene 1 approaches (one per line)"),
+      { target: { value: "Slip in by raft\nBribe the dock clerk" } },
+    );
+    await sync();
+    await fireEvent.input(
+      screen.getByLabelText("Scene 1 outcomes (one per line)"),
+      { target: { value: "Found the seal\nRaised the alarm" } },
+    );
+    await sync();
+    await fireEvent.change(screen.getByLabelText("Scene 1 challenge type"), {
+      target: { value: "puzzle" },
+    });
+    await sync();
+    await fireEvent.input(
+      screen.getByLabelText("Scene 1 challenge description"),
+      { target: { value: "Decode the lock" } },
+    );
+    await sync();
+    await fireEvent.input(screen.getByLabelText("Scene 1 challenge success"), {
+      target: { value: "Align the tidal dials" },
+    });
+    await sync();
+    await fireEvent.input(
+      screen.getByLabelText("Scene 1 challenge opposition"),
+      { target: { value: "Flooding grate" } },
+    );
+    await sync();
+    await fireEvent.input(screen.getByLabelText("Scene 1 fail forward"), {
+      target: { value: "Door jams but wakes the sentry" },
+    });
+    await sync();
+    await fireEvent.input(
+      screen.getByLabelText("Scene 1 other approaches (one per line)"),
+      { target: { value: "Shatter the glass" } },
+    );
+    await sync();
+    const nextGroup = screen.getByRole("group", {
+      name: "Scene 1 next scenes",
+    });
+    const targetNextCheckbox = Array.from(
+      nextGroup.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ).find((input) =>
+      input
+        .closest("label")
+        ?.textContent?.includes(`${thirdScene.title} (${thirdScene.id})`),
+    )!;
+    expect(targetNextCheckbox).toBeTruthy();
+    if (!targetNextCheckbox.checked) {
+      await fireEvent.click(targetNextCheckbox);
+      await sync();
+    }
+    await fireEvent.input(screen.getByLabelText("Scene 1 route 1 risk"), {
+      target: { value: "Broken lantern" },
+    });
+    await sync();
+    await fireEvent.input(screen.getByLabelText("Scene 1 route 1 find"), {
+      target: { value: "Manifest scrap" },
+    });
+    await sync();
+
+    await fireEvent.input(screen.getByLabelText("NPC 1 cues"), {
+      target: { value: "Taps a brass ring" },
+    });
+    await sync();
+    await fireEvent.input(screen.getByLabelText("NPC 1 reaction (GM-only)"), {
+      target: { value: "Guarded until offered coin" },
+    });
+    await sync();
+    await fireEvent.input(screen.getByLabelText("NPC 1 tactics (GM-only)"), {
+      target: { value: "Retreats toward the boats" },
+    });
+    await sync();
+    await fireEvent.input(screen.getByLabelText("NPC 1 limits (GM-only)"), {
+      target: { value: "Refuses to cross the bridge" },
+    });
+    await sync();
+
+    await fireEvent.input(screen.getByLabelText("Clue 1 label"), {
+      target: { value: "Wax Seal" },
+    });
+    await sync();
+    await fireEvent.change(screen.getByLabelText("Clue 1 route 1 scene"), {
+      target: { value: secondScene.id },
+    });
+    await sync();
+    await fireEvent.input(screen.getByLabelText("Clue 1 route 1 method"), {
+      target: { value: "Inspect the strongbox" },
+    });
+    await sync();
+
+    expect(current.scenes[0]).toMatchObject({
+      id: firstScene.id,
+      approaches: ["Slip in by raft", "Bribe the dock clerk"],
+      outcomes: ["Found the seal", "Raised the alarm"],
+      challenge: {
+        type: "puzzle",
+        description: "Decode the lock",
+        success: "Align the tidal dials",
+        opposition: "Flooding grate",
+        failForward: "Door jams but wakes the sentry",
+        otherApproaches: ["Shatter the glass"],
+      },
+      routes: [
+        {
+          to: secondScene.id,
+          risk: "Broken lantern",
+          find: "Manifest scrap",
+        },
+      ],
+    });
+    expect(current.scenes[0]!.next).toContain(thirdScene.id);
+    expect(current.npcs[0]).toMatchObject({
+      id: firstNpc.id,
+      cues: "Taps a brass ring",
+      reaction: "Guarded until offered coin",
+      tactics: "Retreats toward the boats",
+      limits: "Refuses to cross the bridge",
+    });
+    expect(current.clues[0]).toMatchObject({
+      id: firstClue.id,
+      label: "Wax Seal",
+      routes: [{ sceneId: secondScene.id, method: "Inspect the strongbox" }],
+    });
+  });
 });

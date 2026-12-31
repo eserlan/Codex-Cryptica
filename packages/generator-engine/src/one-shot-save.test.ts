@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateOneShotLocal } from "./public-one-shot";
-import { buildOneShotSavePlan } from "./one-shot-save";
+import { buildOneShotEntityIndex, buildOneShotSavePlan } from "./one-shot-save";
 import type { OneShotAdventure } from "./one-shot-types";
 
 function seeded(seed = 17) {
@@ -279,5 +279,84 @@ describe("buildOneShotSavePlan", () => {
       entityType: "location",
       ticked: false,
     });
+  });
+
+  it("carries matched entity aliases onto matched items for rename validation", () => {
+    const adventure = makeAdventure();
+    const patron = adventure.npcs[0]!;
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        {
+          id: "char-patron",
+          title: patron.name,
+          type: "character",
+          aliases: ["Grey Captain", "Harbour Watch"],
+        },
+      ],
+    });
+    const patronItem = plan.npcs.find((n) => n.itemId === patron.id);
+    expect(patronItem).toMatchObject({
+      kind: "match",
+      entityId: "char-patron",
+      entityAliases: ["Grey Captain", "Harbour Watch"],
+    });
+  });
+
+  it("reuses a prebuilt entityIndex for multi-word mention lookup with word boundaries and handles 2,000 entities quickly", () => {
+    const adventure = makeAdventure();
+    adventure.briefing.hook =
+      "Meet the Order of the Silver Lantern near the Iron Watch. Watchman tales ignore Ques and wash.";
+    const existingEntities = Array.from({ length: 2000 }, (_, i) => ({
+      id: `ent-${i}`,
+      title: `Unrelated Guild Entry ${i}`,
+      type: i % 3 === 0 ? "faction" : i % 3 === 1 ? "location" : "character",
+      aliases: [`Alias Token ${i}`],
+    }));
+    existingEntities.push(
+      {
+        id: "fac-lantern",
+        title: "Order of the Silver Lantern",
+        type: "faction",
+        aliases: [],
+      },
+      {
+        id: "fac-iron",
+        title: "Iron Watch",
+        type: "faction",
+        aliases: [],
+      },
+      {
+        id: "fac-partial",
+        title: "Watch",
+        type: "faction",
+        aliases: [],
+      },
+      {
+        id: "loc-ash",
+        title: "Ash",
+        type: "location",
+        aliases: [],
+      },
+      {
+        id: "loc-too-long",
+        title: "One Two Three Four Five Six Seven",
+        type: "location",
+        aliases: [],
+      },
+    );
+
+    const entityIndex = buildOneShotEntityIndex(existingEntities);
+    const start = performance.now();
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities,
+      entityIndex,
+    });
+    const elapsedMs = performance.now() - start;
+
+    const mentionIds = plan.mentions.map((m) => m.entityId);
+    expect(mentionIds).toContain("fac-lantern");
+    expect(mentionIds).toContain("fac-iron");
+    expect(mentionIds).not.toContain("loc-too-long");
+    expect(elapsedMs).toBeLessThan(1000);
   });
 });

@@ -463,4 +463,58 @@ describe("campaign generator saving", () => {
     expect(entitiesSpy).not.toHaveBeenCalled();
     expect(deps.saveOneShotToVault).not.toHaveBeenCalled();
   });
+
+  it("cleans up created entities in requestVaultId handle when active vault switches mid-save without deleting from Vault B", async () => {
+    const { deps, saver, context, service } = setup();
+    const { saveOneShotToVault: realSaveOneShotToVault } =
+      await vi.importActual<
+        typeof import("#lib/services/generators/one-shot-vault-save.js")
+      >("#lib/services/generators/one-shot-vault-save.js");
+    deps.saveOneShotToVault.mockImplementation(realSaveOneShotToVault as never);
+
+    const removeEntryA = vi.fn(async () => {});
+    const removeEntryB = vi.fn(async () => {});
+    const vaultAHandle = {
+      name: "vault-1",
+      removeEntry: removeEntryA,
+    } as unknown as FileSystemDirectoryHandle;
+    const vaultBHandle = {
+      name: "vault-2",
+      removeEntry: removeEntryB,
+    } as unknown as FileSystemDirectoryHandle;
+    const getSpecificVaultHandle = vi.fn(async (vaultId: string) =>
+      vaultId === "vault-1" ? vaultAHandle : vaultBHandle,
+    );
+    (deps.vault as Record<string, unknown>).getSpecificVaultHandle =
+      getSpecificVaultHandle;
+
+    deps.vault.createEntity.mockImplementationOnce(async () => {
+      deps.vault.activeVaultId = "vault-2";
+      return "note-created-in-v1";
+    });
+    context.requestVaultId = "vault-1";
+    const out = generateOneShotLocal({ durationHours: 3 });
+
+    await expect(
+      saver.save(
+        {
+          ...draft,
+          title: out.title,
+          entityType: "note",
+          sourceGeneratorId: "one-shot",
+          oneShot: out.oneShot,
+        },
+        false,
+        context,
+        service,
+      ),
+    ).rejects.toThrow(/World changed/);
+
+    expect(getSpecificVaultHandle).toHaveBeenCalledWith("vault-1");
+    expect(removeEntryA).toHaveBeenCalledWith("note-created-in-v1.md", {
+      recursive: true,
+    });
+    expect(removeEntryB).not.toHaveBeenCalled();
+    expect(deps.vault.bulkDelete).not.toHaveBeenCalled();
+  });
 });

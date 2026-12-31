@@ -10,6 +10,7 @@
     inputClass,
     currentAction,
     renameValue,
+    renameError = null,
     onMatchAction,
     onRename,
   }: {
@@ -18,9 +19,12 @@
     inputClass: string;
     currentAction: OneShotMatchAction;
     renameValue: string;
+    renameError?: string | null;
     onMatchAction: (action: OneShotMatchAction) => void;
     onRename: (value: string) => void;
   } = $props();
+
+  const errorId = $derived(`one-shot-rename-error-${item.itemId}`);
 </script>
 
 <div
@@ -46,16 +50,23 @@
     </select>
   </div>
   {#if currentAction === "create" && item.createDraft}
-    <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+    <label class="flex flex-col gap-1 text-helper text-chrome-muted">
       <span>New name for {item.createDraft.title}</span>
       <input
         type="text"
         class={inputClass}
         value={renameValue}
         disabled={busy}
-        placeholder={item.createDraft.title}
+        placeholder="Enter a new distinct name"
+        aria-invalid={renameError ? "true" : undefined}
+        aria-describedby={renameError ? errorId : undefined}
         oninput={(e) => onRename(e.currentTarget.value)}
       />
     </label>
+    {#if renameError}
+      <p id={errorId} role="alert" class="text-helper text-chrome-danger">
+        {renameError}
+      </p>
+    {/if}
   {/if}
 </div>

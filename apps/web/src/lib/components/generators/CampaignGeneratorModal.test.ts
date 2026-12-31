@@ -1026,5 +1026,32 @@ describe("CampaignGeneratorModal", () => {
         (vault as any).activeVaultId = undefined;
       }
     });
+
+    it("provides --color-chrome-on-accent on the shared contextual dialog container for both OneShotSaveStep and OneShotRefineSection", async () => {
+      store._workflow.launchMode = "contextual";
+      store._workflow.sourceEntityId = "src-1";
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, await oneShotDraft());
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      const reviewPanel = await screen.findByTestId("one-shot-review-panel");
+      const refinePanel = screen.getByTestId("one-shot-refine-panel");
+      const saveStep = screen.getByTestId("one-shot-save-step");
+      const dialog = screen.getByRole("dialog");
+
+      expect(dialog.getAttribute("data-themed")).toBe("theme");
+      expect(dialog.style.getPropertyValue("--color-chrome-accent")).toBe(
+        "var(--color-theme-primary)",
+      );
+      expect(dialog.style.getPropertyValue("--color-chrome-on-accent")).toBe(
+        "var(--color-theme-on-primary)",
+      );
+      expect(dialog.contains(saveStep)).toBe(true);
+      expect(dialog.contains(refinePanel)).toBe(true);
+      expect(
+        reviewPanel.style.getPropertyValue("--color-chrome-on-accent"),
+      ).toBe("");
+    });
   });
 });

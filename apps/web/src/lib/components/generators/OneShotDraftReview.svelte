@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import {
+    buildOneShotEntityIndex,
     buildOneShotSavePlan,
     type OneShotExistingEntityRef,
     type OneShotSavePlan,
@@ -62,10 +63,23 @@
   let refining = $state(false);
   let oneShotPlan = $state<OneShotSavePlan | undefined>(undefined);
   let planDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastExistingRef: readonly OneShotExistingEntityRef[] | undefined;
+  let cachedEntityIndex: ReturnType<typeof buildOneShotEntityIndex> | undefined;
+  const entityIndex = $derived.by(() => {
+    const currentExisting = existingEntities;
+    if (cachedEntityIndex && currentExisting === lastExistingRef) {
+      return cachedEntityIndex;
+    }
+    lastExistingRef = currentExisting;
+    cachedEntityIndex = buildOneShotEntityIndex(currentExisting);
+    return cachedEntityIndex;
+  });
+  const spoilerShielded = $derived(spoilerShield && !spoilerRevealed);
 
   $effect(() => {
     const currentAdventure = adventure;
     const currentExisting = existingEntities;
+    const currentIndex = entityIndex;
     const currentSource = source;
     const buildPlan = planBuilder;
     if (planDebounceTimer) {
@@ -78,6 +92,7 @@
     ) {
       oneShotPlan = buildPlan(currentAdventure, {
         existingEntities: currentExisting,
+        entityIndex: currentIndex,
         source: currentSource,
       });
       return;
@@ -86,6 +101,7 @@
       planDebounceTimer = undefined;
       oneShotPlan = buildPlan(currentAdventure, {
         existingEntities: currentExisting,
+        entityIndex: currentIndex,
         source: currentSource,
       });
     }, ONE_SHOT_PLAN_DEBOUNCE_MS);
@@ -105,6 +121,7 @@
       planDebounceTimer = undefined;
       const freshPlan = planBuilder(adventure, {
         existingEntities,
+        entityIndex,
         source,
       });
       oneShotPlan = freshPlan;
@@ -139,6 +156,7 @@
     <OneShotSaveStep
       plan={oneShotPlan}
       busy={saving || refining}
+      {spoilerShielded}
       onSave={handleSave}
       {onCancel}
     />

@@ -1,21 +1,28 @@
 <script lang="ts">
   import type {
     OneShotMatchAction,
+    OneShotMatchedEntityItem,
     OneShotPlanItem,
     OneShotSavePlan,
   } from "generator-engine/one-shot-save";
-  import type { OneShotSaveChoices } from "#lib/services/generators/one-shot-vault-save.js";
+  import {
+    getMatchedCreateRenameError,
+    type OneShotSaveChoices,
+  } from "#lib/services/generators/one-shot-vault-save.js";
   import OneShotSaveItemGroup from "./OneShotSaveItemGroup.svelte";
+  import OneShotSaveMentionsGroup from "./OneShotSaveMentionsGroup.svelte";
   import SaveStepSourceLink from "./SaveStepSourceLink.svelte";
 
   let {
     plan,
     busy = false,
+    spoilerShielded = false,
     onSave,
     onCancel,
   }: {
     plan: OneShotSavePlan;
     busy?: boolean;
+    spoilerShielded?: boolean;
     onSave: (choices: OneShotSaveChoices) => void;
     onCancel: () => void;
   } = $props();
@@ -31,17 +38,10 @@
   // svelte-ignore state_referenced_locally
   let sourceLabel = $state(plan.source?.label ?? "related");
 
-  const MENTION_PAGE_SIZE = 20;
-  let visibleMentionLimit = $state(MENTION_PAGE_SIZE);
-  const visibleMentions = $derived(plan.mentions.slice(0, visibleMentionLimit));
-  const remainingMentions = $derived(
-    Math.max(0, plan.mentions.length - visibleMentions.length),
-  );
-
   const gmOnly = $derived(gmOnlyOverride ?? plan.note.gmOnly);
 
   const labelClass =
-    "text-meta font-bold uppercase tracking-wider text-chrome-text";
+    "text-helper font-bold uppercase tracking-wider text-chrome-text";
   const inputClass =
     "w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:opacity-50";
 
@@ -55,6 +55,20 @@
   function isCreateTicked(itemId: string, fallback: boolean): boolean {
     return createTickOverrides[itemId] ?? fallback;
   }
+
+  function renameErrorFor(item: OneShotMatchedEntityItem): string | null {
+    if (actionFor(item.itemId, item.action) !== "create" || !item.createDraft) {
+      return null;
+    }
+    return getMatchedCreateRenameError(item, renames[item.itemId]);
+  }
+
+  const hasRenameErrors = $derived(
+    !spoilerShielded &&
+      [...plan.npcs, ...plan.locations].some(
+        (item) => item.kind === "match" && renameErrorFor(item) !== null,
+      ),
+  );
 
   function collectItems(items: readonly OneShotPlanItem[]) {
     const matchActions: Record<string, OneShotMatchAction> = {};
@@ -70,6 +84,7 @@
   }
 
   function save() {
+    if (hasRenameErrors) return;
     const npcState = collectItems(plan.npcs);
     const locationState = collectItems(plan.locations);
     const mentionActions: Record<string, OneShotMatchAction> = {};
@@ -115,13 +130,13 @@
 
     {#if plan.note.collision}
       <p
-        class="text-micro text-chrome-accent"
+        class="text-helper text-chrome-accent"
         data-testid="note-collision-warning"
       >
         An entry with this name already exists in your vault. Keep both, or type
         a new name below.
       </p>
-      <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+      <label class="flex flex-col gap-1 text-helper text-chrome-muted">
         <span>Rename {plan.note.title}</span>
         <input
           type="text"
@@ -156,68 +171,53 @@
       checkboxText="Link to the entity you opened this from"
       selectLabel="Link label"
       selectClass={inputClass}
-      labelClass="flex flex-col gap-1 text-micro text-chrome-muted"
+      labelClass="flex flex-col gap-1 text-helper text-chrome-muted"
     />
   {/if}
 
-  {#each [{ legend: "Cast & NPCs", items: plan.npcs }, { legend: "Scene locations", items: plan.locations }] as group (group.legend)}
-    <OneShotSaveItemGroup
-      legend={group.legend}
-      items={group.items}
+  {#if spoilerShielded}
+    <p
+      class="rounded border border-chrome-border/70 bg-chrome-bg/40 px-3 py-2 text-helper text-chrome-muted"
+      data-testid="one-shot-save-spoiler-note"
+    >
+      NPC, location, and mention details are hidden until you reveal the
+      adventure. Saving now saves the adventure note as GM-only without
+      revealing spoilers.
+    </p>
+  {:else}
+    {#each [{ legend: "Cast & NPCs", items: plan.npcs }, { legend: "Scene locations", items: plan.locations }] as group (group.legend)}
+      <OneShotSaveItemGroup
+        legend={group.legend}
+        items={group.items}
+        {busy}
+        {inputClass}
+        {actionFor}
+        {isCreateTicked}
+        {renames}
+        {renameErrorFor}
+        onMatchAction={(id, action) => {
+          matchActionOverrides = { ...matchActionOverrides, [id]: action };
+        }}
+        onCreateTick={(id, checked) => {
+          createTickOverrides = { ...createTickOverrides, [id]: checked };
+        }}
+        onRename={(id, value) => {
+          renames = { ...renames, [id]: value };
+        }}
+      />
+    {/each}
+
+    <OneShotSaveMentionsGroup
+      mentions={plan.mentions}
       {busy}
-      {inputClass}
       {actionFor}
-      {isCreateTicked}
-      {renames}
-      onMatchAction={(id, action) => {
-        matchActionOverrides = { ...matchActionOverrides, [id]: action };
-      }}
-      onCreateTick={(id, checked) => {
-        createTickOverrides = { ...createTickOverrides, [id]: checked };
-      }}
-      onRename={(id, value) => {
-        renames = { ...renames, [id]: value };
+      onToggle={(id, checked) => {
+        matchActionOverrides = {
+          ...matchActionOverrides,
+          [id]: checked ? "link" : "skip",
+        };
       }}
     />
-  {/each}
-
-  {#if plan.mentions.length}
-    <fieldset class="flex flex-col gap-2">
-      <legend class="text-micro font-bold text-chrome-muted">
-        Mentioned existing entries
-      </legend>
-      {#each visibleMentions as mention (mention.itemId)}
-        <label
-          class="flex cursor-pointer items-center gap-2 text-xs text-chrome-text"
-        >
-          <input
-            type="checkbox"
-            checked={actionFor(mention.itemId, mention.action) === "link"}
-            disabled={busy}
-            onchange={(e) => {
-              matchActionOverrides = {
-                ...matchActionOverrides,
-                [mention.itemId]: e.currentTarget.checked ? "link" : "skip",
-              };
-            }}
-            class="accent-chrome-accent"
-          />
-          <span>
-            Link {mention.entityTitle} ({mention.entityType} · {mention.relationLabel})
-          </span>
-        </label>
-      {/each}
-      {#if remainingMentions > 0}
-        <button
-          type="button"
-          class="self-start rounded border border-chrome-muted bg-chrome-bg px-2.5 py-1 text-micro font-semibold text-chrome-text transition-colors hover:border-chrome-accent disabled:opacity-50"
-          disabled={busy}
-          onclick={() => (visibleMentionLimit += MENTION_PAGE_SIZE)}
-        >
-          Show more ({remainingMentions} remaining)
-        </button>
-      {/if}
-    </fieldset>
   {/if}
 
   <div
@@ -234,7 +234,7 @@
     <button
       type="button"
       class="rounded-lg bg-chrome-accent px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-on-accent transition-opacity hover:opacity-90 disabled:opacity-50"
-      disabled={busy}
+      disabled={busy || hasRenameErrors}
       onclick={save}
     >
       {busy ? "Saving…" : "Save"}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type {
     OneShotMatchAction,
+    OneShotMatchedEntityItem,
     OneShotPlanItem,
   } from "generator-engine/one-shot-save";
   import OneShotSaveMatchRow from "./OneShotSaveMatchRow.svelte";
@@ -13,6 +14,7 @@
     actionFor,
     isCreateTicked,
     renames,
+    renameErrorFor,
     onMatchAction,
     onCreateTick,
     onRename,
@@ -27,6 +29,7 @@
     ) => OneShotMatchAction;
     isCreateTicked: (itemId: string, fallback: boolean) => boolean;
     renames: Record<string, string>;
+    renameErrorFor?: (item: OneShotMatchedEntityItem) => string | null;
     onMatchAction: (itemId: string, action: OneShotMatchAction) => void;
     onCreateTick: (itemId: string, checked: boolean) => void;
     onRename: (itemId: string, value: string) => void;
@@ -39,7 +42,7 @@
 
 {#if items.length}
   <fieldset class="flex flex-col gap-2">
-    <legend class="text-micro font-bold text-chrome-muted">{legend}</legend>
+    <legend class="text-helper font-bold text-chrome-muted">{legend}</legend>
     {#each items as item (item.itemId)}
       {#if item.kind === "match"}
         <OneShotSaveMatchRow
@@ -48,6 +51,7 @@
           {inputClass}
           currentAction={actionFor(item.itemId, item.action)}
           renameValue={renames[item.itemId] ?? ""}
+          renameError={renameErrorFor?.(item) ?? null}
           onMatchAction={(action) => onMatchAction(item.itemId, action)}
           onRename={(value) => onRename(item.itemId, value)}
         />
@@ -69,11 +73,11 @@
             </span>
           </label>
           {#if item.draft.collision}
-            <p class="ml-6 text-micro text-chrome-accent">
+            <p class="ml-6 text-helper text-chrome-accent">
               Already in your vault.
             </p>
             <label
-              class="ml-6 flex flex-col gap-1 text-micro text-chrome-muted"
+              class="ml-6 flex flex-col gap-1 text-helper text-chrome-muted"
             >
               <span>Name for {item.draft.title}</span>
               <input

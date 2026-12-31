@@ -4,6 +4,7 @@
     OneShotClue,
     OneShotEnding,
   } from "generator-engine/one-shot-types";
+  import OneShotCluesList from "./OneShotCluesList.svelte";
 
   let {
     adventure,
@@ -16,7 +17,7 @@
   } = $props();
 
   const labelClass =
-    "text-micro font-bold uppercase tracking-wider text-chrome-muted";
+    "text-helper font-bold uppercase tracking-wider text-chrome-muted";
   const inputClass =
     "w-full rounded border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50";
   const textareaClass = `${inputClass} resize-y leading-relaxed`;
@@ -56,21 +57,16 @@
       .length} endings)
   </summary>
   <div class="mt-3 flex flex-col gap-3">
-    {#each adventure.clues as clue, idx (clue.id)}
-      <label class="flex flex-col gap-1 text-micro text-chrome-muted">
-        <span>Clue {idx + 1}</span>
-        <input
-          type="text"
-          value={clue.text}
-          disabled={saving}
-          oninput={(e) => patchClue(idx, { text: e.currentTarget.value })}
-          class={inputClass}
-        />
-      </label>
-    {/each}
+    <OneShotCluesList
+      clues={adventure.clues}
+      scenes={adventure.scenes}
+      {saving}
+      {inputClass}
+      onPatchClue={patchClue}
+    />
     {#if adventure.clock}
       <div class="flex flex-col gap-2 border-t border-chrome-border pt-2">
-        <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+        <label class="flex flex-col gap-1 text-helper text-chrome-muted">
           <span>Clock name</span>
           <input
             type="text"
@@ -80,7 +76,7 @@
             class={inputClass}
           />
         </label>
-        <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+        <label class="flex flex-col gap-1 text-helper text-chrome-muted">
           <span>Clock deadline</span>
           <input
             type="text"
@@ -97,7 +93,7 @@
         <div
           class="flex flex-col gap-1 rounded border border-chrome-border/60 p-2"
         >
-          <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+          <label class="flex flex-col gap-1 text-helper text-chrome-muted">
             <span>Ending {idx + 1} title</span>
             <input
               type="text"
@@ -108,7 +104,7 @@
               class={inputClass}
             />
           </label>
-          <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+          <label class="flex flex-col gap-1 text-helper text-chrome-muted">
             <span>Ending {idx + 1} condition</span>
             <input
               type="text"
@@ -119,7 +115,7 @@
               class={inputClass}
             />
           </label>
-          <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+          <label class="flex flex-col gap-1 text-helper text-chrome-muted">
             <span>Ending {idx + 1} consequence</span>
             <textarea
               rows={2}
@@ -131,7 +127,7 @@
           </label>
         </div>
       {/each}
-      <label class="flex flex-col gap-1 text-micro text-chrome-muted">
+      <label class="flex flex-col gap-1 text-helper text-chrome-muted">
         <span>Epilogue hook</span>
         <input
           type="text"

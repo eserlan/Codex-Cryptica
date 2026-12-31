@@ -778,8 +778,64 @@ describe("GeneratorDraftReview one-shot drafts", () => {
       vi.advanceTimersByTime(200);
       expect(planSpy).toHaveBeenCalledTimes(2);
       expect(planSpy.mock.calls[1]?.[0].title).toBe("First Keystone");
+      expect(planSpy.mock.calls[0]?.[1].entityIndex).toBeDefined();
+      expect(planSpy.mock.calls[1]?.[1].entityIndex).toBe(
+        planSpy.mock.calls[0]?.[1].entityIndex,
+      );
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("hides OneShotSaveStep NPC, location, and mention rows under spoilerShield until revealed", async () => {
+    const out = generateOneShotLocal({ durationHours: 3 });
+    const oneShot = out.oneShot!;
+    oneShot.briefing.hook = `${oneShot.briefing.hook} The Velvet Ledger watches.`;
+    const npcName = oneShot.npcs[0]!.name;
+    const locName = oneShot.scenes[0]!.location;
+    const draft = dungeonDraft({
+      title: out.title,
+      entityType: "note",
+      summary: out.summary ?? "",
+      content: out.content,
+      lore: out.lore ?? "",
+      labels: out.labels,
+      sourceGeneratorId: "one-shot",
+      oneShot,
+    });
+    const onsave = vi.fn();
+
+    render(GeneratorDraftReview, {
+      props: {
+        draft,
+        categories: [{ id: "note", label: "Note" }] as never,
+        saving: false,
+        spoilerShield: true,
+        oneShotExistingEntities: [
+          { id: "fac-1", title: "Velvet Ledger", type: "faction" },
+        ],
+        onsave,
+        onback: vi.fn(),
+      },
+    });
+
+    const saveStep = screen.getByTestId("one-shot-save-step");
+    expect(screen.getByTestId("spoiler-shield")).toBeTruthy();
+    expect(screen.getByTestId("one-shot-save-spoiler-note")).toBeTruthy();
+    expect(saveStep.textContent).not.toContain(npcName);
+    expect(saveStep.textContent).not.toContain(locName);
+    expect(saveStep.textContent).not.toContain("Velvet Ledger");
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(onsave).toHaveBeenCalledOnce();
+    expect(onsave.mock.calls[0][2].oneShotChoices).toMatchObject({
+      gmOnly: true,
+    });
+
+    await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+    expect(screen.queryByTestId("one-shot-save-spoiler-note")).toBeNull();
+    expect(saveStep.textContent).toContain("Velvet Ledger");
+    expect(saveStep.textContent).toContain(`Create ${npcName}`);
+    expect(saveStep.textContent).toContain(`Create ${locName}`);
   });
 });

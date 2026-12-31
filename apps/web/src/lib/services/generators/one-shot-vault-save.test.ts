@@ -447,4 +447,93 @@ describe("saveOneShotToVault", () => {
     expect(vault.bulkDelete.mock.calls[0]![0]).toHaveLength(2);
     expect(Object.keys(vault.entities)).toHaveLength(0);
   });
+
+  it("rejects blank, unchanged, or alias-matching titles when switching a matched entity to create-new", async () => {
+    const adventure = sampleAdventure();
+    const patron = adventure.npcs[0]!;
+    const existingPatron = createVaultEntity(
+      patron.name,
+      "character",
+      { id: "existing-patron", aliases: ["Dockside Sage"] },
+      {},
+    );
+    const vault = createContractVault({ [existingPatron.id]: existingPatron });
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [existingPatron],
+    });
+
+    for (const badRename of [
+      "",
+      "   ",
+      patron.name,
+      `  ${patron.name.toUpperCase()}  `,
+      "dockside sage",
+    ]) {
+      expect(() =>
+        applyOneShotChoices(plan, {
+          matchActions: { [patron.id]: "create" },
+          renames: { [patron.id]: badRename },
+        }),
+      ).toThrow(/new name|different from/i);
+
+      await expect(
+        saveOneShotToVault(plan, vault.gateway, {
+          matchActions: { [patron.id]: "create" },
+          renames: { [patron.id]: badRename },
+        }),
+      ).rejects.toThrow(/new name|different from/i);
+    }
+
+    expect(vault.createEntity).not.toHaveBeenCalled();
+    expect(vault.addConnection).not.toHaveBeenCalled();
+  });
+
+  it("calls vault-scoped deleteInVault targeting requestVaultId on mid-save vault switch without calling bulkDelete on Vault B", async () => {
+    const adventure = sampleAdventure();
+    const vault = createContractVault();
+    const deleteInVault = vi.fn(async () => ({
+      failedIds: [],
+      cancelledIds: [],
+    }));
+    vault.gateway.deleteInVault = deleteInVault;
+    let createdNoteId = "";
+    vault.createEntity.mockImplementationOnce(async (type, title, data) => {
+      const created = createVaultEntity(title, type, data, vault.entities);
+      vault.entities[created.id] = created;
+      createdNoteId = created.id;
+      vault.setActiveVaultId("vault-b");
+      return created.id;
+    });
+    const plan = buildOneShotSavePlan(adventure, { existingEntities: [] });
+
+    await expect(
+      saveOneShotToVault(plan, vault.gateway, {
+        requestVaultId: "vault-a",
+      }),
+    ).rejects.toThrow(/World changed/i);
+
+    expect(deleteInVault).toHaveBeenCalledOnce();
+    expect(deleteInVault).toHaveBeenCalledWith("vault-a", [createdNoteId]);
+    expect(vault.bulkDelete).not.toHaveBeenCalled();
+
+    deleteInVault.mockResolvedValueOnce({
+      failedIds: [createdNoteId],
+      cancelledIds: [],
+    });
+    vault.createEntity.mockImplementationOnce(async (type, title, data) => {
+      const created = createVaultEntity(title, type, data, vault.entities);
+      vault.entities[created.id] = created;
+      createdNoteId = created.id;
+      vault.setActiveVaultId("vault-a");
+      vault.setActiveVaultId("vault-b");
+      return created.id;
+    });
+    vault.setActiveVaultId("vault-a");
+    await expect(
+      saveOneShotToVault(plan, vault.gateway, {
+        requestVaultId: "vault-a",
+      }),
+    ).rejects.toThrow(/rollback was incomplete/i);
+    expect(vault.bulkDelete).not.toHaveBeenCalled();
+  });
 });

@@ -227,4 +227,121 @@ describe("OneShotSaveStep", () => {
     expect(screen.getByText(/Mentioned Guild 30/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Show more/i })).toBeNull();
   });
+
+  it("hides NPC, location, mention, and matched names when spoilerShielded while keeping title, GM-only, source link, and Save/Cancel", async () => {
+    const plan = makePlan({
+      matchFirstNpc: true,
+      matchFirstLocation: true,
+      mentionFaction: true,
+      withSource: true,
+    });
+    const onSave = vi.fn();
+    const matchedNpc = plan.npcs.find((n) => n.kind === "match")!;
+    const unmatchedNpc = plan.npcs.find((n) => n.kind === "create")!;
+    const matchedLoc = plan.locations.find((l) => l.kind === "match")!;
+    if (
+      matchedNpc.kind !== "match" ||
+      unmatchedNpc.kind !== "create" ||
+      matchedLoc.kind !== "match"
+    ) {
+      throw new Error("expected matched and create items");
+    }
+
+    render(OneShotSaveStep, {
+      props: {
+        plan,
+        busy: false,
+        spoilerShielded: true,
+        onSave,
+        onCancel: vi.fn(),
+      },
+    });
+
+    expect(screen.getByTestId("one-shot-save-spoiler-note")).toBeTruthy();
+    expect(screen.getByText(plan.note.title)).toBeTruthy();
+    expect(
+      (screen.getByTestId("one-shot-gm-only-toggle") as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+    expect(
+      screen.getByRole("checkbox", {
+        name: /Link to the entity you opened this from/i,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText(matchedNpc.entityTitle)).toBeNull();
+    expect(screen.queryByText(unmatchedNpc.draft.title)).toBeNull();
+    expect(screen.queryByText(matchedLoc.entityTitle)).toBeNull();
+    expect(screen.queryByText(/Lantern Guild/)).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      noteTitle: plan.note.title,
+      gmOnly: true,
+      sourceTicked: true,
+      createTicks: expect.objectContaining({
+        [unmatchedNpc.itemId]: false,
+      }),
+    });
+  });
+
+  it("blocks Save with role=alert until a matched entity switched to create-new has a distinct non-blank name", async () => {
+    const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+    const matchedNpcSource = adventure.npcs[0]!;
+    const plan = buildOneShotSavePlan(adventure, {
+      existingEntities: [
+        {
+          id: "npc-existing",
+          title: matchedNpcSource.name,
+          type: "character",
+          aliases: ["The Quiet Ferryman"],
+        },
+      ],
+    });
+    const matchedNpc = plan.npcs.find((n) => n.kind === "match")!;
+    if (matchedNpc.kind !== "match") throw new Error("expected matched NPC");
+    const onSave = vi.fn();
+
+    render(OneShotSaveStep, {
+      props: { plan, busy: false, onSave, onCancel: vi.fn() },
+    });
+
+    const saveButton = screen.getByRole("button", {
+      name: /^Save$/i,
+    }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+
+    await fireEvent.change(
+      screen.getByLabelText(`Action for ${matchedNpc.entityTitle}`),
+      { target: { value: "create" } },
+    );
+
+    const renameInput = screen.getByLabelText(
+      `New name for ${matchedNpc.createDraft!.title}`,
+    ) as HTMLInputElement;
+    expect(saveButton.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/Enter a new name/i);
+
+    await fireEvent.input(renameInput, {
+      target: { value: `  ${matchedNpc.entityTitle.toUpperCase()}  ` },
+    });
+    expect(saveButton.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/different from/i);
+
+    await fireEvent.input(renameInput, {
+      target: { value: "  the quiet ferryman " },
+    });
+    expect(saveButton.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toMatch(/aliases/i);
+
+    await fireEvent.input(renameInput, { target: { value: "Twin Ferryman" } });
+    expect(saveButton.disabled).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await fireEvent.click(saveButton);
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0].renames).toEqual({
+      [matchedNpc.itemId]: "Twin Ferryman",
+    });
+  });
 });

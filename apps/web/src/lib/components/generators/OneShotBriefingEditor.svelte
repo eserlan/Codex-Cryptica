@@ -12,7 +12,7 @@
   } = $props();
 
   const labelClass =
-    "text-micro font-bold uppercase tracking-wider text-chrome-muted";
+    "text-helper font-bold uppercase tracking-wider text-chrome-muted";
   const inputClass =
     "w-full rounded border border-chrome-muted bg-chrome-bg px-3 py-2 text-sm text-chrome-text outline-none transition focus:border-chrome-accent focus:ring-1 focus:ring-chrome-accent disabled:opacity-50";
   const textareaClass = `${inputClass} resize-y leading-relaxed`;
