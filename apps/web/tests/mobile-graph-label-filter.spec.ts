@@ -7,16 +7,28 @@ const LABELS = Array.from(
 );
 
 async function seedLabels(page: import("@playwright/test").Page) {
-  const seeded = await page.evaluate((labels) => {
+  const seededCount = await page.evaluate(async (labels) => {
     const w = window as unknown as {
-      vault?: { labelIndex: string[]; labelCounts: Record<string, number> };
+      vault?: {
+        createEntity: (
+          type: string,
+          title: string,
+          data: { id?: string; content?: string; labels?: string[] },
+        ) => Promise<unknown>;
+        labelIndex: string[];
+      };
     };
-    if (!w.vault) return false;
-    w.vault.labelIndex = labels;
-    w.vault.labelCounts = Object.fromEntries(labels.map((l) => [l, 1]));
-    return true;
+    if (!w.vault) return -1;
+    await w.vault.createEntity("character", "Label Seed", {
+      id: "label-seed",
+      content: "Seed entity for mobile label filter test",
+      labels,
+    });
+    return w.vault.labelIndex.length;
   }, LABELS);
-  expect(seeded, "window.vault must be exposed to seed labels").toBe(true);
+  expect(seededCount, "window.vault must index seeded labels").toBeGreaterThanOrEqual(
+    LABELS.length,
+  );
 }
 
 test.describe("Mobile Graph Label Filter (#6796)", () => {
