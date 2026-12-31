@@ -1014,6 +1014,39 @@ describe("createVaultNoteSource", () => {
     ]);
     expect(vault.readFullEntity).not.toHaveBeenCalled();
 
+    const bodyless = await source.listNotes?.({ includeBodies: false });
+    expect(bodyless).toEqual([
+      {
+        id: "warm-lore",
+        title: "Warm Lore",
+        type: "location",
+        labels: [],
+        aliases: [],
+        hidden: false,
+        tags: ["legacy"],
+        summary: "",
+        contentPreview: "Secret lore leaked into preview",
+        textLoaded: false,
+        image: "silhouette:tower",
+        parent: "citadel",
+        connections: [{ target: "citadel", type: "part_of" }],
+      },
+      {
+        id: "hydrated",
+        title: "Hydrated Note",
+        type: "note",
+        labels: ["ready"],
+        aliases: [],
+        hidden: false,
+        hasDescription: true,
+        textLoaded: true,
+      },
+    ]);
+    for (const s of bodyless ?? []) {
+      expect(Object.hasOwn(s, "content")).toBe(false);
+      expect(Object.hasOwn(s, "lore")).toBe(false);
+    }
+
     const hiddenVault = { ...vault, defaultVisibility: "hidden" as const };
     expect(
       (

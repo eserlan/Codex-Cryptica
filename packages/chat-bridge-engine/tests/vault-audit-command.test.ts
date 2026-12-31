@@ -562,12 +562,74 @@ describe("audit_vault command execution", () => {
     );
     const { ask, reads } = setupAuditVault(warmEntities);
 
+    const collectCategoryIds = async (
+      runAsk: typeof ask,
+      category: string,
+    ): Promise<string[]> => {
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      for (;;) {
+        const page = JSON.parse(
+          (await runAsk({
+            categories: [category],
+            limit: 50,
+            ...(cursor !== undefined ? { cursor } : {}),
+          }))!,
+        );
+        const finding = page.findings[category];
+        ids.push(...finding.items.map((i: { id: string }) => i.id));
+        if (!finding.nextCursor) return ids;
+        cursor = finding.nextCursor;
+      }
+    };
+
     const capped = JSON.parse((await ask({}))!);
     expect(reads).toHaveLength(MAX_AUDIT_HYDRATIONS);
     expect(capped.hydrationTruncated).toBe(true);
     expect(capped.unhydratedDescriptionCount).toBe(10);
-    // First 500: 250 missing (odd), last 10 unhydrated evaluated from empty metadata -> +10 = 260
-    expect(capped.counts.missingDescriptions).toBe(260);
+    // First 500: 250 missing (odd). Last 10 unhydrated have unknown description status,
+    // so they are excluded from missingDescriptions and (being connected) from incomplete.
+    expect(capped.counts.missingDescriptions).toBe(250);
+    expect(capped.counts.incomplete).toBe(250);
+    const unhydratedIds = new Set(
+      warmEntities.slice(MAX_AUDIT_HYDRATIONS).map((e) => e.summary.id),
+    );
+    const cappedMissingIds = await collectCategoryIds(
+      ask,
+      "missingDescriptions",
+    );
+    const cappedIncompleteIds = await collectCategoryIds(ask, "incomplete");
+    expect(cappedMissingIds).toHaveLength(250);
+    expect(cappedIncompleteIds).toHaveLength(250);
+    expect(cappedMissingIds.some((id) => unhydratedIds.has(id))).toBe(false);
+    expect(cappedIncompleteIds.some((id) => unhydratedIds.has(id))).toBe(false);
+
+    // An unhydrated record that already has zeroConnections IS definitely incomplete,
+    // while still excluded from missingDescriptions.
+    const withDisconnectedTail = warmEntities.map((e, idx) =>
+      idx === MAX_AUDIT_HYDRATIONS + 9
+        ? makeEntity(e.summary.id, e.summary.title, {
+            textLoaded: false,
+            content: "",
+            lore: "Lore on disk",
+            contentPreview: "",
+            image: "images/ok.webp",
+            labels: ["ok"],
+            connections: [],
+          })
+        : e,
+    );
+    const { ask: askTail } = setupAuditVault(withDisconnectedTail);
+    const cappedTail = JSON.parse((await askTail({}))!);
+    expect(cappedTail.hydrationTruncated).toBe(true);
+    expect(cappedTail.unhydratedDescriptionCount).toBe(10);
+    expect(cappedTail.counts.missingDescriptions).toBe(250);
+    expect(cappedTail.counts.zeroConnections).toBe(1);
+    expect(cappedTail.counts.incomplete).toBe(251);
+    expect(
+      await collectCategoryIds(askTail, "missingDescriptions"),
+    ).not.toContain("w-509");
+    expect(await collectCategoryIds(askTail, "incomplete")).toContain("w-509");
 
     // Mid-hydration grant revocation between batches returns null
     const smallWarm = warmEntities.slice(0, 32);
@@ -901,7 +963,10 @@ describe("audit_vault command execution", () => {
 
     const reply = JSON.parse((await ask({}, v2Envelope("vault-a")))!);
     expect(seenOptions).toEqual([
-      { maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES },
+      {
+        maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+        includeBodies: false,
+      },
     ]);
     expect(reply).toMatchObject({
       vaultId: "vault-a",
@@ -922,5 +987,166 @@ describe("audit_vault command execution", () => {
     };
     openVault("vault-a");
     expect(await ask({}, v2Envelope("vault-a"))).toBeNull();
+  });
+
+  it("honors hasDescription when bodies are omitted and avoids unnecessary hydrations", async () => {
+    const readIds: string[] = [];
+    const summaries: VaultNoteSummary[] = [
+      {
+        id: "has-desc-loaded",
+        title: "Loaded With Desc",
+        type: "note",
+        labels: ["ok"],
+        hidden: false,
+        textLoaded: true,
+        hasDescription: true,
+        image: "images/a.webp",
+      },
+      {
+        id: "no-desc-loaded",
+        title: "Loaded Empty",
+        type: "note",
+        labels: ["ok"],
+        hidden: false,
+        textLoaded: true,
+        hasDescription: false,
+        contentPreview: "Stale preview should not count",
+        image: "images/b.webp",
+      },
+      {
+        id: "has-desc-warm",
+        title: "Warm Known Desc",
+        type: "note",
+        labels: ["ok"],
+        hidden: false,
+        textLoaded: false,
+        hasDescription: true,
+        image: "images/c.webp",
+      },
+    ];
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      readNote: async (id) => {
+        readIds.push(id);
+        return null;
+      },
+      connectionsOf: () => [],
+      listNotes: async () => summaries,
+    };
+
+    const reply = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingDescriptions"],
+            limit: 10,
+          }),
+        },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+    expect(readIds).toEqual([]);
+    expect(reply.counts.missingDescriptions).toBe(1);
+    expect(
+      reply.findings.missingDescriptions.items.map((i: { id: string }) => i.id),
+    ).toEqual(["no-desc-loaded"]);
+  });
+
+  it("returns null if grant or envelope expires right before audit_vault returns", async () => {
+    const { source, v2Envelope } = setupAuditVault([
+      makeEntity("e1", "Alpha", {}),
+    ]);
+    const env = { ...v2Envelope("vault-a"), expiresAt: 500 };
+
+    let baselineCalls = 0;
+    const baseline = await answerCommand(
+      { name: "audit_vault", value: "{}", envelope: env },
+      { vaultId: "vault-a", expiresAt: 500 },
+      source,
+      () => {
+        baselineCalls++;
+        return 100;
+      },
+    );
+    expect(baseline).not.toBeNull();
+
+    let callIdx = 0;
+    const expiredGrant = await answerCommand(
+      { name: "audit_vault", value: "{}" },
+      { vaultId: "vault-a", expiresAt: 500 },
+      source,
+      () => {
+        callIdx++;
+        return callIdx >= baselineCalls - 1 ? 500 : 100;
+      },
+    );
+    expect(expiredGrant).toBeNull();
+
+    let envCallIdx = 0;
+    const expiredEnv = await answerCommand(
+      { name: "audit_vault", value: "{}", envelope: env },
+      { vaultId: "vault-a", expiresAt: 10_000 },
+      source,
+      () => {
+        envCallIdx++;
+        return envCallIdx >= baselineCalls ? 500 : 100;
+      },
+    );
+    expect(expiredEnv).toBeNull();
+  });
+
+  it("handles malformed connection entries without throwing", async () => {
+    const malformed = [
+      null,
+      undefined,
+      42,
+      { target: "" },
+      { target: "valid" },
+    ] as unknown as VaultNoteSummary["connections"];
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      readNote: async () => null,
+      connectionsOf: () => [],
+      listNotes: async () => [
+        {
+          id: "src",
+          title: "Source",
+          type: "note",
+          labels: ["ok"],
+          hidden: false,
+          textLoaded: true,
+          hasDescription: true,
+          image: "images/s.webp",
+          connections: malformed,
+        },
+        {
+          id: "valid",
+          title: "Valid Target",
+          type: "note",
+          labels: ["ok"],
+          hidden: false,
+          textLoaded: true,
+          hasDescription: true,
+          image: "images/v.webp",
+        },
+      ],
+    };
+
+    const reply = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+    expect(reply.counts.totalEntities).toBe(2);
+    expect(reply.counts.zeroConnections).toBe(0);
+    expect(reply.counts.incomplete).toBe(0);
   });
 });

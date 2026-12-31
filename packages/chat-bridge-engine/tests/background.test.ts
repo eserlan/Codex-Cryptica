@@ -1892,4 +1892,145 @@ describe("storedVault", () => {
     const notes = await atCapSource.listNotes?.({ maxExamined: 3 });
     expect(notes?.map((n) => n.id)).toEqual(["kept-1"]);
   });
+
+  it("omits content and lore and computes hasDescription when storedVault.listNotes receives includeBodies: false", async () => {
+    const localEntries = [
+      { id: "body", title: "Has Body", type: "note" },
+      { id: "lore", title: "Lore Only", type: "note" },
+      { id: "sum", title: "Summary Only", type: "note", summary: "Brief" },
+      {
+        id: "empty-stale",
+        title: "Empty With Stale Preview",
+        type: "note",
+        contentPreview: "Stale preview",
+      },
+    ];
+    const localTexts = new Map([
+      ["body", { content: "Full body text", lore: "" }],
+      ["lore", { content: "", lore: "GM secret" }],
+      ["sum", { content: "", lore: "" }],
+      ["empty-stale", { content: "", lore: "" }],
+    ]);
+    const vaultSource = storedVault("v", localEntries, localTexts, () => false);
+    const summaries = await vaultSource.listNotes?.({ includeBodies: false });
+    expect(summaries).toEqual([
+      expect.objectContaining({
+        id: "body",
+        textLoaded: true,
+        hasDescription: true,
+      }),
+      expect.objectContaining({
+        id: "lore",
+        textLoaded: true,
+        hasDescription: true,
+      }),
+      expect.objectContaining({
+        id: "sum",
+        textLoaded: true,
+        hasDescription: true,
+      }),
+      expect.objectContaining({
+        id: "empty-stale",
+        textLoaded: true,
+        hasDescription: false,
+      }),
+    ]);
+    for (const s of summaries ?? []) {
+      expect(Object.hasOwn(s, "content")).toBe(false);
+      expect(Object.hasOwn(s, "lore")).toBe(false);
+    }
+  });
+
+  it("does not post a reply when share.grant or envelope expires before posting", async () => {
+    // 1. Share grant expires during answer handling (while loadShare resolves after answerCommand)
+    const shareCalls: Array<{ path: string; fields: Record<string, string> }> =
+      [];
+    let time = 100;
+    let loadCalls = 0;
+    let batches = [{ reads: [read("r1", "get_entity", "king")], writes: 0 }];
+    await answerInBackground({
+      loadShare: async () => {
+        loadCalls++;
+        // Call 1: initial run() loop, Call 2: isPaused() -> no (wait: paused check skipped if multiVault or 2nd load is inside answer())
+        if (loadCalls >= 3) time = 1000;
+        return share;
+      },
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({ entries, texts, isSecret, changes: [] }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => time,
+      fetch: async (url, init) => {
+        const path = url.replace("https://relay", "");
+        if (path === "/take") {
+          return Response.json(batches.shift() ?? { reads: [], writes: 0 });
+        }
+        const { key: _k, ...fields } = Object.fromEntries(
+          init.body as URLSearchParams,
+        ) as Record<string, string>;
+        shareCalls.push({ path, fields });
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(shareCalls).toEqual([]);
+
+    // 2. Envelope expires after answerCommand finishes, before reply is posted (multiVaultEnabled: true)
+    const envCalls: Array<{ path: string; fields: Record<string, string> }> =
+      [];
+    let envTime = 100;
+    let envLoadCalls = 0;
+    batches = [
+      {
+        reads: [
+          {
+            id: "r-env",
+            name: "get_entity",
+            value: "king",
+            envelope: {
+              contractVersion: 2,
+              requestId: "req-exp",
+              connectionId: "k1",
+              clientId: "c1",
+              grantId: "g-b",
+              vaultId: "vault-b",
+              scope: "read",
+              grantVersion: 1,
+              admittedAt: 0,
+              expiresAt: 500,
+            },
+          },
+        ] as (typeof batches)[number]["reads"],
+        writes: 0,
+      },
+    ];
+    await answerInBackground({
+      loadShare: async () => {
+        envLoadCalls++;
+        if (envLoadCalls >= 2) envTime = 500;
+        return share;
+      },
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({ entries, texts, isSecret, changes: [] }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      now: () => envTime,
+      multiVaultEnabled: true,
+      fetch: async (url, init) => {
+        const path = url.replace("https://relay", "");
+        if (path === "/take") {
+          return Response.json(batches.shift() ?? { reads: [], writes: 0 });
+        }
+        const { key: _k, ...fields } = Object.fromEntries(
+          init.body as URLSearchParams,
+        ) as Record<string, string>;
+        envCalls.push({ path, fields });
+        return new Response(null, { status: 204 });
+      },
+    });
+    expect(envCalls).toEqual([]);
+  });
 });

@@ -65,6 +65,7 @@ import {
   type VerifyPreparedImageResult,
 } from "chat-bridge-engine";
 import {
+  hasEntityDescription,
   IMAGE_TRANSFER_TTL_MS,
   isPlayerSafeEntity,
   MAX_IMAGE_TRANSFER_INPUT_BYTES,
@@ -271,6 +272,7 @@ const isSecret = (notes: VaultView, entity: Entity): boolean =>
 function toForegroundNoteSummary(
   entry: VaultView["allEntities"][number],
   hidden: boolean,
+  includeBodies = true,
 ): VaultNoteSummary {
   const raw = entry as VaultView["allEntities"][number] & {
     tags?: string[];
@@ -293,7 +295,15 @@ function toForegroundNoteSummary(
       ? { contentPreview: raw.contentPreview }
       : {}),
     ...(textLoaded
-      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+      ? includeBodies
+        ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+        : {
+            hasDescription: hasEntityDescription({
+              summary: raw.summary,
+              content: entry.content,
+              lore: entry.lore,
+            }),
+          }
       : {}),
     textLoaded,
     ...(entry.image !== undefined ? { image: entry.image } : {}),
@@ -346,6 +356,7 @@ export function createVaultNoteSource(
     listNotes: async (options?: ListNotesOptions) => {
       if (notes.isGuest || isAiDisabled()) return [];
       const maxExamined = options?.maxExamined;
+      const includeBodies = options?.includeBodies !== false;
       const summaries: VaultNoteSummary[] = [];
       let examined = 0;
       for (let i = 0; i < notes.allEntities.length; i++) {
@@ -358,7 +369,9 @@ export function createVaultNoteSource(
           );
         }
         const entry = notes.allEntities[i];
-        summaries.push(toForegroundNoteSummary(entry, isSecret(notes, entry)));
+        summaries.push(
+          toForegroundNoteSummary(entry, isSecret(notes, entry), includeBodies),
+        );
       }
       return summaries;
     },

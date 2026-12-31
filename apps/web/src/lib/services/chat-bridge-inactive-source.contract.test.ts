@@ -1470,4 +1470,52 @@ describe("InactiveVaultAccessProvider contract", () => {
     expect(visitedRootEntries).toHaveLength(13);
     opened?.release();
   });
+
+  it("omits bodies for includeBodies: false and still reloads full bodies for a subsequent default listNotes()", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    opfs.seedFile(
+      ["vaults", "vault-b", "blank.md"],
+      stringifyEntity({
+        id: "blank",
+        title: "Blank Note",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "",
+        lore: "",
+        visibility: "visible",
+        updatedAt: 100,
+      } as any),
+      100,
+    );
+
+    const opened = await provider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+
+    const bodyless = await opened!.source.listNotes?.({ includeBodies: false });
+    const heroBodyless = bodyless?.find((n) => n.id === "hero");
+    const blankBodyless = bodyless?.find((n) => n.id === "blank");
+    expect(heroBodyless).toBeDefined();
+    expect(Object.hasOwn(heroBodyless!, "content")).toBe(false);
+    expect(Object.hasOwn(heroBodyless!, "lore")).toBe(false);
+    expect(blankBodyless).toMatchObject({
+      id: "blank",
+      textLoaded: true,
+      hasDescription: false,
+    });
+    expect(Object.hasOwn(blankBodyless!, "content")).toBe(false);
+    expect(Object.hasOwn(blankBodyless!, "lore")).toBe(false);
+
+    // Subsequent default listNotes() must refresh bodies rather than serving the stripped snapshot.
+    const full = await opened!.source.listNotes?.();
+    const heroFull = full?.find((n) => n.id === "hero");
+    expect(heroFull).toMatchObject({
+      id: "hero",
+      textLoaded: true,
+      content: "Vault B hero chronicle",
+      lore: "Vault B hero lore",
+    });
+    opened?.release();
+  });
 });

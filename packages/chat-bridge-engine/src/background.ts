@@ -1,4 +1,5 @@
 import {
+  hasEntityDescription,
   normalizeEntityAliases,
   normalizeEntityLabels,
   parseImageTransferStatusQuery,
@@ -98,6 +99,7 @@ function toVaultNoteSummary(
   entry: VaultEntry,
   text: { content: string; lore: string },
   hidden: boolean,
+  includeBodies = true,
 ): VaultNoteSummary {
   return {
     id: entry.id,
@@ -112,8 +114,15 @@ function toVaultNoteSummary(
     ...(entry.contentPreview !== undefined
       ? { contentPreview: entry.contentPreview }
       : {}),
-    content: text.content,
-    lore: text.lore,
+    ...(includeBodies
+      ? { content: text.content, lore: text.lore }
+      : {
+          hasDescription: hasEntityDescription({
+            summary: entry.summary,
+            content: text.content,
+            lore: text.lore,
+          }),
+        }),
     textLoaded: true,
     ...(entry.image !== undefined ? { image: entry.image } : {}),
     ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
@@ -171,6 +180,7 @@ export function storedVault<Entry extends VaultEntry>(
     listNotes: async (options) => {
       if (aiDisabled) return [];
       const maxExamined = options?.maxExamined;
+      const includeBodies = options?.includeBodies !== false;
       const summaries: VaultNoteSummary[] = [];
       let examined = 0;
       for (let i = 0; i < entries.length; i++) {
@@ -185,7 +195,9 @@ export function storedVault<Entry extends VaultEntry>(
         const entry = entries[i];
         const text = texts.get(entry.id);
         if (!text) continue;
-        summaries.push(toVaultNoteSummary(entry, text, isSecret(entry)));
+        summaries.push(
+          toVaultNoteSummary(entry, text, isSecret(entry), includeBodies),
+        );
       }
       return summaries;
     },
@@ -398,6 +410,35 @@ class BackgroundRun {
     await this.answerVaultReads(share, share.grant.vaultId, reads);
   }
 
+  private effectiveGrantFor(
+    share: BackgroundShare,
+    envelope?: RequestEnvelope,
+  ): ShareGrant {
+    if (!this.multiVaultEnabled || !envelope) return share.grant;
+    return {
+      ...share.grant,
+      vaultId: envelope.vaultId,
+      expiresAt: envelope.expiresAt,
+      grantId: envelope.grantId,
+      connectionId: envelope.connectionId,
+      clientId: envelope.clientId,
+      scope: envelope.scope,
+    };
+  }
+
+  private hasExpiredBeforeReply(
+    latest: BackgroundShare,
+    effectiveGrant: ShareGrant,
+    envelope?: RequestEnvelope,
+  ): boolean {
+    const currentNow = this.now();
+    return (
+      currentNow >= latest.grant.expiresAt ||
+      currentNow >= effectiveGrant.expiresAt ||
+      Boolean(envelope && !isEnvelopeCurrent(envelope, currentNow, false))
+    );
+  }
+
   private async answer(
     share: BackgroundShare,
     source: NoteSource,
@@ -410,25 +451,16 @@ class BackgroundRun {
       this.multiVaultEnabled && envelope
         ? envelope.vaultId
         : share.grant.vaultId;
-    const effectiveGrant: ShareGrant =
-      this.multiVaultEnabled && envelope
-        ? {
-            ...share.grant,
-            vaultId: envelope.vaultId,
-            expiresAt: envelope.expiresAt,
-            grantId: envelope.grantId,
-            connectionId: envelope.connectionId,
-            clientId: envelope.clientId,
-            scope: envelope.scope,
-          }
-        : share.grant;
+    const effectiveGrant = this.effectiveGrantFor(share, envelope);
     let text: string | null;
+    let refusedBeforeRun = false;
     if (
       envelope &&
       (!isEnvelopeCurrent(envelope, this.now(), false) ||
         (!this.multiVaultEnabled && envelope.vaultId !== share.grant.vaultId))
     ) {
       text = null;
+      refusedBeforeRun = true;
     } else if (command.name === "get_image_transfer_status") {
       text = this.answerTransferStatus(
         effectiveGrant,
@@ -450,6 +482,12 @@ class BackgroundRun {
     if (await this.isDisabled()) return;
     const latest = await this.deps.loadShare();
     if (latest?.key !== share.key) return;
+    if (
+      !refusedBeforeRun &&
+      this.hasExpiredBeforeReply(latest, effectiveGrant, envelope)
+    ) {
+      return;
+    }
     if (!this.multiVaultEnabled && latest.paused)
       await this.replyPaused(share, id);
     else await this.reply(share, id, text);

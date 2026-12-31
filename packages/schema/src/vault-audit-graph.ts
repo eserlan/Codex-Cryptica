@@ -118,15 +118,25 @@ function appendEntityEdges(
   recordExamined: () => void,
   pushEdge: (edge: VaultGraphEdge) => void,
 ): void {
-  for (const conn of entity.connections ?? []) {
+  const connections = Array.isArray(entity.connections)
+    ? entity.connections
+    : [];
+  for (const conn of connections) {
     recordExamined();
-    if (!conn.target) continue;
+    if (
+      !conn ||
+      typeof conn !== "object" ||
+      typeof conn.target !== "string" ||
+      !conn.target
+    ) {
+      continue;
+    }
     const hidden = Boolean(conn.hidden);
     if (!config.includeHiddenConnections && hidden) continue;
     pushEdge({
       sourceId: entity.id,
       targetId: conn.target,
-      type: conn.type ?? "neutral",
+      type: typeof conn.type === "string" ? conn.type : "neutral",
       kind: "connection",
       hidden,
     });
@@ -318,9 +328,18 @@ export function computeConnectionCountsFromInbound(
       : 0;
     let outbound = 0;
     const connections = entity.connections;
-    if (connections) {
+    if (Array.isArray(connections)) {
       for (let j = 0; j < connections.length; j++) {
-        if (connections[j].target) outbound++;
+        const conn = connections[j];
+        if (
+          !conn ||
+          typeof conn !== "object" ||
+          typeof conn.target !== "string" ||
+          !conn.target
+        ) {
+          continue;
+        }
+        outbound++;
       }
     }
     result[entity.id] = { inbound, outbound, total: inbound + outbound };

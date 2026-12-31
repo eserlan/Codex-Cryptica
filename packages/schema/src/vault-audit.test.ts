@@ -271,6 +271,41 @@ describe("buildVaultConnectionIndex and connection counting", () => {
     expect(computeConnectionCountsFromInbound([])).toEqual({});
   });
 
+  it("ignores malformed connection entries and defaults non-string types to neutral without throwing", () => {
+    const malformed = [
+      null,
+      undefined,
+      42,
+      { target: "" },
+      { target: 123 },
+      { target: "valid", type: 99 },
+    ] as unknown as NonNullable<AuditableEntity["connections"]>;
+    const entities = [
+      entity("source", { connections: malformed }),
+      entity("valid"),
+    ];
+
+    const index = buildVaultConnectionIndex(entities);
+    expect(index.edges).toEqual([
+      {
+        sourceId: "source",
+        targetId: "valid",
+        type: "neutral",
+        kind: "connection",
+        hidden: false,
+      },
+    ]);
+    expect(index.counts).toEqual({
+      source: { inbound: 0, outbound: 1, total: 1 },
+      valid: { inbound: 1, outbound: 0, total: 1 },
+    });
+
+    expect(computeConnectionCountsFromInbound(entities, {})).toEqual({
+      source: { inbound: 0, outbound: 1, total: 1 },
+      valid: { inbound: 0, outbound: 0, total: 0 },
+    });
+  });
+
   it("preserves own enumerable count keys when an entity ID is __proto__", () => {
     const entities = [
       entity("__proto__", { connections: [{ target: "peer", type: "knows" }] }),

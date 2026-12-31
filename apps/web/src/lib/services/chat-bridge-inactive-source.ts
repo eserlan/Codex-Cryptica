@@ -1,5 +1,6 @@
 import type { IDBPDatabase } from "idb";
 import {
+  hasEntityDescription,
   isPlayerSafeEntity,
   normalizeEntityAliases,
   normalizeEntityLabels,
@@ -117,6 +118,7 @@ type InactiveSnapshotEntry = VaultEntry & {
   content?: string;
   lore?: string;
   textLoaded: boolean;
+  hasDescription?: boolean;
 };
 
 function toVaultEntry(entity: LocalEntity): VaultEntry {
@@ -146,20 +148,57 @@ function toVaultEntry(entity: LocalEntity): VaultEntry {
   };
 }
 
-function toSnapshotEntry(entity: LocalEntity): InactiveSnapshotEntry {
+function toSnapshotEntry(
+  entity: LocalEntity & { hasDescription?: boolean },
+  includeBodies = true,
+): InactiveSnapshotEntry {
   const textLoaded = entity.contentLoaded === true;
+  const hasDescription =
+    entity.hasDescription !== undefined
+      ? entity.hasDescription
+      : !includeBodies && textLoaded
+        ? hasEntityDescription({
+            summary: (entity as { summary?: string }).summary,
+            content: entity.content,
+            lore: entity.lore,
+          })
+        : undefined;
   return {
     ...toVaultEntry(entity),
-    ...(textLoaded
+    ...(includeBodies && textLoaded
       ? { content: entity.content ?? "", lore: entity.lore ?? "" }
       : {}),
     textLoaded,
+    ...(hasDescription !== undefined ? { hasDescription } : {}),
   };
+}
+
+function inactiveSummaryBodyFields(
+  entry: InactiveSnapshotEntry,
+  includeBodies: boolean,
+): Pick<VaultNoteSummary, "content" | "lore" | "hasDescription"> {
+  if (includeBodies) {
+    return entry.textLoaded
+      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+      : {};
+  }
+  const hasDescription =
+    entry.hasDescription !== undefined
+      ? entry.hasDescription
+      : entry.textLoaded
+        ? hasEntityDescription({
+            summary: entry.summary,
+            content: entry.content,
+            lore: entry.lore,
+          })
+        : undefined;
+  return hasDescription !== undefined ? { hasDescription } : {};
 }
 
 function toInactiveNoteSummary(
   entry: InactiveSnapshotEntry,
   hidden: boolean,
+  includeBodies = true,
 ): VaultNoteSummary {
   return {
     id: entry.id,
@@ -174,9 +213,7 @@ function toInactiveNoteSummary(
     ...(entry.contentPreview !== undefined
       ? { contentPreview: entry.contentPreview }
       : {}),
-    ...(entry.textLoaded
-      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
-      : {}),
+    ...inactiveSummaryBodyFields(entry, includeBodies),
     textLoaded: entry.textLoaded,
     ...(entry.image !== undefined ? { image: entry.image } : {}),
     ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
@@ -617,6 +654,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
 
     const entriesSnapshot = new Map<string, InactiveSnapshotEntry>();
     let snapshotLoaded = false;
+    let snapshotHasBodies = false;
 
     let released = false;
     const isStillValid = async (requireWrite = false): Promise<boolean> => {
@@ -636,6 +674,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     const refreshSnapshot = async (
       options?: ListNotesOptions,
     ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
+      const includeBodies = options?.includeBodies !== false;
       const latest = await listInactiveVaultEntities(
         vaultId,
         accessDeps,
@@ -645,21 +684,26 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       if (!latest.ok) return null;
       entriesSnapshot.clear();
       for (const [id, entity] of latest.value) {
-        entriesSnapshot.set(id, toSnapshotEntry(entity));
+        entriesSnapshot.set(id, toSnapshotEntry(entity, includeBodies));
       }
       snapshotLoaded = true;
+      snapshotHasBodies = includeBodies;
       return entriesSnapshot;
     };
 
     const ensureSnapshot = async (
       options?: ListNotesOptions,
     ): Promise<Map<string, InactiveSnapshotEntry> | null> => {
-      if (snapshotLoaded) return entriesSnapshot;
+      const needsBodies = options?.includeBodies !== false;
+      if (snapshotLoaded && (!needsBodies || snapshotHasBodies)) {
+        return entriesSnapshot;
+      }
       return await refreshSnapshot(options);
     };
 
     const invalidateSnapshot = (): void => {
       snapshotLoaded = false;
+      snapshotHasBodies = false;
       entriesSnapshot.clear();
     };
 
@@ -726,6 +770,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       },
       listNotes: async (options?: ListNotesOptions) => {
         if (!(await isStillValid(false))) return [];
+        const includeBodies = options?.includeBodies !== false;
         const snapshot = await ensureSnapshot(options);
         if (!snapshot) return [];
         const maxExamined = options?.maxExamined;
@@ -740,7 +785,9 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
               maxExamined,
             );
           }
-          summaries.push(toInactiveNoteSummary(entry, isSecret(entry)));
+          summaries.push(
+            toInactiveNoteSummary(entry, isSecret(entry), includeBodies),
+          );
         }
         return summaries;
       },

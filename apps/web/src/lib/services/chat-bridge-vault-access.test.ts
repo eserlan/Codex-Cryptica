@@ -7,7 +7,7 @@ vi.hoisted(() => {
   (globalThis as any).$state.snapshot = (v: unknown) => v;
 });
 
-import type { RequestEnvelope } from "schema";
+import { VaultGraphAnalysisLimitError, type RequestEnvelope } from "schema";
 import { revisionOfScoped, toSharedNote } from "chat-bridge-engine";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { EntityPersistenceService } from "#lib/stores/vault/entity-persistence.js";
@@ -21,6 +21,7 @@ import {
   createInactiveVaultCommitNote,
   createInactiveVaultCreateRecord,
   listInactiveVaultEntities,
+  MAX_DIAGNOSTICS_OPFS_BYTES,
   readInactiveVaultEntity,
   resolveInactiveVaultHandle,
   resolveInactiveVaultVisibility,
@@ -828,6 +829,191 @@ describe("chat-bridge-vault-access", () => {
     expect(resolveVaultLocalImageSegments("images/hero.webp")).toEqual([
       "images",
       "hero.webp",
+    ]);
+  });
+
+  it("strips bodies and preserves hasDescription on includeBodies: false, including pending text edits", async () => {
+    opfs.seedFile(
+      ["vaults", "vault-b", "empty.md"],
+      stringifyEntity({
+        id: "empty",
+        title: "Empty Entry",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "",
+        lore: "",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "lore-only.md"],
+      stringifyEntity({
+        id: "lore-only",
+        title: "Lore Only",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "",
+        lore: "Hidden note.",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+
+    const listed = await listInactiveVaultEntities("vault-b", deps, undefined, {
+      includeBodies: false,
+    });
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) throw new Error("expected list");
+    const hero = listed.value.get("hero")!;
+    const empty = listed.value.get("empty")!;
+    const loreOnly = listed.value.get("lore-only")!;
+    expect(hero.contentLoaded).toBe(true);
+    expect(hero.hasDescription).toBe(true);
+    expect(Object.hasOwn(hero, "content")).toBe(false);
+    expect(Object.hasOwn(hero, "lore")).toBe(false);
+    expect(empty.hasDescription).toBe(false);
+    expect(Object.hasOwn(empty, "content")).toBe(false);
+    expect(loreOnly.hasDescription).toBe(true);
+    expect(Object.hasOwn(loreOnly, "lore")).toBe(false);
+
+    // Clearing content on an entity that still has lore must keep hasDescription: true.
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "clear-content-1",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "clear-content-1",
+            field: "content",
+            body: "",
+          },
+        },
+        {
+          kind: "edit",
+          requestId: "add-lore-1",
+          payload: "{}",
+          title: "Empty Entry",
+          before: {
+            id: "empty",
+            title: "Empty Entry",
+            content: "",
+            gmOnlyLore: "",
+            labels: [],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "empty",
+            revision: "r",
+            requestId: "add-lore-1",
+            field: "gmOnlyLore",
+            body: "Now described.",
+          },
+        },
+      ],
+      updatedAt: 1,
+    });
+
+    const withEdits = await listInactiveVaultEntities(
+      "vault-b",
+      deps,
+      undefined,
+      { includeBodies: false },
+    );
+    expect(withEdits.ok).toBe(true);
+    if (!withEdits.ok) throw new Error("expected list with edits");
+    expect(withEdits.value.get("hero")?.hasDescription).toBe(true);
+    expect(Object.hasOwn(withEdits.value.get("hero")!, "content")).toBe(false);
+    expect(withEdits.value.get("empty")?.hasDescription).toBe(true);
+    expect(Object.hasOwn(withEdits.value.get("empty")!, "lore")).toBe(false);
+  });
+
+  it("throws VaultGraphAnalysisLimitError before calling file.text() when cold OPFS bytes exceed MAX_DIAGNOSTICS_OPFS_BYTES", async () => {
+    const oversizedTextSpy = vi.fn(async () => "---\nid: huge\n---\nbody");
+    const customRoot: FileSystemDirectoryHandle = {
+      getDirectoryHandle: async (name: string) => {
+        if (name === "vaults") {
+          return {
+            getDirectoryHandle: async () => ({
+              entries: async function* () {
+                yield [
+                  "huge.md",
+                  {
+                    kind: "file",
+                    name: "huge.md",
+                    getFile: async () => ({
+                      name: "huge.md",
+                      size: MAX_DIAGNOSTICS_OPFS_BYTES + 1,
+                      lastModified: 1000,
+                      text: oversizedTextSpy,
+                    }),
+                  } as unknown as FileSystemFileHandle,
+                ];
+              },
+            }),
+          } as unknown as FileSystemDirectoryHandle;
+        }
+        throw makeNotFoundError(name);
+      },
+    } as unknown as FileSystemDirectoryHandle;
+
+    await expect(
+      listInactiveVaultEntities(
+        "vault-b",
+        { ...deps, getOpfsRoot: async () => customRoot },
+        undefined,
+        { includeBodies: false },
+      ),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: MAX_DIAGNOSTICS_OPFS_BYTES + 1,
+      limit: MAX_DIAGNOSTICS_OPFS_BYTES,
+    });
+    expect(oversizedTextSpy).not.toHaveBeenCalled();
+    expect(VaultGraphAnalysisLimitError).toBeDefined();
+  });
+
+  it("sanitizes malformed metadata.connections entries at the OPFS parse boundary", async () => {
+    const raw = `---
+id: malformed
+title: Malformed Links
+type: note
+connections:
+  - null
+  - 42
+  - target: ""
+  - target: valid-target
+    type: ally
+---
+Body text.
+`;
+    opfs.seedFile(["vaults", "vault-b", "malformed.md"], raw, 1000);
+    const readRes = await readInactiveVaultEntity("vault-b", "malformed", deps);
+    expect(readRes.ok).toBe(true);
+    if (!readRes.ok || !readRes.value) throw new Error("expected entity");
+    expect(readRes.value.connections).toEqual([
+      { target: "valid-target", type: "ally" },
     ]);
   });
 });

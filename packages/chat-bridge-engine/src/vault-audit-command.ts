@@ -74,14 +74,21 @@ async function hydrateMissingDescriptions(
   ops: DiagnosticCommandOps,
 ): Promise<{
   hydratedHasDescription: Map<string, boolean>;
+  unhydratedIds: Set<string>;
   hydrationTruncated: boolean;
   unhydratedDescriptionCount: number;
 } | null> {
   const toHydrate = scoped.filter(
-    (entry) => entry.textLoaded !== true && !hasEntityDescription(entry),
+    (entry) =>
+      entry.textLoaded !== true &&
+      entry.hasDescription !== true &&
+      !hasEntityDescription(entry),
   );
   const targetCount = Math.min(toHydrate.length, MAX_AUDIT_HYDRATIONS);
-  const unhydratedDescriptionCount = toHydrate.length - targetCount;
+  const unhydratedIds = new Set<string>();
+  for (let i = targetCount; i < toHydrate.length; i++) {
+    unhydratedIds.add(toHydrate[i].id);
+  }
   const hydratedHasDescription = new Map<string, boolean>();
 
   for (let i = 0; i < targetCount; i += READ_BATCH_SIZE) {
@@ -105,8 +112,9 @@ async function hydrateMissingDescriptions(
 
   return {
     hydratedHasDescription,
-    hydrationTruncated: unhydratedDescriptionCount > 0,
-    unhydratedDescriptionCount,
+    unhydratedIds,
+    hydrationTruncated: unhydratedIds.size > 0,
+    unhydratedDescriptionCount: unhydratedIds.size,
   };
 }
 
@@ -116,6 +124,16 @@ function toEvaluationEntity(
 ): AuditableEntity {
   if (hydratedDesc === true) return { ...entry, content: "1" };
   if (hydratedDesc === false) {
+    return {
+      ...entry,
+      summary: undefined,
+      contentPreview: undefined,
+      content: undefined,
+      lore: undefined,
+    };
+  }
+  if (entry.hasDescription === true) return { ...entry, content: "1" };
+  if (entry.textLoaded === true && entry.hasDescription === false) {
     return {
       ...entry,
       summary: undefined,
@@ -169,6 +187,7 @@ function collectAuditCountsAndBuckets(
   scoped: readonly VaultNoteSummary[],
   connectionIndex: VaultConnectionIndex,
   hydratedHasDescription: ReadonlyMap<string, boolean>,
+  unhydratedIds: ReadonlySet<string>,
   activeSet: ReadonlySet<AuditCategory> | null,
 ): {
   counts: VaultAuditCounts;
@@ -198,6 +217,10 @@ function collectAuditCountsAndBuckets(
       toEvaluationEntity(entry, hydratedHasDescription.get(entry.id)),
       connSummary,
     );
+    if (unhydratedIds.has(entry.id)) {
+      missing.summary = false;
+      missing.isIncomplete = missing.connections;
+    }
     recordMissingForEntry(entry, missing, counts, buckets, activeSet);
   }
 
@@ -413,6 +436,7 @@ export async function executeAuditVault(
     scoped,
     indexed.value.index,
     hydration.hydratedHasDescription,
+    hydration.unhydratedIds,
     activeSet,
   );
 

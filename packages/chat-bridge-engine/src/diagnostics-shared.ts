@@ -257,6 +257,7 @@ export async function listBoundedVaultNotes(
       ok: true,
       value: await listNotes.call(ops.source, {
         maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+        includeBodies: false,
       }),
     };
   } catch (err) {

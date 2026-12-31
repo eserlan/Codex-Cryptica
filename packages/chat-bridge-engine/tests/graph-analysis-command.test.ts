@@ -610,7 +610,10 @@ describe("analyze_graph command execution", () => {
 
     const reply = JSON.parse((await ask({}, v2Envelope("vault-a")))!);
     expect(seenOptions).toEqual([
-      { maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES },
+      {
+        maxExamined: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+        includeBodies: false,
+      },
     ]);
     expect(reply).toMatchObject({
       vaultId: "vault-a",
@@ -631,5 +634,50 @@ describe("analyze_graph command execution", () => {
     };
     openVault("vault-a");
     expect(await ask({}, v2Envelope("vault-a"))).toBeNull();
+  });
+
+  it("returns null if grant or envelope expires right before analyze_graph returns", async () => {
+    const summaries = [makeSummary("a", "Alpha")];
+    const { source, v2Envelope } = setupGraphCommandVault(summaries);
+    const grant = { vaultId: "vault-a", expiresAt: 500 };
+    const env = { ...v2Envelope("vault-a"), expiresAt: 500 };
+    source.listNotes = async () => summaries;
+
+    let grantChecks = 0;
+    const baseline = await answerCommand(
+      { name: "analyze_graph", value: "{}", envelope: env },
+      grant,
+      source,
+      () => {
+        grantChecks++;
+        return 100;
+      },
+    );
+    expect(baseline).not.toBeNull();
+
+    // Advance clock to expiresAt on the final post-handler check in answerCommand.
+    let callIdx = 0;
+    const expiredGrantRes = await answerCommand(
+      { name: "analyze_graph", value: "{}" },
+      grant,
+      source,
+      () => {
+        callIdx++;
+        return callIdx >= grantChecks - 1 ? 500 : 100;
+      },
+    );
+    expect(expiredGrantRes).toBeNull();
+
+    let envCallIdx = 0;
+    const expiredEnvRes = await answerCommand(
+      { name: "analyze_graph", value: "{}", envelope: env },
+      { vaultId: "vault-a", expiresAt: 10_000 },
+      source,
+      () => {
+        envCallIdx++;
+        return envCallIdx >= grantChecks ? 500 : 100;
+      },
+    );
+    expect(expiredEnvRes).toBeNull();
   });
 });

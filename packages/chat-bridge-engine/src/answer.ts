@@ -979,6 +979,28 @@ async function listEntityImagesCommand(
   );
 }
 
+async function runDiagnosticCommand(
+  command: BridgeCommand,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope?: RequestEnvelope,
+): Promise<string | null> {
+  const ops = {
+    grant,
+    source,
+    now,
+    envelope,
+    isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
+    readNote: (id: string) => readShared(id, grant, source, now, envelope),
+  };
+  const result =
+    command.name === "audit_vault"
+      ? await executeAuditVault(command.value, ops)
+      : await executeAnalyzeGraph(command.value, ops);
+  return isGrantCurrent(grant, source, now(), envelope) ? result : null;
+}
+
 /** Answers one request from the shared vault, or null to refuse it. */
 export async function answerCommand(
   command: BridgeCommand,
@@ -1003,17 +1025,7 @@ export async function answerCommand(
     return listEntityImagesCommand(command.value, grant, source, now, envelope);
   }
   if (command.name === "audit_vault" || command.name === "analyze_graph") {
-    const ops = {
-      grant,
-      source,
-      now,
-      envelope,
-      isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
-      readNote: (id: string) => readShared(id, grant, source, now, envelope),
-    };
-    return command.name === "audit_vault"
-      ? executeAuditVault(command.value, ops)
-      : executeAnalyzeGraph(command.value, ops);
+    return runDiagnosticCommand(command, grant, source, now, envelope);
   }
   if (command.name !== "get_entity") return null;
   const note = await readShared(command.value, grant, source, now, envelope);

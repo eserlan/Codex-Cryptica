@@ -63,6 +63,8 @@ export interface VaultNoteSummary {
   content?: string;
   lore?: string;
   textLoaded?: boolean;
+  /** True when description text is present (set when `includeBodies: false` omits bodies). */
+  hasDescription?: boolean;
   image?: string;
   parent?: string;
   connections?: ReadonlyArray<{
@@ -89,6 +91,8 @@ export interface SharedConnection {
 export interface ListNotesOptions {
   /** Maximum raw entries to examine before throwing `VaultGraphAnalysisLimitError`. */
   maxExamined?: number;
+  /** When false, omit `content`/`lore` bodies from summaries and set `hasDescription` when text is loaded. */
+  includeBodies?: boolean;
 }
 
 /** The app's view of the vault that is open right now. */
