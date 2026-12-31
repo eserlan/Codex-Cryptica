@@ -112,33 +112,9 @@ export async function pullTransfer(relay, transferId, secret, token) {
     return empty(404);
   }
   if (entry.envelope && isMultiVaultEnabled(relay.env)) {
-    const session = await relay.live();
-    const grants = await relay.ensureGrantsLoaded();
-    const check = revalidateEnvelope({
-      envelope: entry.envelope,
-      session,
-      grantsState: grants?.cached,
-      toolName: "request_image_transfer",
-    });
-    if (!check.ok) {
-      relay.purgeTransfer(transferId);
-      return empty(check.status);
-    }
+    return scopedTransferResponse(relay, transferId, entry);
   }
-
-  // Delete buffer synchronously before returning bytes (single-use guarantee).
-  const bytes = entry.bytes;
-  relay.purgeTransfer(transferId);
-  return new Response(bytes, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/octet-stream",
-      "Content-Length": String(bytes.byteLength),
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
+  return consumeTransfer(relay, transferId, entry);
 }
 
 export function hasTransferCapacity(relay, extraBytes = 0) {
@@ -179,6 +155,59 @@ export async function stageAndDispatchDirectTransfer(
   const tokenHash = await sha256Bytes(relayTransferToken);
   const abortedAfterHash = abortedDirectResponse(signal, failJson, !!ws);
   if (abortedAfterHash) return abortedAfterHash;
+  const byteLength = storeDirectBuffer(
+    relay,
+    transferId,
+    tokenHash,
+    fetched,
+    envelope,
+  );
+
+  const payloadValue = directPayload(
+    command,
+    transferId,
+    relayTransferToken,
+    fetched,
+    fileName,
+    envelope,
+  );
+
+  return { ok: true, transferId, byteLength, payloadValue };
+}
+
+async function scopedTransferResponse(relay, transferId, entry) {
+  const session = await relay.live();
+  const grants = await relay.ensureGrantsLoaded();
+  const check = revalidateEnvelope({
+    envelope: entry.envelope,
+    session,
+    grantsState: grants?.cached,
+    toolName: "request_image_transfer",
+  });
+  if (!check.ok) {
+    relay.purgeTransfer(transferId);
+    return empty(check.status);
+  }
+  return consumeTransfer(relay, transferId, entry);
+}
+
+function consumeTransfer(relay, transferId, entry) {
+  // Keep consumption synchronous after validation: no extra await may separate them.
+  const bytes = entry.bytes;
+  relay.purgeTransfer(transferId);
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(bytes.byteLength),
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+function storeDirectBuffer(relay, transferId, tokenHash, fetched, envelope) {
   const byteLength = fetched.bytes.byteLength;
   const timer = setTimeout(
     () => relay.purgeTransfer(transferId),
@@ -195,8 +224,19 @@ export async function stageAndDispatchDirectTransfer(
     timer,
   });
   relay.stagedTransferBytes += byteLength;
+  return byteLength;
+}
 
-  const payloadValue = JSON.stringify({
+function directPayload(
+  command,
+  transferId,
+  relayTransferToken,
+  fetched,
+  fileName,
+  envelope,
+) {
+  const byteLength = fetched.bytes.byteLength;
+  return JSON.stringify({
     ...command,
     transferId,
     relayTransferToken,
@@ -206,5 +246,4 @@ export async function stageAndDispatchDirectTransfer(
     ...(envelope?.vaultId ? { vaultId: envelope.vaultId } : {}),
     ...(envelope?.grantId ? { grantId: envelope.grantId } : {}),
   });
-  return { ok: true, transferId, byteLength, payloadValue };
 }

@@ -1,3 +1,5 @@
+import { clientRefusal } from "./relay-protocol.js";
+import { renewIfNeeded } from "./relay-session.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { isPausedReply } from "./paused.js";
 import { resolveRelayScope } from "./scope.js";
@@ -6,7 +8,7 @@ import {
   reconcileSelectionRecord,
   resolveEffectiveSelection,
 } from "./vaults.js";
-import { IDLE_MS, RENEW_STEP_MS, PROBE_MS, empty } from "./relay-protocol.js";
+import { PROBE_MS, empty } from "./relay-protocol.js";
 
 // Operations receive the owning Relay explicitly; transient state remains on the durable object.
 
@@ -96,26 +98,9 @@ export async function resolveScopeRoute(relay, body) {
   const session = await relay.live();
   const grants = await relay.ensureGrantsLoaded();
   await relay.reconcileSelection();
-  let activeVaultId = relay.selection?.selectedVaultId ?? null;
-  if (isMultiVaultEnabled(relay.env) && grants?.version > 0) {
-    const { activeGrants, effectiveGrant, isNoSelection } =
-      resolveEffectiveSelection(relay.selection, grants.cached);
-    if (isNoSelection && activeGrants.length > 0) {
-      return Response.json({
-        ok: false,
-        status: 403,
-        errorCode: "no_active_vault",
-        message:
-          "No vault is currently selected. Call list_vaults then switch_vault to select an authorised vault.",
-      });
-    }
-    activeVaultId =
-      activeGrants.length === 0
-        ? (body.expectedVaultId ?? null)
-        : (effectiveGrant?.vaultId ?? null);
-  } else {
-    activeVaultId = await relay.ensureActiveVaultId();
-  }
+  const selection = await selectScopeTarget(relay, body, grants);
+  if (selection.response) return selection.response;
+  const activeVaultId = selection.activeVaultId;
   const resolved = resolveRelayScope({
     env: relay.env,
     session,
@@ -133,11 +118,10 @@ export async function resolveScopeRoute(relay, body) {
 
 export async function vaultContextRoute(relay, { client }) {
   const session = await relay.live();
-  if (!session) return empty(410);
-  if (!session.client || session.client.id !== client) return empty(403);
-  if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
-    await relay.renew(session);
-  }
+  const status = clientRefusal(session, client);
+  if (status) return empty(status);
+  const renewal = renewIfNeeded(relay, session);
+  if (renewal) await renewal;
   await relay.ensureGrantsLoaded();
   await relay.reconcileSelection();
   const { activeGrants, effectiveGrant } = resolveEffectiveSelection(
@@ -154,11 +138,10 @@ export async function vaultContextRoute(relay, { client }) {
 
 export async function selectVaultRoute(relay, { client, vaultId }) {
   const session = await relay.live();
-  if (!session) return empty(410);
-  if (!session.client || session.client.id !== client) return empty(403);
-  if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
-    await relay.renew(session);
-  }
+  const status = clientRefusal(session, client);
+  if (status) return empty(status);
+  const renewal = renewIfNeeded(relay, session);
+  if (renewal) await renewal;
   return relay.runSelectionSerialized(async () => {
     const now = Date.now();
     await relay.ensureGrantsLoaded();
@@ -200,8 +183,8 @@ export async function selectVaultRoute(relay, { client, vaultId }) {
 
 export async function vaultAvailabilityRoute(relay, { client, vaultIds }) {
   const session = await relay.live();
-  if (!session) return empty(410);
-  if (!session.client || session.client.id !== client) return empty(403);
+  const status = clientRefusal(session, client);
+  if (status) return empty(status);
   await relay.ensureGrantsLoaded();
   const now = Date.now();
   const activeSet = new Set(
@@ -277,4 +260,32 @@ export async function vaultAvailabilityRoute(relay, { client, vaultIds }) {
     }
   });
   return Response.json(result);
+}
+
+async function selectScopeTarget(relay, body, grants) {
+  if (!isMultiVaultEnabled(relay.env) || !(grants?.version > 0)) {
+    return { activeVaultId: await relay.ensureActiveVaultId() };
+  }
+  return selectGrantedTarget(relay.selection, body, grants.cached);
+}
+
+function selectGrantedTarget(selection, body, grantsState) {
+  const { activeGrants, effectiveGrant, isNoSelection } =
+    resolveEffectiveSelection(selection, grantsState);
+  if (isNoSelection && activeGrants.length > 0) {
+    return {
+      response: Response.json({
+        ok: false,
+        status: 403,
+        errorCode: "no_active_vault",
+        message:
+          "No vault is currently selected. Call list_vaults then switch_vault to select an authorised vault.",
+      }),
+    };
+  }
+  const activeVaultId =
+    activeGrants.length === 0
+      ? (body.expectedVaultId ?? null)
+      : (effectiveGrant?.vaultId ?? null);
+  return { activeVaultId };
 }

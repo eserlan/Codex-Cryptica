@@ -1,9 +1,8 @@
+import { renewIfNeeded } from "./relay-session.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { resolveRelayScope } from "./scope.js";
 import { resolveEffectiveSelection } from "./vaults.js";
 import {
-  IDLE_MS,
-  RENEW_STEP_MS,
   HOLD_MS,
   GRACE_MS,
   MAX_WAITING,
@@ -22,28 +21,12 @@ export async function read(
   const session = await relay.live();
   const grants = await relay.ensureGrantsLoaded();
   let effectiveEnvelope = envelope;
-  if (
-    !effectiveEnvelope &&
-    isMultiVaultEnabled(relay.env) &&
-    grants?.version > 0
-  ) {
+  if (needsReadScope(relay, grants, envelope)) {
     await relay.reconcileSelection();
-    const { activeGrants, effectiveGrant, isNoSelection } =
-      resolveEffectiveSelection(relay.selection, grants.cached);
-    if (isNoSelection && activeGrants.length > 0 && !vaultId) {
-      return empty(403);
-    }
-    const activeVaultId = effectiveGrant?.vaultId ?? null;
-    const resolved = resolveRelayScope({
-      env: relay.env,
-      session,
-      grantsState: grants.cached,
-      activeVaultId: vaultId ?? activeVaultId,
-      sessionId: session?.id ?? "",
-      clientId: client,
-      canWrite: session?.client?.canWrite === true,
-      toolName: command.name,
-      expectedVaultId: vaultId,
+    const resolved = resolveReadEnvelope(relay, session, grants, {
+      client,
+      command,
+      vaultId,
     });
     if (!resolved.ok) return empty(resolved.status);
     effectiveEnvelope = resolved.envelope;
@@ -60,9 +43,13 @@ export async function read(
   );
   if (status) return empty(status);
   // Only the paired client's own requests keep a session alive.
-  if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS)
-    await relay.renew(session);
+  const renewal = renewIfNeeded(relay, session);
+  if (renewal) await renewal;
   if (relay.pending.size >= MAX_WAITING) return empty(429);
+  return holdRequest(relay, client, command, vaultId, effectiveEnvelope);
+}
+
+function holdRequest(relay, client, command, vaultId, effectiveEnvelope) {
   return new Promise((resolve) => {
     const id = crypto.randomUUID();
     // `sent` means a write has gone out, so it may have run.
@@ -82,7 +69,7 @@ export async function read(
     const hadPage = !!relay.socket();
     item.done = (status, text = null) => {
       // For `wrangler tail` only, which stores nothing. Never add names,
-      // entry IDs or text: relay may show how it went, not what it was.
+      // entry IDs or text: this may show how it went, not what it was.
       console.log({
         request: id,
         kind: READS.has(command.name) ? "read" : "write",
@@ -162,4 +149,65 @@ export async function sendWrite(relay, item) {
   } catch {
     relay.fail(item, 503);
   }
+}
+
+function needsReadScope(relay, grants, envelope) {
+  return !envelope && isMultiVaultEnabled(relay.env) && grants?.version > 0;
+}
+
+function resolveReadEnvelope(
+  relay,
+  session,
+  grants,
+  { client, command, vaultId },
+) {
+  const { activeGrants, effectiveGrant, isNoSelection } =
+    resolveEffectiveSelection(relay.selection, grants.cached);
+  if (isNoSelection && activeGrants.length > 0 && !vaultId) {
+    return { ok: false, status: 403 };
+  }
+  return resolveSelectedRead(relay, session, grants, effectiveGrant, {
+    client,
+    command,
+    vaultId,
+  });
+}
+
+function resolveSelectedRead(
+  relay,
+  session,
+  grants,
+  effectiveGrant,
+  { client, command, vaultId },
+) {
+  const activeVaultId = effectiveGrant?.vaultId ?? null;
+  return resolveRelayScope({
+    env: relay.env,
+    session,
+    grantsState: grants.cached,
+    activeVaultId: vaultId ?? activeVaultId,
+    sessionId: session?.id ?? "",
+    clientId: client,
+    canWrite: session?.client?.canWrite === true,
+    toolName: command.name,
+    expectedVaultId: vaultId,
+  });
+}
+
+/** Shared authorisation before image operations can probe or move bytes. */
+export async function authorizeTransferCall(
+  relay,
+  { client, command, vaultId, envelope },
+) {
+  const session = await relay.live();
+  const grants = await relay.ensureGrantsLoaded();
+  const status = refusal(
+    session,
+    { client, command, vaultId: envelope?.vaultId ?? vaultId, envelope },
+    grants,
+  );
+  if (status) return { session, status };
+  const renewal = renewIfNeeded(relay, session);
+  if (renewal) await renewal;
+  return { session, status: null };
 }

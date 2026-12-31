@@ -1,3 +1,4 @@
+import { byteLengthBucket } from "./outbound-export.js";
 import { sha256Bytes } from "./outbound-export.js";
 import { revalidateEnvelope } from "./scope.js";
 
@@ -37,14 +38,14 @@ export const READS = new Set([
 ]);
 // Binary image commits require live tab memory (`InMemoryTransferSessionStore`)
 // and must never be queued into the service worker's `changes` store.
-export const FOREGROUND_WRITES = new Set([
+const FOREGROUND_WRITES = new Set([
   "add_entity_image",
   "update_entity_image",
   "detach_entity_image",
 ]);
 // Outbound image probes/exports are read-scoped (`vault:read` allowed) and
 // strictly foreground-only (never queued to background service-worker `/take` or `/answer`).
-export const FOREGROUND_READS = new Set([
+const FOREGROUND_READS = new Set([
   "get_entity_image_preview",
   "export_entity_image",
 ]);
@@ -106,23 +107,25 @@ export async function hash(value) {
 
 export const empty = (status) => new Response(null, { status });
 
+/** A client credential must belong to the live pairing. */
+export function clientRefusal(session, client) {
+  if (!session) return 410;
+  return !session.client || session.client.id !== client ? 403 : null;
+}
+
+function permitsCommand(client, name) {
+  return client.canWrite || READS.has(name) || FOREGROUND_READS.has(name);
+}
+
 /** Why this client may not run this command now, as a status, or null. */
 export function refusal(
   session,
   { client, command, vaultId, envelope },
   grants = null,
 ) {
-  if (!session) return 410;
-  if (!session.client || session.client.id !== client) return 403;
-  if (
-    !(
-      session.client.canWrite ||
-      READS.has(command.name) ||
-      FOREGROUND_READS.has(command.name)
-    )
-  ) {
-    return 403;
-  }
+  const clientStatus = clientRefusal(session, client);
+  if (clientStatus) return clientStatus;
+  if (!permitsCommand(session.client, command.name)) return 403;
   const targetVaultId = envelope?.vaultId ?? vaultId;
   if (grants && !grants.allowsSync(command, targetVaultId)) {
     return 403;
@@ -159,4 +162,37 @@ export function abortedDirectResponse(signal, failJson, hasSocket) {
     ok: false,
     response: failJson(503, "tab_offline", TAB_OFFLINE_MESSAGE, false),
   };
+}
+
+export function createTransferTelemetry(kind, envelope, failureFields = {}) {
+  const askedAt = Date.now();
+  const requestId = crypto.randomUUID();
+  const logTelemetry = (status, hadPage, byteLength = 0, mode) => {
+    console.log({
+      request: requestId,
+      kind,
+      status,
+      ms: Date.now() - askedAt,
+      hadPage,
+      byteLengthBucket: byteLengthBucket(byteLength),
+      ...(mode ? { mode } : {}),
+    });
+  };
+  const failJson = (status, errorCode, message, hadPage, mode) => {
+    logTelemetry(status, hadPage, 0, mode);
+    return Response.json(
+      {
+        status: "unavailable",
+        ...failureFields,
+        errorCode,
+        ...(envelope?.contractVersion === 2
+          ? { vaultId: envelope.vaultId }
+          : {}),
+        message,
+      },
+      { status },
+    );
+  };
+
+  return { logTelemetry, failJson };
 }

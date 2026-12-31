@@ -1,3 +1,4 @@
+import { RENEW_STEP_MS } from "./relay-protocol.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import {
   UNPAIRED_MS,
@@ -37,15 +38,8 @@ export async function claim(relay, { secret, client, initialGrant }) {
   const session = await relay.live();
   if (!session || session.code !== offered || session.codeUntil < Date.now())
     return empty(403);
-  if (isMultiVaultEnabled(relay.env) && initialGrant !== undefined) {
-    const result = await relay.grants.setInitialGrant(
-      initialGrant,
-      Date.now() + IDLE_MS,
-      client?.canWrite === true,
-    );
-    if (!result.ok) return empty(result.status);
-    await relay.setActiveVaultId(result.state.grants[0]?.vaultId ?? null);
-  }
+  const grantError = await applyInitialGrant(relay, initialGrant, client);
+  if (grantError) return grantError;
   await relay.renew({ ...session, code: null, client });
   return empty(204);
 }
@@ -110,4 +104,23 @@ export async function end(relay, reason) {
   for (const item of [...relay.pending.values()]) relay.fail(item, 410);
   relay.waker.release?.();
   for (const ws of relay.ctx.getWebSockets()) relay.dismiss(ws, reason);
+}
+
+export function renewIfNeeded(relay, session) {
+  return Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS
+    ? relay.renew(session)
+    : null;
+}
+
+async function applyInitialGrant(relay, initialGrant, client) {
+  if (isMultiVaultEnabled(relay.env) && initialGrant !== undefined) {
+    const result = await relay.grants.setInitialGrant(
+      initialGrant,
+      Date.now() + IDLE_MS,
+      client?.canWrite === true,
+    );
+    if (!result.ok) return empty(result.status);
+    await relay.setActiveVaultId(result.state.grants[0]?.vaultId ?? null);
+  }
+  return null;
 }

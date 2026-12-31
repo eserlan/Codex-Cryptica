@@ -1,3 +1,4 @@
+import { checkOutboundEnvelope } from "./relay-outbound-page.js";
 import {
   bytesToBase64,
   MAX_RESOURCE_EXPORT_RAW_BYTES,
@@ -163,16 +164,7 @@ export async function verifyReadyForExport(
   if (!prep.ok) return prep;
   const { failJson } = prep;
   if (!relay.outbound.hasCapacity()) {
-    return {
-      ok: false,
-      response: failJson(
-        429,
-        "transfer_busy",
-        "Too many outbound image exports are currently in progress. Wait a moment and try again.",
-        true,
-        mode,
-      ),
-    };
+    return exportCapacityFailure(failJson, mode);
   }
   const probed = await relay.readyOutboundPage(
     { client, command },
@@ -183,25 +175,15 @@ export async function verifyReadyForExport(
   const liveSession = await relay.live();
   if (!liveSession) return { ok: false, response: empty(410) };
   if (envelope) {
-    const grants = await relay.ensureGrantsLoaded();
-    const check = revalidateEnvelope({
+    const response = await checkOutboundEnvelope(
+      relay,
+      liveSession,
       envelope,
-      session: liveSession,
-      grantsState: grants?.cached,
-      toolName: command.name,
-    });
-    if (!check.ok) {
-      return {
-        ok: false,
-        response: failJson(
-          check.status,
-          check.errorCode,
-          "Grant is no longer active.",
-          true,
-          mode,
-        ),
-      };
-    }
+      command.name,
+      failJson,
+      mode,
+    );
+    if (response) return { ok: false, response };
   }
   const liveWs = relay.socket();
   if (!liveWs) {
@@ -217,16 +199,7 @@ export async function verifyReadyForExport(
     };
   }
   if (!relay.outbound.hasCapacity()) {
-    return {
-      ok: false,
-      response: failJson(
-        429,
-        "transfer_busy",
-        "Too many outbound image exports are currently in progress. Wait a moment and try again.",
-        true,
-        mode,
-      ),
-    };
+    return exportCapacityFailure(failJson, mode);
   }
   return { ...prep, liveWs };
 }
@@ -361,14 +334,40 @@ export async function outboundExport(
   });
   if (!verified.ok) return verified.response;
 
-  const opts = { failJson, logTelemetry, envelope };
+  return finalizeVerifiedExport(
+    relay,
+    exportId,
+    downloadToken,
+    parsedCmd,
+    verified.reply,
+    mode,
+    { failJson, logTelemetry, envelope },
+  );
+}
+
+function exportCapacityFailure(failJson, mode) {
+  return {
+    ok: false,
+    response: failJson(
+      429,
+      "transfer_busy",
+      "Too many outbound image exports are currently in progress. Wait a moment and try again.",
+      true,
+      mode,
+    ),
+  };
+}
+
+function finalizeVerifiedExport(
+  relay,
+  exportId,
+  downloadToken,
+  parsedCmd,
+  reply,
+  mode,
+  opts,
+) {
   return mode === "resource"
-    ? relay.finalizeResourceExport(exportId, parsedCmd, verified.reply, opts)
-    : relay.finalizeUrlExport(
-        exportId,
-        downloadToken,
-        parsedCmd,
-        verified.reply,
-        opts,
-      );
+    ? relay.finalizeResourceExport(exportId, parsedCmd, reply, opts)
+    : relay.finalizeUrlExport(exportId, downloadToken, parsedCmd, reply, opts);
 }

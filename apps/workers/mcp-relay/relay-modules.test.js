@@ -413,3 +413,62 @@ describe("extracted relay operations", () => {
     });
   });
 });
+
+describe.each(["direct", "outbound"])(
+  "shared %s foreground operation lifecycle",
+  (kind) => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    });
+    function start(relay, ws) {
+      return kind === "direct"
+        ? foreground.sendDirectTransfer(
+            relay,
+            ws,
+            client.id,
+            "transfer",
+            "payload",
+          )
+        : foreground.sendOutboundOp(
+            relay,
+            ws,
+            client.id,
+            { name: "stage_entity_image_export", value: "payload" },
+            { exportId: "export" },
+          );
+    }
+    it("cleans up exactly once when the page answers synchronously", async () => {
+      const { relay } = setup();
+      const directCleanup = vi.spyOn(relay, "purgeTransfer");
+      const outboundCleanup = vi.spyOn(relay.outbound, "purgePendingUpload");
+      const ws = {
+        send(data) {
+          const { id } = JSON.parse(data);
+          const item = relay.pending.get(id);
+          item.done(200, "reply");
+          item.done(503);
+        },
+      };
+      expect(await start(relay, ws)).toEqual({ status: 200, text: "reply" });
+      expect(relay.pending.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(
+        kind === "direct" ? directCleanup : outboundCleanup,
+      ).toHaveBeenCalledTimes(1);
+    });
+    it("cancels a timed-out operation and clears its pending state", async () => {
+      const { relay } = setup();
+      const ws = { readyState: 1, send: vi.fn() };
+      const result = start(relay, ws);
+      await vi.runAllTimersAsync();
+      expect(await result).toEqual({ status: 503, text: null });
+      expect(relay.pending.size).toBe(0);
+      expect(JSON.parse(ws.send.mock.calls[1][0]).type).toBe(
+        kind === "direct" ? "cancel_direct_transfer" : "cancel_outbound_export",
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  },
+);

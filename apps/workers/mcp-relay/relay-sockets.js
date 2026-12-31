@@ -19,23 +19,7 @@ export function adopt(relay, server, session) {
   relay.ctx.acceptWebSocket(server);
   relay.announce(server, session);
   for (const item of [...relay.pending.values()]) {
-    const status = refusal(session, item, relay.activeGrants());
-    // It asks the new socket by itself.
-    if (item.waitsForFront) continue;
-    // The service worker is storing relay one, and will answer for it.
-    if (item.taken && !status) continue;
-    // A write that went out may have run, so it is never sent again.
-    if (
-      status ||
-      item.sent ||
-      item.isDirectProbe ||
-      item.isDirectTransfer ||
-      item.isOutboundProbe ||
-      item.isOutboundOp ||
-      item.isAvailabilityProbe
-    )
-      relay.fail(item, status ?? 503);
-    else relay.offer(item, server);
+    adoptPendingItem(relay, item, server, session);
   }
 }
 
@@ -71,7 +55,7 @@ export function handlePendingReply(relay, item, message) {
   if (item.isAvailabilityProbe) return item.onAvailabilityAck(message);
   if (item.isDirectProbe || item.isOutboundProbe)
     return item.onProbeAck(message);
-  // The app says relay only when it is certain that nothing was changed.
+  // The app says this only when it is certain that nothing was changed.
   if (isPausedReply(message)) return item.done(PAUSED);
   if (!item.sent && !READS.has(item.command.name)) return relay.sendWrite(item);
   if (typeof message.text === "string") item.done(200, message.text);
@@ -79,21 +63,9 @@ export function handlePendingReply(relay, item, message) {
 }
 
 export function webSocketMessage(relay, ws, data) {
-  if (typeof data !== "string" || data.length > MAX_MESSAGE_CHARS) return;
-  let message;
-  try {
-    message = JSON.parse(data);
-  } catch {
-    return;
-  }
-  if (message?.type === "revoke_direct_image_transfer") {
-    if (relay.socket() === ws) relay.revokeDirectTransfers();
-    return;
-  }
-  if (message?.type === "revoke_outbound_image_export") {
-    if (relay.socket() === ws) relay.revokeOutboundExports();
-    return;
-  }
+  const message = parseSocketMessage(data);
+  if (message === undefined) return;
+  if (handleRevocation(relay, ws, message)) return;
   const item = relay.pending.get(message?.id);
   if (item?.ws === ws) relay.handlePendingReply(item, message);
 }
@@ -111,19 +83,56 @@ export function release(relay, ws) {
   relay.outbound.purgeAll();
   for (const item of [...relay.pending.values()]) {
     if (item.ws !== ws) continue;
-    if (
-      item.sent ||
-      item.isDirectProbe ||
-      item.isDirectTransfer ||
-      item.isOutboundProbe ||
-      item.isOutboundOp ||
-      item.isAvailabilityProbe
-    )
-      relay.fail(item, 503);
+    if (mustFailOnDisconnect(item)) relay.fail(item, 503);
     else item.ws = null;
   }
 }
 
 export function webSocketError(relay, ws) {
   relay.release(ws);
+}
+
+function adoptPendingItem(relay, item, server, session) {
+  const status = refusal(session, item, relay.activeGrants());
+  // It asks the new socket by itself.
+  if (item.waitsForFront) return;
+  // The service worker is storing this one, and will answer for it.
+  if (item.taken && !status) return;
+  // A write that went out may have run, so it is never sent again.
+  if (status || mustFailOnDisconnect(item)) relay.fail(item, status ?? 503);
+  else relay.offer(item, server);
+}
+
+function mustFailOnDisconnect(item) {
+  return (
+    item.sent ||
+    item.isDirectProbe ||
+    item.isDirectTransfer ||
+    item.isOutboundProbe ||
+    item.isOutboundOp ||
+    item.isAvailabilityProbe
+  );
+}
+
+function parseSocketMessage(data) {
+  if (typeof data !== "string" || data.length > MAX_MESSAGE_CHARS) return;
+  let message;
+  try {
+    message = JSON.parse(data);
+  } catch {
+    return;
+  }
+  return message;
+}
+
+function handleRevocation(relay, ws, message) {
+  if (message?.type === "revoke_direct_image_transfer") {
+    if (relay.socket() === ws) relay.revokeDirectTransfers();
+    return true;
+  }
+  if (message?.type === "revoke_outbound_image_export") {
+    if (relay.socket() === ws) relay.revokeOutboundExports();
+    return true;
+  }
+  return false;
 }

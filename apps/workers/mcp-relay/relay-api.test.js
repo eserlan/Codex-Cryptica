@@ -9,6 +9,7 @@ import {
   partitionTakeItems,
   parseDirectProbeAck,
   refusal,
+  createTransferTelemetry,
 } from "./relay-protocol.js";
 
 const sessionId = "00000000-0000-0000-0000-000000000001";
@@ -101,5 +102,66 @@ describe("relay protocol policy", () => {
     expect(
       refusal(session, { ...request, command: { name: "create_entity" } }),
     ).toBe(403);
+  });
+});
+
+describe("shared transfer telemetry", () => {
+  it("retains versioned failure responses while logging only the telemetry allowlist", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const telemetry = createTransferTelemetry(
+        "direct_image",
+        { contractVersion: 2, vaultId: "private-vault" },
+        { transferState: "failed" },
+      );
+      const response = telemetry.failJson(
+        403,
+        "consent_required",
+        "Consent is required",
+        true,
+      );
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        status: "unavailable",
+        transferState: "failed",
+        errorCode: "consent_required",
+        vaultId: "private-vault",
+        message: "Consent is required",
+      });
+      expect(Object.keys(log.mock.calls[0][0]).sort()).toEqual(
+        [
+          "request",
+          "kind",
+          "status",
+          "ms",
+          "hadPage",
+          "byteLengthBucket",
+        ].sort(),
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toContain("private-vault");
+    } finally {
+      log.mockRestore();
+    }
+  });
+  it("omits vault identity for the legacy contract and preserves export mode", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const telemetry = createTransferTelemetry("outbound_export", {
+        contractVersion: 1,
+        vaultId: "private",
+      });
+      expect(
+        await telemetry
+          .failJson(503, "tab_offline", "Open the app", false, "url")
+          .json(),
+      ).toEqual({
+        status: "unavailable",
+        errorCode: "tab_offline",
+        message: "Open the app",
+      });
+      expect(log.mock.calls[0][0].mode).toBe("url");
+    } finally {
+      log.mockRestore();
+    }
   });
 });

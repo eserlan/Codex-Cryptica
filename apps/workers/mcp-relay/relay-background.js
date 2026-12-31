@@ -16,32 +16,7 @@ export async function serve(relay, path, body) {
   const session = await relay.live();
   if (!session) return empty(410);
   if (session.browser !== offered) return empty(403);
-  if (path === "/grants/sync") {
-    if (!isMultiVaultEnabled(relay.env)) return empty(404);
-    await relay.ensureSelectionLoaded();
-    const res = await relay.grants.sync(body.payload, session, {
-      onBroadcast: () => {},
-    });
-    if (res.status === 200) {
-      const reconciled = await relay.reconcileSelection();
-      if (
-        !reconciled.changed &&
-        relay.grants.cached?.grants?.length === 0 &&
-        relay.selection.selectionVersion === 0
-      ) {
-        await relay.runSelectionSerialized(async () => {
-          relay.selection = {
-            selectedVaultId: null,
-            selectionVersion: 1,
-          };
-          relay.activeVaultId = null;
-          await relay.ctx.storage.put("selection", relay.selection);
-        });
-      }
-      relay.broadcastState(session);
-    }
-    return res;
-  }
+  if (path === "/grants/sync") return syncGrants(relay, body, session);
   if (path === "/take") return relay.take(body);
   if (path === "/answer") return relay.accept(session, body);
   return empty((await relay.waker.subscribe(body.address)) ? 204 : 400);
@@ -77,12 +52,7 @@ export async function take(relay, { changes, asksAgain }) {
       again: true,
       expiresAt: session.until,
     });
-  for (const item of [...pageWrites, ...pictures]) item.told = true;
-  for (const item of workerWrites) {
-    // From here it may be stored, so the page must never get it as well.
-    item.sent = item.taken = true;
-    item.ws = null;
-  }
+  markHandedOff(workerWrites, pageWrites, pictures);
   return Response.json({
     reads: reads.map(describe),
     // Counted once and no more, for writes that must wait for the page.
@@ -109,6 +79,37 @@ export async function accept(relay, session, { id, text, refused, paused }) {
   const status = refusal(session, item, grants);
   const usable = typeof text === "string" && text.length <= MAX_MESSAGE_CHARS;
   if (!status && !refused && !usable) return empty(400);
+  return completeWorkerReply(item, status, { text, refused, paused });
+}
+
+async function syncGrants(relay, body, session) {
+  if (!isMultiVaultEnabled(relay.env)) return empty(404);
+  await relay.ensureSelectionLoaded();
+  const res = await relay.grants.sync(body.payload, session, {
+    onBroadcast: () => {},
+  });
+  if (res.status === 200) {
+    const reconciled = await relay.reconcileSelection();
+    if (
+      !reconciled.changed &&
+      relay.grants.cached?.grants?.length === 0 &&
+      relay.selection.selectionVersion === 0
+    ) {
+      await relay.runSelectionSerialized(async () => {
+        relay.selection = {
+          selectedVaultId: null,
+          selectionVersion: 1,
+        };
+        relay.activeVaultId = null;
+        await relay.ctx.storage.put("selection", relay.selection);
+      });
+    }
+    relay.broadcastState(session);
+  }
+  return res;
+}
+
+function completeWorkerReply(item, status, { text, refused, paused }) {
   // For the log. A worker that was already waiting did not arrive since.
   item.answered = true;
   if (status) {
@@ -118,4 +119,13 @@ export async function accept(relay, session, { id, text, refused, paused }) {
   if (refused) item.done(paused === "true" ? PAUSED : 404);
   else item.done(200, text);
   return empty(204);
+}
+
+function markHandedOff(workerWrites, pageWrites, pictures) {
+  for (const item of [...pageWrites, ...pictures]) item.told = true;
+  for (const item of workerWrites) {
+    // From here it may be stored, so the page must never get it as well.
+    item.sent = item.taken = true;
+    item.ws = null;
+  }
 }

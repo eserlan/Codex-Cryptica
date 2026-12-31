@@ -1,5 +1,7 @@
+import { authorizeTransferCall } from "./relay-requests.js";
+
+import { createTransferTelemetry } from "./relay-protocol.js";
 import {
-  byteLengthBucket,
   OUTBOUND_CONSENT_REQUIRED_MESSAGE,
   OUTBOUND_IMAGE_PROBE,
   OUTBOUND_TAB_OFFLINE_MESSAGE,
@@ -8,13 +10,10 @@ import {
 import { PAUSED, PAUSED_MESSAGE, pausedJson } from "./paused.js";
 import { revalidateEnvelope } from "./scope.js";
 import {
-  IDLE_MS,
-  RENEW_STEP_MS,
   HOLD_MS,
   FRONT_CHECK_MS,
   MAX_WAITING,
   empty,
-  refusal,
 } from "./relay-protocol.js";
 
 // Operations receive the owning Relay explicitly; transient state remains on the durable object.
@@ -47,47 +46,16 @@ export async function prepareOutboundCall(
   { client, command, vaultId, envelope = null },
   kind,
 ) {
-  const askedAt = Date.now();
-  const requestId = crypto.randomUUID();
-  const logTelemetry = (status, hadPage, byteLength = 0, mode) => {
-    console.log({
-      request: requestId,
-      kind,
-      status,
-      ms: Date.now() - askedAt,
-      hadPage,
-      byteLengthBucket: byteLengthBucket(byteLength),
-      ...(mode ? { mode } : {}),
-    });
-  };
-  const failJson = (status, errorCode, message, hadPage, mode) => {
-    logTelemetry(status, hadPage, 0, mode);
-    return Response.json(
-      {
-        status: "unavailable",
-        errorCode,
-        ...(envelope?.contractVersion === 2
-          ? { vaultId: envelope.vaultId }
-          : {}),
-        message,
-      },
-      { status },
-    );
-  };
-
-  const session = await relay.live();
-  const grants = await relay.ensureGrantsLoaded();
-  const authErr = refusal(
-    session,
-    { client, command, vaultId: envelope?.vaultId ?? vaultId, envelope },
-    grants,
-  );
+  const { logTelemetry, failJson } = createTransferTelemetry(kind, envelope);
+  const { session, status: authErr } = await authorizeTransferCall(relay, {
+    client,
+    command,
+    vaultId,
+    envelope,
+  });
   if (authErr) {
     logTelemetry(authErr, false);
     return { ok: false, response: empty(authErr) };
-  }
-  if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
-    await relay.renew(session);
   }
   return { ok: true, session, logTelemetry, failJson };
 }
@@ -125,9 +93,7 @@ export async function waitForFront(relay, client, command) {
     for (;;) {
       const probe = await relay.probeOutbound(client);
       if (item.ended) return { ok: false, status: item.ended };
-      const isAway = !probe.ok && probe.errorCode === "tab_offline";
-      const isOver = probe.status === 410 || probe.status === PAUSED;
-      if (!isAway || isOver || Date.now() >= until) return probe;
+      if (!shouldWaitForFront(probe, until)) return probe;
       if (!item.asleep) {
         item.asleep = true;
         void relay.waker.wake(later);
@@ -207,21 +173,14 @@ export async function outboundPreview(relay, { client, command, vaultId }) {
   const liveSession = await relay.live();
   if (!liveSession) return empty(410);
   if (envelope) {
-    const grants = await relay.ensureGrantsLoaded();
-    const check = revalidateEnvelope({
+    const error = await checkOutboundEnvelope(
+      relay,
+      liveSession,
       envelope,
-      session: liveSession,
-      grantsState: grants?.cached,
-      toolName: cmdPayload.name,
-    });
-    if (!check.ok) {
-      return failJson(
-        check.status,
-        check.errorCode,
-        "Grant is no longer active.",
-        true,
-      );
-    }
+      cmdPayload.name,
+      failJson,
+    );
+    if (error) return error;
   }
   const liveWs = relay.socket();
   if (!liveWs) {
@@ -274,6 +233,18 @@ export function finishOutboundOutcome(
       { status: 503 },
     );
   }
+  const { status, byteLength } = outboundResultDetails(outcome);
+  logTelemetry(status, true, byteLength, mode);
+  return new Response(outcome.text, { status });
+}
+
+function shouldWaitForFront(probe, until) {
+  const isAway = !probe.ok && probe.errorCode === "tab_offline";
+  const isOver = probe.status === 410 || probe.status === PAUSED;
+  return isAway && !isOver && Date.now() < until;
+}
+
+function outboundResultDetails(outcome) {
   let status = outcome.status;
   let byteLength = 0;
   try {
@@ -298,6 +269,31 @@ export function finishOutboundOutcome(
   } catch {
     status = 503;
   }
-  logTelemetry(status, true, byteLength, mode);
-  return new Response(outcome.text, { status });
+  return { status, byteLength };
+}
+
+export async function checkOutboundEnvelope(
+  relay,
+  session,
+  envelope,
+  toolName,
+  failJson,
+  mode,
+) {
+  const grants = await relay.ensureGrantsLoaded();
+  const check = revalidateEnvelope({
+    envelope,
+    session,
+    grantsState: grants?.cached,
+    toolName,
+  });
+  return check.ok
+    ? null
+    : failJson(
+        check.status,
+        check.errorCode,
+        "Grant is no longer active.",
+        true,
+        mode,
+      );
 }

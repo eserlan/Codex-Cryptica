@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-class-member -- Public facade members are used through injected Relay owners in sibling modules.
 import * as vaultSelection from "./relay-vault-selection.js";
 import * as router from "./relay-router.js";
 import * as session from "./relay-session.js";
@@ -14,7 +15,9 @@ import { GrantMetadataStore } from "./grants.js";
 import { OutboundExportStore } from "./outbound-export.js";
 import { Waker } from "./wake.js";
 
-/** One object per pairing. State stays on this facade for runtime and API compatibility. */
+/**
+ * One object per pairing. State stays on this facade for runtime and API compatibility.
+ */
 export class Relay {
   pending = new Map();
 
@@ -90,7 +93,6 @@ export class Relay {
     return router.fetchHttpBinaryRoute(this, ...args);
   }
   // Called by the Workers runtime.
-  // fallow-ignore-next-line unused-class-member
   fetch(...args) {
     return router.fetch(this, ...args);
   }
@@ -116,7 +118,6 @@ export class Relay {
     return session.revoke(this, ...args);
   }
   // Called by the Workers runtime.
-  // fallow-ignore-next-line unused-class-member
   alarm(...args) {
     return session.alarm(this, ...args);
   }
@@ -166,12 +167,10 @@ export class Relay {
     return sockets.handlePendingReply(this, ...args);
   }
   // Called by the Workers runtime.
-  // fallow-ignore-next-line unused-class-member
   webSocketMessage(...args) {
     return sockets.webSocketMessage(this, ...args);
   }
   // Called by the Workers runtime.
-  // fallow-ignore-next-line unused-class-member
   webSocketClose(...args) {
     return sockets.webSocketClose(this, ...args);
   }
@@ -179,7 +178,6 @@ export class Relay {
     return sockets.release(this, ...args);
   }
   // Called by the Workers runtime.
-  // fallow-ignore-next-line unused-class-member
   webSocketError(...args) {
     return sockets.webSocketError(this, ...args);
   }

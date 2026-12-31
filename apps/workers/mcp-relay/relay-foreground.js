@@ -77,43 +77,16 @@ export function sendOutboundOp(
   command,
   { exportId = null, envelope = null } = {},
 ) {
-  return new Promise((resolve) => {
-    const id = crypto.randomUUID();
-    let settled = false;
-    const item = {
-      id,
-      client,
-      command,
-      envelope,
-      ws,
-      sent: true,
-      isOutboundOp: true,
-      done: (status, text = null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        relay.pending.delete(id);
-        if (exportId) relay.outbound.purgePendingUpload(exportId);
-        resolve({ status, text });
-      },
-    };
-    const timer = setTimeout(() => {
+  return sendForegroundOperation(relay, ws, client, command, {
+    envelope,
+    flags: { isOutboundOp: true },
+    timeoutMs: EXPORT_UPLOAD_HOLD_MS,
+    onTimeout: () => {
       if (exportId) relay.notifyCancelOutboundExport(ws, exportId);
-      relay.fail(item, 503);
-    }, EXPORT_UPLOAD_HOLD_MS);
-    relay.pending.set(id, item);
-    try {
-      ws.send(
-        JSON.stringify({
-          type: "read",
-          id,
-          ...command,
-          ...(envelope ? { envelope } : {}),
-        }),
-      );
-    } catch {
-      relay.fail(item, 503);
-    }
+    },
+    onDone: () => {
+      if (exportId) relay.outbound.purgePendingUpload(exportId);
+    },
   });
 }
 
@@ -125,38 +98,59 @@ export function sendDirectTransfer(
   payloadValue,
   envelope = null,
 ) {
+  return sendForegroundOperation(
+    relay,
+    ws,
+    client,
+    { name: "ingest_image_transfer", value: payloadValue },
+    {
+      envelope,
+      flags: { isDirectTransfer: true, transferId },
+      timeoutMs: PULL_HOLD_MS,
+      onTimeout: () => relay.notifyCancelDirectTransfer(ws, transferId),
+      onDone: () => relay.purgeTransfer(transferId),
+    },
+  );
+}
+
+function sendForegroundOperation(
+  relay,
+  ws,
+  client,
+  command,
+  { envelope, flags, timeoutMs, onTimeout, onDone },
+) {
   return new Promise((resolve) => {
     const id = crypto.randomUUID();
     let settled = false;
     const item = {
       id,
       client,
-      command: { name: "ingest_image_transfer", value: payloadValue },
+      command,
       envelope,
       ws,
       sent: true,
-      isDirectTransfer: true,
-      transferId,
+      ...flags,
       done: (status, text = null) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         relay.pending.delete(id);
-        relay.purgeTransfer(transferId);
+        onDone();
         resolve({ status, text });
       },
     };
     const timer = setTimeout(() => {
-      relay.notifyCancelDirectTransfer(ws, transferId);
+      onTimeout();
       relay.fail(item, 503);
-    }, PULL_HOLD_MS);
+    }, timeoutMs);
     relay.pending.set(id, item);
     try {
       ws.send(
         JSON.stringify({
           type: "read",
           id,
-          ...item.command,
+          ...command,
           ...(envelope ? { envelope } : {}),
         }),
       );
