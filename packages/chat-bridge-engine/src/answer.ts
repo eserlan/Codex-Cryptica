@@ -45,6 +45,7 @@ import {
   hasExtendedSearchFields,
   shouldEmitTotalMatches,
 } from "./search-graph";
+import type { DiagnosticCommandOps } from "./diagnostics-shared";
 import { executeAnalyzeGraph } from "./graph-analysis-command";
 import { isEnvelopeCurrent } from "./scope";
 import { executeAuditVault } from "./vault-audit-command";
@@ -990,26 +991,26 @@ async function runDiagnosticCommand(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
-  isLive: () => boolean = () => true,
+  isLive: () => boolean | Promise<boolean> = () => true,
 ): Promise<string | null> {
-  const isCurrent = () =>
-    isLive() && isGrantCurrent(grant, source, now(), envelope);
-  const ops = {
+  const isCurrent = async () =>
+    (await isLive()) && isGrantCurrent(grant, source, now(), envelope);
+  const ops: DiagnosticCommandOps = {
     grant,
     source,
     now,
     envelope,
     isCurrent,
-    readNote: (id: string, readOptions?: ReadNoteOptions) =>
-      isCurrent()
+    readNote: async (id: string, readOptions?: ReadNoteOptions) =>
+      (await isCurrent())
         ? readShared(id, grant, source, now, envelope, readOptions)
-        : Promise.resolve(null),
+        : null,
   };
   const result =
     command.name === "audit_vault"
       ? await executeAuditVault(command.value, ops)
       : await executeAnalyzeGraph(command.value, ops);
-  return isCurrent() ? result : null;
+  return (await isCurrent()) ? result : null;
 }
 
 async function dispatchStandardRead(
@@ -1042,12 +1043,12 @@ export async function answerCommand(
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
-  isLive: () => boolean = () => true,
+  isLive: () => boolean | Promise<boolean> = () => true,
 ): Promise<string | null> {
   const { envelope } = command;
-  const isCurrent = () =>
-    isLive() && isGrantCurrent(grant, source, now(), envelope);
-  if (!isCurrent()) return null;
+  const isCurrent = async () =>
+    (await isLive()) && isGrantCurrent(grant, source, now(), envelope);
+  if (!(await isCurrent())) return null;
   if (command.name === "audit_vault" || command.name === "analyze_graph") {
     return runDiagnosticCommand(command, grant, source, now, envelope, isLive);
   }
@@ -1062,5 +1063,5 @@ export async function answerCommand(
     now,
     targetVaultId,
   );
-  return isCurrent() ? result : null;
+  return (await isCurrent()) ? result : null;
 }

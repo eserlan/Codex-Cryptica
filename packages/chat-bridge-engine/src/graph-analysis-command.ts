@@ -335,7 +335,7 @@ export async function executeAnalyzeGraph(
     ops.grant,
     ops.envelope,
   );
-  if (!ops.isCurrent()) return null;
+  if (!(await ops.isCurrent())) return null;
   if (!resolved.ok) return resolved.reply;
 
   const listed = await listBoundedVaultNotes(ops, resolved.scope);

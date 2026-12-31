@@ -439,6 +439,25 @@ class BackgroundRun {
     );
   }
 
+  private async isBackgroundShareLive(
+    share: BackgroundShare,
+    effectiveGrant: ShareGrant,
+    envelope?: RequestEnvelope,
+  ): Promise<boolean> {
+    if (await this.isDisabled()) return false;
+    const latest = await this.deps.loadShare();
+    if (!latest || latest.key !== share.key) return false;
+    if (latest.grant.vaultId !== share.grant.vaultId) return false;
+    if (
+      share.grant.grantId !== undefined &&
+      latest.grant.grantId !== share.grant.grantId
+    ) {
+      return false;
+    }
+    if (!this.multiVaultEnabled && latest.paused) return false;
+    return !this.hasExpiredBeforeReply(latest, effectiveGrant, envelope);
+  }
+
   private async answer(
     share: BackgroundShare,
     source: NoteSource,
@@ -471,7 +490,7 @@ class BackgroundRun {
       );
     } else {
       const isLive = () =>
-        !this.hasExpiredBeforeReply(share, effectiveGrant, envelope);
+        this.isBackgroundShareLive(share, effectiveGrant, envelope);
       text = await answerCommand(
         command,
         effectiveGrant,

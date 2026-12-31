@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { VaultGraphAnalysisLimitError } from "schema";
+import { answerCommand } from "../src/answer";
 import {
   answerInBackground,
   storedVault,
@@ -7,6 +8,7 @@ import {
   type OpenedVault,
 } from "../src/background";
 import type { AddResult, StoredChange } from "../src/changes";
+import type { NoteSource } from "../src/types";
 
 const share: BackgroundShare = {
   key: "k1",
@@ -2032,5 +2034,104 @@ describe("storedVault", () => {
       },
     });
     expect(envCalls).toEqual([]);
+  });
+
+  it("stops audit_vault immediately and sends no reply when the stored share is revoked or replaced mid-command", async () => {
+    for (const replacement of [null, { ...share, key: "k-other" }]) {
+      const calls: Array<{ path: string; fields: Record<string, string> }> = [];
+      let saved: BackgroundShare | null = share;
+      let loadCalls = 0;
+      let secretChecks = 0;
+      const batches = [
+        { reads: [send("r-audit", "audit_vault", {})], writes: 0 },
+      ];
+      await answerInBackground({
+        loadShare: async () => {
+          loadCalls++;
+          // Call 1: run() loop, Call 2: isPaused(), Call 3: answerCommand -> isBackgroundShareLive()
+          if (loadCalls >= 3) saved = replacement;
+          return saved;
+        },
+        forgetShare: async () => {},
+        renewShare: async () => {},
+        openVault: async () => ({
+          entries,
+          texts,
+          isSecret: (entry) => {
+            secretChecks++;
+            return isSecret(entry);
+          },
+          changes: [],
+        }),
+        addChange: async () => "added",
+        onStored: async () => {},
+        onWaitingWrite: async () => {},
+        now: () => 100,
+        fetch: async (url, init) => {
+          const path = url.replace("https://relay", "");
+          if (path === "/take") {
+            return Response.json(batches.shift() ?? { reads: [], writes: 0 });
+          }
+          const { key: _k, ...fields } = Object.fromEntries(
+            init.body as URLSearchParams,
+          ) as Record<string, string>;
+          calls.push({ path, fields });
+          return new Response(null, { status: 204 });
+        },
+      });
+      expect(secretChecks).toBe(0);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("stops multi-batch audit_vault hydration before subsequent batches when async isLive detects share revocation", async () => {
+    const totalEntities = 15; // Batch 1 reads up to 8 (8MB total / 1MB perReadCap) -> 2 hydration batches (8 + 7)
+    const summaries = Array.from({ length: totalEntities }, (_, i) => ({
+      id: `e-${String(i).padStart(2, "0")}`,
+      title: `Entry ${i}`,
+      type: "note",
+      labels: [],
+      hidden: false,
+      textLoaded: false,
+    }));
+    let savedShare: BackgroundShare | null = share;
+    const readIds: string[] = [];
+    const multiBatchSource: NoteSource = {
+      activeVaultId: () => share.grant.vaultId,
+      findNotes: async () => [],
+      connectionsOf: () => [],
+      listNotes: async () => summaries,
+      readNote: async (id) => {
+        readIds.push(id);
+        // Revoke stored share during the first hydration batch.
+        if (readIds.length === 1) savedShare = null;
+        return {
+          id,
+          title: id,
+          type: "note",
+          aliases: [],
+          labels: [],
+          content: "Body",
+          lore: "",
+          hidden: false,
+        };
+      },
+    };
+    const isLive = async () => {
+      const latest = await Promise.resolve(savedShare);
+      return latest !== null && latest.key === share.key;
+    };
+
+    const reply = await answerCommand(
+      send("r-multi", "audit_vault", {}),
+      share.grant,
+      multiBatchSource,
+      () => 100,
+      isLive,
+    );
+
+    expect(reply).toBeNull();
+    expect(readIds).toHaveLength(8);
+    expect(readIds.some((id) => Number(id.slice(2)) >= 8)).toBe(false);
   });
 });

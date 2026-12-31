@@ -1332,4 +1332,109 @@ Body text.
       limit: 250,
     });
   });
+
+  it("skips fallback OPFS directory scan on bounded readInactiveVaultEntity when missing from index and default path", async () => {
+    opfs.seedFile(
+      ["vaults", "vault-b", "nested", "sub-entity.md"],
+      stringifyEntity({
+        id: "sub-entity",
+        title: "Subdirectory Entity",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "Stored in a subdirectory.",
+        lore: "",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "nested", "other.md"],
+      stringifyEntity({
+        id: "other",
+        title: "Other Nested",
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        content: "Unrelated nested note.",
+        lore: "",
+        updatedAt: 100,
+      } as any),
+      1000,
+    );
+
+    let entriesCalls = 0;
+    const textReadFiles: string[] = [];
+    const wrapDirSpy = (
+      dir: FileSystemDirectoryHandle,
+    ): FileSystemDirectoryHandle => {
+      const origGetDir = dir.getDirectoryHandle.bind(dir);
+      const origGetFile = dir.getFileHandle.bind(dir);
+      const origEntries = dir.entries.bind(dir);
+      const wrapFileSpy = (
+        fh: FileSystemFileHandle,
+        name: string,
+      ): FileSystemFileHandle => ({
+        ...fh,
+        getFile: async () => {
+          const f = await fh.getFile();
+          return {
+            ...f,
+            size: f.size,
+            lastModified: f.lastModified,
+            text: async () => {
+              textReadFiles.push(name);
+              return await f.text();
+            },
+          } as File;
+        },
+      });
+      return {
+        ...dir,
+        getDirectoryHandle: async (name, opts) =>
+          wrapDirSpy(await origGetDir(name, opts)),
+        getFileHandle: async (name, opts) =>
+          wrapFileSpy(await origGetFile(name, opts), name),
+        entries: async function* () {
+          entriesCalls++;
+          for await (const [entryName, entryHandle] of origEntries()) {
+            yield [
+              entryName,
+              entryHandle.kind === "directory"
+                ? wrapDirSpy(entryHandle as FileSystemDirectoryHandle)
+                : wrapFileSpy(entryHandle as FileSystemFileHandle, entryName),
+            ] as [string, FileSystemHandle];
+          }
+        },
+      } as FileSystemDirectoryHandle;
+    };
+
+    const bounded = await readInactiveVaultEntity(
+      "vault-b",
+      "sub-entity",
+      { ...deps, getOpfsRoot: async () => wrapDirSpy(opfs.rootHandle) },
+      undefined,
+      { maxBytes: 1024 },
+    );
+    expect(bounded).toEqual({ ok: true, value: null });
+    expect(entriesCalls).toBe(0);
+    expect(textReadFiles).toEqual([]);
+
+    // Contrast: an unbounded read still falls back to OPFS scan and finds it.
+    const unbounded = await readInactiveVaultEntity(
+      "vault-b",
+      "sub-entity",
+      deps,
+    );
+    expect(unbounded).toMatchObject({
+      ok: true,
+      value: {
+        id: "sub-entity",
+        title: "Subdirectory Entity",
+        content: "Stored in a subdirectory.",
+      },
+    });
+  });
 });

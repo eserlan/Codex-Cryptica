@@ -163,14 +163,14 @@ async function hydrateMissingDescriptions(
       }
       break;
     }
-    if (!ops.isCurrent()) return null;
+    if (!(await ops.isCurrent())) return null;
     const perReadCap = Math.min(MAX_AUDIT_HYDRATION_NOTE_BYTES, remainingBytes);
     const maxConcurrentForBudget =
       perReadCap > 0 ? Math.max(1, Math.floor(remainingBytes / perReadCap)) : 0;
     const chunkSize = Math.min(READ_BATCH_SIZE, maxConcurrentForBudget);
     const chunk = toHydrate.slice(i, Math.min(i + chunkSize, targetCount));
     const results = await readHydrationBatch(chunk, ops, perReadCap);
-    if (!ops.isCurrent()) return null;
+    if (!(await ops.isCurrent())) return null;
     for (let j = 0; j < chunk.length; j++) {
       remainingBytes = recordHydrationEntry(
         chunk[j].id,
@@ -487,7 +487,7 @@ export async function executeAuditVault(
     ops.grant,
     ops.envelope,
   );
-  if (!ops.isCurrent()) return null;
+  if (!(await ops.isCurrent())) return null;
   if (!resolved.ok) return resolved.reply;
 
   const listed = await listBoundedVaultNotes(ops, resolved.scope);

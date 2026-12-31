@@ -31,7 +31,7 @@ export interface DiagnosticCommandOps {
   source: NoteSource;
   now: () => number;
   envelope?: RequestEnvelope;
-  isCurrent: () => boolean;
+  isCurrent: () => boolean | Promise<boolean>;
   readNote: (
     id: string,
     options?: ReadNoteOptions,
@@ -267,7 +267,7 @@ export async function listBoundedVaultNotes(
   } catch (err) {
     listed = handleVaultLimitError(err, scope);
   }
-  if (!ops.isCurrent()) return { ok: false, reply: null };
+  if (!(await ops.isCurrent())) return { ok: false, reply: null };
   return listed;
 }
 

@@ -629,8 +629,10 @@ async function readEntityHandleWithBudget(
   db: EntityDb,
   graphRecord: GraphEntityRecord | undefined,
   options: LocateEntityOptions | undefined,
+  preloadedFile?: File,
 ): Promise<LocalEntity | null> {
-  const file = options?.byteBudget ? await handle.getFile() : undefined;
+  const file =
+    preloadedFile ?? (options?.byteBudget ? await handle.getFile() : undefined);
   if (file && options?.byteBudget) {
     consumeDiagnosticOpfsBytes(file, options.byteBudget);
   }
@@ -667,6 +669,19 @@ async function tryReadEntityAtPath(
   return parsed?.id === entityId ? parsed : null;
 }
 
+function recordScanBytes(
+  file: File,
+  scannedBytes: number,
+  maxBytes: number,
+): number {
+  const fileSize = Number.isFinite(file.size) ? Math.max(0, file.size) : 0;
+  const nextTotal = scannedBytes + fileSize;
+  if (nextTotal > maxBytes) {
+    throw new VaultGraphAnalysisLimitError("entities", nextTotal, maxBytes);
+  }
+  return nextTotal;
+}
+
 async function scanOpfsForEntity(
   vaultDir: FileSystemDirectoryHandle,
   vaultId: string,
@@ -682,11 +697,21 @@ async function scanOpfsForEntity(
       : {}),
   };
   let examined = 0;
+  let scannedBytes = 0;
   for await (const entry of iterateOpfsFiles(vaultDir, [], iterateOpts)) {
     if (!isMarkdownPath(entry.path)) continue;
     examined++;
     if (maxExamined !== undefined && examined > maxExamined) {
       throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
+    }
+    let preloadedFile: File | undefined;
+    if (options?.maxBytes !== undefined) {
+      preloadedFile = await entry.handle.getFile();
+      scannedBytes = recordScanBytes(
+        preloadedFile,
+        scannedBytes,
+        options.maxBytes,
+      );
     }
     const parsed = await readEntityHandleWithBudget(
       entry.handle,
@@ -695,6 +720,7 @@ async function scanOpfsForEntity(
       db,
       undefined,
       options,
+      preloadedFile,
     );
     if (parsed?.id === entityId) return parsed;
   }
@@ -733,6 +759,10 @@ async function locateAndReadOpfsEntity(
     options,
   );
   if (fromDefault) return fromDefault;
+
+  if (options?.maxBytes !== undefined && options?.maxExamined === undefined) {
+    return null;
+  }
 
   return await scanOpfsForEntity(vaultDir, vaultId, entityId, db, options);
 }
