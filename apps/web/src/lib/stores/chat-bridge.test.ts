@@ -1840,17 +1840,12 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
     });
   });
 
-  it("says when a map image was set, and offers Undo", async () => {
+  it("says when a map image was set, and offers Undo for a replaced one", async () => {
     let bridgeDeps: any;
     const notifyEdit = vi.fn();
     const undoMapImage = vi.fn(async () => true);
-    const undo = {
-      vaultId: "vault-a",
-      mapId: "m",
-      entityTitle: "Mill",
-      writtenPath: "maps/new.webp",
-      previous: null as object | null,
-    };
+    const undo = { mapId: "m" };
+    const saved = { entityTitle: "Mill", undo: null as object | null };
     let allowed = true;
     new ChatBridgeStore({
       source: { activeVaultId: () => "vault-a" },
@@ -1867,7 +1862,7 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
         (onSaved: (info: unknown) => void) =>
         async (_edit: unknown, current: () => boolean) => {
           if (!current()) return { ok: false };
-          onSaved(undo);
+          onSaved(saved);
           return { ok: true };
         },
       writeEntityImage: () => ({ prepareEntity: vi.fn(), commitAdd: vi.fn() }),
@@ -1880,15 +1875,16 @@ describe("ChatBridgeStore image transfers (#6593)", () => {
 
     await commit();
     expect(notifyEdit.mock.calls[0][0]).toContain("added a map for Mill.");
-    expect(notifyEdit.mock.calls[0][1].label).toBe("Undo");
-    notifyEdit.mock.calls[0][1].run();
-    expect(undoMapImage).toHaveBeenCalledWith(undo);
+    expect(notifyEdit.mock.calls[0][1]).toBeUndefined();
 
-    undo.previous = {};
+    saved.undo = undo;
     await commit();
     expect(notifyEdit.mock.calls[1][0]).toContain(
       "replaced the map image for Mill.",
     );
+    expect(notifyEdit.mock.calls[1][1].label).toBe("Undo");
+    notifyEdit.mock.calls[1][1].run();
+    expect(undoMapImage).toHaveBeenCalledWith(undo);
 
     allowed = false;
     expect(await commit()).toEqual({ ok: false });

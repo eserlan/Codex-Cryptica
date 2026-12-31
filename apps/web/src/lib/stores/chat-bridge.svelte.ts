@@ -32,6 +32,7 @@ import {
   createVaultMapImageWriter,
   undoMapImage,
   type MapImageUndoInfo,
+  type SavedMapImage,
 } from "./chat-bridge-map-writer";
 import {
   createVaultMapPreviewReader,
@@ -151,7 +152,7 @@ export interface ChatBridgeStoreDependencies {
     onDetached?: (undo: DetachedEntityImageUndoInfo) => void;
   }) => CommitEntityImage;
   undoEntityImage: (undo: AddedEntityImageUndoInfo) => Promise<boolean>;
-  writeMapImage?: (onSaved: (undo: MapImageUndoInfo) => void) => CommitMapImage;
+  writeMapImage?: (onSaved: (saved: SavedMapImage) => void) => CommitMapImage;
   undoMapImage?: (undo: MapImageUndoInfo) => Promise<boolean>;
   undoUpdatedImage?: (undo: UpdatedEntityImageUndoInfo) => Promise<boolean>;
   undoDetachedImage?: (undo: DetachedEntityImageUndoInfo) => Promise<boolean>;
@@ -721,13 +722,15 @@ export class ChatBridgeStore {
       });
     const baseImageWriter = imageWriter();
     const mapImageWriter = (client = this.clientName) =>
-      this.deps.writeMapImage?.((undo) =>
+      this.deps.writeMapImage?.(({ entityTitle, undo }) =>
         this.deps.notifyEdit(
-          `${client} ${undo.previous ? "replaced the map image" : "added a map"} for ${undo.entityTitle}.`,
-          {
-            label: "Undo",
-            run: () => void this.deps.undoMapImage?.(undo),
-          },
+          `${client} ${undo ? "replaced the map image" : "added a map"} for ${entityTitle}.`,
+          undo
+            ? {
+                label: "Undo",
+                run: () => void this.deps.undoMapImage?.(undo),
+              }
+            : undefined,
         ),
       );
     const isMultiVault =
