@@ -1,0 +1,415 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Relay } from "./relay.js";
+import * as background from "./relay-background.js";
+import * as buffer from "./relay-direct-buffer.js";
+import * as direct from "./relay-direct-transfer.js";
+import * as foreground from "./relay-foreground.js";
+import * as exports from "./relay-outbound-export.js";
+import * as page from "./relay-outbound-page.js";
+import * as requests from "./relay-requests.js";
+import * as router from "./relay-router.js";
+import * as session from "./relay-session.js";
+import * as sockets from "./relay-sockets.js";
+import * as vaults from "./relay-vault-selection.js";
+import { PAUSED } from "./paused.js";
+
+function setup() {
+  const stored = new Map();
+  const connections = [];
+  const ctx = {
+    storage: {
+      get: async (key) => stored.get(key),
+      put: async (key, value) => void stored.set(key, value),
+      setAlarm: vi.fn(),
+      deleteAlarm: vi.fn(),
+      deleteAll: async () => stored.clear(),
+    },
+    getWebSockets: () => connections,
+    acceptWebSocket: (ws) => connections.push(ws),
+  };
+  return { relay: new Relay(ctx), stored, connections };
+}
+const client = { id: "client", canWrite: true };
+async function pair(relay) {
+  await session.open(relay, { browser: "browser", code: "code" });
+  await session.claim(relay, { secret: "code", client });
+}
+
+describe("extracted relay operations", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  describe("session lifecycle", () => {
+    it("uses a pairing code once and keeps expiry in storage", async () => {
+      const { relay, stored } = setup();
+      await pair(relay);
+      expect((await session.live(relay)).client).toEqual(client);
+      expect(stored.get("session").code).toBeNull();
+      expect(
+        (await session.claim(relay, { secret: "code", client })).status,
+      ).toBe(403);
+    });
+    it("expires sessions without requiring the alarm to run", async () => {
+      const { relay, stored } = setup();
+      await pair(relay);
+      vi.setSystemTime(stored.get("session").until);
+      expect(await session.live(relay)).toBeNull();
+    });
+  });
+
+  describe("router", () => {
+    it("routes transfer credentials without parsing a JSON body", async () => {
+      const pullTransfer = vi.fn(() => new Response("bytes"));
+      const result = router.fetchHttpBinaryRoute(
+        { pullTransfer },
+        new Request("https://relay/transfer/tr_id", {
+          headers: {
+            "X-Browser-Secret": "secret",
+            "X-Relay-Transfer-Token": "token",
+          },
+        }),
+        "/transfer/tr_id",
+      );
+      expect(await result.text()).toBe("bytes");
+      expect(pullTransfer).toHaveBeenCalledWith("tr_id", "secret", "token");
+    });
+    it("retains the read fallback for unrecognised JSON routes", async () => {
+      const read = vi.fn(() => new Response(null, { status: 403 }));
+      expect(
+        (
+          await router.dispatchJsonRoute({ read }, "/unknown", {
+            client: "other",
+          })
+        ).status,
+      ).toBe(403);
+      expect(read).toHaveBeenCalledWith({ client: "other" });
+    });
+  });
+
+  describe("vault selection", () => {
+    it("loads legacy selection and serializes subsequent changes", async () => {
+      const { relay, stored } = setup();
+      stored.set("activeVaultId", "legacy");
+      expect(await vaults.ensureSelectionLoaded(relay)).toEqual({
+        selectedVaultId: "legacy",
+        selectionVersion: 0,
+      });
+      await Promise.all([
+        vaults.setActiveVaultId(relay, "first"),
+        vaults.setActiveVaultId(relay, "second"),
+      ]);
+      expect(stored.get("selection")).toEqual({
+        selectedVaultId: "second",
+        selectionVersion: 2,
+      });
+    });
+    it("continues serialized operations after an earlier failure", async () => {
+      const { relay } = setup();
+      await expect(
+        vaults.runSelectionSerialized(relay, () =>
+          Promise.reject(new Error("failed")),
+        ),
+      ).rejects.toThrow("failed");
+      expect(await vaults.runSelectionSerialized(relay, () => "next")).toBe(
+        "next",
+      );
+    });
+  });
+
+  describe("background delivery", () => {
+    it("accepts an asleep read and validates the reply size", async () => {
+      const { relay } = setup();
+      await pair(relay);
+      const done = vi.fn();
+      relay.pending.set("id", {
+        asleep: true,
+        client: client.id,
+        command: { name: "get_entity" },
+        done,
+      });
+      expect(
+        (
+          await background.accept(relay, await relay.live(), {
+            id: "id",
+            text: "x".repeat(65537),
+          })
+        ).status,
+      ).toBe(400);
+      expect(done).not.toHaveBeenCalled();
+      expect(
+        (
+          await background.accept(relay, await relay.live(), {
+            id: "id",
+            text: "reply",
+          })
+        ).status,
+      ).toBe(204);
+      expect(done).toHaveBeenCalledWith(200, "reply");
+    });
+    it("does not accept foreground writes from the background worker", async () => {
+      const { relay } = setup();
+      const done = vi.fn();
+      relay.pending.set("id", {
+        asleep: true,
+        command: { name: "add_entity_image" },
+        done,
+      });
+      expect(
+        (await background.accept(relay, {}, { id: "id", text: "reply" }))
+          .status,
+      ).toBe(404);
+      expect(done).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("request delivery", () => {
+    it("delivers a live read and clears its pending timers", async () => {
+      const { relay, connections } = setup();
+      await pair(relay);
+      const ws = {
+        readyState: 1,
+        send(data) {
+          const message = JSON.parse(data);
+          relay.webSocketMessage(
+            ws,
+            JSON.stringify({ id: message.id, text: "reply" }),
+          );
+        },
+      };
+      connections.push(ws);
+      const response = await requests.read(relay, {
+        client: client.id,
+        command: { name: "get_entity", value: "x" },
+      });
+      expect(await response.text()).toBe("reply");
+      expect(relay.pending.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+    it("uses an uncertain-write status only for writes that may have run", () => {
+      const done = vi.fn();
+      requests.fail({}, { sent: true, done }, 503);
+      expect(done).toHaveBeenLastCalledWith(504);
+      requests.fail({}, { sent: true, isDirectTransfer: true, done }, 503);
+      expect(done).toHaveBeenLastCalledWith(503);
+    });
+  });
+
+  describe("socket ownership", () => {
+    it("accepts pending replies only from their owning socket", () => {
+      const handlePendingReply = vi.fn();
+      const ws = {};
+      const item = { ws };
+      const relay = { pending: new Map([["id", item]]), handlePendingReply };
+      sockets.webSocketMessage(
+        relay,
+        {},
+        JSON.stringify({ id: "id", text: "wrong owner" }),
+      );
+      sockets.webSocketMessage(relay, ws, "{");
+      expect(handlePendingReply).not.toHaveBeenCalled();
+      sockets.webSocketMessage(
+        relay,
+        ws,
+        JSON.stringify({ id: "id", text: "reply" }),
+      );
+      expect(handlePendingReply).toHaveBeenCalledWith(item, {
+        id: "id",
+        text: "reply",
+      });
+    });
+    it("fails sent work on release while retaining unsent writes", () => {
+      const { relay } = setup();
+      const ws = {};
+      const sent = { ws, sent: true, done: vi.fn() };
+      const waiting = { ws, sent: false, done: vi.fn() };
+      relay.pending.set("sent", sent);
+      relay.pending.set("waiting", waiting);
+      sockets.release(relay, ws);
+      expect(sent.done).toHaveBeenCalledWith(504);
+      expect(waiting.ws).toBeNull();
+      expect(waiting.done).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("direct buffers", () => {
+    it("stages bytes in memory and clears their timer on purge", async () => {
+      const { relay } = setup();
+      const bytes = new Uint8Array([1, 2, 3]);
+      const staged = await buffer.stageAndDispatchDirectTransfer(
+        relay,
+        { ws: {}, command: {}, fetched: { bytes, mimeType: "image/png" } },
+        vi.fn(),
+      );
+      expect(staged.ok).toBe(true);
+      expect(relay.stagedTransferBytes).toBe(3);
+      expect(buffer.purgeTransfer(relay, staged.transferId)).toBe(true);
+      expect(relay.stagedTransferBytes).toBe(0);
+      expect(buffer.purgeTransfer(relay, staged.transferId)).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+    it("does not stage bytes after cancellation", async () => {
+      const { relay } = setup();
+      const controller = new AbortController();
+      controller.abort("gone");
+      const result = await buffer.stageAndDispatchDirectTransfer(
+        relay,
+        { signal: controller.signal, fetched: { bytes: new Uint8Array(1) } },
+        vi.fn(),
+      );
+      expect(result.status).toBe(410);
+      expect(relay.stagedTransfers.size).toBe(0);
+    });
+  });
+
+  describe("foreground operations", () => {
+    it("requires affirmative consent and removes completed probes", async () => {
+      const { relay } = setup();
+      const ws = {
+        send(data) {
+          const message = JSON.parse(data);
+          relay.webSocketMessage(
+            ws,
+            JSON.stringify({
+              id: message.id,
+              text: JSON.stringify({
+                visible: true,
+                directTransferConsented: true,
+              }),
+            }),
+          );
+        },
+      };
+      expect((await foreground.probeSocket(relay, ws, client.id)).ok).toBe(
+        true,
+      );
+      expect(relay.pending.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+    it("ends probes when a socket cannot send", async () => {
+      const { relay } = setup();
+      expect(
+        (
+          await foreground.probeSocket(
+            relay,
+            {
+              send() {
+                throw new Error("closed");
+              },
+            },
+            client.id,
+          )
+        ).status,
+      ).toBe(503);
+      expect(relay.pending.size).toBe(0);
+    });
+  });
+
+  describe("outbound page readiness", () => {
+    it("returns the browser reply and records its size", async () => {
+      const telemetry = vi.fn();
+      const text = JSON.stringify({ status: "ok", byteLength: 17 });
+      const response = page.finishOutboundOutcome(
+        {},
+        { status: 200, text },
+        telemetry,
+        "resource",
+      );
+      expect(await response.text()).toBe(text);
+      expect(telemetry).toHaveBeenCalledWith(200, true, 17, "resource");
+    });
+    it("keeps paused vault details and maps browser failures", async () => {
+      const paused = page.finishOutboundOutcome(
+        {},
+        { status: PAUSED },
+        vi.fn(),
+        "url",
+        { contractVersion: 2, vaultId: "vault" },
+      );
+      expect((await paused.json()).vaultId).toBe("vault");
+      expect(
+        page.finishOutboundOutcome(
+          {},
+          { status: 200, text: JSON.stringify({ errorCode: "too_large" }) },
+          vi.fn(),
+        ).status,
+      ).toBe(422);
+      expect(
+        page.finishOutboundOutcome({}, { status: 200, text: "{" }, vi.fn())
+          .status,
+      ).toBe(503);
+    });
+  });
+
+  describe("outbound export finalization", () => {
+    it("embeds a staged resource and zeros its bytes after use", async () => {
+      const { relay } = setup();
+      const bytes = new Uint8Array([1, 2, 3]);
+      vi.spyOn(relay.outbound, "takeStagedExport").mockReturnValue({
+        bytes,
+        byteLength: 3,
+        sha256: "hash",
+        mimeType: "image/png",
+      });
+      const response = exports.finalizeResourceExport(
+        relay,
+        "id",
+        { entityId: "entity", imageId: "image" },
+        { width: 1, height: 1 },
+        { logTelemetry: vi.fn(), failJson: vi.fn() },
+      );
+      expect((await response.json()).blob).toBe("AQID");
+      expect([...bytes]).toEqual([0, 0, 0]);
+    });
+    it("refuses an expired staged export", () => {
+      const { relay } = setup();
+      const failJson = vi.fn(() => new Response(null, { status: 503 }));
+      expect(
+        exports.finalizeResourceExport(
+          relay,
+          "missing",
+          {},
+          {},
+          { logTelemetry: vi.fn(), failJson },
+        ).status,
+      ).toBe(503);
+      expect(failJson).toHaveBeenCalledWith(
+        503,
+        "tab_offline",
+        expect.any(String),
+        false,
+        "resource",
+      );
+    });
+  });
+
+  describe("direct transfer orchestration", () => {
+    it("passes a successful transfer outcome through unchanged", async () => {
+      const response = direct.formatDirectOutcome(
+        {},
+        { status: 200, text: "reply" },
+      );
+      expect(await response.text()).toBe("reply");
+    });
+    it("cleans active fetch ownership when a probe fails", async () => {
+      const { relay } = setup();
+      vi.spyOn(relay, "probeAndFetchDirectImage").mockResolvedValue({
+        ok: false,
+        status: 410,
+        hadPage: true,
+      });
+      const telemetry = vi.fn();
+      const response = await direct.runAuthorizedDirectTransfer(
+        relay,
+        { initialWs: {}, client: client.id },
+        { logTelemetry: telemetry, failJson: vi.fn() },
+      );
+      expect(response.status).toBe(410);
+      expect(relay.activeDirectTransfers.size).toBe(0);
+      expect(relay.inFlightDirectFetches).toBe(0);
+      expect(telemetry).toHaveBeenCalledWith(410, true);
+    });
+  });
+});

@@ -1,0 +1,280 @@
+import { isMultiVaultEnabled } from "./grants.js";
+import { isPausedReply } from "./paused.js";
+import { resolveRelayScope } from "./scope.js";
+import {
+  normalizeSelectionRecord,
+  reconcileSelectionRecord,
+  resolveEffectiveSelection,
+} from "./vaults.js";
+import { IDLE_MS, RENEW_STEP_MS, PROBE_MS, empty } from "./relay-protocol.js";
+
+// Operations receive the owning Relay explicitly; transient state remains on the durable object.
+
+export function activeGrants(relay) {
+  return isMultiVaultEnabled(relay.env) ? relay.grants : null;
+}
+
+export async function ensureGrantsLoaded(relay) {
+  if (isMultiVaultEnabled(relay.env)) {
+    await relay.grants.ensureLoaded();
+  }
+  return relay.activeGrants();
+}
+
+export function runSelectionSerialized(relay, fn) {
+  const next = relay.selectionQueue.then(fn, fn);
+  relay.selectionQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+export async function ensureSelectionLoaded(relay) {
+  if (relay.selection !== null) return relay.selection;
+  const stored = await relay.ctx.storage.get("selection");
+  if (stored !== undefined) {
+    relay.selection = normalizeSelectionRecord(stored);
+  } else {
+    const legacy = await relay.ctx.storage.get("activeVaultId");
+    relay.selection = {
+      selectedVaultId: typeof legacy === "string" && legacy ? legacy : null,
+      selectionVersion: 0,
+    };
+  }
+  relay.activeVaultId = relay.selection.selectedVaultId;
+  return relay.selection;
+}
+
+export async function reconcileSelection(relay, now = Date.now()) {
+  return relay.runSelectionSerialized(async () => {
+    const current = await relay.ensureSelectionLoaded();
+    if (!isMultiVaultEnabled(relay.env)) {
+      return { selection: current, changed: false };
+    }
+    await relay.grants.ensureLoaded();
+    const result = reconcileSelectionRecord(current, relay.grants.cached, now);
+    if (result.changed) {
+      relay.selection = result.selection;
+      relay.activeVaultId = result.selection.selectedVaultId;
+      await relay.ctx.storage.put("selection", result.selection);
+    }
+    return result;
+  });
+}
+
+export async function ensureActiveVaultId(relay) {
+  await relay.reconcileSelection();
+  if (isMultiVaultEnabled(relay.env) && relay.grants.version > 0) {
+    const { effectiveGrant } = resolveEffectiveSelection(
+      relay.selection,
+      relay.grants.cached,
+    );
+    return effectiveGrant?.vaultId ?? null;
+  }
+  return relay.selection?.selectedVaultId ?? relay.activeVaultId;
+}
+
+export async function setActiveVaultId(relay, vaultId) {
+  return relay.runSelectionSerialized(async () => {
+    const prev = await relay.ensureSelectionLoaded();
+    const next = {
+      selectedVaultId: vaultId ?? null,
+      selectionVersion: prev.selectionVersion + 1,
+    };
+    relay.selection = next;
+    relay.activeVaultId = next.selectedVaultId;
+    await relay.ctx.storage.put("selection", next);
+    if (next.selectedVaultId) {
+      await relay.ctx.storage.put("activeVaultId", next.selectedVaultId);
+    }
+    return relay.activeVaultId;
+  });
+}
+
+export async function resolveScopeRoute(relay, body) {
+  const session = await relay.live();
+  const grants = await relay.ensureGrantsLoaded();
+  await relay.reconcileSelection();
+  let activeVaultId = relay.selection?.selectedVaultId ?? null;
+  if (isMultiVaultEnabled(relay.env) && grants?.version > 0) {
+    const { activeGrants, effectiveGrant, isNoSelection } =
+      resolveEffectiveSelection(relay.selection, grants.cached);
+    if (isNoSelection && activeGrants.length > 0) {
+      return Response.json({
+        ok: false,
+        status: 403,
+        errorCode: "no_active_vault",
+        message:
+          "No vault is currently selected. Call list_vaults then switch_vault to select an authorised vault.",
+      });
+    }
+    activeVaultId =
+      activeGrants.length === 0
+        ? (body.expectedVaultId ?? null)
+        : (effectiveGrant?.vaultId ?? null);
+  } else {
+    activeVaultId = await relay.ensureActiveVaultId();
+  }
+  const resolved = resolveRelayScope({
+    env: relay.env,
+    session,
+    grantsState: grants?.cached ?? null,
+    activeVaultId,
+    sessionId: body.sessionId ?? session?.id ?? "",
+    clientId: body.client,
+    canWrite: body.canWrite === true,
+    toolName: body.toolName,
+    expectedVaultId: body.expectedVaultId,
+    protocolContractVersion: body.protocolContractVersion,
+  });
+  return Response.json(resolved);
+}
+
+export async function vaultContextRoute(relay, { client }) {
+  const session = await relay.live();
+  if (!session) return empty(410);
+  if (!session.client || session.client.id !== client) return empty(403);
+  if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
+    await relay.renew(session);
+  }
+  await relay.ensureGrantsLoaded();
+  await relay.reconcileSelection();
+  const { activeGrants, effectiveGrant } = resolveEffectiveSelection(
+    relay.selection,
+    relay.grants.cached,
+  );
+  return Response.json({
+    activeGrants,
+    effectiveVaultId: effectiveGrant?.vaultId ?? null,
+    selection: relay.selection,
+    hasSocket: !!relay.socket(),
+  });
+}
+
+export async function selectVaultRoute(relay, { client, vaultId }) {
+  const session = await relay.live();
+  if (!session) return empty(410);
+  if (!session.client || session.client.id !== client) return empty(403);
+  if (Date.now() + IDLE_MS - session.until >= RENEW_STEP_MS) {
+    await relay.renew(session);
+  }
+  return relay.runSelectionSerialized(async () => {
+    const now = Date.now();
+    await relay.ensureGrantsLoaded();
+    const prev = await relay.ensureSelectionLoaded();
+    const reconciled = reconcileSelectionRecord(prev, relay.grants.cached, now);
+    if (reconciled.changed) {
+      relay.selection = reconciled.selection;
+      relay.activeVaultId = reconciled.selection.selectedVaultId;
+      await relay.ctx.storage.put("selection", reconciled.selection);
+    }
+    const allGrants = Array.isArray(relay.grants.cached?.grants)
+      ? relay.grants.cached.grants
+      : [];
+    const activeGrants = allGrants.filter((g) => g.expiresAt > now);
+    const targetGrant = activeGrants.find((g) => g.vaultId === vaultId);
+    if (!targetGrant) {
+      return Response.json(
+        { ok: false, errorCode: "vault_not_authorised" },
+        { status: 403 },
+      );
+    }
+    const next = {
+      selectedVaultId: targetGrant.vaultId,
+      selectionVersion: relay.selection.selectionVersion + 1,
+    };
+    relay.selection = next;
+    relay.activeVaultId = next.selectedVaultId;
+    await relay.ctx.storage.put("selection", next);
+    await relay.ctx.storage.put("activeVaultId", next.selectedVaultId);
+    relay.broadcastState(session);
+    return Response.json({
+      ok: true,
+      grant: targetGrant,
+      selection: next,
+      hasSocket: !!relay.socket(),
+    });
+  });
+}
+
+export async function vaultAvailabilityRoute(relay, { client, vaultIds }) {
+  const session = await relay.live();
+  if (!session) return empty(410);
+  if (!session.client || session.client.id !== client) return empty(403);
+  await relay.ensureGrantsLoaded();
+  const now = Date.now();
+  const activeSet = new Set(
+    (relay.grants.cached?.grants ?? [])
+      .filter((g) => g.expiresAt > now)
+      .map((g) => g.vaultId),
+  );
+  const filtered = Array.isArray(vaultIds)
+    ? [...new Set(vaultIds)].filter((id) => activeSet.has(id))
+    : [];
+  const ws = relay.socket();
+  if (!ws || filtered.length === 0) {
+    return Response.json({ online: !!ws, statuses: [] });
+  }
+  const result = await new Promise((resolve) => {
+    const id = crypto.randomUUID();
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      relay.pending.delete(id);
+      resolve(payload);
+    };
+    const timer = setTimeout(
+      () => finish({ online: false, statuses: [] }),
+      PROBE_MS,
+    );
+    const item = {
+      id,
+      client,
+      command: {
+        name: "vault_availability",
+        value: JSON.stringify({ vaultIds: filtered }),
+      },
+      ws,
+      sent: false,
+      isAvailabilityProbe: true,
+      done: () => finish({ online: false, statuses: [] }),
+      onAvailabilityAck: (message) => {
+        if (isPausedReply(message)) {
+          return finish({ online: true, paused: true, statuses: [] });
+        }
+        if (message?.refused === true) {
+          return finish({ online: true, unsupported: true, statuses: [] });
+        }
+        if (typeof message?.text === "string") {
+          try {
+            const parsed = JSON.parse(message.text);
+            return finish({
+              online: true,
+              statuses: Array.isArray(parsed?.statuses) ? parsed.statuses : [],
+            });
+          } catch {
+            return finish({ online: true, unsupported: true, statuses: [] });
+          }
+        }
+        return finish({ online: false, statuses: [] });
+      },
+    };
+    relay.pending.set(id, item);
+    try {
+      ws.send(
+        JSON.stringify({
+          type: "read",
+          id,
+          name: item.command.name,
+          value: item.command.value,
+        }),
+      );
+    } catch {
+      finish({ online: false, statuses: [] });
+    }
+  });
+  return Response.json(result);
+}
