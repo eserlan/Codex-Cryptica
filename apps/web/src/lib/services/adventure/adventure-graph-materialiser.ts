@@ -339,10 +339,14 @@ export class AdventureGraphMaterialiser {
       : import("@codex/adventure-engine/materialiser");
   }
 
-  async applyPlan(
-    plan: AdventureMaterialisationPlan,
-    options: ApplyMaterialisationOptions = {},
-  ): Promise<ApplyMaterialisationResult> {
+  private async resolveVaultScope(
+    options: ApplyMaterialisationOptions,
+  ): Promise<{
+    gateway: AdventureMaterialiserVaultGateway;
+    expectedVaultId: string | null;
+    getActiveVaultId: () => string | null;
+  }> {
+    const initialActiveVaultId = options.getActiveVaultId?.();
     const gateway = await this.resolveGateway(options.vault);
     const getActiveVaultId = () =>
       (options.getActiveVaultId
@@ -351,12 +355,23 @@ export class AdventureGraphMaterialiser {
     const expectedVaultId =
       options.requestVaultId !== undefined
         ? (options.requestVaultId ?? null)
-        : getActiveVaultId();
+        : initialActiveVaultId !== undefined
+          ? (initialActiveVaultId ?? null)
+          : getActiveVaultId();
     assertSameVaultAndSignal({
       expectedVaultId,
       getActiveVaultId,
       signal: options.signal,
     });
+    return { gateway, expectedVaultId, getActiveVaultId };
+  }
+
+  async applyPlan(
+    plan: AdventureMaterialisationPlan,
+    options: ApplyMaterialisationOptions = {},
+  ): Promise<ApplyMaterialisationResult> {
+    const { gateway, expectedVaultId, getActiveVaultId } =
+      await this.resolveVaultScope(options);
 
     const nodeKeyToEntityId = new Map<string, string>();
     const pendingLabels = new Map<string, string[]>();
@@ -422,18 +437,30 @@ export class AdventureGraphMaterialiser {
     input: AdventureMaterialisationInput,
     options: MaterialiseAdventureOptions = {},
   ): Promise<MaterialiseAdventureResult> {
-    const gateway = await this.resolveGateway(options.vault);
-    const materialiser = await this.loadMaterialiserModule();
+    const { gateway, expectedVaultId, getActiveVaultId } =
+      await this.resolveVaultScope(options);
     const existingEntities =
       options.existingEntities ?? toExistingEntitySummaries(gateway.entities);
+    const materialiser = await this.loadMaterialiserModule();
+    assertSameVaultAndSignal({
+      expectedVaultId,
+      getActiveVaultId,
+      signal: options.signal,
+    });
     const planned = await materialiser.createAdventureMaterialisationPlan(
       input,
       { ...options, existingEntities },
     );
+    assertSameVaultAndSignal({
+      expectedVaultId,
+      getActiveVaultId,
+      signal: options.signal,
+    });
     if (!planned.ok) return planned;
     const applied = await this.applyPlan(planned.plan, {
       ...options,
       vault: gateway,
+      requestVaultId: expectedVaultId,
     });
     return { ok: true, plan: planned.plan, applied };
   }

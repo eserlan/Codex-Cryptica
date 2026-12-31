@@ -152,6 +152,37 @@ async function attachLabelsConditionally(
   );
 }
 
+async function attachViaFallbackUpdate(
+  ctx: LabelAttachContext,
+  entityId: string,
+  missing: readonly string[],
+): Promise<string[]> {
+  assertSameVaultAndSignal(ctx);
+  const freshExisting = ctx.gateway.entities?.[entityId]?.labels ?? [];
+  const freshMissing = findMissingLabels(freshExisting, missing);
+  if (freshMissing.length === 0) return [];
+  if (!ctx.gateway.updateEntity) {
+    throw new Error(
+      `Cannot attach adventure label to reused entity "${entityId}": gateway lacks updateEntity.`,
+    );
+  }
+  const updated = await ctx.gateway.updateEntity(entityId, {
+    labels: [...freshExisting, ...freshMissing],
+  });
+  if (updated) ctx.addedLabels.push({ entityId, labels: freshMissing });
+  assertSameVaultAndSignal(ctx);
+  if (!updated) {
+    throw new Error(
+      `Failed to attach adventure label to reused entity "${entityId}".`,
+    );
+  }
+  if (ctx.gateway.flushPendingSaves) {
+    await ctx.gateway.flushPendingSaves();
+    assertSameVaultAndSignal(ctx);
+  }
+  return freshMissing;
+}
+
 export async function attachLabelsToReusedEntities(
   ctx: LabelAttachContext,
   pendingLabels: ReadonlyMap<string, readonly string[]>,
@@ -163,26 +194,7 @@ export async function attachLabelsToReusedEntities(
     if ((await attachLabelsConditionally(ctx, entityId, missing)) === "done") {
       continue;
     }
-    if (!ctx.gateway.updateEntity) {
-      throw new Error(
-        `Cannot attach adventure label to reused entity "${entityId}": gateway lacks updateEntity.`,
-      );
-    }
-    assertSameVaultAndSignal(ctx);
-    const updated = await ctx.gateway.updateEntity(entityId, {
-      labels: [...(existing ?? []), ...missing],
-    });
-    if (updated) ctx.addedLabels.push({ entityId, labels: missing });
-    assertSameVaultAndSignal(ctx);
-    if (!updated) {
-      throw new Error(
-        `Failed to attach adventure label to reused entity "${entityId}".`,
-      );
-    }
-    if (ctx.gateway.flushPendingSaves) {
-      await ctx.gateway.flushPendingSaves();
-      assertSameVaultAndSignal(ctx);
-    }
+    await attachViaFallbackUpdate(ctx, entityId, missing);
   }
 }
 

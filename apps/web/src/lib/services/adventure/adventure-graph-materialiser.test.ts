@@ -370,4 +370,103 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
     expect(loadMaterialiser).toHaveBeenCalledTimes(1);
     expect(result.ok && result.applied.rootEntityId).toBe("created-1-note");
   });
+
+  it("aborts materialise() when active vault switches during async planning without requestVaultId", async () => {
+    const v = createVault("vault-a");
+    v.vaults["vault-b"] = {};
+    let resolvePlan!: (res: {
+      ok: true;
+      plan: ReturnType<typeof makePlan>;
+    }) => void;
+    const createAdventureMaterialisationPlan = vi.fn(
+      () =>
+        new Promise<{ ok: true; plan: ReturnType<typeof makePlan> }>(
+          (resolve) => {
+            resolvePlan = resolve;
+          },
+        ),
+    );
+    const materialiser = new AdventureGraphMaterialiser({
+      vault: v.gateway,
+      loadMaterialiser: async () =>
+        ({
+          createAdventureMaterialisationPlan,
+        }) as unknown as typeof import("@codex/adventure-engine/materialiser"),
+    });
+
+    const pending = materialiser.materialise({
+      kind: "adventure-json-v1",
+      data: {},
+    });
+    await vi.waitFor(() =>
+      expect(createAdventureMaterialisationPlan).toHaveBeenCalledTimes(1),
+    );
+    v.setVault("vault-b");
+    resolvePlan({ ok: true, plan: makePlan() });
+
+    await expect(pending).rejects.toThrow(/Active vault changed/);
+    expect(v.spies.createEntity).not.toHaveBeenCalled();
+    expect(Object.keys(v.vaults["vault-b"]!)).toHaveLength(0);
+    expect(Object.keys(v.vaults["vault-a"]!)).toHaveLength(0);
+  });
+
+  it("rereads current labels and preserves concurrent additions when getSpecificVaultHandle resolves null", async () => {
+    const v = createVault("vault-a", {
+      r1: mkEntity("r1", "Mara", ["ally"]),
+    });
+    v.enableConditionalCommit();
+    let resolveHandle!: (h: FileSystemDirectoryHandle | undefined) => void;
+    v.gateway.getSpecificVaultHandle = vi.fn(
+      () =>
+        new Promise<FileSystemDirectoryHandle | undefined>((resolve) => {
+          resolveHandle = resolve;
+        }),
+    );
+
+    const pending = apply(makeReusedPlan(1, 0, false), v);
+    await vi.waitFor(() =>
+      expect(v.gateway.getSpecificVaultHandle).toHaveBeenCalledTimes(1),
+    );
+
+    const r1 = v.vaults["vault-a"]!.r1!;
+    r1.labels = [...(r1.labels ?? []), "user-added"];
+    resolveHandle(null as unknown as FileSystemDirectoryHandle);
+
+    const res = await pending;
+    expect(res.addedLabels).toEqual([{ entityId: "r1", labels: [LBL] }]);
+    expect(v.vaults["vault-a"]!.r1!.labels).toEqual([
+      "ally",
+      "user-added",
+      LBL,
+    ]);
+    expect(v.spies.updateEntity).toHaveBeenCalledTimes(1);
+
+    // When the adventure label was also added concurrently, updateEntity is skipped.
+    const v2 = createVault("vault-a", {
+      r1: mkEntity("r1", "Mara", ["ally"]),
+    });
+    v2.enableConditionalCommit();
+    let resolveHandle2!: (h: FileSystemDirectoryHandle | undefined) => void;
+    v2.gateway.getSpecificVaultHandle = vi.fn(
+      () =>
+        new Promise<FileSystemDirectoryHandle | undefined>((resolve) => {
+          resolveHandle2 = resolve;
+        }),
+    );
+    const pending2 = apply(makeReusedPlan(1, 0, false), v2);
+    await vi.waitFor(() =>
+      expect(v2.gateway.getSpecificVaultHandle).toHaveBeenCalledTimes(1),
+    );
+    v2.vaults["vault-a"]!.r1!.labels = ["ally", "user-added", LBL];
+    resolveHandle2(undefined);
+
+    const res2 = await pending2;
+    expect(res2.addedLabels).toEqual([]);
+    expect(v2.spies.updateEntity).not.toHaveBeenCalled();
+    expect(v2.vaults["vault-a"]!.r1!.labels).toEqual([
+      "ally",
+      "user-added",
+      LBL,
+    ]);
+  });
 });
