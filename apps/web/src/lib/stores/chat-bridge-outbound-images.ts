@@ -402,6 +402,7 @@ async function decodeImageWithElement(
   blob: Blob,
   signal?: AbortSignal,
 ): Promise<DecodedPreviewImage | null> {
+  if (signal?.aborted) return null;
   if (
     typeof Image === "undefined" ||
     typeof URL === "undefined" ||
@@ -466,6 +467,7 @@ async function decodeImageForPreview(
       };
     } catch {
       bitmap?.close();
+      if (signal?.aborted) return null;
       // Fall back to HTMLImageElement below when createImageBitmap rejects.
     }
   }
