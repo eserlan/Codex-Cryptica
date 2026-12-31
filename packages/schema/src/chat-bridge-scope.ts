@@ -39,7 +39,9 @@ export interface RequestEnvelope {
 export type ScopedCursorTool =
   | "search_entities"
   | "list_labels"
-  | "list_entity_images";
+  | "list_entity_images"
+  | "audit_vault"
+  | "analyze_graph";
 
 /** Opaque base64url cursor bound to vaultId + tool + filter fingerprint (never raw numeric in v2). */
 export interface ScopedCursorPayload {
@@ -59,6 +61,8 @@ const SCOPED_CURSOR_TOOLS = new Set<string>([
   "search_entities",
   "list_labels",
   "list_entity_images",
+  "audit_vault",
+  "analyze_graph",
 ]);
 
 function hasControlChars(value: string): boolean {
