@@ -19,7 +19,12 @@ import {
   type Edit,
   type Snapshot,
 } from "./edits";
-import { toSharedNote, type VaultEntry } from "./entries";
+import {
+  isFieldTruncatedInMask,
+  isNoteFieldTruncated,
+  splitRevisionTruncationMask,
+} from "./entity-revision";
+import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
 import {
   createTransferId,
   formatStoredTransferRequestReply,
@@ -115,6 +120,8 @@ export interface StoredVault<Entry extends VaultEntry = VaultEntry> {
   /** Text by entry ID. */
   texts: Map<string, Texts>;
   changes: StoredChange[];
+  /** Optional secrecy predicate matching the read path's connection projection. */
+  isSecret?: (entry: Entry) => boolean;
 }
 
 export type AddResult = "added" | "changed" | "full" | "ended";
@@ -259,11 +266,17 @@ type Refusal = {
   status: "invalid" | "conflict";
   message: string;
   reason?: MoveRefusalReason;
+  errorCode?: string;
 };
 
-const invalid = (message: string, reason?: MoveRefusalReason): Refusal => ({
+const invalid = (
+  message: string,
+  reason?: MoveRefusalReason,
+  errorCode?: string,
+): Refusal => ({
   status: "invalid",
   ...(reason ? { reason } : {}),
+  ...(errorCode ? { errorCode } : {}),
   message: NOTHING + message,
 });
 const conflict = (message: string, reason?: MoveRefusalReason): Refusal => ({
@@ -311,9 +324,45 @@ async function readBefore(
   };
 }
 
+const defaultIsSecret = (entry: VaultEntry): boolean =>
+  entry.visibility === "hidden";
+
+function checkTruncatedEditField(
+  edit: Edit,
+  view: View,
+  isSecret: (entry: VaultEntry) => boolean,
+  revisionOptions?: { vaultId?: string; isScoped?: boolean },
+): Refusal | null {
+  if (edit.field !== "content" && edit.field !== "gmOnlyLore") return null;
+  const refusal = invalid(
+    "This field is too long to replace completely from chat because get_entity truncates it. You can still update the title, labels, aliases, or parent.",
+    undefined,
+    "field_truncated",
+  );
+  const { mask } = splitRevisionTruncationMask(edit.revision);
+  if (isFieldTruncatedInMask(mask, edit.field)) return refusal;
+  const entry = view.byId.get(edit.id);
+  const text = view.texts.get(edit.id);
+  if (!entry || !text) return null;
+  const note = toSharedNote(entry, text, isSecret(entry));
+  const connections = connectionsOf(
+    entry.id,
+    (other) => view.byId.get(other),
+    view.byId.values(),
+    isSecret,
+  );
+  const scopeVaultId = revisionOptions?.isScoped
+    ? revisionOptions.vaultId
+    : undefined;
+  return isNoteFieldTruncated(note, edit.field, connections, scopeVaultId)
+    ? refusal
+    : null;
+}
+
 async function planEdit(
   value: string,
   view: View,
+  isSecret: (entry: VaultEntry) => boolean,
   revisionOptions?: { vaultId?: string; isScoped?: boolean },
 ): Promise<StoredChange | Refusal> {
   const edit = parseEdit(value);
@@ -325,6 +374,13 @@ async function planEdit(
     revisionOptions,
   );
   if ("status" in before) return before;
+  const truncatedRefusal = checkTruncatedEditField(
+    edit,
+    view,
+    isSecret,
+    revisionOptions,
+  );
+  if (truncatedRefusal) return truncatedRefusal;
   if (edit.field === "title" && edit.preserveOldTitleAsAlias) {
     const planned = planTitleRenameAliases(before, edit.body, true);
     if (!planned.ok) return invalid(planned.message);
@@ -570,9 +626,10 @@ function planCommand(
   now: number,
   appOrigin?: string,
   revisionOptions?: { vaultId?: string; isScoped?: boolean },
+  isSecret: (entry: VaultEntry) => boolean = defaultIsSecret,
 ): Promise<StoredChange | Refusal> | StoredChange | Refusal | AppOutdated {
   if (command.name === "update_entity")
-    return planEdit(command.value, view, revisionOptions);
+    return planEdit(command.value, view, isSecret, revisionOptions);
   if (command.name === "update_entity_labels")
     return planLabels(command.value, view, revisionOptions);
   if (command.name === "update_entity_aliases")
@@ -811,6 +868,7 @@ async function attemptStoreOnce(params: {
     params.now(),
     params.appOrigin,
     params.revisionOptions,
+    vault.isSecret ?? defaultIsSecret,
   );
   if ("status" in plan) return { text: params.wrap(JSON.stringify(plan)) };
   const scopedPlan: StoredChange = { ...plan, ...params.provenance };

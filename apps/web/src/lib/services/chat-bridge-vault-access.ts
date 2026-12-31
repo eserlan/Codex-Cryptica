@@ -18,8 +18,9 @@ import {
   normalTitle,
   normalizeParentId,
   planTitleRenameAliases,
-  revisionOfScoped,
+  revisionOf,
   toSharedNote,
+  verifyScopedRevision,
   wouldCreateCycle,
   type CommitAliases,
   type CommitLabels,
@@ -1494,8 +1495,12 @@ async function verifyLiveRevision(
     { content: live.content ?? "", lore: live.lore ?? "" },
     false,
   );
-  const expected = await revisionOfScoped(vaultId, note);
-  return expected.toLowerCase() === presentedRevision.toLowerCase();
+  return verifyScopedRevision({
+    presented: presentedRevision,
+    vaultId,
+    expectedContentSha256: await revisionOf(note),
+    allowLegacyV1: false,
+  });
 }
 
 export function createInactiveVaultCommitNote(

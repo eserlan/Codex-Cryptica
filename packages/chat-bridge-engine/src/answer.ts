@@ -15,7 +15,12 @@ import {
   scoreNameOrAlias,
   type ExactNameMatch,
 } from "./aliases";
-import { normalizeParentId } from "./edits";
+import { makeEntityRevision, normalizeParentId } from "./edits";
+import {
+  computeEntityTruncationLimit,
+  ENTITY_REPLY_BUDGET_CHARS,
+  truncatedFieldMaskForLimit,
+} from "./entity-revision";
 import {
   formatListEntityImagesPage,
   parseListEntityImagesArgs,
@@ -68,7 +73,6 @@ const MAX_CANDIDATES = 30;
 const EXCERPT_CHARS = 240;
 const MAX_ENTITY_LABELS = 64;
 const MAX_SEARCH_LABELS = 20;
-const MAX_CONTENT_CHARS = 32_000;
 const MAX_LABEL_CHARS = 160;
 // Counted as sent. It leaves most of an answer for the entry's own text.
 const MAX_CONNECTIONS_CHARS = 20_000;
@@ -866,11 +870,17 @@ function overflowAnswer(note: SharedNote, vaultId?: string): string {
   });
 }
 
-function describe(
+export interface AnswerCommandOptions {
+  /** Attach a full-note `revision` field on non-overflow `get_entity` replies. */
+  includeRevision?: boolean;
+}
+
+async function describe(
   note: SharedNote,
   connections: SharedConnection[],
   vaultId?: string,
-): string {
+  options?: AnswerCommandOptions,
+): Promise<string> {
   const { id, title, type, content, lore } = note;
   const links = describeConnections(connections);
   const aliases = boundAliases(note.aliases, MAX_ENTITY_ALIASES);
@@ -879,7 +889,11 @@ function describe(
   const imageCount = note.imageCount ?? 0;
   const hasImage = note.hasImage ?? imageCount > 0;
   const hiddenImageCount = note.hiddenImageCount ?? 0;
-  const budget = MAX_REPLY_CHARS - 200;
+  const budget = ENTITY_REPLY_BUDGET_CHARS;
+  const limit = computeEntityTruncationLimit(note, connections, vaultId);
+  if (limit === null) {
+    return overflowAnswer(note, vaultId);
+  }
   const fixed = {
     ...(vaultId ? { vaultId } : {}),
     id,
@@ -893,30 +907,26 @@ function describe(
     imageCount,
     ...(hiddenImageCount > 0 ? { hiddenImageCount } : {}),
   };
-  const buildAnswer = (limit: number) =>
-    JSON.stringify({
-      ...fixed,
-      // Never name this "content": ChatGPT then shows the whole answer as {}.
-      text: content.slice(0, limit),
-      ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
-      ...(Math.max(content.length, lore.length) > limit
-        ? { truncated: true }
-        : {}),
-      ...links,
-    });
-  // Fail fast before the loop when fixed metadata alone exceeds the reply budget.
-  if (JSON.stringify(buildAnswer(0)).length > budget) {
+  const truncatedMask = truncatedFieldMaskForLimit(note, limit);
+  const revision = options?.includeRevision
+    ? await makeEntityRevision(note, vaultId, truncatedMask)
+    : undefined;
+  const answer = JSON.stringify({
+    ...fixed,
+    // Never name this "content": ChatGPT then shows the whole answer as {}.
+    text: content.slice(0, limit),
+    ...(lore ? { gmOnlyLore: lore.slice(0, limit) } : {}),
+    ...(Math.max(content.length, lore.length) > limit
+      ? { truncated: true }
+      : {}),
+    ...links,
+    ...(revision ? { revision } : {}),
+  });
+  // Guard against unexpected overflow after attaching revision.
+  if (JSON.stringify(answer).length > (revision ? MAX_REPLY_CHARS : budget)) {
     return overflowAnswer(note, vaultId);
   }
-  // Escaping can lengthen text, so shorten until the whole answer fits.
-  let limit = MAX_CONTENT_CHARS;
-  for (;;) {
-    const answer = buildAnswer(limit);
-    // The answer is escaped once more inside the message that carries it.
-    if (JSON.stringify(answer).length <= budget) return answer;
-    if (limit === 0) return overflowAnswer(note, vaultId);
-    limit = Math.floor(limit / 2);
-  }
+  return answer;
 }
 
 async function listLabelsCommand(
@@ -1033,6 +1043,7 @@ async function dispatchStandardRead(
   source: NoteSource,
   now: () => number,
   targetVaultId: string | undefined,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
   const { envelope } = command;
   if (command.name === "search_entities") {
@@ -1050,7 +1061,7 @@ async function dispatchStandardRead(
   }
   const note = await readShared(command.value, grant, source, now, envelope);
   return note
-    ? describe(note, source.connectionsOf(note.id), targetVaultId)
+    ? describe(note, source.connectionsOf(note.id), targetVaultId, options)
     : null;
 }
 
@@ -1061,6 +1072,7 @@ export async function answerCommand(
   source: NoteSource,
   now: () => number,
   isLive: () => boolean | Promise<boolean> = () => true,
+  options?: AnswerCommandOptions,
 ): Promise<string | null> {
   const { envelope } = command;
   const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
@@ -1086,6 +1098,7 @@ export async function answerCommand(
     source,
     now,
     targetVaultId,
+    options,
   );
   return (await isCurrent()) ? result : null;
 }
