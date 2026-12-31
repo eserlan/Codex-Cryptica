@@ -618,9 +618,13 @@ export class ChatBridgeConnection {
       return attempt.aliasEdits.apply(value, current, scope);
     if (name === "move_entity" && attempt.moves)
       return attempt.moves.apply(value, current, scope);
-    return answerCommand(command, grant, this.deps.source, this.now).catch(
-      () => null,
-    );
+    return answerCommand(
+      command,
+      grant,
+      this.deps.source,
+      this.now,
+      current,
+    ).catch(() => null);
   }
 
   private dispatchVaultAvailability(
@@ -1230,6 +1234,7 @@ export class ChatBridgeConnection {
       effectiveGrant,
       scoped.source,
       this.now,
+      scopedCurrent,
     ).catch(() => null);
   }
 

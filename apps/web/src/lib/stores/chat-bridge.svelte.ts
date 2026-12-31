@@ -315,11 +315,18 @@ function toForegroundNoteSummary(
   };
 }
 
+const utf8Encoder = new TextEncoder();
+
+function measureUtf8Bytes(text: string | undefined): number {
+  return text ? utf8Encoder.encode(text).byteLength : 0;
+}
+
 function assertNoteByteLimit(
   entity: { content?: string; lore?: string },
   maxBytes: number,
 ): void {
-  const byteSize = (entity.content?.length ?? 0) + (entity.lore?.length ?? 0);
+  const byteSize =
+    measureUtf8Bytes(entity.content) + measureUtf8Bytes(entity.lore);
   if (byteSize > maxBytes) {
     throw new VaultGraphAnalysisLimitError("entities", byteSize, maxBytes);
   }

@@ -1325,4 +1325,141 @@ describe("audit_vault command execution", () => {
     expect(reply.hydrationTruncated).toBeUndefined();
     expect(reply.counts.missingDescriptions).toBe(2);
   });
+
+  it("marks warm-start entries as unhydrated when readNote returns null", async () => {
+    const fixtures: FixtureEntity[] = [
+      makeEntity("a", "Target A", {
+        image: "images/a.webp",
+        labels: ["ok"],
+        content: "Target entity.",
+      }),
+      makeEntity("warm-null", "Warm Missing Body", {
+        textLoaded: false,
+        content: "",
+        lore: "",
+        image: "images/w.webp",
+        labels: ["ok"],
+        connections: [{ target: "a", type: "link" }],
+      }),
+    ];
+    const { source } = setupAuditVault(fixtures);
+    const origRead = source.readNote.bind(source);
+    source.readNote = async (id, options) =>
+      id === "warm-null" ? null : origRead(id, options);
+
+    const reply = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingDescriptions", "incomplete"],
+            limit: 10,
+          }),
+        },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+
+    expect(reply.hydrationTruncated).toBe(true);
+    expect(reply.unhydratedDescriptionCount).toBe(1);
+    expect(reply.counts.missingDescriptions).toBe(0);
+    expect(reply.counts.incomplete).toBe(0);
+    expect(reply.findings.missingDescriptions.items).toEqual([]);
+    expect(reply.findings.incomplete.items).toEqual([]);
+  });
+
+  it("accounts hydration byte budgets using UTF-8 byte length rather than UTF-16 code units", async () => {
+    // 300_000 4-byte emoji: UTF-16 .length is 600_000 (< 1 MiB), UTF-8 byteLength is 1_200_000 (> 1 MiB).
+    const emojiPayload = "😀".repeat(300_000);
+    expect(emojiPayload.length).toBeLessThan(MAX_AUDIT_HYDRATION_NOTE_BYTES);
+    expect(new TextEncoder().encode(emojiPayload).byteLength).toBeGreaterThan(
+      MAX_AUDIT_HYDRATION_NOTE_BYTES,
+    );
+
+    // 340_000 3-byte CJK chars: UTF-16 .length is 340_000, UTF-8 byteLength is 1_020_000 (< 1 MiB).
+    // 9 notes -> UTF-16 total is 3_060_000 (< 8 MiB), UTF-8 total is 9_180_000 (> 8 MiB).
+    const cjkPayload = "漢".repeat(340_000);
+    const cjkUtf8Bytes = new TextEncoder().encode(cjkPayload).byteLength;
+    expect(cjkUtf8Bytes).toBeLessThanOrEqual(MAX_AUDIT_HYDRATION_NOTE_BYTES);
+    expect(cjkPayload.length * 9).toBeLessThan(MAX_AUDIT_HYDRATION_TOTAL_BYTES);
+    expect(cjkUtf8Bytes * 9).toBeGreaterThan(MAX_AUDIT_HYDRATION_TOTAL_BYTES);
+
+    const perNoteFixtures: FixtureEntity[] = [
+      makeEntity("emoji-note", "Emoji Note", {
+        textLoaded: false,
+        content: emojiPayload,
+        image: "images/ok.webp",
+        labels: ["ok"],
+        connections: [{ target: "emoji-note", type: "self" }],
+      }),
+    ];
+    const { source: emojiSource } = setupAuditVault(perNoteFixtures);
+    const emojiReply = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        emojiSource,
+        () => 100,
+      ))!,
+    );
+    expect(emojiReply.hydrationTruncated).toBe(true);
+    expect(emojiReply.unhydratedDescriptionCount).toBe(1);
+    expect(emojiReply.counts.missingDescriptions).toBe(0);
+    expect(emojiReply.counts.incomplete).toBe(0);
+
+    const totalFixtures: FixtureEntity[] = Array.from({ length: 9 }, (_, i) =>
+      makeEntity(`cjk-${i}`, `CJK ${i}`, {
+        textLoaded: false,
+        content: cjkPayload,
+        image: "images/ok.webp",
+        labels: ["ok"],
+        connections: [{ target: "cjk-0", type: "link" }],
+      }),
+    );
+    const { source: cjkSource } = setupAuditVault(totalFixtures);
+    const cjkReply = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        cjkSource,
+        () => 100,
+      ))!,
+    );
+    expect(cjkReply.hydrationTruncated).toBe(true);
+    expect(cjkReply.unhydratedDescriptionCount).toBe(1);
+    expect(cjkReply.counts.missingDescriptions).toBe(0);
+  });
+
+  it("stops scheduling remaining hydration batches and returns null when isLive flips false after batch 1", async () => {
+    const warmEntities: FixtureEntity[] = Array.from({ length: 20 }, (_, i) =>
+      makeEntity(`live-${String(i).padStart(2, "0")}`, `Live ${i}`, {
+        textLoaded: false,
+        content: "Has body",
+        image: "images/ok.webp",
+        labels: ["ok"],
+        connections: [{ target: "live-00", type: "link" }],
+      }),
+    );
+    const { source, reads } = setupAuditVault(warmEntities);
+    const origRead = source.readNote.bind(source);
+    let live = true;
+    source.readNote = async (id, options) => {
+      const note = await origRead(id, options);
+      if (reads.length >= 8) live = false;
+      return note;
+    };
+
+    const reply = await answerCommand(
+      { name: "audit_vault", value: "{}" },
+      { vaultId: "vault-a", expiresAt: 10_000 },
+      source,
+      () => 100,
+      () => live,
+    );
+
+    expect(reply).toBeNull();
+    expect(reads).toHaveLength(8);
+  });
 });

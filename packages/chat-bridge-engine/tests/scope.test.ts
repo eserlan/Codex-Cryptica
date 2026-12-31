@@ -936,4 +936,86 @@ describe("chat-bridge-engine immutable vault scope (#6701)", () => {
     expect(JSON.parse(msg1.text).counts.totalEntities).toBe(3);
     expect(JSON.parse(msg2.text).snapshotEntityCount).toBe(3);
   });
+
+  it("stops scheduling remaining audit_vault hydration batches when ChatBridgeConnection disconnects mid-flight", async () => {
+    const warmNotes = Array.from({ length: 20 }, (_, i) =>
+      makeNote(`w-${String(i).padStart(2, "0")}`),
+    );
+    const byId = new Map(warmNotes.map((n) => [n.id, n]));
+    const readIds: string[] = [];
+    let socket!: BridgeSocket;
+    const sent: string[] = [];
+    let releaseFirstBatch!: () => void;
+    const firstBatchGate = new Promise<void>((resolve) => {
+      releaseFirstBatch = resolve;
+    });
+
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      connectionsOf: () => [],
+      listNotes: async () =>
+        warmNotes.map((n) => ({
+          id: n.id,
+          title: n.title,
+          type: n.type,
+          labels: n.labels,
+          aliases: n.aliases,
+          hidden: n.hidden,
+          textLoaded: false,
+        })),
+      readNote: async (id) => {
+        readIds.push(id);
+        await firstBatchGate;
+        return byId.get(id) ?? null;
+      },
+    };
+
+    const conn = new ChatBridgeConnection({
+      relayUrl: "https://relay.example",
+      source,
+      fetch: async () => new Response(null, { status: 204 }),
+      createSocket: () => {
+        socket = {
+          onmessage: null,
+          onclose: null,
+          send: (data) => sent.push(data),
+          close: () => {},
+        };
+        return socket;
+      },
+    });
+    conn.resume({
+      key: "conn-1.secret",
+      grant: { vaultId: "vault-a", expiresAt: Date.now() + 60_000 },
+      pairingCode: "code",
+      codeExpiresAt: Date.now() + 60_000,
+    });
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "state",
+        client: "ChatGPT",
+        canWrite: false,
+        expiresAt: Date.now() + 60_000,
+      }),
+    });
+
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "read",
+        id: "audit-disconnect",
+        name: "audit_vault",
+        value: "{}",
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(readIds).toHaveLength(8);
+
+    conn.disconnect();
+    releaseFirstBatch();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(readIds).toHaveLength(8);
+    expect(sent.map((r) => JSON.parse(r)).filter((m) => m.id)).toEqual([]);
+  });
 });

@@ -79,9 +79,14 @@ type HydrationReadOutcome =
   | { limitExceeded: true; note: null }
   | { limitExceeded: false; note: SharedNote | null };
 
-function measureNoteBytes(note: SharedNote | null): number {
-  if (!note) return 0;
-  return (note.content?.length ?? 0) + (note.lore?.length ?? 0);
+const utf8Encoder = new TextEncoder();
+
+function measureUtf8Bytes(text: string | undefined): number {
+  return text ? utf8Encoder.encode(text).byteLength : 0;
+}
+
+function measureNoteBytes(note: SharedNote): number {
+  return measureUtf8Bytes(note.content) + measureUtf8Bytes(note.lore);
 }
 
 async function readHydrationBatch(
@@ -111,7 +116,7 @@ function recordHydrationEntry(
   hydratedHasDescription: Map<string, boolean>,
   unhydratedIds: Set<string>,
 ): number {
-  if (res.limitExceeded) {
+  if (res.limitExceeded || res.note === null) {
     unhydratedIds.add(id);
     return budget;
   }
@@ -124,10 +129,7 @@ function recordHydrationEntry(
     unhydratedIds.add(id);
     return 0;
   }
-  hydratedHasDescription.set(
-    id,
-    res.note ? hasEntityDescription(res.note) : false,
-  );
+  hydratedHasDescription.set(id, hasEntityDescription(res.note));
   return budget - noteBytes;
 }
 

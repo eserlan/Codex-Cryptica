@@ -381,19 +381,11 @@ export class EntityContentLoader {
    * For whole-vault consumers such as Cloud Backup: loading every entity
    * through `loadEntityContent` would replace every reactive record, wake
    * every consumer of them and keep all bodies in memory for the session.
-   * OPFS is canonical; the content cache covers vaults it cannot read. Returns
-   * `null` when neither has a body, and throws when the read itself fails.
+   * OPFS is canonical; the content cache covers vaults it cannot read (except
+   * bounded reads with `maxBytes`, which fail closed instead of loading an
+   * unbounded cache body). Returns `null` when neither has a body, and throws
+   * when the read itself fails.
    */
-  private _assertCachedContentLimit(
-    cached: { content?: string; lore?: string },
-    maxBytes: number,
-  ): void {
-    const byteSize = (cached.content?.length ?? 0) + (cached.lore?.length ?? 0);
-    if (byteSize > maxBytes) {
-      throw new VaultGraphAnalysisLimitError("entities", byteSize, maxBytes);
-    }
-  }
-
   async readFullEntity(
     id: string,
     options?: { maxBytes?: number },
@@ -409,14 +401,12 @@ export class EntityContentLoader {
         fromDisk.lore,
       ).entity;
     }
+    if (options?.maxBytes !== undefined) return null;
     const vaultId = this.deps.activeVaultId();
     const cached = vaultId
       ? await cacheService.getEntityContent(vaultId, id)
       : null;
     if (!cached) return null;
-    if (options?.maxBytes !== undefined) {
-      this._assertCachedContentLimit(cached, options.maxBytes);
-    }
     return {
       ...entity,
       content: cached.content,

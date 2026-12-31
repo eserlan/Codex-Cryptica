@@ -1185,4 +1185,151 @@ Body text.
     expect(readRes.value.title).toBe("numeric-title");
     expect(readRes.value.type).toBe("note");
   });
+
+  it("skips Dexie entityContent fallback and enforces UTF-8 byte limits when maxBytes is set", async () => {
+    opfs.seedFile(["vaults", "vault-b", "cached-only.md"], "placeholder", 1000);
+    const baseGetDir = opfs.rootHandle.getDirectoryHandle.bind(opfs.rootHandle);
+    const failingTextRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await baseGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origGetFile = vDir.getFileHandle.bind(vDir);
+            const origEntries = vDir.entries.bind(vDir);
+            const wrapFailing = (
+              fh: FileSystemFileHandle,
+              fName: string,
+            ): FileSystemFileHandle =>
+              fName === "cached-only.md"
+                ? ({
+                    ...fh,
+                    getFile: async () =>
+                      ({
+                        name: "cached-only.md",
+                        size: 50,
+                        lastModified: 1000,
+                        text: async () => {
+                          throw new Error("OPFS read failed");
+                        },
+                      }) as unknown as File,
+                  } as FileSystemFileHandle)
+                : fh;
+            return {
+              ...vDir,
+              getFileHandle: async (fName, fOpts) =>
+                wrapFailing(await origGetFile(fName, fOpts), fName),
+              entries: async function* () {
+                for await (const [entryName, entryHandle] of origEntries()) {
+                  yield [
+                    entryName,
+                    entryHandle.kind === "file"
+                      ? wrapFailing(
+                          entryHandle as FileSystemFileHandle,
+                          entryName,
+                        )
+                      : entryHandle,
+                  ] as [string, FileSystemHandle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    await entityDb.graphEntities.put({
+      key: "vault-b:cached-only.md",
+      vaultId: "vault-b",
+      id: "cached-only",
+      filePath: "cached-only.md",
+      lastModified: 1000,
+      title: "Cached Only",
+      type: "note",
+      labels: [],
+      aliases: [],
+      connections: [],
+      updatedAt: 100,
+    } as any);
+    await entityDb.entityContent.put({
+      vaultId: "vault-b",
+      entityId: "cached-only",
+      content: "x".repeat(500),
+      lore: "",
+    });
+    const testDeps = { ...deps, getOpfsRoot: async () => failingTextRoot };
+    const getSpy = vi.spyOn(entityDb.entityContent, "get");
+    try {
+      const bounded = await readInactiveVaultEntity(
+        "vault-b",
+        "cached-only",
+        testDeps,
+        undefined,
+        { maxBytes: 250 },
+      );
+      expect(bounded).toEqual({ ok: true, value: null });
+      expect(getSpy).not.toHaveBeenCalled();
+
+      // Unbounded read still falls back to Dexie entityContent.
+      const unbounded = await readInactiveVaultEntity(
+        "vault-b",
+        "cached-only",
+        testDeps,
+      );
+      expect(unbounded).toMatchObject({
+        ok: true,
+        value: { id: "cached-only", content: "x".repeat(500) },
+      });
+      expect(getSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      getSpy.mockRestore();
+    }
+
+    // UTF-8 byte length check on pending overlay: 60 emoji -> UTF-16 .length=120 (+14=134 <= 250), UTF-8=240 (+14=254 > 250).
+    const emojiText = "😀".repeat(60);
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "utf8-edit-1",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "utf8-edit-1",
+            field: "content",
+            body: emojiText,
+          },
+        },
+      ],
+      updatedAt: 1,
+    });
+    await expect(
+      readInactiveVaultEntity("vault-b", "hero", deps, undefined, {
+        maxBytes: 250,
+      }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      actual:
+        new TextEncoder().encode(emojiText).byteLength +
+        new TextEncoder().encode("B secret lore.").byteLength,
+      limit: 250,
+    });
+  });
 });

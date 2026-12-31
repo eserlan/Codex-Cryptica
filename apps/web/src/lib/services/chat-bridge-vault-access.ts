@@ -73,6 +73,11 @@ import {
 const SKEW_MS = 500;
 const CONFIG_PATH = [".codex", "config.json"];
 export const MAX_DIAGNOSTICS_OPFS_BYTES = 16 * 1024 * 1024;
+const utf8Encoder = new TextEncoder();
+
+function measureUtf8Bytes(text: string | undefined): number {
+  return text ? utf8Encoder.encode(text).byteLength : 0;
+}
 
 export type InactiveVaultErrorCode =
   | "vault_deleted"
@@ -593,6 +598,7 @@ async function readEntityFromOpfsFile(
   }
 
   if (
+    options?.maxBytes === undefined &&
     graphRecord &&
     Math.abs(graphRecord.lastModified - lastModified) <= SKEW_MS
   ) {
@@ -812,7 +818,7 @@ export async function readInactiveVaultEntity(
   const value = applyChangesToSingleEntity(onDisk, entityId, changes);
   if (value && options?.maxBytes !== undefined) {
     const contentBytes =
-      (value.content?.length ?? 0) + (value.lore?.length ?? 0);
+      measureUtf8Bytes(value.content) + measureUtf8Bytes(value.lore);
     if (contentBytes > options.maxBytes) {
       throw new VaultGraphAnalysisLimitError(
         "entities",

@@ -470,7 +470,15 @@ class BackgroundRun {
         envelope,
       );
     } else {
-      text = await answerCommand(command, effectiveGrant, source, this.now)
+      const isLive = () =>
+        !this.hasExpiredBeforeReply(share, effectiveGrant, envelope);
+      text = await answerCommand(
+        command,
+        effectiveGrant,
+        source,
+        this.now,
+        isLive,
+      )
         .then((found) =>
           found && command.name === "get_entity"
             ? addRevision(found, isScoped ? targetVaultId : undefined)

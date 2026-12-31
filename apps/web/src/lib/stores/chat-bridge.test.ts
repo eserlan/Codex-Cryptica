@@ -1233,6 +1233,28 @@ describe("createVaultNoteSource", () => {
     expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig", {
       maxBytes: 100,
     });
+
+    // Multi-byte UTF-8: 30 emoji -> UTF-16 .length=60 (<= 100), UTF-8 byteLength=120 (> 100).
+    const utf8Vault = notes();
+    utf8Vault.entities = {
+      ...utf8Vault.entities,
+      emojiCached: {
+        id: "emojiCached",
+        title: "Emoji Cached",
+        type: "note",
+        content: "😀".repeat(30),
+        lore: "",
+        contentLoaded: true,
+      },
+    } as never;
+    const utf8Source = createVaultNoteSource(utf8Vault, () => false);
+    await expect(
+      utf8Source.readNote("emojiCached", { maxBytes: 100 }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      actual: 120,
+      limit: 100,
+    });
   });
 });
 

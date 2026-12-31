@@ -1709,10 +1709,9 @@ describe("EntityStore", () => {
       expect(small?.content).toBe("small");
     });
 
-    it("throws VaultGraphAnalysisLimitError when content cache fallback exceeds maxBytes", async () => {
+    it("skips content cache fallback and returns null when OPFS read is unavailable under maxBytes", async () => {
       const opfsUtils = await import("../../utils/opfs");
       const { cacheService } = await import("../../services/cache.svelte");
-      const { VaultGraphAnalysisLimitError } = await import("schema");
       vi.mocked(opfsUtils.getDirHandle).mockRejectedValueOnce(
         new Error("missing"),
       );
@@ -1721,9 +1720,9 @@ describe("EntityStore", () => {
         lore: "y".repeat(30),
       });
 
-      await expect(
-        store.readFullEntity("hero", { maxBytes: 100 }),
-      ).rejects.toThrow(VaultGraphAnalysisLimitError);
+      const result = await store.readFullEntity("hero", { maxBytes: 100 });
+      expect(result).toBeNull();
+      expect(cacheService.getEntityContent).not.toHaveBeenCalled();
     });
   });
 
