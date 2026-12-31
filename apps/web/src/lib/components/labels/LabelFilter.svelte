@@ -1,6 +1,21 @@
 <script lang="ts">
   import { vault } from "#lib/stores/vault.svelte.js";
+  import { bodyPortal } from "#lib/components/oracle/adventure/adventure-phone-surface.js";
+  import {
+    autoUpdate,
+    computePosition,
+    flip,
+    offset,
+    shift,
+    size,
+  } from "@floating-ui/dom";
   import { fade } from "svelte/transition";
+  import {
+    MAX_LABEL_FILTER_HEIGHT,
+    clampLabelFilterMaxHeight,
+    computeLabelFilterPadding,
+    readLabelFilterViewportMetrics,
+  } from "./label-filter-placement.js";
 
   let {
     activeLabels,
@@ -16,8 +31,15 @@
     onToggleMode?: () => void;
   } = $props();
 
+  const panelId = "label-filter-listbox";
+
   let isOpen = $state(false);
   let labelQuery = $state("");
+  let triggerEl = $state<HTMLButtonElement | undefined>(undefined);
+  let panelEl = $state<HTMLDivElement | undefined>(undefined);
+  let floatingX = $state(0);
+  let floatingY = $state(0);
+  let panelMaxHeight = $state(MAX_LABEL_FILTER_HEIGHT);
 
   const filteredLabels = $derived.by(() => {
     const query = labelQuery.trim().toLowerCase();
@@ -25,16 +47,98 @@
     return vault.labelIndex.filter((l) => l.toLowerCase().includes(query));
   });
 
+  function closeDropdown(restoreFocus = false) {
+    if (!isOpen) return;
+    isOpen = false;
+    if (restoreFocus) {
+      triggerEl?.focus();
+    }
+  }
+
   const toggleDropdown = () => {
     isOpen = !isOpen;
     if (isOpen) labelQuery = "";
   };
+
+  async function updatePosition() {
+    if (!triggerEl || !panelEl) return;
+    const padding = computeLabelFilterPadding(readLabelFilterViewportMetrics());
+    const { x, y } = await computePosition(triggerEl, panelEl, {
+      strategy: "fixed",
+      placement: "bottom-start",
+      middleware: [
+        offset(8),
+        flip({ padding, fallbackStrategy: "bestFit" }),
+        shift({ padding }),
+        size({
+          padding,
+          apply({ availableHeight, availableWidth }) {
+            panelMaxHeight = clampLabelFilterMaxHeight(availableHeight);
+            if (panelEl) {
+              panelEl.style.maxWidth = `${Math.max(0, Math.floor(availableWidth))}px`;
+            }
+          },
+        }),
+      ],
+    });
+    floatingX = x;
+    floatingY = y;
+  }
+
+  $effect(() => {
+    if (!isOpen || !triggerEl || !panelEl) return;
+
+    const cleanupAutoUpdate = autoUpdate(triggerEl, panelEl, () => {
+      void updatePosition();
+    });
+
+    const onViewportChange = () => {
+      void updatePosition();
+    };
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", onViewportChange);
+    vv?.addEventListener("scroll", onViewportChange);
+
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (panelEl?.contains(target) || triggerEl?.contains(target)) return;
+      closeDropdown(false);
+    };
+    document.addEventListener("pointerdown", onOutsidePointerDown, true);
+
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      event.preventDefault();
+      closeDropdown(true);
+    };
+    document.addEventListener("keydown", onDocumentKeyDown, true);
+
+    return () => {
+      cleanupAutoUpdate();
+      vv?.removeEventListener("resize", onViewportChange);
+      vv?.removeEventListener("scroll", onViewportChange);
+      document.removeEventListener("pointerdown", onOutsidePointerDown, true);
+      document.removeEventListener("keydown", onDocumentKeyDown, true);
+    };
+  });
+
+  function stopBubble(event: Event) {
+    event.stopPropagation();
+  }
 </script>
 
 <div class="relative">
   <button
+    bind:this={triggerEl}
+    type="button"
     onclick={toggleDropdown}
-    class="flex items-center gap-2 px-3 py-1.5 bg-theme-surface/80 backdrop-blur border border-theme-border rounded text-micro font-mono tracking-widest text-theme-primary shadow-lg uppercase transition-all hover:border-theme-primary"
+    aria-expanded={isOpen}
+    aria-haspopup="listbox"
+    aria-controls={isOpen ? panelId : undefined}
+    data-testid="label-filter-trigger"
+    class="flex min-h-11 md:min-h-0 items-center gap-2 px-3 py-1.5 bg-theme-surface/80 backdrop-blur border border-theme-text/70 rounded text-micro font-mono tracking-widest text-theme-text shadow-lg uppercase transition-all hover:border-theme-primary"
     title="Filter by Labels"
   >
     <span aria-hidden="true" class="icon-[lucide--tag] w-3.5 h-3.5"></span>
@@ -49,14 +153,38 @@
   {#if isOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="fixed inset-0 z-10" onclick={() => (isOpen = false)}></div>
-
     <div
-      class="absolute top-full left-0 mt-2 w-56 bg-theme-surface border border-theme-border rounded shadow-2xl z-20 max-h-80 flex flex-col"
+      use:bodyPortal={true}
+      data-testid="label-filter-backdrop"
+      aria-hidden="true"
+      class="fixed inset-0 z-[110]"
+      onclick={() => closeDropdown(false)}
+    ></div>
+
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      bind:this={panelEl}
+      use:bodyPortal={true}
+      data-testid="label-filter-panel"
+      style="transform: translate({floatingX}px, {floatingY}px); max-height: {panelMaxHeight}px;"
+      class="fixed left-0 top-0 z-[115] flex w-56 max-w-[calc(100vw-1rem)] max-h-80 min-h-0 flex-col overflow-hidden rounded border border-theme-border bg-theme-surface shadow-2xl"
       transition:fade={{ duration: 100 }}
+      onpointerdown={stopBubble}
+      ontouchstart={stopBubble}
+      ontouchmove={stopBubble}
+      onwheel={stopBubble}
+      onkeydown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          event.preventDefault();
+          closeDropdown(true);
+        }
+      }}
     >
       {#if vault.labelIndex.length > 5}
-        <div class="p-2 border-b border-theme-border/50 bg-theme-bg/30">
+        <div
+          class="shrink-0 p-2 border-b border-theme-border/50 bg-theme-bg/30"
+        >
           <div class="relative">
             <input
               type="text"
@@ -91,6 +219,7 @@
             >Logic Mode</span
           >
           <button
+            type="button"
             onclick={onToggleMode}
             class="flex items-center gap-1 bg-theme-surface border border-theme-border rounded px-1.5 py-0.5 text-nano font-bold text-theme-text hover:border-theme-primary transition-colors"
           >
@@ -109,19 +238,28 @@
         </div>
       {/if}
 
-      <div class="p-2 space-y-1 overflow-y-auto custom-scrollbar flex-1">
+      <div
+        id={panelId}
+        role="listbox"
+        aria-multiselectable="true"
+        aria-label="Labels"
+        data-testid="label-filter-list"
+        class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain touch-pan-y custom-scrollbar p-2"
+      >
         {#each filteredLabels as label}
           <button
             type="button"
+            role="option"
+            aria-selected={activeLabels.has(label)}
             onclick={() => onToggle(label)}
-            class="w-full flex items-center gap-2 px-2 py-1.5 rounded text-left text-micro font-mono uppercase tracking-wider transition-colors {activeLabels.has(
+            class="w-full min-h-11 md:min-h-0 flex items-center gap-2 px-2 py-1.5 rounded text-left text-micro font-mono uppercase tracking-wider transition-colors {activeLabels.has(
               label,
             )
               ? 'bg-theme-primary/20 text-theme-primary'
               : 'text-theme-muted hover:bg-theme-primary/10 hover:text-theme-text'}"
           >
             <span
-              class="w-3 h-3 flex items-center justify-center border border-theme-border rounded-sm {activeLabels.has(
+              class="w-3 h-3 shrink-0 flex items-center justify-center border border-theme-border rounded-sm {activeLabels.has(
                 label,
               )
                 ? 'bg-theme-primary border-theme-primary'
@@ -150,10 +288,12 @@
       {#if activeLabels.size > 0}
         <div class="p-2 border-t border-theme-border shrink-0">
           <button
+            type="button"
+            data-testid="label-filter-clear"
             onclick={() => {
               onClear();
             }}
-            class="w-full py-1 text-nano font-bold text-theme-secondary hover:text-theme-primary uppercase font-header tracking-tighter transition-colors"
+            class="w-full min-h-11 md:min-h-0 py-1 text-nano font-bold text-theme-text hover:underline uppercase font-header tracking-tighter transition-colors"
           >
             Clear All
           </button>
