@@ -186,6 +186,7 @@ export class CampaignGeneratorRequestBuilder {
     sourceConnectedIds: Set<string>,
     targetEntityType: string,
     allEntities: Record<string, Entity>,
+    defaultVisibility: "visible" | "hidden",
   ) {
     const { vault } = this.deps;
     // Look up the naming conventions the vault records for the entity's
@@ -197,15 +198,20 @@ export class CampaignGeneratorRequestBuilder {
       instructions,
       targetEntityType,
     });
-    if (cultureNaming) {
-      await Promise.all(
-        cultureNaming.docIds.map((id) =>
-          vault.loadEntityContent(id).catch(() => undefined),
-        ),
-      );
-    }
-
-    return cultureNaming;
+    if (!cultureNaming) return undefined;
+    await Promise.all(
+      cultureNaming.docIds.map((id) =>
+        vault.loadEntityContent(id).catch(() => undefined),
+      ),
+    );
+    const hasHiddenDoc = cultureNaming.docIds.some((id) => {
+      const entity = allEntities[id];
+      return entity ? !isPlayerSafeEntity(entity, defaultVisibility) : false;
+    });
+    return {
+      ...cultureNaming,
+      visibility: hasHiddenDoc ? ("hidden" as const) : ("visible" as const),
+    };
   }
 
   private prepareInteraction(
@@ -276,6 +282,7 @@ export class CampaignGeneratorRequestBuilder {
       sourceConnectedIds,
       targetEntityType,
       scopedEntities,
+      defaultVisibility,
     );
     this.assertSameVault(requestVaultId);
 
@@ -295,6 +302,7 @@ export class CampaignGeneratorRequestBuilder {
       relevantIds,
       primaryLanguageId: req.primaryLanguageId,
       cultureNaming,
+      cultureNamingVisibility: cultureNaming?.visibility,
       restricted,
       defaultVisibility,
     };

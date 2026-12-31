@@ -9,7 +9,7 @@ import {
 } from "generator-engine";
 import { isPlayerSafeEntity, type Entity } from "schema";
 import {
-  buildCultureGuidance,
+  resolveCultureContext,
   type CultureNamingSources,
 } from "./generator-culture-naming";
 
@@ -184,6 +184,7 @@ export interface BuildVaultContextOptions {
    * `docIds` must already have their content loaded.
    */
   cultureNaming?: CultureNamingSources;
+  cultureNamingVisibility?: "visible" | "hidden";
   themeId: string;
   themeName?: string;
   /** The theme's own genre/tone description. */
@@ -284,31 +285,6 @@ export function suggestPrimaryLanguageId(
 }
 
 /**
- * A recognised culture swaps the vault-wide name examples for its own members'
- * names, and contributes the naming conventions its notes record.
- */
-function resolveCultureContext(
-  sources: CultureNamingSources | undefined,
-  allEntities: Record<string, Entity>,
-  vaultWideExamples: string[],
-): Pick<GeneratorVaultContext, "nameExamples" | "cultureNaming"> {
-  if (!sources) return { nameExamples: vaultWideExamples };
-  const guidance = buildCultureGuidance(
-    allEntities,
-    sources.docIds,
-    sources.culture,
-  );
-  return {
-    nameExamples: sources.examples.length
-      ? sources.examples
-      : vaultWideExamples,
-    cultureNaming: guidance.length
-      ? { culture: sources.culture, guidance }
-      : undefined,
-  };
-}
-
-/**
  * Builds a bounded {@link GeneratorVaultContext} packet from live vault state.
  * Caps neighbors at {@link MAX_NEIGHBORS} and excerpts to {@link MAX_EXCERPT_CHARS}
  * to avoid sending full vault contents to the generator.
@@ -349,6 +325,7 @@ export function buildVaultContext(
   // arrays from Object.values().filter().map().slice()
   const existingTitles: string[] = [];
   const hiddenTitles: string[] = [];
+  const hiddenNameKeys = new Set<string>();
   // Pattern detection needs every same-type title (the ban list above is
   // capped), so collect them in the same pass.
   const patternTitles: string[] = [];
@@ -362,9 +339,11 @@ export function buildVaultContext(
     )
       continue;
     patternTitles.push(e.title);
+    const hidden = !isPlayerSafeEntity(e, defaultVisibility);
+    if (hidden) hiddenNameKeys.add(e.title.trim().toLowerCase());
     if (existingTitles.length < MAX_TITLES) {
       existingTitles.push(e.title);
-      if (!isPlayerSafeEntity(e, defaultVisibility)) hiddenTitles.push(e.title);
+      if (hidden) hiddenTitles.push(e.title);
     }
   }
   // Invented-name types get openings/endings and example names; descriptive
@@ -377,6 +356,9 @@ export function buildVaultContext(
     opts.cultureNaming,
     allEntities,
     nameLike ? sampleNameExamples(patternTitles) : [],
+    hiddenNameKeys,
+    defaultVisibility,
+    opts.cultureNamingVisibility,
   );
 
   // Neighbors: first-degree graph connections when available, otherwise
@@ -486,7 +468,13 @@ export function buildVaultContext(
     ...(hiddenTitles.length ? { hiddenTitles } : {}),
     overusedNamePatterns,
     nameExamples: culture.nameExamples,
+    ...(culture.nameExamplesVisibility
+      ? { nameExamplesVisibility: culture.nameExamplesVisibility }
+      : {}),
     cultureNaming: culture.cultureNaming,
+    ...(culture.cultureNamingVisibility
+      ? { cultureNamingVisibility: culture.cultureNamingVisibility }
+      : {}),
     bannedNames: [...BANNED_NAMES],
     labelSuggestions,
     applyTemplate,

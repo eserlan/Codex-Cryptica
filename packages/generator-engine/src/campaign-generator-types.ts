@@ -273,12 +273,14 @@ export interface GeneratorVaultContext {
   overusedNamePatterns?: OverusedNamePatterns;
   /** A random sample of the vault's own same-type names, to anchor the naming style by example. */
   nameExamples?: string[];
+  nameExamplesVisibility?: "visible" | "hidden";
   /**
    * Naming conventions the vault itself records for the culture this entity
    * belongs to (e.g. a note saying "Stormber names draw on Magyar"). When set,
    * {@link nameExamples} are that culture's names too.
    */
   cultureNaming?: { culture: string; guidance: string[] };
+  cultureNamingVisibility?: "visible" | "hidden";
   bannedNames?: string[];
   labelSuggestions: string[];
   includedContext: IncludedContextCategory[];
@@ -343,6 +345,7 @@ export interface GeneratedDraft {
   languageProfileVersion?: 1;
   primaryLanguageId?: string;
   primaryLanguageTitle?: string;
+  primaryLanguageVisibility?: "visible" | "hidden";
   /** Carried through from {@link GeneratorOutput.bodies} for the star-system generator's orbital diagram. */
   bodies?: StarSystemBody[];
   /** Carried through from {@link GeneratorOutput.starType}. */

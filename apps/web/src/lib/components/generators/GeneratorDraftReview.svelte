@@ -160,6 +160,14 @@
         !(spoilerShield && !spoilerRevealed) || item.visibility !== "hidden",
     ),
   );
+  const showPrimaryLanguage = $derived(
+    Boolean(draft.primaryLanguageTitle) &&
+      !(
+        spoilerShield &&
+        !spoilerRevealed &&
+        draft.primaryLanguageVisibility === "hidden"
+      ),
+  );
 
   export function buildUpdatedDraft(): GeneratedDraft {
     return {
@@ -196,7 +204,7 @@
   </p>
 
   {#snippet draftContext()}
-    {#if draft.primaryLanguageTitle}
+    {#if showPrimaryLanguage}
       <div
         class="flex items-center gap-2 rounded border border-chrome-border bg-chrome-bg/30 px-3 py-2 text-xs text-chrome-text"
         data-testid="primary-language-context"

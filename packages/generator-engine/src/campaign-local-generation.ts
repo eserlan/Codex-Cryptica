@@ -27,6 +27,11 @@ function withUnbannedOneShotTitle(
     request,
     bannedNames,
   );
+  if (!safeTitle) {
+    throw new Error(
+      "Unable to generate a unique one-shot title; all candidate titles collide with existing entries.",
+    );
+  }
   if (!output.oneShot) return { ...output, title: safeTitle };
   const rerendered = oneShotToOutput({ ...output.oneShot, title: safeTitle });
   return {

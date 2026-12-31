@@ -584,6 +584,33 @@ describe("CampaignGeneratorModal", () => {
         "SECRET_CULT_PROVENANCE",
       );
     });
+
+    it("shields hidden primaryLanguageTitle until Reveal the full adventure is clicked", async () => {
+      soloMock.isActive = true;
+      store._workflow.generatorId = "one-shot";
+      Object.assign(draftOverrides, {
+        sourceGeneratorId: "one-shot",
+        entityType: "note",
+        summary: "A winter storm traps travellers at the relay.",
+        content: "ONE_SHOT_CENTRAL_TRUTH",
+        lore: "ONE_SHOT_GM_CHEAT_SHEET",
+        primaryLanguageId: "lang-hidden",
+        primaryLanguageTitle: "SECRET_CIPHER_TONGUE",
+        primaryLanguageVisibility: "hidden",
+      });
+      render(CampaignGeneratorModal);
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByRole("button", { name: "Open in Editor" });
+
+      expect(screen.queryByTestId("primary-language-context")).toBeNull();
+      expect(screen.queryByText("SECRET_CIPHER_TONGUE")).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+      expect(
+        screen.getByTestId("primary-language-context").textContent,
+      ).toContain("SECRET_CIPHER_TONGUE");
+    });
   });
 
   describe("rumour play", () => {

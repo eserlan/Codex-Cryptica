@@ -704,4 +704,65 @@ describe("campaign one-shot generation", () => {
     expect(draft.content).toContain(draft.title);
     expect(draft.lore).toContain(draft.title);
   });
+
+  it("tags hidden-derived cultureNaming and nameExamples as (GM-only) and emits secrecy directive even without hidden entities or hiddenTitles", () => {
+    const hiddenReq = oneShotRequest({
+      vaultContext: vaultCtx({
+        sourceEntity: undefined,
+        neighbors: [],
+        worldSample: [],
+        existingTitles: [],
+        hiddenTitles: undefined,
+        cultureNaming: {
+          culture: "Stormber",
+          guidance: ["Stormber names follow Magyar patterns."],
+        },
+        cultureNamingVisibility: "hidden",
+        nameExamples: ["Béla", "Eszter"],
+        nameExamplesVisibility: "hidden",
+      }),
+    });
+
+    const hiddenBlocks = buildOneShotStageVaultBlocks(hiddenReq);
+    expect(hiddenBlocks.core).toContain(
+      "(GM-only) This vault records these naming conventions for the Stormber culture",
+    );
+    expect(hiddenBlocks.core).toContain(
+      "(GM-only) Existing names from this world",
+    );
+    expect(hiddenBlocks.core).toContain(
+      "must NOT be revealed in briefing.premise, briefing.hook, or opening.readAloud",
+    );
+    expect(hiddenBlocks.compact).toContain(
+      "(GM-only) This vault records these naming conventions for the Stormber culture",
+    );
+    expect(hiddenBlocks.compact).toContain(
+      "(GM-only) Existing names from this world",
+    );
+    expect(hiddenBlocks.compact).toContain(
+      "Keep (GM-only) vault entries out of",
+    );
+
+    const visibleReq = oneShotRequest({
+      vaultContext: vaultCtx({
+        sourceEntity: undefined,
+        neighbors: [],
+        worldSample: [],
+        existingTitles: [],
+        hiddenTitles: undefined,
+        cultureNaming: {
+          culture: "Stormber",
+          guidance: ["Stormber names follow Magyar patterns."],
+        },
+        cultureNamingVisibility: "visible",
+        nameExamples: ["Béla", "Eszter"],
+        nameExamplesVisibility: "visible",
+      }),
+    });
+
+    const visibleBlocks = buildOneShotStageVaultBlocks(visibleReq);
+    expect(visibleBlocks.core).not.toContain("(GM-only)");
+    expect(visibleBlocks.core).not.toContain("must NOT be revealed");
+    expect(visibleBlocks.compact).not.toContain("(GM-only)");
+  });
 });

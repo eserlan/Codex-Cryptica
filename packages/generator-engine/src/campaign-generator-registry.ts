@@ -328,6 +328,7 @@ function optionalContextFields(context: GeneratorRunRequest["vaultContext"]) {
     ),
     primaryLanguageId: language?.id,
     primaryLanguageTitle: language?.title,
+    primaryLanguageVisibility: language?.visibility,
   };
 }
 

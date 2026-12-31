@@ -963,4 +963,48 @@ describe("buildVaultContext (T042/T047)", () => {
     ]);
     expect(ctx.hiddenTitles).toEqual(["Secret Cult Ledger", "Sealed GM Map"]);
   });
+
+  it("preserves hidden cultureNamingVisibility and nameExamplesVisibility even past the 50-title cap", () => {
+    const allEntities: Record<string, Entity> = {};
+    for (let i = 0; i < 52; i++) {
+      allEntities[`pub-${i}`] = entity({
+        id: `pub-${i}`,
+        title: `Public Hero ${i}`,
+        type: "character",
+        visibility: "visible",
+      });
+    }
+    allEntities["hidden-naming"] = entity({
+      id: "hidden-naming",
+      title: "Stormber naming conventions",
+      type: "note",
+      visibility: "hidden",
+      content: "Stormber names follow Magyar patterns.",
+    });
+    allEntities["hidden-member"] = entity({
+      id: "hidden-member",
+      title: "Zoltan",
+      type: "character",
+      visibility: "hidden",
+      labels: ["Stormberi"],
+    });
+
+    const ctx = buildVaultContext({
+      themeId: "workspace",
+      categoryLabels: categories,
+      allEntities,
+      targetEntityType: "character",
+      cultureNaming: {
+        culture: "Stormber",
+        examples: ["Zoltan"],
+        docIds: ["hidden-naming"],
+      },
+    });
+
+    expect(ctx.existingTitles).not.toContain("Zoltan");
+    expect(ctx.hiddenTitles).toBeUndefined();
+    expect(ctx.cultureNaming?.guidance.join(" ")).toContain("Magyar");
+    expect(ctx.cultureNamingVisibility).toBe("hidden");
+    expect(ctx.nameExamplesVisibility).toBe("hidden");
+  });
 });

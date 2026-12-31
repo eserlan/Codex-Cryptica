@@ -649,4 +649,89 @@ describe("campaign generator request", () => {
     );
     expect(blocks.compact).toContain("Hidden Conspiracy Ledger (GM-only)");
   });
+
+  it("preserves hidden visibility for cultureNaming and nameExamples from a hidden naming note outside bounded context and existingTitles", async () => {
+    const { buildOneShotStageVaultBlocks } =
+      await import("generator-engine/one-shot-stage-context");
+    const { builder, deps } = setup();
+    deps.categories.list = [
+      { id: "location", label: "Location" },
+      { id: "note", label: "Note" },
+    ];
+    for (let i = 0; i < 52; i++) {
+      Object.assign(deps.vault.entities, {
+        [`pub-note-${i}`]: {
+          ...entity(`pub-note-${i}`, `Public Note ${i}`),
+          type: "note",
+          content: `Public lore ${i}.`,
+          visibility: "visible",
+        },
+      });
+    }
+    Object.assign(deps.vault.entities, {
+      "hidden-naming-note": {
+        ...entity("hidden-naming-note", "Stormber naming conventions"),
+        type: "note",
+        visibility: "hidden",
+        labels: ["Stormber culture"],
+        content: "Stormber names follow Magyar patterns.",
+      },
+      "hidden-stormber-1": {
+        ...entity("hidden-stormber-1", "Béla"),
+        type: "note",
+        visibility: "hidden",
+        labels: ["Stormberi"],
+      },
+      "visible-stormber-2": {
+        ...entity("visible-stormber-2", "Eszter"),
+        type: "note",
+        visibility: "visible",
+        labels: ["Stormberi"],
+      },
+      "visible-stormber-3": {
+        ...entity("visible-stormber-3", "Csilla"),
+        type: "note",
+        visibility: "visible",
+        labels: ["Stormberi"],
+      },
+    });
+
+    const request = await builder.build(
+      {
+        generatorId: "one-shot",
+        options: {},
+        useAI: true,
+        instructions: "A Stormber winter investigation.",
+      },
+      null,
+      () => policy,
+    );
+
+    const ctx = request.vaultContext!;
+    expect(ctx.sourceEntity).toBeUndefined();
+    expect(ctx.neighbors).toEqual([]);
+    expect(ctx.worldSample.some((e) => e.id === "hidden-naming-note")).toBe(
+      false,
+    );
+    expect(ctx.existingTitles).not.toContain("Stormber naming conventions");
+    expect(ctx.existingTitles).not.toContain("Béla");
+    expect(ctx.hiddenTitles).toBeUndefined();
+    expect(ctx.cultureNaming?.guidance.join(" ")).toContain("Magyar");
+    expect(ctx.cultureNamingVisibility).toBe("hidden");
+    expect(ctx.nameExamplesVisibility).toBe("hidden");
+
+    const blocks = buildOneShotStageVaultBlocks(request);
+    expect(blocks.core).toContain("(GM-only) This vault records");
+    expect(blocks.core).toContain("(GM-only) Existing names from this world");
+    expect(blocks.core).toContain(
+      "must NOT be revealed in briefing.premise, briefing.hook, or opening.readAloud",
+    );
+    expect(blocks.compact).toContain("(GM-only) This vault records");
+    expect(blocks.compact).toContain(
+      "(GM-only) Existing names from this world",
+    );
+    expect(blocks.compact).toContain(
+      "Keep (GM-only) vault entries out of briefing.premise, briefing.hook, and opening.readAloud.",
+    );
+  });
 });

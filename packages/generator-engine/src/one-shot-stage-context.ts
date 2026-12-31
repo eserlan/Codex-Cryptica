@@ -167,10 +167,17 @@ function formatCultureNamingLines(
   ctx: GeneratorVaultContext,
   compactOnly: boolean,
 ): string[] {
-  const lines = [
-    cultureNamingInstruction(ctx.cultureNaming),
-    nameExamplesInstruction(ctx.nameExamples ?? []),
-  ];
+  const cultureRaw = cultureNamingInstruction(ctx.cultureNaming);
+  const cultureLine =
+    cultureRaw && ctx.cultureNamingVisibility === "hidden"
+      ? `(GM-only) ${cultureRaw}`
+      : cultureRaw;
+  const examplesRaw = nameExamplesInstruction(ctx.nameExamples ?? []);
+  const examplesLine =
+    examplesRaw && ctx.nameExamplesVisibility === "hidden"
+      ? `(GM-only) ${examplesRaw}`
+      : examplesRaw;
+  const lines = [cultureLine, examplesLine];
   if (compactOnly) return lines.filter(Boolean);
   const patterns =
     ctx.overusedNamePatterns ??
@@ -272,16 +279,17 @@ const ROMAN_SUFFIXES = [
 ] as const;
 
 /**
- * Guarantee a non-colliding one-shot title after local retry exhaustion.
+ * Return a non-colliding one-shot title after local retry exhaustion, or `null`
+ * if all bounded candidates still collide with banned names.
  * Because `isTitleBanned` matches contiguous tokens, appending a suffix to a
- * banned title can still collide; fall back to neutral titles and numbered
- * labels until `isOneShotTitleBanned` returns false.
+ * banned title can still collide; try neutral titles and numbered labels
+ * until `isOneShotTitleBanned` returns false.
  */
 export function ensureUnbannedOneShotTitle(
   title: string,
   request: GeneratorRunRequest,
   extraBannedNames?: Iterable<string>,
-): string {
+): string | null {
   const base = title.trim() || FALLBACK_ONE_SHOT_TITLES[0];
   const isAllowed = (candidate: string) =>
     !isOneShotTitleBanned(candidate, request, extraBannedNames);
@@ -297,7 +305,7 @@ export function ensureUnbannedOneShotTitle(
     const candidate = `Adventure Case ${n}`;
     if (isAllowed(candidate)) return candidate;
   }
-  return `Session ${Date.now()}`;
+  return null;
 }
 
 function formatOneShotBanInstruction(
@@ -339,7 +347,9 @@ export function buildOneShotStageVaultBlocks(
   const hasHidden =
     all.some((e) => e.visibility === "hidden") ||
     hiddenTitleSet.size > 0 ||
-    ctx?.selectedLanguage?.visibility === "hidden";
+    ctx?.selectedLanguage?.visibility === "hidden" ||
+    ctx?.cultureNamingVisibility === "hidden" ||
+    ctx?.nameExamplesVisibility === "hidden";
   const banLine = formatOneShotBanInstruction(
     oneShotEffectiveBanNames(request, all),
     hiddenTitleSet,

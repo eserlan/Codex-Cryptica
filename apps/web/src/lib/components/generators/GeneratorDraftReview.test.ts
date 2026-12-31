@@ -266,6 +266,46 @@ describe("GeneratorDraftReview", () => {
       );
     });
 
+    it("omits a hidden primaryLanguageTitle while spoilerShield is active and shows it after revealing", async () => {
+      render(GeneratorDraftReview, {
+        props: {
+          ...props(true),
+          draft: {
+            ...adventure(),
+            primaryLanguageId: "lang-hidden",
+            primaryLanguageTitle: "Cipher Tongue",
+            primaryLanguageVisibility: "hidden" as const,
+          },
+        },
+      });
+
+      expect(screen.queryByTestId("primary-language-context")).toBeNull();
+      expect(screen.queryByText("Cipher Tongue")).toBeNull();
+
+      await fireEvent.click(screen.getByTestId("spoiler-reveal"));
+      expect(
+        screen.getByTestId("primary-language-context").textContent,
+      ).toContain("Cipher Tongue");
+    });
+
+    it("keeps a visible primaryLanguageTitle shown while spoilerShield is active", () => {
+      render(GeneratorDraftReview, {
+        props: {
+          ...props(true),
+          draft: {
+            ...adventure(),
+            primaryLanguageId: "lang-vis",
+            primaryLanguageTitle: "Lemari",
+            primaryLanguageVisibility: "visible" as const,
+          },
+        },
+      });
+
+      expect(
+        screen.getByTestId("primary-language-context").textContent,
+      ).toContain("Lemari");
+    });
+
     it("still saves the full draft while the plot is hidden", async () => {
       const onsave = vi.fn();
       render(GeneratorDraftReview, {

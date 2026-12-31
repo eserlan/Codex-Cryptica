@@ -1134,6 +1134,34 @@ describe("draft mapping", () => {
     ]);
   });
 
+  it("propagates selectedLanguage visibility into primaryLanguageVisibility on the draft", () => {
+    const gen = getGenerator("one-shot");
+    const draft = gen.mapOutputToDraft(
+      { title: "X", summary: "s", lore: "l", labels: [] },
+      run("one-shot", {
+        vaultContext: {
+          categoryLabels: [],
+          applyTemplate: false,
+          neighbors: [],
+          worldSample: [],
+          existingTitles: [],
+          labelSuggestions: [],
+          includedContext: ["languages"],
+          selectedLanguage: {
+            id: "lang-hidden",
+            title: "Cipher Tongue",
+            type: "note",
+            contentExcerpt: "Secret cant.",
+            visibility: "hidden",
+            legacy: true,
+          },
+        },
+      }),
+    );
+    expect(draft.primaryLanguageTitle).toBe("Cipher Tongue");
+    expect(draft.primaryLanguageVisibility).toBe("hidden");
+  });
+
   it("leaves contextProvenance undefined when vaultContext has no sourceEntity or neighbors", () => {
     const gen = getGenerator("npc");
     const draft = gen.mapOutputToDraft(
