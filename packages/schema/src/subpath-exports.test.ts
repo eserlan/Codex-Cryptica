@@ -27,6 +27,7 @@ describe("schema subpath exports (#6503 slice 2)", () => {
       "./chat-bridge-vaults": "./src/chat-bridge-vaults.ts",
       "./src/chat-bridge-images": "./src/chat-bridge-images.ts",
       "./chat-bridge-images": "./src/chat-bridge-images.ts",
+      "./src/chat-bridge-maps": "./src/chat-bridge-maps.ts",
       "./src/chat-bridge-outbound-images":
         "./src/chat-bridge-outbound-images.ts",
       "./chat-bridge-outbound-images": "./src/chat-bridge-outbound-images.ts",
