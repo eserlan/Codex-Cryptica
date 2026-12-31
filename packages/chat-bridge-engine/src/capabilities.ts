@@ -29,13 +29,13 @@ const ALLOWLISTED_ERROR_NAMES: ReadonlySet<string> = new Set([
   "Error",
 ]);
 
-export const APP_OUTDATED_MESSAGE =
+const APP_OUTDATED_MESSAGE =
   "Nothing was changed. The Codex Cryptica that answered is an older version without this tool. Ask the user to reload every open Codex Cryptica tab, and to accept the update if one is offered. Then try again.";
 
-export const INVALID_ARGUMENTS_MESSAGE =
+const INVALID_ARGUMENTS_MESSAGE =
   "The request arguments could not be parsed for this tool.";
 
-export const HANDLER_ERROR_MESSAGE =
+const HANDLER_ERROR_MESSAGE =
   "Codex Cryptica hit an internal error while running this request. Try again, or ask the user to reload Codex Cryptica if it persists.";
 
 export interface SafeClientDiagnostics {
