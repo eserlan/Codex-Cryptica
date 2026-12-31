@@ -71,8 +71,8 @@
     </li>
     <li>
       {client} can see and download your images and add new ones, but only while Codex
-      Cryptica is open in front. They pass through the relay's memory for up to 120
-      seconds.
+      Cryptica is open in a browser tab with this vault. They pass through the relay's
+      memory for up to 120 seconds.
     </li>
     <li>
       {client} can also use the vault while Codex Cryptica is in the background or

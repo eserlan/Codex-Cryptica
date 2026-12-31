@@ -324,7 +324,11 @@ export interface BridgeDependencies {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   createSocket?: (url: string, protocols: string[]) => BridgeSocket;
   now?: () => number;
-  /** Returns true when the Codex Cryptica tab is currently open in front. */
+  /**
+   * Optional diagnostic signal (`tabVisible`) reporting whether the Codex
+   * Cryptica tab is visually in front. No longer gates live open-tab image or
+   * map operations.
+   */
   isForeground?: () => boolean;
   /** Checks the current local per-vault consent before answering or writing. */
   isGrantAllowed?: (share: SavedShare, write: boolean) => boolean;

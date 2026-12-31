@@ -818,12 +818,16 @@ export class ChatBridgeConnection {
   private imageReadiness(kind: string): object | null {
     if (kind === "direct_image")
       return {
-        visible: this.isForeground(),
+        visible: true,
+        tabLive: true,
+        tabVisible: this.isForeground(),
         directTransferConsented: this.isDirectImageTransferAllowed(),
       };
     if (kind === "outbound_image")
       return {
-        visible: this.isForeground(),
+        visible: true,
+        tabLive: true,
+        tabVisible: this.isForeground(),
         outboundImageConsented: this.isOutboundImageExportAllowed(),
       };
     return null;
@@ -1308,7 +1312,7 @@ export class ChatBridgeConnection {
           vaultId: envelope.vaultId,
           operation: foregroundOp,
           message:
-            "Image transfer, preview, export, and image mutation operations require Codex Cryptica to be open in the foreground with that vault active.",
+            "Image transfer, preview, export, and image mutation operations require Codex Cryptica to be open in a browser tab with that vault active.",
         }),
       };
     }

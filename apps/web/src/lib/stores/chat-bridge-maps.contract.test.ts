@@ -149,7 +149,7 @@ describe("map reads through the app and the bridge", () => {
     );
     expect(await preview()).toMatchObject({ errorCode: "not_found" });
     state.front = false;
-    expect(await preview()).toMatchObject({ errorCode: "tab_offline" });
+    expect(await preview()).toMatchObject({ status: "ok" });
     // Like other metadata, the list is still answered behind another window.
     expect(await ask("list_entity_maps", { entityId: "mill" })).toMatchObject({
       status: "ok",
@@ -158,6 +158,10 @@ describe("map reads through the app and the bridge", () => {
     state.front = true;
     state.consent = false;
     expect(await preview()).toMatchObject({ errorCode: "consent_required" });
+    state.consent = true;
+    vault.isInitialized = false;
+    expect(await preview()).toMatchObject({ errorCode: "unavailable" });
+    vault.isInitialized = true;
   });
 
   it("refuses a blank map, an outside image and a private path", async () => {

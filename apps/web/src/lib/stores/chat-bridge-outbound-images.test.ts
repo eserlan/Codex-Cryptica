@@ -426,4 +426,87 @@ describe("encodeOutboundPreviewImage", () => {
       errorCode: "unsupported_mime",
     });
   });
+
+  it("prefers createImageBitmap, closes it on success, error, and abort, and falls back to Image", async () => {
+    const close = vi.fn();
+    const createBitmap = vi.fn(async () => ({
+      width: 1024,
+      height: 512,
+      close,
+    }));
+    vi.stubGlobal("createImageBitmap", createBitmap);
+    stubCanvas(({ type }) => new Blob([new Uint8Array(4_000)], { type }));
+
+    const okResult = await encodeOutboundPreviewImage(
+      makePngBytes(1024, 512),
+      sourceMeta,
+    );
+    expect(okResult).toMatchObject({
+      ok: true,
+      preview: { mimeType: "image/jpeg", width: 512, height: 256 },
+    });
+    expect(createBitmap).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    // Encode failure still closes the bitmap.
+    stubCanvas(() => new Blob([new Uint8Array(2_000)], { type: "image/png" }));
+    const failResult = await encodeOutboundPreviewImage(
+      makePngBytes(1024, 512),
+      sourceMeta,
+    );
+    expect(failResult).toMatchObject({
+      ok: false,
+      errorCode: "unsupported_mime",
+    });
+    expect(close).toHaveBeenCalledTimes(2);
+
+    // Abort after createImageBitmap resolves still closes the bitmap.
+    const abortCtrl = new AbortController();
+    createBitmap.mockImplementationOnce(async () => {
+      abortCtrl.abort();
+      return { width: 1024, height: 512, close };
+    });
+    const abortedResult = await encodeOutboundPreviewImage(
+      makePngBytes(1024, 512),
+      sourceMeta,
+      abortCtrl.signal,
+    );
+    expect(abortedResult).toMatchObject({
+      ok: false,
+      errorCode: "unavailable",
+    });
+    expect(close).toHaveBeenCalledTimes(3);
+
+    // Rejection falls back to HTMLImageElement.
+    createBitmap.mockRejectedValueOnce(new Error("decode unsupported"));
+    stubCanvas(({ type }) => new Blob([new Uint8Array(4_000)], { type }));
+    const fallbackResult = await encodeOutboundPreviewImage(
+      makePngBytes(1600, 1000),
+      sourceMeta,
+    );
+    expect(fallbackResult).toMatchObject({
+      ok: true,
+      preview: { mimeType: "image/jpeg", width: 512, height: 320 },
+    });
+
+    // Abort while createImageBitmap rejects does not start the Image fallback.
+    const rejectAbortCtrl = new AbortController();
+    const createObjectUrlSpy = vi.spyOn(URL, "createObjectURL").mockClear();
+    createBitmap.mockImplementationOnce(async () => {
+      rejectAbortCtrl.abort();
+      throw new Error("decode aborted");
+    });
+    const abortedFallback = await encodeOutboundPreviewImage(
+      makePngBytes(1600, 1000),
+      sourceMeta,
+      rejectAbortCtrl.signal,
+    );
+    expect(abortedFallback).toMatchObject({
+      ok: false,
+      errorCode: "unavailable",
+    });
+    expect(createObjectUrlSpy).not.toHaveBeenCalled();
+    createObjectUrlSpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
 });

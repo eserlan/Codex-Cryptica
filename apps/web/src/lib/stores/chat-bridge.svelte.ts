@@ -558,11 +558,12 @@ async function defaultVerifyPreparedImage(
   bytes: Uint8Array,
   meta: ValidatedImageMeta,
 ): Promise<VerifyPreparedImageResult> {
-  if (
-    typeof Image === "undefined" ||
-    typeof document === "undefined" ||
-    typeof URL.createObjectURL !== "function"
-  ) {
+  const canUseBitmap = typeof createImageBitmap === "function";
+  const canUseImage =
+    typeof Image !== "undefined" &&
+    typeof document !== "undefined" &&
+    typeof URL.createObjectURL === "function";
+  if (!canUseBitmap && !canUseImage) {
     return { ok: true };
   }
   try {
