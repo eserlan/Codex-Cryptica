@@ -257,12 +257,17 @@ function parseVaultEntityMarkdown(
 }
 
 function toVaultEntry(entity: LocalEntity): VaultEntry {
+  const raw = entity as LocalEntity & { tags?: string[]; summary?: string };
   return {
     id: entity.id,
     title: entity.title,
     type: entity.type,
+    status: entity.status,
     aliases: entity.aliases,
     labels: entity.labels,
+    tags: raw.tags,
+    summary: raw.summary,
+    contentPreview: entity.contentPreview,
     parent: entity.parent,
     filePath: entity._path?.join("/"),
     _path: entity._path,
@@ -298,6 +303,19 @@ function resolveViewVisibility(
   return existing?.visibility;
 }
 
+function optionalViewFields(entry: VaultEntry): Partial<LocalEntity> {
+  return {
+    ...(entry.status !== undefined
+      ? { status: entry.status as LocalEntity["status"] }
+      : {}),
+    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+    ...(entry.contentPreview !== undefined
+      ? { contentPreview: entry.contentPreview }
+      : {}),
+  } as Partial<LocalEntity>;
+}
+
 function toLocalEntityFromView(
   entry: VaultEntry,
   text: { content: string; lore: string } | undefined,
@@ -305,6 +323,7 @@ function toLocalEntityFromView(
 ): LocalEntity {
   return {
     ...(existing ?? {}),
+    ...optionalViewFields(entry),
     id: entry.id,
     title: entry.title,
     type: entry.type,
@@ -314,7 +333,7 @@ function toLocalEntityFromView(
     visibility: resolveViewVisibility(entry, existing),
     connections: (entry.connections ?? []) as LocalEntity["connections"],
     content: text?.content ?? existing?.content ?? "",
-    lore: text?.lore ?? existing?.lore ?? "",
+    lore: text?.lore ?? existing?.lore,
     _path: resolveViewPath(entry, existing),
     contentLoaded: text !== undefined || existing?.contentLoaded === true,
   } as LocalEntity;
@@ -618,6 +637,31 @@ export async function readInactiveVaultEntity(
   };
 }
 
+async function hydrateTextEditedEntities(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  db: EntityDb,
+  result: Map<string, LocalEntity>,
+  changes: readonly StoredChange[],
+): Promise<void> {
+  const targetIds = new Set<string>();
+  for (const change of changes) {
+    if (
+      !change.problem &&
+      change.kind === "edit" &&
+      (change.edit.field === "content" || change.edit.field === "gmOnlyLore")
+    ) {
+      targetIds.add(change.edit.id);
+    }
+  }
+  for (const id of targetIds) {
+    const existing = result.get(id);
+    if (!existing || existing.contentLoaded === true) continue;
+    const hydrated = await locateAndReadOpfsEntity(vaultDir, vaultId, id, db);
+    if (hydrated) result.set(id, hydrated);
+  }
+}
+
 /**
  * Lists all entities in vault B from OPFS + `CodexEntityDb.graphEntities`
  * (verifying `lastModified` fingerprints and overlaying pending changes),
@@ -666,12 +710,12 @@ export async function listInactiveVaultEntities(
   }
 
   if (changes.length > 0) {
+    await hydrateTextEditedEntities(vaultDir, vaultId, db, result, changes);
     const baseEntries = [...result.values()].map(toVaultEntry);
     const baseTexts = new Map(
-      [...result.values()].map((e) => [
-        e.id,
-        { content: e.content ?? "", lore: e.lore ?? "" },
-      ]),
+      [...result.values()]
+        .filter((e) => e.contentLoaded === true)
+        .map((e) => [e.id, { content: e.content ?? "", lore: e.lore ?? "" }]),
     );
     const view = withChanges({
       entries: baseEntries,

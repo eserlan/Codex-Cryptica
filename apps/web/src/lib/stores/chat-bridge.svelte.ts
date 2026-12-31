@@ -60,6 +60,7 @@ import {
   type ValidatedImageMeta,
   type VaultAccessProvider,
   type VaultAccessStatus,
+  type VaultNoteSummary,
   type VerifyPreparedImageResult,
 } from "chat-bridge-engine";
 import {
@@ -265,6 +266,42 @@ type VaultView = Pick<
 const isSecret = (notes: VaultView, entity: Entity): boolean =>
   !isPlayerSafeEntity(entity, notes.defaultVisibility);
 
+function toForegroundNoteSummary(
+  entry: VaultView["allEntities"][number],
+  hidden: boolean,
+): VaultNoteSummary {
+  const raw = entry as VaultView["allEntities"][number] & {
+    tags?: string[];
+    summary?: string;
+    contentPreview?: string;
+    contentLoaded?: boolean;
+  };
+  const textLoaded = raw.contentLoaded === true;
+  return {
+    id: entry.id,
+    title: entry.title,
+    type: entry.type,
+    labels: normalizeEntityLabels(entry.labels),
+    aliases: normalizeEntityAliases(entry.aliases),
+    hidden,
+    ...(entry.status !== undefined ? { status: entry.status } : {}),
+    ...(raw.tags !== undefined ? { tags: raw.tags } : {}),
+    ...(raw.summary !== undefined ? { summary: raw.summary } : {}),
+    ...(raw.contentPreview !== undefined
+      ? { contentPreview: raw.contentPreview }
+      : {}),
+    ...(textLoaded
+      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+      : {}),
+    textLoaded,
+    ...(entry.image !== undefined ? { image: entry.image } : {}),
+    ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
+    ...(entry.connections !== undefined
+      ? { connections: entry.connections }
+      : {}),
+  };
+}
+
 /** Reads whole entries, GM lore included, without changing the vault. */
 export function createVaultNoteSource(
   notes: VaultView,
@@ -306,14 +343,9 @@ export function createVaultNoteSource(
     },
     listNotes: async () => {
       if (notes.isGuest || isAiDisabled()) return [];
-      return notes.allEntities.map((entry) => ({
-        id: entry.id,
-        title: entry.title,
-        type: entry.type,
-        labels: normalizeEntityLabels(entry.labels),
-        aliases: normalizeEntityAliases(entry.aliases),
-        hidden: isSecret(notes, entry),
-      }));
+      return notes.allEntities.map((entry) =>
+        toForegroundNoteSummary(entry, isSecret(notes, entry)),
+      );
     },
     async readEntityImages(id) {
       if (notes.isGuest || isAiDisabled()) return null;

@@ -704,6 +704,122 @@ describe("ChatGPT answers from the service worker", () => {
     });
   });
 
+  it("answers graph, orphan, and completeness search_entities queries from Dexie while respecting defaultVisibility and vault isolation", async () => {
+    await cacheService.set(
+      "vault-a:hermit.md",
+      1,
+      entity("hermit", {
+        type: "character",
+        content: "",
+        lore: "Secret exile.",
+        labels: ["npc"],
+      }),
+    );
+    await cacheService.set(
+      "vault-a:chapel.md",
+      1,
+      entity("chapel", {
+        type: "location",
+        parent: "king",
+        content: "",
+        lore: "",
+        labels: ["site"],
+      }),
+    );
+    await cacheService.set(
+      "vault-a:sketch.md",
+      1,
+      entity("sketch", {
+        status: "draft",
+        content: "",
+        lore: "",
+        connections: [{ target: "duke", type: "friendly" }],
+      }),
+    );
+    await allow();
+
+    const res = setup([
+      {
+        name: "search_entities",
+        value: JSON.stringify({ maxConnections: 0, includeContainment: true }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ maxConnections: 0, includeContainment: false }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ missingSummary: true }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({ missingDescription: true }),
+      },
+      {
+        name: "search_entities",
+        value: JSON.stringify({
+          draftPolicy: "only",
+          includeConnectionCount: true,
+        }),
+      },
+    ]);
+    await res.push();
+    const byId = Object.fromEntries(
+      res.sent.map((entry) => [entry.id, JSON.parse(entry.text)]),
+    );
+
+    expect(byId["0"].results.map((r: { id: string }) => r.id)).toEqual([
+      "hermit",
+    ]);
+    expect(byId["0"].totalMatches).toBe(1);
+
+    expect(byId["1"].results.map((r: { id: string }) => r.id)).toEqual([
+      "chapel",
+      "hermit",
+    ]);
+    expect(byId["1"].totalMatches).toBe(2);
+
+    expect(byId["2"].results.map((r: { id: string }) => r.id)).toEqual([
+      "chapel",
+      "hermit",
+    ]);
+    expect(byId["3"].results.map((r: { id: string }) => r.id)).toEqual([
+      "chapel",
+    ]);
+    expect(byId["4"]).toMatchObject({
+      results: [
+        {
+          id: "sketch",
+          connectionCount: { inbound: 0, outbound: 0, total: 0 },
+        },
+      ],
+      truncated: false,
+      totalMatches: 1,
+    });
+
+    await allow({ ...share, defaultVisibility: "hidden" });
+    const hiddenRes = setup([
+      {
+        name: "search_entities",
+        value: JSON.stringify({
+          minConnections: 1,
+          includeConnectionCount: true,
+        }),
+      },
+    ]);
+    await hiddenRes.push();
+    const hiddenParsed = JSON.parse(hiddenRes.sent[0].text);
+    expect(hiddenParsed.results.map((r: { id: string }) => r.id)).toEqual([
+      "duke",
+      "king",
+    ]);
+    expect(
+      hiddenParsed.results.every(
+        (r: { hiddenFromPlayers?: boolean }) => r.hiddenFromPlayers === true,
+      ),
+    ).toBe(true);
+  });
+
   it("stores nothing once the user has disconnected", async () => {
     await allow();
     const command = {

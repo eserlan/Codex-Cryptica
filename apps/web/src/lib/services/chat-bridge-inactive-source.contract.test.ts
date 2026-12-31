@@ -12,6 +12,7 @@ import { revisionOfScoped } from "chat-bridge-engine";
 import { answerCommand } from "chat-bridge-engine/src/answer";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_GRANTS_KEY,
 } from "#lib/config/chat-bridge.js";
 import { entityEditingRegistry } from "#lib/stores/entity-editing-registry.js";
@@ -874,5 +875,186 @@ describe("InactiveVaultAccessProvider contract", () => {
     ).toBe("unavailable");
     expect(await opened!.source.readNote("hero")).toBeNull();
     opened?.release();
+  });
+
+  it("supports graph, orphan, and missingSummary queries on inactive vaults with warm cache, pending changes, and cross-vault isolation", async () => {
+    const cryptB = {
+      id: "crypt-b",
+      title: "Crypt B",
+      type: "location",
+      labels: ["crypt"],
+      aliases: [],
+      parent: "keep",
+      connections: [],
+      content: "",
+      lore: "Buried under Iron Keep.",
+      visibility: "visible" as const,
+      _path: ["crypt-b.md"],
+      updatedAt: 100,
+    };
+    const draftB = {
+      id: "draft-b",
+      title: "Draft B",
+      type: "note",
+      status: "draft" as const,
+      labels: ["wip"],
+      aliases: [],
+      connections: [{ target: "keep", type: "related_to" }],
+      content: "",
+      lore: "",
+      visibility: "visible" as const,
+      _path: ["draft-b.md"],
+      updatedAt: 100,
+    };
+    const orphanA = {
+      id: "orphan-a",
+      title: "Orphan A",
+      type: "note",
+      labels: ["a-only"],
+      aliases: [],
+      connections: [],
+      content: "",
+      lore: "",
+      visibility: "visible" as const,
+      _path: ["orphan-a.md"],
+      updatedAt: 100,
+    };
+
+    opfs.seedFile(
+      ["vaults", "vault-b", "crypt-b.md"],
+      stringifyEntity(cryptB as any),
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-b", "draft-b.md"],
+      stringifyEntity(draftB as any),
+      100,
+    );
+    opfs.seedFile(
+      ["vaults", "vault-a", "orphan-a.md"],
+      stringifyEntity(orphanA as any),
+      100,
+    );
+    // Re-seed existing vault-b OPFS files with matching mtime 100 so cacheService timestamps match
+    const existingB = await cacheService.getVaultEntries("vault-b");
+    for (const [filePath, cached] of existingB.entries()) {
+      const entity = await entityDb.graphEntities.get([
+        "vault-b",
+        cached.entity.id,
+      ]);
+      const content = await entityDb.entityContent.get([
+        "vault-b",
+        cached.entity.id,
+      ]);
+      if (entity && content) {
+        opfs.seedFile(
+          ["vaults", "vault-b", ...filePath.split("/")],
+          stringifyEntity({ ...entity, ...content } as any),
+          cached.lastModified,
+        );
+      }
+    }
+    await cacheService.set("vault-b:crypt-b.md", 100, cryptB as any);
+    await cacheService.set("vault-b:draft-b.md", 100, draftB as any);
+    await cacheService.set("vault-a:orphan-a.md", 100, orphanA as any);
+
+    const env = makeEnvelope(now, "vault-b", "read");
+    const grant = { vaultId: "vault-b", expiresAt: now + 60_000 };
+    const opened = await provider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+
+    const ask = async (args: Record<string, unknown>) =>
+      JSON.parse(
+        (await answerCommand(
+          {
+            name: "search_entities",
+            value: JSON.stringify(args),
+            envelope: env,
+          },
+          grant,
+          opened!.source,
+          () => now,
+        ))!,
+      );
+
+    expect(await ask({ maxConnections: 0, includeContainment: true })).toEqual({
+      vaultId: "vault-b",
+      results: [],
+      truncated: false,
+      totalMatches: 0,
+    });
+    expect(
+      await ask({ maxConnections: 0, includeContainment: false }),
+    ).toMatchObject({
+      vaultId: "vault-b",
+      results: [{ id: "crypt-b" }],
+      truncated: false,
+      totalMatches: 1,
+    });
+    expect(await ask({ missingSummary: true })).toMatchObject({
+      vaultId: "vault-b",
+      results: [{ id: "crypt-b" }],
+      truncated: false,
+      totalMatches: 1,
+    });
+    expect(await ask({ missingDescription: true })).toEqual({
+      vaultId: "vault-b",
+      results: [],
+      truncated: false,
+      totalMatches: 0,
+    });
+    expect(
+      await ask({ draftPolicy: "only", includeConnectionCount: true }),
+    ).toMatchObject({
+      vaultId: "vault-b",
+      results: [
+        {
+          id: "draft-b",
+          connectionCount: { inbound: 0, outbound: 0, total: 0 },
+        },
+      ],
+      truncated: false,
+      totalMatches: 1,
+    });
+    opened?.release();
+
+    // Pending bridge change in vault-b preserves contentLoaded: false on cached crypt-b
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "entry",
+          requestId: "pending-orphan-b",
+          payload: "{}",
+          title: "Pending Orphan B",
+          id: "pending-orphan-b",
+          command: {
+            name: "create_entity",
+            requestId: "pending-orphan-b",
+            title: "Pending Orphan B",
+            type: "note",
+          },
+        },
+      ],
+      updatedAt: now,
+    });
+    const reopened = await provider.openScopedSource(env);
+    const pendingSummaryRes = JSON.parse(
+      (await answerCommand(
+        {
+          name: "search_entities",
+          value: JSON.stringify({ missingSummary: true }),
+          envelope: env,
+        },
+        grant,
+        reopened!.source,
+        () => now,
+      ))!,
+    );
+    expect(pendingSummaryRes.results.map((r: { id: string }) => r.id)).toEqual([
+      "crypt-b",
+      "pending-orphan-b",
+    ]);
+    reopened?.release();
   });
 });
