@@ -26,9 +26,10 @@ async function seedLabels(page: import("@playwright/test").Page) {
     });
     return w.vault.labelIndex.length;
   }, LABELS);
-  expect(seededCount, "window.vault must index seeded labels").toBeGreaterThanOrEqual(
-    LABELS.length,
-  );
+  expect(
+    seededCount,
+    "window.vault must index seeded labels",
+  ).toBeGreaterThanOrEqual(LABELS.length);
 }
 
 test.describe("Mobile Graph Label Filter (#6796)", () => {
