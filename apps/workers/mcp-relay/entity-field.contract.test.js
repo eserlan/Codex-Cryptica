@@ -28,7 +28,7 @@ function createHarness({ hidden = false, contractVersion = 1 } = {}) {
       title: "The Upstream Bell",
       type: "Adventure",
       content: fixture.content,
-      gmOnlyLore: fixture.gmOnlyLore,
+      lore: fixture.gmOnlyLore,
       connections: [],
       labels: ["adventure"],
       aliases: [],
@@ -41,9 +41,9 @@ function createHarness({ hidden = false, contractVersion = 1 } = {}) {
     SESSIONS: {
       idFromName: (name) => name,
       get: () => ({
-        fetch: async (req) => {
-          const url = new URL(req.url);
-          if (url.pathname === "/scope") {
+        fetch: async (reqUrl, init) => {
+          const url = new URL(typeof reqUrl === "string" ? reqUrl : reqUrl.url);
+          if (url.pathname === "/scope" || url.pathname === "/resolve-scope") {
             return Response.json({
               ok: true,
               envelope:
@@ -56,7 +56,7 @@ function createHarness({ hidden = false, contractVersion = 1 } = {}) {
                   : null,
             });
           }
-          const body = await req.json();
+          const body = JSON.parse(init?.body ? init.body : await reqUrl.text());
           const command = body.command ?? {
             name: body.name,
             value: body.value,
@@ -162,7 +162,7 @@ describe("get_entity_field relay cross-layer contract (#6800)", () => {
             ...(cursor ? { cursor } : { offset: 0 }),
           },
         });
-        expect(res.result.isError).toBe(false);
+        expect(res.result.isError, res.result.content[0].text).toBeFalsy();
         lastPage = JSON.parse(res.result.content[0].text);
         expect(lastPage.hiddenFromPlayers).toBe(true);
         rebuilt += lastPage.chunk;
@@ -193,7 +193,7 @@ describe("get_entity_field relay cross-layer contract (#6800)", () => {
     // Concurrent edit between pages
     state.note = {
       ...state.note,
-      gmOnlyLore: state.note.gmOnlyLore + "\nNEW_SECRET_LINE",
+      lore: state.note.lore + "\nNEW_SECRET_LINE",
     };
 
     const second = await rpc("tools/call", {
