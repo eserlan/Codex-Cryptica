@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { CLAUDE_CODE } from "#lib/config/chat-bridge.js";
+
   let {
     client,
     vaultName,
@@ -35,6 +37,8 @@
     {#if client === "Claude"}
       To try it, start a new chat, turn on the connector under the plus button
       and send this:
+    {:else if client === CLAUDE_CODE}
+      To try it, send this:
     {:else}
       To try it, start a new chat, type <strong>@</strong>, pick the plugin and
       send this:

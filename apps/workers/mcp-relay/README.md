@@ -1,15 +1,15 @@
 # CC relay pilot (#6473, #6474)
 
-This connects one browser tab to one chat app per pairing: ChatGPT, or Claude where
-`ALLOW_CLAUDE` is on (`clients.js`).
+This connects one browser tab to one chat app per pairing: ChatGPT, or Claude and
+Claude Code where `ALLOW_CLAUDE` is on (`clients.js`).
 It never imports CC code, enumerates OPFS or opens an existing CC vault. Use a
 dedicated origin and a fresh browser profile. The fixture writes a fixed sample
 to its own synthetic-voice file every time it connects.
 
 The Worker serves OAuth discovery, restricted dynamic client registration and
 a stateless Streamable HTTP subset at /mcp. The Cloudflare OAuth provider uses
-OAUTH_KV for client and grant data. An exact callback, PKCE S256, explicit
-consent in the app gates new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
+OAUTH_KV for client and grant data. An exact callback (for Claude Code,
+`/callback` on this computer with any port), PKCE S256 and explicit consent in the app gates new grants. Both `vault:read` and `vault:write` are required for new pairings. Refresh cached OAuth settings if the client requests only read access.
 Nothing is stored: no note cache, and no queue beyond the hold below. The Worker, browser and client can see the query
 and returned text.
 

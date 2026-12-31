@@ -30,9 +30,20 @@ What it reads goes through our Cloudflare relay to Anthropic, the company behind
 
 To try it, start a new chat in Claude, turn on the connector under the plus button and ask about your vault.
 
+## Connect Claude Code
+
+Claude Code runs on your computer instead of the web. Use it on the computer where you have Codex Cryptica open.
+
+1. Copy the server URL from **Settings → AI**, as above.
+2. In a terminal, run `claude mcp add --transport http codex-cryptica <server URL>`.
+3. Start Claude Code, type `/mcp`, choose **codex-cryptica** and sign in.
+4. On the page that opens, choose **Open Codex Cryptica to allow this**. Check that it says **Claude Code** and names the right vault, then choose **Allow**.
+
+Choose **Allow** only if you just started this yourself. The answer goes to a program on your computer, and we cannot check which one it is.
+
 ## One chat app at a time
 
-A browser keeps one connection. Connecting Claude ends a connection with ChatGPT in that browser, and the other way around.
+A browser keeps one connection. Connecting Claude or Claude Code ends a connection with ChatGPT in that browser, and the other way around.
 
 ## Images
 

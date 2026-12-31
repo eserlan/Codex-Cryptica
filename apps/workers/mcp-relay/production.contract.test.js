@@ -222,6 +222,7 @@ describe("the production relay", () => {
     for (const other of [
       "https://evil.example/callback",
       "https://claude.ai/api/mcp/auth_callback",
+      "http://localhost:3118/callback",
     ])
       expect((await production.register(other)).status).toBe(400);
   });

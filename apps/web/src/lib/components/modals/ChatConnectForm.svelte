@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { VaultGrantScope } from "schema";
-  import { chatClientCompany } from "#lib/config/chat-bridge.js";
+  import { chatClientCompany, CLAUDE_CODE } from "#lib/config/chat-bridge.js";
   import { CONNECT_CHALLENGE_ID } from "#lib/services/publishing/turnstile.js";
 
   let {
@@ -119,6 +119,12 @@
 <p class="font-semibold">
   Continue only if you just started this in your own {client}.
 </p>
+{#if client === CLAUDE_CODE}
+  <p>
+    The answer goes to a program on this computer. We cannot check that it is
+    {client}.
+  </p>
+{/if}
 
 <form class="space-y-4" onsubmit={allow}>
   {#if error}

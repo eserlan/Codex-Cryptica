@@ -1,5 +1,5 @@
 // Checks a relay that runs, up to the point where a person must act. Connects
-// nothing, and leaves one unused registration that expires. Usage: bun check-live.mjs <relay origin> <app origin>
+// nothing, and leaves three unused registrations that expire. Usage: bun check-live.mjs <relay origin> <app origin>
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -8,6 +8,7 @@ assert(relay && app, "Usage: bun check-live.mjs <relay origin> <app origin>");
 const CALLBACKS = {
   ChatGPT: "https://chatgpt.com/connector_platform_oauth_redirect",
   Claude: "https://claude.ai/api/mcp/auth_callback",
+  "Claude Code": "http://localhost:3118/callback",
 };
 
 const call = (path, init) =>
@@ -108,6 +109,11 @@ const checks = {
     const claudeTicket = await openSignIn(CALLBACKS.Claude);
     assert.equal(await nameOf(claudeTicket), "Claude");
     await post("/decline", { request: claudeTicket });
+  },
+  "shows Claude Code one too": async () => {
+    const codeTicket = await openSignIn(CALLBACKS["Claude Code"]);
+    assert.equal(await nameOf(codeTicket), "Claude Code");
+    await post("/decline", { request: codeTicket });
   },
 };
 

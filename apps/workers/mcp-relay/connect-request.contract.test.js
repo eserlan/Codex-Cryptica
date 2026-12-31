@@ -11,6 +11,7 @@ import { offerApp } from "./consent.js";
 
 const callback = "https://chatgpt.com/connector_platform_oauth_redirect";
 const claudeCallback = "https://claude.ai/api/mcp/auth_callback";
+const claudeCodeCallback = "http://localhost:3118/callback";
 const app = "https://app.example.org";
 const password = randomBytes(32).toString("hex");
 const file = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -285,6 +286,41 @@ describe("connecting Claude (#6649)", () => {
   it("gives no client the other one's address", async () => {
     expect((await authorizePage(claude, callback)).status).toBe(403);
     expect((await authorizePage(client, claudeCallback)).status).toBe(403);
+  });
+});
+
+describe("connecting Claude Code (#6649)", () => {
+  // It listens on a free port, which changes with each sign-in.
+  it("signs in at this computer, on another port than it registered", async () => {
+    const registered = await register([claudeCodeCallback], "ChatGPT");
+    expect(registered.status).toBe(201);
+    const { client_id: id } = await registered.json();
+    const callback = "http://localhost:49152/callback";
+    const page = await signInPage(id, callback);
+    expect(page.html).toContain("Connect Claude Code");
+    expect(page.html).toContain("a program on this computer");
+    expect(page.html).not.toContain("ChatGPT");
+    // The page takes this port only.
+    expect(page.html).toContain(`startsWith("${callback}?")`);
+    const requests = requestsFrom();
+    expect(await requests.show(page.ticket)).toMatchObject({
+      value: { client: "Claude Code" },
+    });
+    const bridge = await shareVault();
+    const approved = await requests.approve(
+      page.ticket,
+      bridge.state.pairingCode,
+    );
+    expect(approved.value.startsWith(callback + "?code=")).toBe(true);
+    await vi.waitFor(() =>
+      expect(bridge.state).toMatchObject({ client: "Claude Code" }),
+    );
+    const answer = await exchange(approved.value, page.verifier, id, callback);
+    expect(answer.status).toBe(200);
+    // It cannot sign in as one of the others.
+    for (const other of [claudeCallback, "http://127.0.0.1:49152/callback"])
+      expect((await authorizePage(id, other)).status).toBe(403);
+    bridge.disconnect();
   });
 });
 

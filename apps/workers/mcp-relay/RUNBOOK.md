@@ -82,8 +82,8 @@ OpenAI's plugin portal shows a token under **Connect MCP server**. It is public.
 bun check-live.mjs https://cc-mcp-staging.espen-erlandsen.workers.dev https://staging.codexcryptica.com
 ```
 
-This connects nothing and needs no secret. It leaves two unused registrations,
-which expire. The Claude check fails where `ALLOW_CLAUDE` is off, as it is in
+This connects nothing and needs no secret. It leaves three unused registrations,
+which expire. The two Claude checks fail where `ALLOW_CLAUDE` is off, as it is in
 production. A person must do the rest, in a
 disposable vault:
 
@@ -98,7 +98,8 @@ and start a new chat.
 
 ## Turn Claude on or off (#6649)
 
-`ALLOW_CLAUDE = "true"` in the environment's `vars` lets Claude connect as well.
+`ALLOW_CLAUDE = "true"` in the environment's `vars` lets Claude and Claude Code
+connect as well.
 Without it, new Claude sign-ins are refused, and existing ones keep working.
 Before turning it on in production, connect a real Claude account on staging:
 
@@ -107,6 +108,8 @@ Before turning it on in production, connect a real Claude account on staging:
 3. Find, read, create, rename, move and label an entry.
 4. See an image, and add one by choosing the file in Codex Cryptica.
 5. Come back after more than 15 minutes, so that the token is refreshed.
+6. Connect Claude Code too: `claude mcp add --transport http codex-cryptica <relay>/mcp`,
+   then `/mcp` there. Codex Cryptica must say **Claude Code**.
 
 ## Stop new connections
 
