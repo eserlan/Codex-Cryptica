@@ -192,9 +192,26 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       },
     };
 
+    const vaultMap = {
+      id: "map-1",
+      name: "Cellar",
+      imageKey: "maps/cellar.webp",
+      dimensions: null,
+      parentEntityId: "secret-map",
+      isWorldMap: false,
+      hiddenFromPlayers: true,
+    };
     const bridge = new ChatBridgeConnection({
       relayUrl: base,
-      source: makeNoteSource(notes),
+      source: { ...makeNoteSource(notes), listMaps: async () => [vaultMap] },
+      readMapForPreview: async (mapId) =>
+        mapId === vaultMap.id
+          ? { ok: true, asset: { map: vaultMap, bytes: VALID_PNG } }
+          : {
+              ok: false,
+              errorCode: "map_not_found",
+              message: "No map with that ID in this vault.",
+            },
       appOrigin: app,
       allowOutboundImageExport: () => outboundConsented && !aiDisabled,
       isForeground: () => visible,
@@ -276,10 +293,15 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     await expect.poll(() => bridge.state.status).toBe("paired");
 
     try {
-      // 1. tools/list includes both readOnly outbound tools (19 total)
+      // 1. tools/list includes both readOnly outbound tools (21 total)
       const list = await callMcp(bearer, "tools/list", {});
-      expect(list.result.tools).toHaveLength(19);
-      for (const name of ["get_entity_image_preview", "export_entity_image"]) {
+      expect(list.result.tools).toHaveLength(21);
+      for (const name of [
+        "get_entity_image_preview",
+        "export_entity_image",
+        "list_entity_maps",
+        "get_map_preview",
+      ]) {
         const tool = list.result.tools.find((t) => t.name === name);
         expect(tool).toBeDefined();
         expect(tool.annotations).toEqual({
@@ -356,6 +378,61 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         data: Buffer.from(SMALL_JPEG_PREVIEW).toString("base64"),
         mimeType: "image/jpeg",
       });
+
+      // 5b. The linked map: found from the entry, then seen
+      const mapCall = async (name, args) => {
+        const { result } = await callMcp(bearer, "tools/call", {
+          name,
+          arguments: args,
+        });
+        return { ...result, body: JSON.parse(result.content[0].text) };
+      };
+      const listed = await mapCall("list_entity_maps", {
+        entityId: "secret-map",
+      });
+      expect(listed.isError).toBeFalsy();
+      expect(listed.body).toMatchObject({
+        total: 1,
+        maps: [{ mapId: "map-1", name: "Cellar", hiddenFromPlayers: true }],
+      });
+      const { revision } = listed.body.maps[0];
+      const picture = await mapCall("get_map_preview", {
+        mapId: "map-1",
+        expectedRevision: revision,
+      });
+      expect(picture.isError).toBe(false);
+      expect(picture.body).toEqual({
+        mapId: "map-1",
+        name: "Cellar",
+        revision,
+        width: 512,
+        height: 384,
+        sourceWidth: 1600,
+        sourceHeight: 1200,
+        mimeType: "image/jpeg",
+        byteLength: SMALL_JPEG_PREVIEW.byteLength,
+        hiddenFromPlayers: true,
+      });
+      expect(picture.content[1].type).toBe("image");
+      expect(listed.content[0].text + picture.content[0].text).not.toContain(
+        "maps/",
+      );
+      for (const [args, errorCode] of [
+        [{ mapId: "map-1", expectedRevision: "old" }, "stale_revision"],
+        [{ mapId: "gone" }, "map_not_found"],
+      ]) {
+        const refused = await mapCall("get_map_preview", args);
+        expect(refused.isError).toBe(true);
+        expect(refused.body.errorCode).toBe(errorCode);
+      }
+      expect(
+        (
+          await callMcp(bearer, "tools/call", {
+            name: "get_map_preview",
+            arguments: { mapId: "map-1", entityId: "x" },
+          })
+        ).error.code,
+      ).toBe(-32602);
 
       // 6. SVG attachment rejected cleanly
       const svgFail = await callMcp(bearer, "tools/call", {
@@ -551,7 +628,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         client: { id: "client-ro", name: "ChatGPT", canWrite: false },
       });
 
-      // Read-only tools/list includes get_entity_image_preview & export_entity_image (9 tools)
+      // Read-only tools/list includes get_entity_image_preview & export_entity_image (11 tools)
       const roListRes = await apiHandler.fetch(
         new Request("https://relay.example/mcp", {
           method: "POST",
@@ -565,7 +642,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         },
       );
       const roTools = (await roListRes.json()).result.tools;
-      expect(roTools).toHaveLength(9);
+      expect(roTools).toHaveLength(11);
       expect(roTools.map((t) => t.name)).toEqual(
         expect.arrayContaining([
           "get_entity_image_preview",

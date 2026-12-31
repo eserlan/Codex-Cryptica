@@ -34,6 +34,7 @@ export const READS = new Set([
   "search_entities",
   "list_labels",
   "list_entity_images",
+  "list_entity_maps",
   "audit_vault",
   "analyze_graph",
   "get_image_transfer_status",
@@ -49,6 +50,7 @@ const FOREGROUND_WRITES = new Set([
 // strictly foreground-only (never queued to background service-worker `/take` or `/answer`).
 const FOREGROUND_READS = new Set([
   "get_entity_image_preview",
+  "get_map_preview",
   "export_entity_image",
 ]);
 
