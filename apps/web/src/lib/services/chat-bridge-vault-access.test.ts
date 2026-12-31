@@ -881,7 +881,10 @@ describe("chat-bridge-vault-access", () => {
     expect(loreOnly.hasDescription).toBe(true);
     expect(Object.hasOwn(loreOnly, "lore")).toBe(false);
 
-    // Clearing content on an entity that still has lore must keep hasDescription: true.
+    // With includeBodies: false, pending text edits never re-read OPFS bodies:
+    // clearing content marks hasDescription undefined and contentLoaded false
+    // (for audit_vault's bounded hydration), while non-empty gmOnlyLore sets
+    // hasDescription: true without touching OPFS.
     await entityDb.appSettings.put({
       key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
       value: [
@@ -933,18 +936,164 @@ describe("chat-bridge-vault-access", () => {
       updatedAt: 1,
     });
 
+    // Warm-cache all four files so the initial scan does 0 file.text() reads;
+    // the pending text edits must trigger 0 extra reads and 0 extra dir walks.
+    for (const [fileName, id, title] of [
+      ["hero.md", "hero", "Hero of B"],
+      ["castle.md", "castle", "Blackspire Keep"],
+      ["empty.md", "empty", "Empty Entry"],
+      ["lore-only.md", "lore-only", "Lore Only"],
+    ] as const) {
+      await entityDb.graphEntities.put({
+        key: `vault-b:${fileName}`,
+        vaultId: "vault-b",
+        id,
+        filePath: fileName,
+        lastModified: 1000,
+        title,
+        type: "note",
+        labels: [],
+        aliases: [],
+        connections: [],
+        updatedAt: 100,
+      } as any);
+    }
+    const baseGetDir = opfs.rootHandle.getDirectoryHandle.bind(opfs.rootHandle);
+    let entriesCalls = 0;
+    let fileTextCalls = 0;
+    const wrapFileHandle = (
+      handle: FileSystemFileHandle,
+    ): FileSystemFileHandle => ({
+      ...handle,
+      getFile: async () => {
+        const f = await handle.getFile();
+        return {
+          ...f,
+          size: f.size,
+          lastModified: f.lastModified,
+          text: async () => {
+            fileTextCalls++;
+            return await f.text();
+          },
+        } as File;
+      },
+    });
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await baseGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origGetFile = vDir.getFileHandle.bind(vDir);
+            const origEntries = vDir.entries.bind(vDir);
+            return {
+              ...vDir,
+              getFileHandle: async (fName, fOpts) =>
+                wrapFileHandle(await origGetFile(fName, fOpts)),
+              entries: async function* () {
+                entriesCalls++;
+                for await (const [entryName, entryHandle] of origEntries()) {
+                  yield [
+                    entryName,
+                    entryHandle.kind === "file"
+                      ? wrapFileHandle(entryHandle as FileSystemFileHandle)
+                      : entryHandle,
+                  ] as [string, FileSystemHandle];
+                }
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
     const withEdits = await listInactiveVaultEntities(
       "vault-b",
-      deps,
+      { ...deps, getOpfsRoot: async () => instrumentedRoot },
       undefined,
-      { includeBodies: false },
+      { maxExamined: 10, includeBodies: false },
     );
     expect(withEdits.ok).toBe(true);
     if (!withEdits.ok) throw new Error("expected list with edits");
-    expect(withEdits.value.get("hero")?.hasDescription).toBe(true);
+    expect(entriesCalls).toBe(1);
+    expect(fileTextCalls).toBe(0);
+    expect(withEdits.value.get("hero")?.hasDescription).toBeUndefined();
+    expect(withEdits.value.get("hero")?.contentLoaded).toBe(false);
     expect(Object.hasOwn(withEdits.value.get("hero")!, "content")).toBe(false);
     expect(withEdits.value.get("empty")?.hasDescription).toBe(true);
     expect(Object.hasOwn(withEdits.value.get("empty")!, "lore")).toBe(false);
+
+    // Full read still sees hero's surviving lore when bounded hydration checks it.
+    const hydratedHero = await readInactiveVaultEntity("vault-b", "hero", deps);
+    expect(hydratedHero.ok).toBe(true);
+    if (!hydratedHero.ok) throw new Error("expected hydrated hero");
+    expect(hydratedHero.value?.content).toBe("");
+    expect(hydratedHero.value?.lore).toBe("B secret lore.");
+
+    // maxExamined is enforced BEFORE pending-change hydration even for includeBodies: true.
+    await entityDb.appSettings.put({
+      key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
+      value: [
+        {
+          kind: "edit",
+          requestId: "clear-content-2",
+          payload: "{}",
+          title: "Hero of B",
+          before: {
+            id: "hero",
+            title: "Hero of B",
+            content: "Belongs strictly to B.",
+            gmOnlyLore: "B secret lore.",
+            labels: ["beta"],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "hero",
+            revision: "r",
+            requestId: "clear-content-2",
+            field: "content",
+            body: "",
+          },
+        },
+        {
+          kind: "entry",
+          id: "extra-pending",
+          requestId: "create-extra",
+          payload: "{}",
+          title: "Extra Pending",
+          command: {
+            name: "create_entity",
+            requestId: "create-extra",
+            title: "Extra Pending",
+            type: "note",
+          },
+        },
+      ],
+      updatedAt: 2,
+    });
+    entriesCalls = 0;
+    fileTextCalls = 0;
+    await expect(
+      listInactiveVaultEntities(
+        "vault-b",
+        { ...deps, getOpfsRoot: async () => instrumentedRoot },
+        undefined,
+        { maxExamined: 4, includeBodies: true },
+      ),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      resource: "entities",
+      actual: 5,
+      limit: 4,
+    });
+    expect(entriesCalls).toBe(1);
+    expect(fileTextCalls).toBe(0);
   });
 
   it("throws VaultGraphAnalysisLimitError before calling file.text() when cold OPFS bytes exceed MAX_DIAGNOSTICS_OPFS_BYTES", async () => {

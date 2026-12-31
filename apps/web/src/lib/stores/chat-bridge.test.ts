@@ -1219,7 +1219,20 @@ describe("createVaultNoteSource", () => {
       actual: 150,
       limit: 100,
     });
-    expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig");
+    expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig", {
+      maxBytes: 100,
+    });
+
+    const preReadError = new VaultGraphAnalysisLimitError("entities", 512, 100);
+    vault.readFullEntity = vi.fn(async () => {
+      throw preReadError;
+    });
+    await expect(source.readNote("warmBig", { maxBytes: 100 })).rejects.toBe(
+      preReadError,
+    );
+    expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig", {
+      maxBytes: 100,
+    });
   });
 });
 

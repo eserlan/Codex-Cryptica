@@ -315,8 +315,11 @@ export class VaultStore {
    * Reads an entity with its full body without writing it into the store.
    * For whole-vault snapshots; see `EntityContentLoader.readFullEntity`.
    */
-  readFullEntity(id: string): Promise<LocalEntity | null> {
-    return this.entityStore.readFullEntity(id);
+  readFullEntity(
+    id: string,
+    options?: { maxBytes?: number },
+  ): Promise<LocalEntity | null> {
+    return this.entityStore.readFullEntity(id, options);
   }
   createEntity(
     type: Entity["type"],

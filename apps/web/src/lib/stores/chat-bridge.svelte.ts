@@ -325,6 +325,21 @@ function assertNoteByteLimit(
   }
 }
 
+async function readEntityWithLimit(
+  notes: VaultView,
+  id: string,
+  maxBytes: number | undefined,
+): Promise<Awaited<ReturnType<VaultView["readFullEntity"]>>> {
+  if (maxBytes === undefined) return await notes.readFullEntity(id);
+  const cached = notes.entities?.[id];
+  if (cached && (cached as { contentLoaded?: boolean }).contentLoaded) {
+    assertNoteByteLimit(cached, maxBytes);
+  }
+  const entity = await notes.readFullEntity(id, { maxBytes });
+  if (entity) assertNoteByteLimit(entity, maxBytes);
+  return entity;
+}
+
 /** Reads whole entries, GM lore included, without changing the vault. */
 export function createVaultNoteSource(
   notes: VaultView,
@@ -340,15 +355,10 @@ export function createVaultNoteSource(
     },
     async readNote(id, options?: ReadNoteOptions) {
       if (isAiDisabled()) return null;
-      const maxBytes = options?.maxBytes;
-      const cached = maxBytes !== undefined ? notes.entities?.[id] : undefined;
-      if (cached && (cached as { contentLoaded?: boolean }).contentLoaded) {
-        assertNoteByteLimit(cached, maxBytes!);
-      }
-      const entity = await notes.readFullEntity(id);
-      if (!entity) return null;
-      if (maxBytes !== undefined) assertNoteByteLimit(entity, maxBytes);
-      return toSharedNote(entity, entity, isSecret(notes, entity));
+      const entity = await readEntityWithLimit(notes, id, options?.maxBytes);
+      return entity
+        ? toSharedNote(entity, entity, isSecret(notes, entity))
+        : null;
     },
     connectionsOf: (id) =>
       isAiDisabled()

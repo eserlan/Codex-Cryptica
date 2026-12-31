@@ -316,8 +316,11 @@ export class EntityStore {
     return this.loader.internalLoadContent(id);
   }
 
-  readFullEntity(id: string): Promise<LocalEntity | null> {
-    return this.loader.readFullEntity(id);
+  readFullEntity(
+    id: string,
+    options?: { maxBytes?: number },
+  ): Promise<LocalEntity | null> {
+    return this.loader.readFullEntity(id, options);
   }
 
   isContentLoaded(id: string) {

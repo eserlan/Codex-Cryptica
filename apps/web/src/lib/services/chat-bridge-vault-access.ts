@@ -55,7 +55,6 @@ import {
   getDirHandle,
   isNotFoundError,
   VAULTS_DIR,
-  walkOpfsDirectory,
   writeOpfsFile,
   type FileEntry,
 } from "#lib/utils/opfs.js";
@@ -612,6 +611,34 @@ async function readEntityFromOpfsFile(
   return null;
 }
 
+interface LocateEntityOptions extends ReadNoteOptions {
+  maxExamined?: number;
+  byteBudget?: { used: number };
+}
+
+async function readEntityHandleWithBudget(
+  handle: FileSystemFileHandle,
+  segments: string[],
+  vaultId: string,
+  db: EntityDb,
+  graphRecord: GraphEntityRecord | undefined,
+  options: LocateEntityOptions | undefined,
+): Promise<LocalEntity | null> {
+  const file = options?.byteBudget ? await handle.getFile() : undefined;
+  if (file && options?.byteBudget) {
+    consumeDiagnosticOpfsBytes(file, options.byteBudget);
+  }
+  return await readEntityFromOpfsFile(
+    handle,
+    segments,
+    vaultId,
+    db,
+    graphRecord,
+    file,
+    options,
+  );
+}
+
 async function tryReadEntityAtPath(
   vaultDir: FileSystemDirectoryHandle,
   segments: string[],
@@ -619,20 +646,53 @@ async function tryReadEntityAtPath(
   entityId: string,
   db: EntityDb,
   graphRecord?: GraphEntityRecord,
-  options?: ReadNoteOptions,
+  options?: LocateEntityOptions,
 ): Promise<LocalEntity | null> {
   const handle = await getOpfsFileHandle(vaultDir, segments);
   if (!handle) return null;
-  const parsed = await readEntityFromOpfsFile(
+  const parsed = await readEntityHandleWithBudget(
     handle,
     segments,
     vaultId,
     db,
     graphRecord,
-    undefined,
     options,
   );
-  return parsed && parsed.id === entityId ? parsed : null;
+  return parsed?.id === entityId ? parsed : null;
+}
+
+async function scanOpfsForEntity(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  entityId: string,
+  db: EntityDb,
+  options?: LocateEntityOptions,
+): Promise<LocalEntity | null> {
+  const maxExamined = options?.maxExamined;
+  const iterateOpts: IterateOpfsFilesOptions = {
+    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
+    ...(maxExamined !== undefined
+      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
+      : {}),
+  };
+  let examined = 0;
+  for await (const entry of iterateOpfsFiles(vaultDir, [], iterateOpts)) {
+    if (!isMarkdownPath(entry.path)) continue;
+    examined++;
+    if (maxExamined !== undefined && examined > maxExamined) {
+      throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
+    }
+    const parsed = await readEntityHandleWithBudget(
+      entry.handle,
+      entry.path,
+      vaultId,
+      db,
+      undefined,
+      options,
+    );
+    if (parsed?.id === entityId) return parsed;
+  }
+  return null;
 }
 
 async function locateAndReadOpfsEntity(
@@ -640,7 +700,7 @@ async function locateAndReadOpfsEntity(
   vaultId: string,
   entityId: string,
   db: EntityDb,
-  options?: ReadNoteOptions,
+  options?: LocateEntityOptions,
 ): Promise<LocalEntity | null> {
   const graphRecord = await db.graphEntities.get([vaultId, entityId]);
   if (graphRecord?.filePath) {
@@ -668,22 +728,7 @@ async function locateAndReadOpfsEntity(
   );
   if (fromDefault) return fromDefault;
 
-  const entries = await walkOpfsDirectory(vaultDir);
-  for (const entry of entries) {
-    if (!isMarkdownPath(entry.path)) continue;
-    const parsed = await readEntityFromOpfsFile(
-      entry.handle,
-      entry.path,
-      vaultId,
-      db,
-      undefined,
-      undefined,
-      options,
-    );
-    if (parsed && parsed.id === entityId) return parsed;
-  }
-
-  return null;
+  return await scanOpfsForEntity(vaultDir, vaultId, entityId, db, options);
 }
 
 function applyChangesToSingleEntity(
@@ -799,35 +844,41 @@ function stripEntityBody(entity: LocalEntity): LocalEntityWithDescription {
   return stripped;
 }
 
+function needsBodyHydration(
+  existing: LocalEntityWithDescription | undefined,
+): boolean {
+  if (!existing) return false;
+  return !(
+    existing.contentLoaded === true &&
+    (existing.content !== undefined || existing.lore !== undefined)
+  );
+}
+
 async function hydrateTextEditedEntities(
   vaultDir: FileSystemDirectoryHandle,
   vaultId: string,
   db: EntityDb,
   result: Map<string, LocalEntityWithDescription>,
   changes: readonly StoredChange[],
-): Promise<void> {
-  const targetIds = new Set<string>();
-  for (const change of changes) {
-    if (
-      !change.problem &&
-      change.kind === "edit" &&
-      (change.edit.field === "content" || change.edit.field === "gmOnlyLore")
-    ) {
-      targetIds.add(change.edit.id);
-    }
-  }
+  options: LocateEntityOptions,
+): Promise<boolean> {
+  const targetIds = collectPendingTextEditStates(changes).keys();
+  let hydratedAny = false;
   for (const id of targetIds) {
-    const existing = result.get(id);
-    if (
-      !existing ||
-      (existing.contentLoaded === true &&
-        (existing.content !== undefined || existing.lore !== undefined))
-    ) {
-      continue;
+    if (!needsBodyHydration(result.get(id))) continue;
+    const hydrated = await locateAndReadOpfsEntity(
+      vaultDir,
+      vaultId,
+      id,
+      db,
+      options,
+    );
+    if (hydrated) {
+      result.set(id, hydrated);
+      hydratedAny = true;
     }
-    const hydrated = await locateAndReadOpfsEntity(vaultDir, vaultId, id, db);
-    if (hydrated) result.set(id, hydrated);
   }
+  return hydratedAny;
 }
 
 async function collectBoundedOpfsEntityEntries(
@@ -890,27 +941,76 @@ function consumeDiagnosticOpfsBytes(
   budget.used = nextTotal;
 }
 
+interface PendingTextEditState {
+  content?: "non-empty" | "cleared";
+  lore?: "non-empty" | "cleared";
+}
+
+function collectPendingTextEditStates(
+  changes: readonly StoredChange[],
+): Map<string, PendingTextEditState> {
+  const states = new Map<string, PendingTextEditState>();
+  for (const change of changes) {
+    if (change.problem || change.kind !== "edit") continue;
+    if (change.edit.field !== "content" && change.edit.field !== "gmOnlyLore") {
+      continue;
+    }
+    const state = states.get(change.edit.id) ?? {};
+    const status = change.edit.body.trim().length > 0 ? "non-empty" : "cleared";
+    if (change.edit.field === "content") state.content = status;
+    else state.lore = status;
+    states.set(change.edit.id, state);
+  }
+  return states;
+}
+
+function deleteBodyFields(
+  entity: LocalEntityWithDescription,
+): LocalEntityWithDescription {
+  delete (entity as { content?: string }).content;
+  delete (entity as { lore?: string }).lore;
+  return entity;
+}
+
+function applyPendingTextEditState(
+  merged: LocalEntityWithDescription,
+  pendingTextState: PendingTextEditState,
+): LocalEntityWithDescription {
+  deleteBodyFields(merged);
+  if (
+    pendingTextState.content === "non-empty" ||
+    pendingTextState.lore === "non-empty"
+  ) {
+    merged.hasDescription = true;
+    return merged;
+  }
+  delete merged.hasDescription;
+  merged.contentLoaded = false;
+  return merged;
+}
+
 function toBodylessMergedEntity(
   merged: LocalEntityWithDescription,
   existing: LocalEntityWithDescription | undefined,
+  hasViewText: boolean,
+  pendingTextState: PendingTextEditState | undefined,
 ): LocalEntityWithDescription {
-  const hadStrippedOriginal =
+  if (hasViewText) return stripEntityBody(merged);
+  if (pendingTextState) {
+    return applyPendingTextEditState(merged, pendingTextState);
+  }
+  if (
     existing !== undefined &&
     existing.content === undefined &&
     existing.lore === undefined &&
-    existing.hasDescription !== undefined;
-  if (hadStrippedOriginal) {
+    existing.hasDescription !== undefined
+  ) {
     merged.hasDescription = existing.hasDescription;
-    delete (merged as { content?: string }).content;
-    delete (merged as { lore?: string }).lore;
-    return merged;
+    return deleteBodyFields(merged);
   }
-  if (merged.contentLoaded === true) {
-    return stripEntityBody(merged);
-  }
-  delete (merged as { content?: string }).content;
-  delete (merged as { lore?: string }).lore;
-  return merged;
+  return merged.contentLoaded === true
+    ? stripEntityBody(merged)
+    : deleteBodyFields(merged);
 }
 
 async function readOpfsEntityEntries(
@@ -953,16 +1053,10 @@ async function readOpfsEntityEntries(
   return result;
 }
 
-async function applyPendingChangesBounded(
-  vaultDir: FileSystemDirectoryHandle,
-  vaultId: string,
-  db: EntityDb,
+function buildPendingChangeView(
   result: Map<string, LocalEntityWithDescription>,
   changes: StoredChange[],
-  maxExamined: number | undefined,
-  includeBodies = true,
-): Promise<Map<string, LocalEntityWithDescription>> {
-  await hydrateTextEditedEntities(vaultDir, vaultId, db, result, changes);
+) {
   const baseEntries = [...result.values()].map(toVaultEntry);
   const baseTexts = new Map(
     [...result.values()]
@@ -973,14 +1067,25 @@ async function applyPendingChangesBounded(
       )
       .map((e) => [e.id, { content: e.content ?? "", lore: e.lore ?? "" }]),
   );
-  const view = withChanges({
+  return withChanges({
     entries: baseEntries,
     texts: baseTexts,
     changes,
   });
-  const mergedMap = new Map<string, LocalEntityWithDescription>();
+}
+
+async function applyPendingChangesBounded(
+  vaultDir: FileSystemDirectoryHandle,
+  vaultId: string,
+  db: EntityDb,
+  result: Map<string, LocalEntityWithDescription>,
+  changes: StoredChange[],
+  maxExamined: number | undefined,
+  includeBodies = true,
+): Promise<Map<string, LocalEntityWithDescription>> {
+  let view = buildPendingChangeView(result, changes);
   let mergedExamined = 0;
-  for (const [id, entry] of view.byId) {
+  for (const _id of view.byId.keys()) {
     mergedExamined++;
     if (maxExamined !== undefined && mergedExamined > maxExamined) {
       throw new VaultGraphAnalysisLimitError(
@@ -989,15 +1094,48 @@ async function applyPendingChangesBounded(
         maxExamined,
       );
     }
+  }
+
+  if (includeBodies) {
+    const hydratedAny = await hydrateTextEditedEntities(
+      vaultDir,
+      vaultId,
+      db,
+      result,
+      changes,
+      {
+        maxExamined,
+        maxBytes: MAX_DIAGNOSTICS_OPFS_BYTES,
+        byteBudget: { used: 0 },
+      },
+    );
+    if (hydratedAny) {
+      view = buildPendingChangeView(result, changes);
+    }
+  }
+
+  const pendingTextStates = includeBodies
+    ? null
+    : collectPendingTextEditStates(changes);
+  const mergedMap = new Map<string, LocalEntityWithDescription>();
+  for (const [id, entry] of view.byId) {
     const existing = result.get(id);
+    const viewText = view.texts.get(id);
     const merged: LocalEntityWithDescription = toLocalEntityFromView(
       entry,
-      view.texts.get(id),
+      viewText,
       existing,
     );
     mergedMap.set(
       id,
-      includeBodies ? merged : toBodylessMergedEntity(merged, existing),
+      includeBodies
+        ? merged
+        : toBodylessMergedEntity(
+            merged,
+            existing,
+            viewText !== undefined,
+            pendingTextStates?.get(id),
+          ),
     );
   }
   return mergedMap;

@@ -1218,10 +1218,10 @@ describe("audit_vault command execution", () => {
       perNoteReply.findings.incomplete.items.map((i: { id: string }) => i.id),
     ).toEqual(["small-empty"]);
 
-    // Cumulative byte cap across batches: 18 warm-start notes (batch size 16):
-    // 8 notes x 1 MiB fill MAX_AUDIT_HYDRATION_TOTAL_BYTES (8 MiB); the remaining 8
-    // in batch 1 and the 2 in batch 2 (never read) are marked unhydrated and
-    // excluded from missingDescriptions.
+    // Cumulative byte cap across batches: 18 warm-start notes:
+    // Batch sizing caps concurrency to floor(remainingBytes / perReadCap) = 8
+    // when 8 MiB remain and each note is capped at 1 MiB, so only 8 reads are
+    // issued and the remaining 10 notes are marked unhydrated without reading.
     const chunkPayload = "x".repeat(MAX_AUDIT_HYDRATION_NOTE_BYTES);
     const totalBudgetFixtures: FixtureEntity[] = Array.from(
       { length: 18 },
@@ -1236,19 +1236,93 @@ describe("audit_vault command execution", () => {
           connections: [{ target: "b-00", type: "link" }],
         }),
     );
-    const { ask: askBudget, reads: budgetReads } =
+    const { source: budgetSource, reads: budgetReads } =
       setupAuditVault(totalBudgetFixtures);
+    const origBudgetRead = budgetSource.readNote.bind(budgetSource);
+    let inFlight = 0;
+    let peakInFlight = 0;
+    budgetSource.readNote = async (id, options) => {
+      inFlight++;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      try {
+        await Promise.resolve();
+        return await origBudgetRead(id, options);
+      } finally {
+        inFlight--;
+      }
+    };
     const budgetReply = JSON.parse(
-      (await askBudget({
-        categories: ["missingDescriptions"],
-        limit: 20,
-      }))!,
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingDescriptions"],
+            limit: 20,
+          }),
+        },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        budgetSource,
+        () => 100,
+      ))!,
     );
-    expect(budgetReads).toHaveLength(16);
+    expect(budgetReads).toHaveLength(8);
+    expect(peakInFlight).toBeLessThanOrEqual(8);
     expect(MAX_AUDIT_HYDRATION_TOTAL_BYTES).toBe(8 * 1024 * 1024);
     expect(budgetReply.hydrationTruncated).toBe(true);
     expect(budgetReply.unhydratedDescriptionCount).toBe(10);
     expect(budgetReply.counts.missingDescriptions).toBe(0);
     expect(budgetReply.findings.missingDescriptions.items).toEqual([]);
+  });
+
+  it("shrinks perReadCap and concurrency to 1 when remaining budget falls below one note cap", async () => {
+    const oneMiB = "x".repeat(MAX_AUDIT_HYDRATION_NOTE_BYTES);
+    const halfMiB = "y".repeat(MAX_AUDIT_HYDRATION_NOTE_BYTES / 2);
+    const fixtures: FixtureEntity[] = Array.from({ length: 10 }, (_, idx) =>
+      makeEntity(`p-${String(idx).padStart(2, "0")}`, `Partial ${idx}`, {
+        textLoaded: false,
+        content: idx < 7 ? oneMiB : idx === 7 ? halfMiB : "",
+        lore: "",
+        contentPreview: "",
+        image: "images/ok.webp",
+        labels: ["ok"],
+        connections: [{ target: "p-00", type: "link" }],
+      }),
+    );
+    const { source } = setupAuditVault(fixtures);
+    const origRead = source.readNote.bind(source);
+    const calls: Array<{ id: string; maxBytes?: number }> = [];
+    source.readNote = async (id, options) => {
+      calls.push({ id, maxBytes: options?.maxBytes });
+      return origRead(id, options);
+    };
+
+    const reply = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingDescriptions"],
+            limit: 10,
+          }),
+        },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+
+    // First 8 reads take 7.5 MiB (batch size 8 x 1 MiB cap <= 8 MiB);
+    // only 0.5 MiB remain, so the 9th read is issued alone with maxBytes = 0.5 MiB.
+    expect(calls).toHaveLength(10);
+    expect(calls[8]).toEqual({
+      id: "p-08",
+      maxBytes: MAX_AUDIT_HYDRATION_NOTE_BYTES / 2,
+    });
+    expect(calls[9]).toEqual({
+      id: "p-09",
+      maxBytes: MAX_AUDIT_HYDRATION_NOTE_BYTES / 2,
+    });
+    expect(reply.hydrationTruncated).toBeUndefined();
+    expect(reply.counts.missingDescriptions).toBe(2);
   });
 });

@@ -154,7 +154,7 @@ async function hydrateMissingDescriptions(
   const hydratedHasDescription = new Map<string, boolean>();
   let remainingBytes = MAX_AUDIT_HYDRATION_TOTAL_BYTES;
 
-  for (let i = 0; i < targetCount; i += READ_BATCH_SIZE) {
+  for (let i = 0; i < targetCount;) {
     if (remainingBytes <= 0) {
       for (let k = i; k < targetCount; k++) {
         unhydratedIds.add(toHydrate[k].id);
@@ -162,12 +162,12 @@ async function hydrateMissingDescriptions(
       break;
     }
     if (!ops.isCurrent()) return null;
-    const chunk = toHydrate.slice(
-      i,
-      Math.min(i + READ_BATCH_SIZE, targetCount),
-    );
-    const maxBytes = Math.min(MAX_AUDIT_HYDRATION_NOTE_BYTES, remainingBytes);
-    const results = await readHydrationBatch(chunk, ops, maxBytes);
+    const perReadCap = Math.min(MAX_AUDIT_HYDRATION_NOTE_BYTES, remainingBytes);
+    const maxConcurrentForBudget =
+      perReadCap > 0 ? Math.max(1, Math.floor(remainingBytes / perReadCap)) : 0;
+    const chunkSize = Math.min(READ_BATCH_SIZE, maxConcurrentForBudget);
+    const chunk = toHydrate.slice(i, Math.min(i + chunkSize, targetCount));
+    const results = await readHydrationBatch(chunk, ops, perReadCap);
     if (!ops.isCurrent()) return null;
     for (let j = 0; j < chunk.length; j++) {
       remainingBytes = recordHydrationEntry(
@@ -178,6 +178,7 @@ async function hydrateMissingDescriptions(
         unhydratedIds,
       );
     }
+    i += chunk.length;
   }
 
   return {

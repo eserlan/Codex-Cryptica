@@ -2,7 +2,8 @@ import { vaultEventBus } from "./events.svelte";
 import type { LocalEntity } from "./types";
 import { debugStore } from "../debug.svelte";
 import { cacheService } from "../../services/cache.svelte";
-import { readFileAsText } from "../../utils/opfs";
+import { VaultGraphAnalysisLimitError } from "schema";
+import { getDirHandle, readFileAsText } from "../../utils/opfs";
 import { parseMarkdown, sanitizeId } from "../../utils/markdown";
 import { VaultRepository } from "@codex/vault-engine";
 import { systemClock } from "#lib/utils/runtime-deps.js";
@@ -383,10 +384,23 @@ export class EntityContentLoader {
    * OPFS is canonical; the content cache covers vaults it cannot read. Returns
    * `null` when neither has a body, and throws when the read itself fails.
    */
-  async readFullEntity(id: string): Promise<LocalEntity | null> {
+  private _assertCachedContentLimit(
+    cached: { content?: string; lore?: string },
+    maxBytes: number,
+  ): void {
+    const byteSize = (cached.content?.length ?? 0) + (cached.lore?.length ?? 0);
+    if (byteSize > maxBytes) {
+      throw new VaultGraphAnalysisLimitError("entities", byteSize, maxBytes);
+    }
+  }
+
+  async readFullEntity(
+    id: string,
+    options?: { maxBytes?: number },
+  ): Promise<LocalEntity | null> {
     const entity = this.entities[id];
     if (!entity) return null;
-    const fromDisk = await this._readFromOpfs(id);
+    const fromDisk = await this._readFromOpfs(id, options);
     if (fromDisk) {
       return mergeLoadedContent(
         entity,
@@ -399,25 +413,53 @@ export class EntityContentLoader {
     const cached = vaultId
       ? await cacheService.getEntityContent(vaultId, id)
       : null;
-    return cached
-      ? {
-          ...entity,
-          content: cached.content,
-          lore: cached.lore,
-          contentLoaded: true,
-        }
-      : null;
+    if (!cached) return null;
+    if (options?.maxBytes !== undefined) {
+      this._assertCachedContentLimit(cached, options.maxBytes);
+    }
+    return {
+      ...entity,
+      content: cached.content,
+      lore: cached.lore,
+      contentLoaded: true,
+    };
+  }
+
+  private async _readBoundedOpfsText(
+    vaultDir: FileSystemDirectoryHandle,
+    path: string[],
+    maxBytes: number,
+  ): Promise<string | null> {
+    if (path.length === 0) return null;
+    const fileName = path[path.length - 1];
+    const dirPath = path.slice(0, -1);
+    let file: File;
+    try {
+      const dirHandle = await getDirHandle(vaultDir, dirPath, false);
+      const fileHandle = await dirHandle.getFileHandle(fileName);
+      file = await fileHandle.getFile();
+    } catch {
+      return null;
+    }
+    if (file.size > maxBytes) {
+      throw new VaultGraphAnalysisLimitError("entities", file.size, maxBytes);
+    }
+    return await file.text().catch(() => null);
   }
 
   private async _readFromOpfs(
     id: string,
+    options?: { maxBytes?: number },
   ): Promise<{ content: string; lore: string; metadata?: any } | null> {
     const entity = this.entities[id];
     if (!entity) return null;
     const path = entity._path || [`${id}.md`];
     const vaultDir = await this.deps.getActiveVaultHandle();
     if (!vaultDir) return null;
-    const text = await readFileAsText(vaultDir, path).catch(() => null);
+    const text =
+      options?.maxBytes !== undefined
+        ? await this._readBoundedOpfsText(vaultDir, path, options.maxBytes)
+        : await readFileAsText(vaultDir, path).catch(() => null);
     if (!text) return null;
     const { metadata, content } = parseMarkdown(text);
     return { content, lore: metadata.lore || "", metadata };
