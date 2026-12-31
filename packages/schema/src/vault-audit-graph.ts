@@ -21,6 +21,60 @@ export function matchesDraftPolicy(
   return draftPolicy === "only" ? isDraft : !isDraft;
 }
 
+export interface VaultGraphBounds {
+  maxEntities?: number;
+  maxEdges?: number;
+  onLimitExceeded?: (
+    resource: "entities" | "edges",
+    actual: number,
+    limit: number,
+  ) => never;
+}
+
+function throwDefaultLimitError(
+  resource: "entities" | "edges",
+  actual: number,
+  limit: number,
+): never {
+  throw new RangeError(
+    `Vault graph ${resource} limit exceeded: ${actual} > ${limit}`,
+  );
+}
+
+function shouldIncludeEntity(
+  entity: AuditableEntity,
+  draftPolicy: DraftPolicy,
+  visibility: VaultProjectionOptions["visibility"],
+): boolean {
+  if (!matchesDraftPolicy(entity, draftPolicy)) return false;
+  return (
+    !visibility || isEntityVisible(entity as unknown as Entity, visibility)
+  );
+}
+
+function projectAuditableEntitiesBounded<T extends AuditableEntity>(
+  entities: readonly T[],
+  options: Pick<VaultProjectionOptions, "draftPolicy" | "visibility"> = {},
+  bounds?: Pick<VaultGraphBounds, "maxEntities" | "onLimitExceeded">,
+): T[] {
+  const draftPolicy = options.draftPolicy ?? "include";
+  const visibility = options.visibility;
+  const maxEntities = bounds?.maxEntities ?? Number.POSITIVE_INFINITY;
+  const onLimitExceeded = bounds?.onLimitExceeded ?? throwDefaultLimitError;
+  const projected: T[] = [];
+
+  for (let i = 0; i < entities.length; i++) {
+    const entity = entities[i];
+    if (!shouldIncludeEntity(entity, draftPolicy, visibility)) continue;
+    if (projected.length >= maxEntities) {
+      onLimitExceeded("entities", projected.length + 1, maxEntities);
+    }
+    projected.push(entity);
+  }
+
+  return projected;
+}
+
 /**
  * Projects entities according to draft and visibility policies before graph
  * edges or audit counts are computed so inaccessible entries never leak.
@@ -29,23 +83,7 @@ export function projectAuditableEntities<T extends AuditableEntity>(
   entities: readonly T[],
   options: Pick<VaultProjectionOptions, "draftPolicy" | "visibility"> = {},
 ): T[] {
-  const draftPolicy = options.draftPolicy ?? "include";
-  const visibility = options.visibility;
-  const projected: T[] = [];
-
-  for (let i = 0; i < entities.length; i++) {
-    const entity = entities[i];
-    if (!matchesDraftPolicy(entity, draftPolicy)) continue;
-    if (
-      visibility &&
-      !isEntityVisible(entity as unknown as Entity, visibility)
-    ) {
-      continue;
-    }
-    projected.push(entity);
-  }
-
-  return projected;
+  return projectAuditableEntitiesBounded(entities, options);
 }
 
 interface EdgeCollectionConfig {
@@ -53,6 +91,12 @@ interface EdgeCollectionConfig {
   includeHiddenConnections: boolean;
   ignoreDanglingTargets: boolean;
   ignoreSelfLoops: boolean;
+  maxEdges?: number;
+  onLimitExceeded?: (
+    resource: "entities" | "edges",
+    actual: number,
+    limit: number,
+  ) => never;
 }
 
 function appendEntityEdges(
@@ -103,9 +147,14 @@ function collectVaultEdges(
   }
 
   const edges: VaultGraphEdge[] = [];
+  const maxEdges = config.maxEdges;
+  const onLimitExceeded = config.onLimitExceeded ?? throwDefaultLimitError;
   const pushEdge = (edge: VaultGraphEdge) => {
     if (config.ignoreSelfLoops && edge.targetId === edge.sourceId) return;
     if (config.ignoreDanglingTargets && !entityIds.has(edge.targetId)) return;
+    if (maxEdges !== undefined && edges.length >= maxEdges) {
+      onLimitExceeded("edges", edges.length + 1, maxEdges);
+    }
     edges.push(edge);
     outboundByEntity[edge.sourceId].push(edge);
     if (entityIds.has(edge.targetId)) {
@@ -150,19 +199,27 @@ function summarizeEntityConnections(
 }
 
 /**
- * Builds a self-contained, UI-independent graph and connection-count index over
- * an entity snapshot.
+ * Internal bounded variant that enforces entity and edge limits incrementally
+ * during projection and edge collection before materializing oversized graphs.
  */
-export function buildVaultConnectionIndex(
-  entities: readonly AuditableEntity[],
+export function buildBoundedVaultConnectionIndex<T extends AuditableEntity>(
+  entities: readonly T[],
   options: VaultProjectionOptions = {},
-): VaultConnectionIndex {
-  const projected = projectAuditableEntities(entities, {
-    draftPolicy: options.draftPolicy ?? "include",
-    visibility: options.visibility,
-  });
+  bounds?: VaultGraphBounds,
+): { projected: T[]; index: VaultConnectionIndex } {
+  const projected = projectAuditableEntitiesBounded(
+    entities,
+    {
+      draftPolicy: options.draftPolicy ?? "include",
+      visibility: options.visibility,
+    },
+    bounds,
+  );
   const countMode: ConnectionCountMode = options.countMode ?? "edges";
-  const entityIds = new Set(projected.map((e) => e.id));
+  const entityIds = new Set<string>();
+  for (let i = 0; i < projected.length; i++) {
+    entityIds.add(projected[i].id);
+  }
   const { edges, outboundByEntity, inboundByEntity } = collectVaultEdges(
     projected,
     entityIds,
@@ -171,6 +228,8 @@ export function buildVaultConnectionIndex(
       includeHiddenConnections: options.includeHiddenConnections ?? true,
       ignoreDanglingTargets: options.ignoreDanglingTargets ?? false,
       ignoreSelfLoops: options.ignoreSelfLoops ?? false,
+      maxEdges: bounds?.maxEdges,
+      onLimitExceeded: bounds?.onLimitExceeded,
     },
   );
 
@@ -184,13 +243,27 @@ export function buildVaultConnectionIndex(
   }
 
   return {
-    countMode,
-    entityIds,
-    edges,
-    outboundByEntity,
-    inboundByEntity,
-    counts,
+    projected,
+    index: {
+      countMode,
+      entityIds,
+      edges,
+      outboundByEntity,
+      inboundByEntity,
+      counts,
+    },
   };
+}
+
+/**
+ * Builds a self-contained, UI-independent graph and connection-count index over
+ * an entity snapshot.
+ */
+export function buildVaultConnectionIndex(
+  entities: readonly AuditableEntity[],
+  options: VaultProjectionOptions = {},
+): VaultConnectionIndex {
+  return buildBoundedVaultConnectionIndex(entities, options).index;
 }
 
 /**

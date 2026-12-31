@@ -133,5 +133,6 @@ export {
 export * from "./aliases";
 export * from "./labels";
 export * from "./vault-audit";
+export * from "./vault-graph-analysis";
 
 export { readBoundedImageBytes } from "./image-transfer-bytes";

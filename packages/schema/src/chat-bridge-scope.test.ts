@@ -109,6 +109,56 @@ describe("chat-bridge-scope (#6701)", () => {
     }
   });
 
+  it("supports audit_vault and analyze_graph scoped cursors and rejects cross-tool reuse", async () => {
+    const auditFp = await computeCursorFingerprint(
+      JSON.stringify({ tool: "audit_vault", category: "zeroConnections" }),
+    );
+    const analyzeFp = await computeCursorFingerprint(
+      JSON.stringify({ tool: "analyze_graph", section: "bridges" }),
+    );
+
+    const auditCursor = encodeScopedCursor({
+      v: 2,
+      vaultId: "vault-a",
+      tool: "audit_vault",
+      offset: 10,
+      fp: auditFp,
+    });
+    const analyzeCursor = encodeScopedCursor({
+      v: 2,
+      vaultId: "vault-a",
+      tool: "analyze_graph",
+      offset: 20,
+      fp: analyzeFp,
+    });
+
+    expect(
+      decodeScopedCursor(auditCursor, "vault-a", "audit_vault", auditFp),
+    ).toEqual({ ok: true, offset: 10 });
+    expect(
+      decodeScopedCursor(analyzeCursor, "vault-a", "analyze_graph", analyzeFp),
+    ).toEqual({ ok: true, offset: 20 });
+
+    // Cross-tool and cross-vault rejections
+    expect(
+      decodeScopedCursor(auditCursor, "vault-a", "analyze_graph", auditFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+    expect(
+      decodeScopedCursor(analyzeCursor, "vault-a", "audit_vault", analyzeFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+    expect(
+      decodeScopedCursor(
+        analyzeCursor,
+        "vault-a",
+        "search_entities",
+        analyzeFp,
+      ),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+    expect(
+      decodeScopedCursor(auditCursor, "vault-b", "audit_vault", auditFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+  });
+
   it("validates expectedVaultId and RequestEnvelope strictly", () => {
     expect(parseExpectedVaultId("vault-a")).toBe("vault-a");
     expect(parseExpectedVaultId("")).toBeNull();
