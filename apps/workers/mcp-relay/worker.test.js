@@ -344,6 +344,10 @@ describe("/mcp", () => {
           requestId: "ro-det",
         },
       ],
+      [
+        "set_entity_map_image",
+        { entityId: "voice", imageId: "img_1", requestId: "ro-map" },
+      ],
     ]) {
       const deniedManage = await legacy("tools/call", {
         name: toolName,
@@ -421,6 +425,7 @@ describe("/mcp", () => {
       "add_entity_image",
       "update_entity_image",
       "detach_entity_image",
+      "set_entity_map_image",
     ]);
     // OpenAI's listing rules: all three hints on every tool, and destructive
     // for whatever can overwrite or remove something (#6647).
@@ -452,6 +457,7 @@ describe("/mcp", () => {
       "add_entity_image",
       "update_entity_image",
       "detach_entity_image",
+      "set_entity_map_image",
     ]);
     expect(namesWith("openWorldHint")).toEqual([]);
     const getTool = result.tools.find((tool) => tool.name === "get_entity");
@@ -3331,6 +3337,14 @@ describe("the browser tab", () => {
           requestId: "req-offline-det",
         },
       },
+      {
+        name: "set_entity_map_image",
+        arguments: {
+          entityId: "voice",
+          imageId: "img_1",
+          requestId: "req-offline-map",
+        },
+      },
     ];
     for (const params of cases) {
       const request = new Request(base + "/mcp", {
@@ -3356,6 +3370,37 @@ describe("the browser tab", () => {
       });
     }
   });
+
+  it("says which list to read when a map image change was not confirmed", async () => {
+    const env = {
+      SESSIONS: {
+        idFromName: () => "id",
+        get: () => ({ fetch: async () => new Response(null, { status: 504 }) }),
+      },
+    };
+    const request = new Request(base + "/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "set_entity_map_image",
+          arguments: { entityId: "voice", imageId: "img_1", requestId: "r" },
+        },
+      }),
+    });
+    const reply = await (
+      await apiHandler.fetch(request, env, {
+        auth: { scope: ["vault:read", "vault:write"] },
+        props: { session: "s", client: "Test <b>", canWrite: true },
+      })
+    ).json();
+    const body = JSON.parse(reply.result.content[0].text);
+    expect(body.outcome).toBe("unknown");
+    expect(body.message).toContain("list_entity_maps");
+  });
 });
 
 // Last, because it uses up the minute's allowance for /register.
@@ -3371,7 +3416,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(21);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(22);
   });
 
   it("limits the password and pairing pages as well", async () => {

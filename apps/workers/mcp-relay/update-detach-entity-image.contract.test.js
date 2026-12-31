@@ -1004,7 +1004,7 @@ describe("update_entity_image & detach_entity_image cross-layer contract (#6596)
     expect(JSON.stringify(copper)).toBe(beforeJson);
   });
 
-  it("withholds update_entity_image and detach_entity_image from SW changes queue and returns tab_offline (503)", async () => {
+  it("withholds image and map image changes from SW changes queue and returns tab_offline (503)", async () => {
     vi.useFakeTimers();
     const h = createContractHarness({ canWrite: true });
     cleanups.push(h.cleanup);
@@ -1042,6 +1042,15 @@ describe("update_entity_image & detach_entity_image cross-layer contract (#6596)
       },
       ctx,
     );
+    const pendingMap = h.callTool(
+      "set_entity_map_image",
+      {
+        entityId: "the-crooked-copper",
+        imageId: "img_1",
+        requestId: "req-offline-map",
+      },
+      ctx,
+    );
 
     await vi.advanceTimersByTimeAsync(1);
 
@@ -1053,12 +1062,16 @@ describe("update_entity_image & detach_entity_image cross-layer contract (#6596)
     ).json();
     expect(takeRes).toMatchObject({
       reads: [],
-      writes: 2,
+      writes: 3,
       changes: [],
     });
 
     await vi.advanceTimersByTimeAsync(25_000);
-    for (const res of await Promise.all([pendingUpdate, pendingDetach])) {
+    for (const res of await Promise.all([
+      pendingUpdate,
+      pendingDetach,
+      pendingMap,
+    ])) {
       expect(res.isError).toBe(true);
       expect(res.body).toMatchObject({
         outcome: "unavailable",
