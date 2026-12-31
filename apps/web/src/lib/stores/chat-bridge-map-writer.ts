@@ -30,6 +30,8 @@ export interface MapImageUndoInfo {
   writtenPath: string;
   /** What the map showed before. Null when the map is new. */
   previous: Pick<VaultMap, "assetPath" | "dimensions"> | null;
+  /** The map as it was written, to see whether the user has worked on it. */
+  written: string;
 }
 
 export interface VaultMapImageWriterDeps {
@@ -158,15 +160,23 @@ const newMap = (
   fogOfWar: { maskPath: `maps/${id}_mask.png` },
 });
 
-/** Puts a map record back, unless something else has changed it since. */
+/** Everything on a map but its size, which the app measures by itself. */
+const contentsOf = ({ dimensions: _measured, ...rest }: VaultMap) =>
+  JSON.stringify(rest);
+
+/**
+ * Puts a map record back, unless its picture has changed since. A new map is
+ * removed only while it is untouched, so that no work on it is lost.
+ */
 function restore(
   vault: MapWriteVault,
-  { mapId, writtenPath, previous }: MapImageUndoInfo,
+  { mapId, writtenPath, previous, written }: MapImageUndoInfo,
 ): boolean {
   const live = vault.maps[mapId];
   if (live?.assetPath !== writtenPath) return false;
   if (previous) vault.maps[mapId] = { ...live, ...previous };
-  else delete vault.maps[mapId];
+  else if (contentsOf(live) === written) delete vault.maps[mapId];
+  else return false;
   return true;
 }
 
@@ -244,6 +254,14 @@ async function findTargetAgain(
   return blocker() ?? target;
 }
 
+/** Throws when the map has to stay, and with it the file that it shows. */
+function rollBack(vault: MapWriteVault, undo: MapImageUndoInfo) {
+  if (restore(vault, undo)) return;
+  if (vault.maps[undo.mapId]?.assetPath === undo.writtenPath) {
+    throw new Error("The new map is in use, so it was kept.");
+  }
+}
+
 /** Points the entry's map, or a new one, at a file that has been written. */
 async function commitRecord(
   { vault, onSaved, uuid = newId }: VaultMapImageWriterDeps,
@@ -257,18 +275,20 @@ async function commitRecord(
   const before = target.map;
   const mapId = before ? before.id : uuid();
   if (before && vault.maps[mapId] !== before) return staleMap();
+  const next =
+    withPicture(before, writtenPath) ??
+    newMap(mapId, `${title} Map`, edit.entityId, writtenPath);
   const undo: MapImageUndoInfo = {
     vaultId: vault.activeVaultId!,
     mapId,
     entityTitle: title,
     writtenPath,
     previous: before && pictureOf(before),
+    written: contentsOf(next),
   };
-  vault.maps[mapId] =
-    withPicture(before, writtenPath) ??
-    newMap(mapId, `${title} Map`, edit.entityId, writtenPath);
+  vault.maps[mapId] = next;
   if (!(await vault.saveMapsWithResult())) {
-    restore(vault, undo);
+    rollBack(vault, undo);
     return refuse("unavailable", "save_failed", "The map could not be saved.");
   }
   onSaved?.(undo);
@@ -346,9 +366,7 @@ export async function undoMapImage(
   if (!dir || vault.isGuest || !isOpen() || !vault.areMapsLoaded) return false;
 
   const live = vault.maps[mapId];
-  // The user has started to use the new map.
-  const isUsed = live && (live.pins.length > 0 || live.hexCrawl);
-  if ((!previous && isUsed) || !restore(vault, undo)) return false;
+  if (!restore(vault, undo)) return false;
   if (await vault.saveMapsWithResult()) {
     if (!previous) {
       await deleteFile(dir, writtenPath.split("/"), dir.name).catch(() => {});

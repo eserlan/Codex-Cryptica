@@ -221,6 +221,35 @@ describe("setting an entry's map image through the bridge", () => {
     expect(await undo()).toBe(true);
   });
 
+  it("keeps a new map that the user worked on before its save failed", async () => {
+    const { set, vault, deleteFile, undos } = await connect(null);
+    vault.saveMapsWithResult.mockImplementationOnce(async () => {
+      Object.values(vault.maps)[0].pins.push({ id: "mine" } as never);
+      return false;
+    });
+    const reply = await set();
+    expect(reply.outcome).toBe("unknown");
+    expect(reply.message).toContain("list_entity_maps");
+    expect(Object.values(vault.maps)[0].pins).toEqual([{ id: "mine" }]);
+    expect(deleteFile).not.toHaveBeenCalled();
+    expect(undos).toEqual([]);
+  });
+
+  it("undoes a new map after it was opened, but not after it was renamed", async () => {
+    const { set, vault, undos, deleteFile } = await connect(null);
+    const undo = () =>
+      undoMapImage(vault as never, undos[0], deleteFile as never);
+    const { mapId } = await set();
+    vault.maps[mapId].dimensions = { width: 1000, height: 500 };
+    const { name } = vault.maps[mapId];
+    vault.maps[mapId].name = "My mill";
+    expect(await undo()).toBe(false);
+    expect(vault.maps[mapId].name).toBe("My mill");
+    vault.maps[mapId].name = name;
+    expect(await undo()).toBe(true);
+    expect(vault.maps).toEqual({});
+  });
+
   it("works while the app is open behind another tab", async () => {
     const { set } = await connect(null, {}, false);
     expect((await set()).outcome).toBe("saved");
