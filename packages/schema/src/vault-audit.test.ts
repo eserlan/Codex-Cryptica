@@ -270,6 +270,63 @@ describe("buildVaultConnectionIndex and connection counting", () => {
     });
     expect(computeConnectionCountsFromInbound([])).toEqual({});
   });
+
+  it("preserves own enumerable count keys when an entity ID is __proto__", () => {
+    const entities = [
+      entity("__proto__", { connections: [{ target: "peer", type: "knows" }] }),
+      entity("peer", { connections: [{ target: "__proto__", type: "knows" }] }),
+      entity("hasOwnProperty"),
+    ];
+
+    const expectedProtoSummary = { inbound: 1, outbound: 1, total: 2 };
+    const expectedPeerSummary = { inbound: 1, outbound: 1, total: 2 };
+
+    const index = buildVaultConnectionIndex(entities);
+    expect(Object.hasOwn(index.counts, "__proto__")).toBe(true);
+    expect(
+      Object.getOwnPropertyDescriptor(index.counts, "__proto__")?.enumerable,
+    ).toBe(true);
+    expect(index.counts["__proto__"]).toEqual(expectedProtoSummary);
+    expect(index.counts.peer).toEqual(expectedPeerSummary);
+
+    const directCounts = computeVaultConnectionCounts(entities);
+    expect(Object.hasOwn(directCounts, "__proto__")).toBe(true);
+    expect(
+      Object.getOwnPropertyDescriptor(directCounts, "__proto__")?.enumerable,
+    ).toBe(true);
+    expect(directCounts["__proto__"]).toEqual(expectedProtoSummary);
+
+    const inboundMap: Record<string, unknown[]> = Object.create(null);
+    inboundMap["__proto__"] = [{ source: "peer" }];
+    inboundMap.peer = [{ source: "__proto__" }];
+    const fromInbound = computeConnectionCountsFromInbound(
+      entities,
+      inboundMap,
+    );
+    expect(Object.hasOwn(fromInbound, "__proto__")).toBe(true);
+    expect(
+      Object.getOwnPropertyDescriptor(fromInbound, "__proto__")?.enumerable,
+    ).toBe(true);
+    expect(fromInbound["__proto__"]).toEqual(expectedProtoSummary);
+    expect(fromInbound.peer).toEqual(expectedPeerSummary);
+
+    // Plain object inboundConnections without own keys must not read Object.prototype properties
+    const fromEmptyPlainInbound = computeConnectionCountsFromInbound(
+      entities,
+      {},
+    );
+    expect(Object.hasOwn(fromEmptyPlainInbound, "__proto__")).toBe(true);
+    expect(fromEmptyPlainInbound["__proto__"]).toEqual({
+      inbound: 0,
+      outbound: 1,
+      total: 1,
+    });
+    expect(fromEmptyPlainInbound.hasOwnProperty).toEqual({
+      inbound: 0,
+      outbound: 0,
+      total: 0,
+    });
+  });
 });
 
 describe("computeVaultAuditCounts and countIncompleteEntities", () => {

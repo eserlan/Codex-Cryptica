@@ -174,7 +174,7 @@ export function buildVaultConnectionIndex(
     },
   );
 
-  const counts: Record<string, ConnectionSummary> = {};
+  const counts: Record<string, ConnectionSummary> = Object.create(null);
   for (const entity of projected) {
     counts[entity.id] = summarizeEntityConnections(
       outboundByEntity[entity.id],
@@ -201,7 +201,7 @@ export function computeVaultConnectionCounts(
   entities: readonly AuditableEntity[],
   options: VaultProjectionOptions = {},
 ): Record<string, ConnectionSummary> {
-  return { ...buildVaultConnectionIndex(entities, options).counts };
+  return buildVaultConnectionIndex(entities, options).counts;
 }
 
 /**
@@ -212,10 +212,12 @@ export function computeConnectionCountsFromInbound(
   entities: readonly AuditableEntity[],
   inboundConnections: Readonly<Record<string, readonly unknown[]>> = {},
 ): Record<string, ConnectionSummary> {
-  const result: Record<string, ConnectionSummary> = {};
+  const result: Record<string, ConnectionSummary> = Object.create(null);
   for (let i = 0; i < entities.length; i++) {
     const entity = entities[i];
-    const inbound = inboundConnections[entity.id]?.length ?? 0;
+    const inbound = Object.hasOwn(inboundConnections, entity.id)
+      ? (inboundConnections[entity.id]?.length ?? 0)
+      : 0;
     let outbound = 0;
     const connections = entity.connections;
     if (connections) {
