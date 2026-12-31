@@ -115,51 +115,7 @@
   }
 </script>
 
-<tr
-  class="relative grid min-h-14 grid-cols-[auto_1fr_auto] content-center items-center gap-x-2.5 px-3 py-2 md:static md:table-row md:p-0 group cursor-pointer border-b border-theme-border/60 transition-colors hover:bg-theme-primary/5 {selected
-    ? 'bg-theme-primary/10'
-    : ''}"
-  style:border-left-width={typeColor ? "3px" : null}
-  style:border-left-color={typeColor}
-  data-testid="entity-table-row"
-  data-selected={selected}
-  onclick={handleRowClick}
-  ondblclick={openEntity}
-  oncontextmenu={handleContextMenu}
->
-  <!-- Select -->
-  <td class="hidden md:table-cell px-3 py-2 align-top" data-row-select>
-    <label
-      class="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center"
-    >
-      <input
-        type="checkbox"
-        checked={selected}
-        onchange={() => onToggleSelect?.(entity.id)}
-        aria-label="Select {entity.title}"
-        data-testid="entity-table-row-select"
-        class="h-4 w-4 cursor-pointer accent-theme-primary"
-      />
-    </label>
-  </td>
-
-  <!-- Name -->
-  <td class="p-0 md:table-cell md:px-3 md:py-2 align-top min-w-0">
-    <!-- On a phone the link covers the row, so a tap anywhere opens the entry. -->
-    <a
-      {href}
-      onclick={handleTitleClick}
-      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-      "font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded flex items-center min-w-0 after:absolute after:inset-0 md:inline-flex md:min-h-6 md:after:hidden"}
-      data-testid="entity-table-row-link"
-    >
-      <span class="truncate md:whitespace-normal md:overflow-visible">
-        {entity.title}
-      </span>
-    </a>
-  </td>
-
-  <!-- Type -->
+{#snippet typeCell()}
   <td
     class="order-first p-0 md:table-cell md:px-3 md:py-2 align-top whitespace-nowrap"
   >
@@ -221,8 +177,9 @@
       >
     {/if}
   </td>
+{/snippet}
 
-  <!-- Connections -->
+{#snippet connectionsCell()}
   <td
     class={// ui-check-ignore: Existing colours preserved; phone layout change only.
     "p-0 md:table-cell md:px-3 md:py-2 align-top whitespace-nowrap text-xs text-theme-muted/90"}
@@ -250,8 +207,9 @@
       <span class="font-medium text-theme-text">0</span>
     {/if}
   </td>
+{/snippet}
 
-  <!-- Summary snippet -->
+{#snippet summaryCell()}
   <td
     class="col-span-2 col-start-2 min-w-0 p-0 md:table-cell md:px-3 md:py-2 align-top"
   >
@@ -272,8 +230,9 @@
       >
     {/if}
   </td>
+{/snippet}
 
-  <!-- Labels -->
+{#snippet labelsCell()}
   <td class="hidden md:table-cell px-3 py-2 align-top">
     {#if chips.length}
       <span class="flex flex-wrap gap-1.5">
@@ -302,6 +261,56 @@
       <span class="text-theme-muted/50" aria-label="No labels">—</span>
     {/if}
   </td>
+{/snippet}
+
+<tr
+  class="relative grid min-h-14 grid-cols-[auto_1fr_auto] content-center items-center gap-x-2.5 px-3 py-2 md:static md:table-row md:p-0 group cursor-pointer border-b border-theme-border/60 transition-colors hover:bg-theme-primary/5 {selected
+    ? 'bg-theme-primary/10'
+    : ''}"
+  style:border-left-width={typeColor ? "3px" : null}
+  style:border-left-color={typeColor}
+  data-testid="entity-table-row"
+  data-selected={selected}
+  onclick={handleRowClick}
+  ondblclick={openEntity}
+  oncontextmenu={handleContextMenu}
+>
+  <!-- Select -->
+  <td class="hidden md:table-cell px-3 py-2 align-top" data-row-select>
+    <label
+      class="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center"
+    >
+      <input
+        type="checkbox"
+        checked={selected}
+        onchange={() => onToggleSelect?.(entity.id)}
+        aria-label="Select {entity.title}"
+        data-testid="entity-table-row-select"
+        class="h-4 w-4 cursor-pointer accent-theme-primary"
+      />
+    </label>
+  </td>
+
+  <!-- Name -->
+  <td class="p-0 md:table-cell md:px-3 md:py-2 align-top min-w-0">
+    <!-- On a phone the link covers the row, so a tap anywhere opens the entry. -->
+    <a
+      {href}
+      onclick={handleTitleClick}
+      class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+      "font-header text-sm font-semibold text-theme-text hover:text-theme-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded flex items-center min-w-0 after:absolute after:inset-0 md:inline-flex md:min-h-6 md:after:hidden"}
+      data-testid="entity-table-row-link"
+    >
+      <span class="truncate md:whitespace-normal md:overflow-visible">
+        {entity.title}
+      </span>
+    </a>
+  </td>
+
+  {@render typeCell()}
+  {@render connectionsCell()}
+  {@render summaryCell()}
+  {@render labelsCell()}
 
   <!-- Created -->
   <td

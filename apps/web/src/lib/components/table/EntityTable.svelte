@@ -193,34 +193,32 @@
     return sort.direction === "asc" ? "ascending" : "descending";
   }
 
+  function isModeActive(mode: string | undefined): boolean {
+    return Boolean(mode && mode !== "all");
+  }
+
   function isColumnFiltered(id: string): boolean {
-    if (id === "title")
-      return Boolean(
-        columnFilters.imageMode && columnFilters.imageMode !== "all",
-      );
-    if (id === "connections")
-      return Boolean(
-        columnFilters.connectionsMode &&
-        columnFilters.connectionsMode !== "all",
-      );
-    if (id === "summary")
-      return Boolean(
-        columnFilters.summaryMode && columnFilters.summaryMode !== "all",
-      );
-    if (id === "labels")
-      return Boolean(
-        (columnFilters.labelMode && columnFilters.labelMode !== "all") ||
-        (columnFilters.labelValues && columnFilters.labelValues.size > 0),
-      );
-    if (id === "created")
-      return Boolean(
-        columnFilters.createdMode && columnFilters.createdMode !== "all",
-      );
-    if (id === "modified")
-      return Boolean(
-        columnFilters.modifiedMode && columnFilters.modifiedMode !== "all",
-      );
-    return false;
+    switch (id) {
+      case "title":
+        return isModeActive(columnFilters.imageMode);
+      case "connections":
+        return isModeActive(columnFilters.connectionsMode);
+      case "summary":
+        return isModeActive(columnFilters.summaryMode);
+      case "labels":
+        return (
+          isModeActive(columnFilters.labelMode) ||
+          Boolean(
+            columnFilters.labelValues && columnFilters.labelValues.size > 0,
+          )
+        );
+      case "created":
+        return isModeActive(columnFilters.createdMode);
+      case "modified":
+        return isModeActive(columnFilters.modifiedMode);
+      default:
+        return false;
+    }
   }
 
   function openFilterMenu(col: Column, event: MouseEvent) {
@@ -234,6 +232,131 @@
     };
   }
 </script>
+
+{#snippet tableHeaderCell(col: Column)}
+  {@const hasActiveFilter = isColumnFiltered(col.id)}
+  <th
+    scope="col"
+    aria-sort={ariaSort(col.key)}
+    class="px-3 py-2 text-xs font-semibold text-theme-text {col.class ?? ''}"
+  >
+    <div class="inline-flex items-center gap-1.5">
+      {#if col.key}
+        <button
+          type="button"
+          onclick={() => onSort(col.key as SortKey)}
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          "inline-flex min-h-6 items-center gap-1 hover:text-theme-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded"}
+          data-testid="entity-table-sort-{col.key}"
+        >
+          {col.label}
+          {#if sort.key === col.key}
+            <span
+              class="{sort.direction === 'asc'
+                ? 'icon-[lucide--arrow-up]'
+                : 'icon-[lucide--arrow-down]'} h-3 w-3"
+              aria-hidden="true"
+            ></span>
+          {:else}
+            <span
+              class="icon-[lucide--chevrons-up-down] h-3 w-3 opacity-30"
+              aria-hidden="true"
+            ></span>
+          {/if}
+        </button>
+      {:else}
+        <span>{col.label}</span>
+      {/if}
+
+      {#if col.filterable}
+        <button
+          type="button"
+          onclick={(e) => openFilterMenu(col, e)}
+          title="Filter by {col.label}"
+          aria-label="Filter by {col.label}"
+          data-testid="column-filter-btn-{col.id}"
+          class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
+          `inline-flex min-h-6 min-w-6 items-center justify-center rounded p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 ${
+            hasActiveFilter
+              ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "bg-theme-primary/20 text-theme-primary"
+              : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "text-theme-muted/40 hover:text-theme-text"
+          }`}
+        >
+          <span
+            class="icon-[lucide--filter] h-3 w-3 {hasActiveFilter
+              ? 'stroke-[2.5]'
+              : ''}"
+            aria-hidden="true"
+          ></span>
+        </button>
+      {/if}
+    </div>
+  </th>
+{/snippet}
+
+{#snippet paginationNav()}
+  <nav
+    class="flex flex-wrap items-center justify-between gap-2 border-t border-theme-border bg-theme-surface px-3 py-2"
+    aria-label="Entity table pages"
+    data-testid="entity-table-pagination"
+  >
+    <p class="text-xs text-theme-text" aria-live="polite">
+      Showing {firstItem}–{lastItem} of {entities.length} filtered entities
+    </p>
+    <div class="flex items-center gap-1">
+      <button
+        type="button"
+        class={// ui-check-ignore: Existing disabled pagination opacity preserved.
+        "rounded px-2 py-1 text-xs text-theme-text hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"}
+        onclick={() => goToPage(1)}
+        disabled={page === 1}
+        aria-label="First page"
+      >
+        <span class="icon-[lucide--chevrons-left] h-4 w-4" aria-hidden="true"
+        ></span>
+      </button>
+      <button
+        type="button"
+        class={// ui-check-ignore: Existing disabled pagination opacity preserved.
+        "rounded px-2 py-1 text-xs text-theme-text hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"}
+        onclick={() => goToPage(page - 1)}
+        disabled={page === 1}
+        aria-label="Previous page"
+      >
+        <span class="icon-[lucide--chevron-left] h-4 w-4" aria-hidden="true"
+        ></span>
+      </button>
+      <span
+        class="px-2 text-xs font-medium text-theme-text"
+        aria-label="Current page"
+      >
+        Page {page} of {pageCount}
+      </span>
+      <button
+        type="button"
+        class={// ui-check-ignore: Existing disabled pagination opacity preserved.
+        "rounded px-2 py-1 text-xs text-theme-text hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"}
+        onclick={() => goToPage(page + 1)}
+        disabled={page === pageCount}
+        aria-label="Next page"
+      >
+        <span class="icon-[lucide--chevron-right] h-4 w-4" aria-hidden="true"
+        ></span>
+      </button>
+      <button
+        type="button"
+        class={// ui-check-ignore: Existing disabled pagination opacity preserved.
+        "rounded px-2 py-1 text-xs text-theme-text hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"}
+        onclick={() => goToPage(pageCount)}
+        disabled={page === pageCount}
+        aria-label="Last page"
+      >
+        <span class="icon-[lucide--chevrons-right] h-4 w-4" aria-hidden="true"
+        ></span>
+      </button>
+    </div>
+  </nav>
+{/snippet}
 
 <div class="overflow-x-auto rounded-lg border border-theme-border">
   <table
@@ -260,65 +383,7 @@
           </label>
         </th>
         {#each columns as col (col.label)}
-          {@const hasActiveFilter = isColumnFiltered(col.id)}
-          <th
-            scope="col"
-            aria-sort={ariaSort(col.key)}
-            class="px-3 py-2 text-xs font-semibold text-theme-text {col.class ??
-              ''}"
-          >
-            <div class="inline-flex items-center gap-1.5">
-              {#if col.key}
-                <button
-                  type="button"
-                  onclick={() => onSort(col.key as SortKey)}
-                  class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-                  "inline-flex min-h-6 items-center gap-1 hover:text-theme-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 rounded"}
-                  data-testid="entity-table-sort-{col.key}"
-                >
-                  {col.label}
-                  {#if sort.key === col.key}
-                    <span
-                      class="{sort.direction === 'asc'
-                        ? 'icon-[lucide--arrow-up]'
-                        : 'icon-[lucide--arrow-down]'} h-3 w-3"
-                      aria-hidden="true"
-                    ></span>
-                  {:else}
-                    <span
-                      class="icon-[lucide--chevrons-up-down] h-3 w-3 opacity-30"
-                      aria-hidden="true"
-                    ></span>
-                  {/if}
-                </button>
-              {:else}
-                <span>{col.label}</span>
-              {/if}
-
-              {#if col.filterable}
-                <button
-                  type="button"
-                  onclick={(e) => openFilterMenu(col, e)}
-                  title="Filter by {col.label}"
-                  aria-label="Filter by {col.label}"
-                  data-testid="column-filter-btn-{col.id}"
-                  class={// ui-check-ignore: Existing colours preserved; target-size-only change (#5525).
-                  `inline-flex min-h-6 min-w-6 items-center justify-center rounded p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-theme-accent/40 ${
-                    hasActiveFilter
-                      ? /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "bg-theme-primary/20 text-theme-primary"
-                      : /* ui-check-ignore: Existing colours preserved; target-size-only change (#5525). */ "text-theme-muted/40 hover:text-theme-text"
-                  }`}
-                >
-                  <span
-                    class="icon-[lucide--filter] h-3 w-3 {hasActiveFilter
-                      ? 'stroke-[2.5]'
-                      : ''}"
-                    aria-hidden="true"
-                  ></span>
-                </button>
-              {/if}
-            </div>
-          </th>
+          {@render tableHeaderCell(col)}
         {/each}
       </tr>
     </thead>
@@ -358,62 +423,6 @@
     />
   {/if}
   {#if pageCount > 1}
-    <nav
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-theme-border bg-theme-surface px-3 py-2"
-      aria-label="Entity table pages"
-      data-testid="entity-table-pagination"
-    >
-      <p class="text-xs text-theme-muted" aria-live="polite">
-        Showing {firstItem}–{lastItem} of {entities.length} filtered entities
-      </p>
-      <div class="flex items-center gap-1">
-        <button
-          type="button"
-          class="rounded px-2 py-1 text-xs text-theme-muted hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
-          onclick={() => goToPage(1)}
-          disabled={page === 1}
-          aria-label="First page"
-        >
-          <span class="icon-[lucide--chevrons-left] h-4 w-4" aria-hidden="true"
-          ></span>
-        </button>
-        <button
-          type="button"
-          class="rounded px-2 py-1 text-xs text-theme-muted hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
-          onclick={() => goToPage(page - 1)}
-          disabled={page === 1}
-          aria-label="Previous page"
-        >
-          <span class="icon-[lucide--chevron-left] h-4 w-4" aria-hidden="true"
-          ></span>
-        </button>
-        <span
-          class="px-2 text-xs font-medium text-theme-text"
-          aria-label="Current page"
-        >
-          Page {page} of {pageCount}
-        </span>
-        <button
-          type="button"
-          class="rounded px-2 py-1 text-xs text-theme-muted hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
-          onclick={() => goToPage(page + 1)}
-          disabled={page === pageCount}
-          aria-label="Next page"
-        >
-          <span class="icon-[lucide--chevron-right] h-4 w-4" aria-hidden="true"
-          ></span>
-        </button>
-        <button
-          type="button"
-          class="rounded px-2 py-1 text-xs text-theme-muted hover:bg-theme-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
-          onclick={() => goToPage(pageCount)}
-          disabled={page === pageCount}
-          aria-label="Last page"
-        >
-          <span class="icon-[lucide--chevrons-right] h-4 w-4" aria-hidden="true"
-          ></span>
-        </button>
-      </div>
-    </nav>
+    {@render paginationNav()}
   {/if}
 </div>
