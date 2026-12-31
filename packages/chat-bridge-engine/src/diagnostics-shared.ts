@@ -13,6 +13,7 @@ import {
 } from "schema";
 import type {
   NoteSource,
+  ReadNoteOptions,
   SharedNote,
   ShareGrant,
   VaultNoteSummary,
@@ -31,7 +32,10 @@ export interface DiagnosticCommandOps {
   now: () => number;
   envelope?: RequestEnvelope;
   isCurrent: () => boolean;
-  readNote: (id: string) => Promise<SharedNote | null>;
+  readNote: (
+    id: string,
+    options?: ReadNoteOptions,
+  ) => Promise<SharedNote | null>;
   visibility?: VisibilitySettings;
   includeHiddenConnections?: boolean;
   maxReplyChars?: number;

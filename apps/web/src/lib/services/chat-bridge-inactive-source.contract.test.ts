@@ -1518,4 +1518,72 @@ describe("InactiveVaultAccessProvider contract", () => {
     });
     opened?.release();
   });
+
+  it("throws VaultGraphAnalysisLimitError from readNote(id, { maxBytes }) before calling file.text()", async () => {
+    const env = makeEnvelope(now, "vault-b", "read");
+    const padded = "x".repeat(500);
+    const textSpy = vi.fn(async () => padded);
+    const baseGetDir = opfs.rootHandle.getDirectoryHandle.bind(opfs.rootHandle);
+    const instrumentedRoot: FileSystemDirectoryHandle = {
+      ...opfs.rootHandle,
+      getDirectoryHandle: async (name, opts) => {
+        const dir = await baseGetDir(name, opts);
+        if (name !== "vaults") return dir;
+        const origVaultDir = dir.getDirectoryHandle.bind(dir);
+        return {
+          ...dir,
+          getDirectoryHandle: async (vName, vOpts) => {
+            const vDir = await origVaultDir(vName, vOpts);
+            if (vName !== "vault-b") return vDir;
+            const origGetFile = vDir.getFileHandle.bind(vDir);
+            return {
+              ...vDir,
+              getFileHandle: async (fName, fOpts) => {
+                const fh = await origGetFile(fName, fOpts);
+                if (fName !== "oversized.md") return fh;
+                return {
+                  ...fh,
+                  getFile: async () =>
+                    ({
+                      name: "oversized.md",
+                      size: 500,
+                      lastModified: 100,
+                      text: textSpy,
+                    }) as unknown as File,
+                } as FileSystemFileHandle;
+              },
+            } as FileSystemDirectoryHandle;
+          },
+        } as FileSystemDirectoryHandle;
+      },
+    } as FileSystemDirectoryHandle;
+
+    opfs.seedFile(
+      ["vaults", "vault-b", "oversized.md"],
+      "---\nid: oversized\ntitle: Oversized\n---\nbody",
+      100,
+    );
+
+    const boundedProvider = new InactiveVaultAccessProvider({
+      isMultiVaultEnabled: () => multiVaultEnabled,
+      getOpfsRoot: async () => instrumentedRoot,
+      getActiveVaultId: () => activeVaultId,
+      locks: null,
+      now: () => now,
+    });
+
+    const opened = await boundedProvider.openScopedSource(env);
+    expect(opened).not.toBeNull();
+    await expect(
+      opened!.source.readNote("oversized", { maxBytes: 100 }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 500,
+      limit: 100,
+    });
+    expect(textSpy).not.toHaveBeenCalled();
+    opened?.release();
+  });
 });

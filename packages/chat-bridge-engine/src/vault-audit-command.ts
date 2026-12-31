@@ -29,7 +29,11 @@ import {
   matchesNoteFilters,
   READ_BATCH_SIZE,
 } from "./search";
-import { MAX_REPLY_CHARS, type VaultNoteSummary } from "./types";
+import {
+  MAX_REPLY_CHARS,
+  type SharedNote,
+  type VaultNoteSummary,
+} from "./types";
 import {
   AUDIT_CATEGORIES,
   buildAuditFingerprintPayload,
@@ -39,6 +43,8 @@ import {
 } from "./vault-audit-parser";
 
 export const MAX_AUDIT_HYDRATIONS = 500;
+export const MAX_AUDIT_HYDRATION_NOTE_BYTES = 1 * 1024 * 1024;
+export const MAX_AUDIT_HYDRATION_TOTAL_BYTES = 8 * 1024 * 1024;
 
 export interface CompactAuditEntityRef {
   id: string;
@@ -69,6 +75,62 @@ export interface AuditVaultReplyPayload {
   findings?: Partial<Record<AuditCategory, AuditCategoryFinding>>;
 }
 
+type HydrationReadOutcome =
+  | { limitExceeded: true; note: null }
+  | { limitExceeded: false; note: SharedNote | null };
+
+function measureNoteBytes(note: SharedNote | null): number {
+  if (!note) return 0;
+  return (note.content?.length ?? 0) + (note.lore?.length ?? 0);
+}
+
+async function readHydrationBatch(
+  chunk: readonly VaultNoteSummary[],
+  ops: DiagnosticCommandOps,
+  maxBytes: number,
+): Promise<HydrationReadOutcome[]> {
+  return Promise.all(
+    chunk.map(async (entry) => {
+      try {
+        const note = await ops.readNote(entry.id, { maxBytes });
+        return { limitExceeded: false as const, note };
+      } catch (err) {
+        if (err instanceof VaultGraphAnalysisLimitError) {
+          return { limitExceeded: true as const, note: null };
+        }
+        throw err;
+      }
+    }),
+  );
+}
+
+function recordHydrationEntry(
+  id: string,
+  res: HydrationReadOutcome,
+  budget: number,
+  hydratedHasDescription: Map<string, boolean>,
+  unhydratedIds: Set<string>,
+): number {
+  if (res.limitExceeded) {
+    unhydratedIds.add(id);
+    return budget;
+  }
+  const noteBytes = measureNoteBytes(res.note);
+  if (noteBytes > MAX_AUDIT_HYDRATION_NOTE_BYTES) {
+    unhydratedIds.add(id);
+    return budget;
+  }
+  if (budget <= 0 || noteBytes > budget) {
+    unhydratedIds.add(id);
+    return 0;
+  }
+  hydratedHasDescription.set(
+    id,
+    res.note ? hasEntityDescription(res.note) : false,
+  );
+  return budget - noteBytes;
+}
+
 async function hydrateMissingDescriptions(
   scoped: readonly VaultNoteSummary[],
   ops: DiagnosticCommandOps,
@@ -90,22 +152,30 @@ async function hydrateMissingDescriptions(
     unhydratedIds.add(toHydrate[i].id);
   }
   const hydratedHasDescription = new Map<string, boolean>();
+  let remainingBytes = MAX_AUDIT_HYDRATION_TOTAL_BYTES;
 
   for (let i = 0; i < targetCount; i += READ_BATCH_SIZE) {
+    if (remainingBytes <= 0) {
+      for (let k = i; k < targetCount; k++) {
+        unhydratedIds.add(toHydrate[k].id);
+      }
+      break;
+    }
     if (!ops.isCurrent()) return null;
     const chunk = toHydrate.slice(
       i,
       Math.min(i + READ_BATCH_SIZE, targetCount),
     );
-    const notes = await Promise.all(
-      chunk.map((entry) => ops.readNote(entry.id)),
-    );
+    const maxBytes = Math.min(MAX_AUDIT_HYDRATION_NOTE_BYTES, remainingBytes);
+    const results = await readHydrationBatch(chunk, ops, maxBytes);
     if (!ops.isCurrent()) return null;
     for (let j = 0; j < chunk.length; j++) {
-      const note = notes[j];
-      hydratedHasDescription.set(
+      remainingBytes = recordHydrationEntry(
         chunk[j].id,
-        note ? hasEntityDescription(note) : false,
+        results[j],
+        remainingBytes,
+        hydratedHasDescription,
+        unhydratedIds,
       );
     }
   }
@@ -150,8 +220,11 @@ function toEvaluationEntity(
 function toCompactAuditRef(entry: VaultNoteSummary): CompactAuditEntityRef {
   return {
     id: entry.id,
-    title: (entry.title ?? "").slice(0, MAX_GRAPH_NODE_TITLE_CHARS),
-    type: entry.type ?? "",
+    title: (typeof entry.title === "string" ? entry.title : "").slice(
+      0,
+      MAX_GRAPH_NODE_TITLE_CHARS,
+    ),
+    type: typeof entry.type === "string" && entry.type ? entry.type : "note",
     ...(entry.hidden ? { hiddenFromPlayers: true as const } : {}),
   };
 }

@@ -25,6 +25,7 @@ import {
   type CommitNote,
   type CreateRecord,
   type ListNotesOptions,
+  type ReadNoteOptions,
   type VaultAccessProvider,
   type VaultAccessStatus,
   type VaultEntry,
@@ -729,13 +730,14 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
           db: this.db,
         });
       },
-      readNote: async (id) => {
+      readNote: async (id, options?: ReadNoteOptions) => {
         if (!(await isStillValid(false))) return null;
         const readResult = await readInactiveVaultEntity(
           vaultId,
           id,
           accessDeps,
           envelope,
+          options,
         );
         if (!readResult.ok || !readResult.value) return null;
         const entity = readResult.value;

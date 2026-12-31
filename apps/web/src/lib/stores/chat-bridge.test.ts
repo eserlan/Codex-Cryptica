@@ -1171,6 +1171,56 @@ describe("createVaultNoteSource", () => {
       ),
     ).toBeNull();
   });
+
+  it("enforces options.maxBytes on createVaultNoteSource.readNote for cached and loaded entities", async () => {
+    const vault = notes();
+    vault.entities = {
+      ...vault.entities,
+      cachedBig: {
+        id: "cachedBig",
+        title: "Cached Big",
+        type: "note",
+        content: "a".repeat(200),
+        lore: "",
+        contentLoaded: true,
+      },
+      warmBig: {
+        id: "warmBig",
+        title: "Warm Big",
+        type: "note",
+        contentLoaded: false,
+      },
+    } as never;
+    vault.readFullEntity = vi.fn(async (id: string) =>
+      id === "warmBig"
+        ? ({
+            id: "warmBig",
+            title: "Warm Big",
+            type: "note",
+            content: "b".repeat(120),
+            lore: "c".repeat(30),
+            contentLoaded: true,
+          } as never)
+        : null,
+    );
+
+    const source = createVaultNoteSource(vault, () => false);
+    await expect(
+      source.readNote("cachedBig", { maxBytes: 100 }),
+    ).rejects.toBeInstanceOf(VaultGraphAnalysisLimitError);
+    expect(vault.readFullEntity).not.toHaveBeenCalled();
+
+    await expect(
+      source.readNote("warmBig", { maxBytes: 100 }),
+    ).rejects.toMatchObject({
+      name: "VaultGraphAnalysisLimitError",
+      errorCode: "vault_too_large",
+      resource: "entities",
+      actual: 150,
+      limit: 100,
+    });
+    expect(vault.readFullEntity).toHaveBeenCalledWith("warmBig");
+  });
 });
 
 describe("ChatBridgeStore image transfers (#6593)", () => {

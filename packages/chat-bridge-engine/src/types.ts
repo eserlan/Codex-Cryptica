@@ -95,6 +95,12 @@ export interface ListNotesOptions {
   includeBodies?: boolean;
 }
 
+/** Options for bounded `NoteSource.readNote` reads. */
+export interface ReadNoteOptions {
+  /** Maximum note byte size to read before throwing `VaultGraphAnalysisLimitError`. */
+  maxBytes?: number;
+}
+
 /** The app's view of the vault that is open right now. */
 export interface NoteSource {
   activeVaultId(): string | null;
@@ -104,7 +110,7 @@ export interface NoteSource {
    */
   findNotes(query: string, limit: number): Promise<string[]>;
   /** Reads one entry of the active vault, or null when it does not exist. */
-  readNote(id: string): Promise<SharedNote | null>;
+  readNote(id: string, options?: ReadNoteOptions): Promise<SharedNote | null>;
   /** Links to and from one entry of the active vault, as they are right now. */
   connectionsOf(id: string): SharedConnection[];
   /** Counts normalised labels across entries visible to the paired GM. */

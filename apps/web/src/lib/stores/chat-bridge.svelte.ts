@@ -52,6 +52,7 @@ import {
   type BridgeState,
   type ListNotesOptions,
   type NoteSource,
+  type ReadNoteOptions,
   type RelayProof,
   type SavedShare,
   type StoredChange,
@@ -314,6 +315,16 @@ function toForegroundNoteSummary(
   };
 }
 
+function assertNoteByteLimit(
+  entity: { content?: string; lore?: string },
+  maxBytes: number,
+): void {
+  const byteSize = (entity.content?.length ?? 0) + (entity.lore?.length ?? 0);
+  if (byteSize > maxBytes) {
+    throw new VaultGraphAnalysisLimitError("entities", byteSize, maxBytes);
+  }
+}
+
 /** Reads whole entries, GM lore included, without changing the vault. */
 export function createVaultNoteSource(
   notes: VaultView,
@@ -327,12 +338,17 @@ export function createVaultNoteSource(
       const found = await search.search(query, { limit, includeDrafts: true });
       return found.map((result) => result.id);
     },
-    async readNote(id) {
+    async readNote(id, options?: ReadNoteOptions) {
       if (isAiDisabled()) return null;
+      const maxBytes = options?.maxBytes;
+      const cached = maxBytes !== undefined ? notes.entities?.[id] : undefined;
+      if (cached && (cached as { contentLoaded?: boolean }).contentLoaded) {
+        assertNoteByteLimit(cached, maxBytes!);
+      }
       const entity = await notes.readFullEntity(id);
-      return entity
-        ? toSharedNote(entity, entity, isSecret(notes, entity))
-        : null;
+      if (!entity) return null;
+      if (maxBytes !== undefined) assertNoteByteLimit(entity, maxBytes);
+      return toSharedNote(entity, entity, isSecret(notes, entity));
     },
     connectionsOf: (id) =>
       isAiDisabled()

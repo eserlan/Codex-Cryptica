@@ -27,6 +27,7 @@ import {
   type CreateRecord,
   type ListNotesOptions,
   type MoveEditResult,
+  type ReadNoteOptions,
   type StoredChange,
   type VaultEntry,
 } from "chat-bridge-engine";
@@ -235,12 +236,20 @@ function parseVaultEntityMarkdown(
   const labels = extractEntityLabels(
     parsed.metadata as Record<string, unknown>,
   );
+  const title =
+    typeof parsed.metadata.title === "string" && parsed.metadata.title.trim()
+      ? parsed.metadata.title
+      : fallbackTitle;
+  const type =
+    typeof parsed.metadata.type === "string" && parsed.metadata.type.trim()
+      ? parsed.metadata.type
+      : DEFAULT_ENTITY_TYPE;
 
   const entity: LocalEntity = {
     ...parsed.metadata,
     id,
-    type: parsed.metadata.type || DEFAULT_ENTITY_TYPE,
-    title: parsed.metadata.title || fallbackTitle,
+    type,
+    title,
     status: parsed.metadata.status || "active",
     labels,
     aliases: Array.isArray(parsed.metadata.aliases)
@@ -565,8 +574,16 @@ async function readEntityFromOpfsFile(
   db: EntityDb,
   graphRecord?: GraphEntityRecord,
   preloadedFile?: File,
+  options?: ReadNoteOptions,
 ): Promise<LocalEntity | null> {
   const file = preloadedFile ?? (await fileHandle.getFile());
+  if (options?.maxBytes !== undefined && file.size > options.maxBytes) {
+    throw new VaultGraphAnalysisLimitError(
+      "entities",
+      file.size,
+      options.maxBytes,
+    );
+  }
   const lastModified = Math.floor(file.lastModified);
   try {
     const raw = await file.text();
@@ -602,6 +619,7 @@ async function tryReadEntityAtPath(
   entityId: string,
   db: EntityDb,
   graphRecord?: GraphEntityRecord,
+  options?: ReadNoteOptions,
 ): Promise<LocalEntity | null> {
   const handle = await getOpfsFileHandle(vaultDir, segments);
   if (!handle) return null;
@@ -611,6 +629,8 @@ async function tryReadEntityAtPath(
     vaultId,
     db,
     graphRecord,
+    undefined,
+    options,
   );
   return parsed && parsed.id === entityId ? parsed : null;
 }
@@ -620,6 +640,7 @@ async function locateAndReadOpfsEntity(
   vaultId: string,
   entityId: string,
   db: EntityDb,
+  options?: ReadNoteOptions,
 ): Promise<LocalEntity | null> {
   const graphRecord = await db.graphEntities.get([vaultId, entityId]);
   if (graphRecord?.filePath) {
@@ -631,6 +652,7 @@ async function locateAndReadOpfsEntity(
       entityId,
       db,
       graphRecord,
+      options,
     );
     if (fromRecord) return fromRecord;
   }
@@ -641,6 +663,8 @@ async function locateAndReadOpfsEntity(
     vaultId,
     entityId,
     db,
+    undefined,
+    options,
   );
   if (fromDefault) return fromDefault;
 
@@ -652,6 +676,9 @@ async function locateAndReadOpfsEntity(
       entry.path,
       vaultId,
       db,
+      undefined,
+      undefined,
+      options,
     );
     if (parsed && parsed.id === entityId) return parsed;
   }
@@ -723,6 +750,7 @@ export async function readInactiveVaultEntity(
   entityId: string,
   deps: InactiveVaultAccessDeps,
   envelope?: RequestEnvelope,
+  options?: ReadNoteOptions,
 ): Promise<InactiveVaultResult<LocalEntity | null>> {
   const access = await verifyReadAccess(vaultId, deps, envelope);
   if (!access.ok) return access;
@@ -733,11 +761,24 @@ export async function readInactiveVaultEntity(
     vaultId,
     entityId,
     db,
+    options,
   );
   const changes = await readPendingChanges(db, vaultId);
+  const value = applyChangesToSingleEntity(onDisk, entityId, changes);
+  if (value && options?.maxBytes !== undefined) {
+    const contentBytes =
+      (value.content?.length ?? 0) + (value.lore?.length ?? 0);
+    if (contentBytes > options.maxBytes) {
+      throw new VaultGraphAnalysisLimitError(
+        "entities",
+        contentBytes,
+        options.maxBytes,
+      );
+    }
+  }
   return {
     ok: true,
-    value: applyChangesToSingleEntity(onDisk, entityId, changes),
+    value,
   };
 }
 

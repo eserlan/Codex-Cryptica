@@ -680,4 +680,27 @@ describe("analyze_graph command execution", () => {
     );
     expect(expiredEnvRes).toBeNull();
   });
+
+  it("handles malformed numeric title and non-string type without crashing analyze_graph", async () => {
+    const summaries = [
+      makeSummary("malformed-num", 12345 as unknown as string, {
+        type: 999 as unknown as string,
+      }),
+      makeSummary("valid", "Alpha", {
+        connections: [{ target: "malformed-num", type: "knows" }],
+      }),
+    ];
+    const { ask } = setupGraphCommandVault(summaries);
+    const reply = JSON.parse((await ask({}))!);
+    expect(reply.snapshotEntityCount).toBe(2);
+    expect(reply.edgeCount).toBe(1);
+    const node = reply.hubs.items.find(
+      (item: { id: string }) => item.id === "malformed-num",
+    );
+    expect(node).toMatchObject({
+      id: "malformed-num",
+      title: "",
+      type: "note",
+    });
+  });
 });

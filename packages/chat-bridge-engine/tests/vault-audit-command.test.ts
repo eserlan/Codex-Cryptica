@@ -17,6 +17,8 @@ import type {
 } from "../src/types";
 import {
   executeAuditVault,
+  MAX_AUDIT_HYDRATION_NOTE_BYTES,
+  MAX_AUDIT_HYDRATION_TOTAL_BYTES,
   MAX_AUDIT_HYDRATIONS,
   trimAuditVaultReply,
   type AuditVaultReplyPayload,
@@ -1148,5 +1150,105 @@ describe("audit_vault command execution", () => {
     expect(reply.counts.totalEntities).toBe(2);
     expect(reply.counts.zeroConnections).toBe(0);
     expect(reply.counts.incomplete).toBe(0);
+  });
+
+  it("marks oversized notes throwing VaultGraphAnalysisLimitError and remaining entries past MAX_AUDIT_HYDRATION_TOTAL_BYTES as unhydrated and excludes them from missingDescriptions", async () => {
+    const seenMaxBytes: Array<{ id: string; maxBytes?: number }> = [];
+    const perNoteFixtures: FixtureEntity[] = [
+      makeEntity("oversized", "Oversized Note", {
+        textLoaded: false,
+        content: "",
+        lore: "",
+        contentPreview: "",
+        image: "images/a.webp",
+        labels: ["ok"],
+        connections: [{ target: "small-empty", type: "link" }],
+      }),
+      makeEntity("small-empty", "Small Empty Note", {
+        textLoaded: false,
+        content: "",
+        lore: "",
+        contentPreview: "",
+        image: "images/b.webp",
+        labels: ["ok"],
+        connections: [{ target: "oversized", type: "link" }],
+      }),
+    ];
+    const { source: perNoteSource } = setupAuditVault(perNoteFixtures);
+    const origPerNoteRead = perNoteSource.readNote;
+    perNoteSource.readNote = async (id, options) => {
+      seenMaxBytes.push({ id, maxBytes: options?.maxBytes });
+      if (id === "oversized") {
+        throw new VaultGraphAnalysisLimitError(
+          "entities",
+          MAX_AUDIT_HYDRATION_NOTE_BYTES + 1,
+          options?.maxBytes ?? MAX_AUDIT_HYDRATION_NOTE_BYTES,
+        );
+      }
+      return origPerNoteRead(id, options);
+    };
+
+    const perNoteReply = JSON.parse(
+      (await answerCommand(
+        {
+          name: "audit_vault",
+          value: JSON.stringify({
+            categories: ["missingDescriptions", "incomplete"],
+            limit: 10,
+          }),
+        },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        perNoteSource,
+        () => 100,
+      ))!,
+    );
+    expect(seenMaxBytes).toEqual([
+      { id: "oversized", maxBytes: MAX_AUDIT_HYDRATION_NOTE_BYTES },
+      { id: "small-empty", maxBytes: MAX_AUDIT_HYDRATION_NOTE_BYTES },
+    ]);
+    expect(perNoteReply.hydrationTruncated).toBe(true);
+    expect(perNoteReply.unhydratedDescriptionCount).toBe(1);
+    expect(perNoteReply.counts.missingDescriptions).toBe(1);
+    expect(
+      perNoteReply.findings.missingDescriptions.items.map(
+        (i: { id: string }) => i.id,
+      ),
+    ).toEqual(["small-empty"]);
+    expect(
+      perNoteReply.findings.incomplete.items.map((i: { id: string }) => i.id),
+    ).toEqual(["small-empty"]);
+
+    // Cumulative byte cap across batches: 18 warm-start notes (batch size 16):
+    // 8 notes x 1 MiB fill MAX_AUDIT_HYDRATION_TOTAL_BYTES (8 MiB); the remaining 8
+    // in batch 1 and the 2 in batch 2 (never read) are marked unhydrated and
+    // excluded from missingDescriptions.
+    const chunkPayload = "x".repeat(MAX_AUDIT_HYDRATION_NOTE_BYTES);
+    const totalBudgetFixtures: FixtureEntity[] = Array.from(
+      { length: 18 },
+      (_, idx) =>
+        makeEntity(`b-${String(idx).padStart(2, "0")}`, `Budget ${idx}`, {
+          textLoaded: false,
+          content: idx < 8 ? chunkPayload : "",
+          lore: "",
+          contentPreview: "",
+          image: "images/ok.webp",
+          labels: ["ok"],
+          connections: [{ target: "b-00", type: "link" }],
+        }),
+    );
+    const { ask: askBudget, reads: budgetReads } =
+      setupAuditVault(totalBudgetFixtures);
+    const budgetReply = JSON.parse(
+      (await askBudget({
+        categories: ["missingDescriptions"],
+        limit: 20,
+      }))!,
+    );
+    expect(budgetReads).toHaveLength(16);
+    expect(MAX_AUDIT_HYDRATION_TOTAL_BYTES).toBe(8 * 1024 * 1024);
+    expect(budgetReply.hydrationTruncated).toBe(true);
+    expect(budgetReply.unhydratedDescriptionCount).toBe(10);
+    expect(budgetReply.counts.missingDescriptions).toBe(0);
+    expect(budgetReply.findings.missingDescriptions.items).toEqual([]);
   });
 });

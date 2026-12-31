@@ -52,6 +52,7 @@ import {
   MAX_REPLY_CHARS,
   type BridgeCommand,
   type NoteSource,
+  type ReadNoteOptions,
   type SharedConnection,
   type SharedNote,
   type ShareGrant,
@@ -91,9 +92,13 @@ async function readShared(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
+  readOptions?: ReadNoteOptions,
 ): Promise<SharedNote | null> {
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const note = await source.readNote(id);
+  const note =
+    readOptions !== undefined
+      ? await source.readNote(id, readOptions)
+      : await source.readNote(id);
   // The vault can change while a note loads, and two vaults can hold the same
   // ID, so check again before anything leaves the device.
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
@@ -992,7 +997,8 @@ async function runDiagnosticCommand(
     now,
     envelope,
     isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
-    readNote: (id: string) => readShared(id, grant, source, now, envelope),
+    readNote: (id: string, readOptions?: ReadNoteOptions) =>
+      readShared(id, grant, source, now, envelope, readOptions),
   };
   const result =
     command.name === "audit_vault"

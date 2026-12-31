@@ -1016,4 +1016,24 @@ Body text.
       { target: "valid-target", type: "ally" },
     ]);
   });
+
+  it("falls back to filename title and default type when YAML metadata has non-string title or type", async () => {
+    const raw = `---
+id: numeric-title
+title: 12345
+type: 99
+---
+Body text.
+`;
+    opfs.seedFile(["vaults", "vault-b", "numeric-title.md"], raw, 1000);
+    const readRes = await readInactiveVaultEntity(
+      "vault-b",
+      "numeric-title",
+      deps,
+    );
+    expect(readRes.ok).toBe(true);
+    if (!readRes.ok || !readRes.value) throw new Error("expected entity");
+    expect(readRes.value.title).toBe("numeric-title");
+    expect(readRes.value.type).toBe("note");
+  });
 });

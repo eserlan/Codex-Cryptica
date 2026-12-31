@@ -99,6 +99,7 @@ export type {
   OutboundImageReaderResult,
   PreviewImageEncoder,
   PreviewImageEncoderResult,
+  ReadNoteOptions,
   RelayProof,
   SavedShare,
   SharedConnection,
