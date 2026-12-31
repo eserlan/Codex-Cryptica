@@ -136,14 +136,35 @@ export function storedVault<Entry extends VaultEntry>(
         ? []
         : entries
             .filter((entry) => texts.has(entry.id))
-            .map((entry) => ({
-              id: entry.id,
-              title: entry.title,
-              type: entry.type,
-              labels: normalizeEntityLabels(entry.labels),
-              aliases: normalizeEntityAliases(entry.aliases),
-              hidden: isSecret(entry),
-            })),
+            .map((entry) => {
+              const text = texts.get(entry.id)!;
+              return {
+                id: entry.id,
+                title: entry.title,
+                type: entry.type,
+                labels: normalizeEntityLabels(entry.labels),
+                aliases: normalizeEntityAliases(entry.aliases),
+                hidden: isSecret(entry),
+                ...(entry.status !== undefined ? { status: entry.status } : {}),
+                ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+                ...(entry.summary !== undefined
+                  ? { summary: entry.summary }
+                  : {}),
+                ...(entry.contentPreview !== undefined
+                  ? { contentPreview: entry.contentPreview }
+                  : {}),
+                content: text.content,
+                lore: text.lore,
+                textLoaded: true,
+                ...(entry.image !== undefined ? { image: entry.image } : {}),
+                ...(typeof entry.parent === "string"
+                  ? { parent: entry.parent }
+                  : {}),
+                ...(entry.connections !== undefined
+                  ? { connections: entry.connections }
+                  : {}),
+              };
+            }),
     readEntityImages: async (id) => {
       if (aiDisabled) return null;
       const entry = byId.get(id);

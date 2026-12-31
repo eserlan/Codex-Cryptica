@@ -1,4 +1,9 @@
-import { normalizeEntityLabels, type RequestEnvelope } from "schema";
+import {
+  normalizeEntityLabels,
+  type ConnectionSummary,
+  type RequestEnvelope,
+  type VaultConnectionIndex,
+} from "schema";
 import {
   boundAliases,
   computeAmbiguousMatchIds,
@@ -30,8 +35,16 @@ import {
   parseSearchEntitiesArgs,
   READ_BATCH_SIZE,
   resolveSearchCursor,
+  type SearchEntitiesRequest,
+  type SearchPageMeta,
   type SearchPageScope,
 } from "./search";
+import {
+  filterSearchSummariesWithGraph,
+  getConnectionCountForSummary,
+  hasExtendedSearchFields,
+  shouldEmitTotalMatches,
+} from "./search-graph";
 import { isEnvelopeCurrent } from "./scope";
 import {
   MAX_REPLY_CHARS,
@@ -175,6 +188,7 @@ function formatSearchResult(
   words: string[],
   phraseKey: string | null = null,
   ambiguousIds: ReadonlySet<string> = new Set(),
+  connectionCount?: ConnectionSummary,
 ) {
   const exact =
     phraseKey !== null ? matchNoteNameOrAlias(note, phraseKey) : null;
@@ -190,7 +204,44 @@ function formatSearchResult(
       ? { ambiguousMatch: true as const }
       : {}),
     ...excerptOf(note, words),
+    ...(connectionCount ? { connectionCount } : {}),
   };
+}
+
+async function readMissingNotesMap(
+  ids: readonly string[],
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope?: RequestEnvelope,
+): Promise<Map<string, SharedNote> | null> {
+  if (ids.length === 0) return new Map();
+  const fetchedNotes = await Promise.all(
+    ids.map((id) => readShared(id, grant, source, now, envelope)),
+  );
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  const byId = new Map<string, SharedNote>();
+  for (let i = 0; i < ids.length; i++) {
+    const note = fetchedNotes[i];
+    if (note) byId.set(ids[i], note);
+  }
+  return byId;
+}
+
+function appendChunkScores(
+  chunk: readonly string[],
+  words: string[],
+  phraseKey: string | null,
+  preloadedNotes: ReadonlyMap<string, SharedNote> | undefined,
+  fetchedById: ReadonlyMap<string, SharedNote>,
+  scored: Array<{ note: SharedNote; score: number }>,
+): void {
+  for (const id of chunk) {
+    const note = preloadedNotes?.get(id) ?? fetchedById.get(id);
+    if (!note) continue;
+    const value = score(note, words, phraseKey);
+    if (value > 0) scored.push({ note, score: value });
+  }
 }
 
 async function readAndScoreIds(
@@ -201,26 +252,41 @@ async function readAndScoreIds(
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
+  preloadedNotes?: ReadonlyMap<string, SharedNote>,
 ): Promise<Array<{ note: SharedNote; score: number }> | null> {
   const uniqueIds = [...new Set(ids)];
   const scored: Array<{ note: SharedNote; score: number }> = [];
   for (let i = 0; i < uniqueIds.length; i += READ_BATCH_SIZE) {
     if (!isGrantCurrent(grant, source, now(), envelope)) return null;
     const chunk = uniqueIds.slice(i, i + READ_BATCH_SIZE);
-    const notes = await Promise.all(
-      chunk.map((id) => readShared(id, grant, source, now, envelope)),
+    const missingInChunk = chunk.filter((id) => !preloadedNotes?.has(id));
+    const fetchedById = await readMissingNotesMap(
+      missingInChunk,
+      grant,
+      source,
+      now,
+      envelope,
     );
-    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-    for (const note of notes) {
-      if (!note) continue;
-      const value = score(note, words, phraseKey);
-      if (value > 0) scored.push({ note, score: value });
-    }
+    if (!fetchedById) return null;
+    appendChunkScores(
+      chunk,
+      words,
+      phraseKey,
+      preloadedNotes,
+      fetchedById,
+      scored,
+    );
   }
   scored.sort(
     (a, b) => b.score - a.score || compareByTitleAndId(a.note, b.note),
   );
   return scored;
+}
+
+interface ScorePageExtra {
+  preloadedNotes?: ReadonlyMap<string, SharedNote>;
+  req?: SearchEntitiesRequest;
+  connectionIndex?: VaultConnectionIndex;
 }
 
 async function scoreAndFormatPage(
@@ -233,6 +299,7 @@ async function scoreAndFormatPage(
   now: () => number,
   envelope?: RequestEnvelope,
   pageScope?: SearchPageScope,
+  extra?: ScorePageExtra,
 ): Promise<string | null> {
   const scored = await readAndScoreIds(
     ids,
@@ -242,27 +309,77 @@ async function scoreAndFormatPage(
     source,
     now,
     envelope,
+    extra?.preloadedNotes,
   );
   if (!scored) return null;
   const ambiguousIds = computeAmbiguousMatchIds(
     scored.map((entry) => entry.note),
     phraseKey,
   );
-  const meta =
-    ambiguousIds.size >= 2
+  const meta: SearchPageMeta = {
+    ...(ambiguousIds.size >= 2
       ? { ambiguousMatch: true as const, ambiguousCount: ambiguousIds.size }
-      : undefined;
+      : {}),
+    ...(extra?.req && shouldEmitTotalMatches(extra.req)
+      ? { totalMatches: scored.length }
+      : {}),
+  };
   const slice = scored.slice(req.offset, req.offset + req.limit);
   return formatSearchPage(
     slice.map(({ note }) =>
-      formatSearchResult(note, words, phraseKey, ambiguousIds),
+      formatSearchResult(
+        note,
+        words,
+        phraseKey,
+        ambiguousIds,
+        extra?.req
+          ? getConnectionCountForSummary(
+              note.id,
+              extra.req,
+              extra.connectionIndex,
+            )
+          : undefined,
+      ),
     ),
     req.offset,
     scored.length,
     MAX_REPLY_CHARS,
     pageScope,
-    meta,
+    Object.keys(meta).length > 0 ? meta : undefined,
   );
+}
+
+async function readFilteredSlice(
+  ids: string[],
+  preloaded: ReadonlyMap<string, SharedNote>,
+  grant: ShareGrant,
+  source: NoteSource,
+  now: () => number,
+  envelope?: RequestEnvelope,
+): Promise<Array<SharedNote | null> | null> {
+  const resolved = new Map<string, SharedNote>();
+  const missing: string[] = [];
+  for (const id of ids) {
+    const note = preloaded.get(id);
+    if (note) {
+      resolved.set(id, note);
+    } else if (!missing.includes(id)) {
+      missing.push(id);
+    }
+  }
+  for (let i = 0; i < missing.length; i += READ_BATCH_SIZE) {
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    const chunk = missing.slice(i, i + READ_BATCH_SIZE);
+    const notes = await Promise.all(
+      chunk.map((id) => readShared(id, grant, source, now, envelope)),
+    );
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    for (let j = 0; j < chunk.length; j++) {
+      const note = notes[j];
+      if (note) resolved.set(chunk[j], note);
+    }
+  }
+  return ids.map((id) => resolved.get(id) ?? null);
 }
 
 async function searchFiltered(
@@ -279,9 +396,13 @@ async function searchFiltered(
   if (!source.listNotes) return null;
   const summaries = await source.listNotes();
   if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-  const matched = summaries
-    .filter((entry) => matchesNoteFilters(entry, req))
-    .sort(compareByTitleAndId);
+  const filtered = await filterSearchSummariesWithGraph(summaries, req, {
+    isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
+    readNote: (id) => readShared(id, grant, source, now, envelope),
+    matchesMetadata: (entry) => matchesNoteFilters(entry, req),
+  });
+  if (!filtered) return null;
+  const matched = filtered.matched.sort(compareByTitleAndId);
   if (phrase) {
     return scoreAndFormatPage(
       matched.map((entry) => entry.id),
@@ -293,19 +414,47 @@ async function searchFiltered(
       now,
       envelope,
       pageScope,
+      {
+        preloadedNotes: filtered.hydratedNotes,
+        req,
+        connectionIndex: filtered.connectionIndex,
+      },
     );
   }
   const slice = matched.slice(req.offset, req.offset + req.limit);
-  const notes = await Promise.all(
-    slice.map((entry) => readShared(entry.id, grant, source, now, envelope)),
+  const notes = await readFilteredSlice(
+    slice.map((entry) => entry.id),
+    filtered.hydratedNotes,
+    grant,
+    source,
+    now,
+    envelope,
   );
-  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  if (!notes) return null;
+  const meta: SearchPageMeta | undefined = shouldEmitTotalMatches(req)
+    ? { totalMatches: matched.length }
+    : undefined;
   return formatSearchPage(
-    notes.map((note) => (note ? formatSearchResult(note, words) : null)),
+    notes.map((note) =>
+      note
+        ? formatSearchResult(
+            note,
+            words,
+            null,
+            undefined,
+            getConnectionCountForSummary(
+              note.id,
+              req,
+              filtered.connectionIndex,
+            ),
+          )
+        : null,
+    ),
     req.offset,
     matched.length,
     MAX_REPLY_CHARS,
     pageScope,
+    meta,
   );
 }
 
@@ -640,7 +789,11 @@ async function search(
     );
   }
 
-  if (effectiveReq.labels !== undefined || effectiveReq.type !== undefined) {
+  if (
+    effectiveReq.labels !== undefined ||
+    effectiveReq.type !== undefined ||
+    hasExtendedSearchFields(effectiveReq)
+  ) {
     return searchFiltered(
       effectiveReq,
       words,
