@@ -23,6 +23,8 @@ describe("LabelBadge", () => {
     expect(btn.getAttribute("type")).toBe("button");
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     expect(btn.getAttribute("aria-label")).toBe("Filter by label #merchant");
+    expect(btn.className).toContain("focus-visible:ring-theme-primary");
+    expect(btn.className).not.toContain("focus-visible:ring-theme-on-primary");
 
     await fireEvent.click(btn);
     expect(onFilter).toHaveBeenCalledTimes(1);
@@ -44,6 +46,8 @@ describe("LabelBadge", () => {
     expect(btn.getAttribute("aria-label")).toBe(
       "Clear filter for label #merchant",
     );
+    expect(btn.className).toContain("focus-visible:ring-theme-on-primary");
+    expect(btn.className).not.toContain("focus-visible:ring-theme-primary");
   });
 
   it("keeps filter button and remove button as siblings and isolates their clicks", async () => {
