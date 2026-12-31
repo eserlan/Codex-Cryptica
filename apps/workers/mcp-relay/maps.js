@@ -16,6 +16,7 @@ export const MAP_PREVIEW = "get_map_preview";
 export const mapReadTools = [
   {
     name: LIST_MAPS,
+    title: "List entry maps",
     description:
       "List the maps linked to one entry, by the entry's ID. A linked map is separate from the entry's image attachments, so an entry can have a map and no images. Returns mapId, name, size, whether players can see it, a revision, and opensWithViewMap for the one the app opens. To see a map, call get_map_preview. Needs Codex Cryptica open. An empty list means there is no linked map; an error does not. Maps marked hiddenFromPlayers are secrets the players must not learn.",
     annotations: READ_ONLY,
@@ -35,6 +36,7 @@ export const mapReadTools = [
   },
   {
     name: MAP_PREVIEW,
+    title: "View map",
     description:
       "See a small picture (at most 512 px and 32 KiB) of a map's image, by its mapId from list_entity_maps. Shows the image only, without markers, tokens or fog. Requires the Codex Cryptica tab open in front. Waits up to 25 seconds for Codex Cryptica to come to the front, so tell a user on a phone to switch to it now and stay there for a few seconds. Maps marked hiddenFromPlayers are secrets the players must not learn.",
     annotations: READ_ONLY,
@@ -73,6 +75,7 @@ const id = (description, maxLength = 300) => ({
 export const mapWriteTools = [
   {
     name: SET_IMAGE,
+    title: "Set map image",
     description:
       "Make an image that is already attached to an entry the picture of that entry's map. Attach a new image first with request_image_transfer and add_entity_image. Call list_entity_maps first. If the entry has no map, leave out mapId and expectedRevision, and one is created. To replace the picture of a map it has, send both: only the picture changes, and pins and fog stay where they were. Use this only when the user asks for a map, not for every floor plan. The map gets its own copy, so the attachment can be removed later. Needs Codex Cryptica open; it may be behind another tab. Only outcome 'saved' means it was saved.",
     // It can replace the picture of a map.

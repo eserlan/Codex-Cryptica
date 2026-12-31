@@ -342,6 +342,8 @@ describe("MCP multi-vault discovery & session switching contract (#6702)", () =>
     const toolMap = new Map(
       listTools.result.tools.map((t) => [t.name, t.annotations]),
     );
+    for (const { name, title } of listTools.result.tools)
+      expect(title, `${name} title`).toMatch(/^[A-Z]/);
     expect(toolMap.get("list_vaults")?.readOnlyHint).toBe(true);
     expect(toolMap.get("get_active_vault")?.readOnlyHint).toBe(true);
     expect(toolMap.get("switch_vault")?.readOnlyHint).toBe(false);

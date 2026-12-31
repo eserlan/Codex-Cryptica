@@ -69,6 +69,7 @@ const CONTROL_CHAR_RE = /[\r\n\0]/;
 const MAX_CONNECTIONS_BOUND = 100_000;
 const searchEntitiesTool = {
   name: "search_entities",
+  title: "Search entries",
   description:
     "Search or audit the connected Codex Cryptica vault by text query, labels, entity type, graph connectivity predicates (minConnections, maxConnections, connectionTypes, connectedTo, connectionDirection, includeContainment, countMode), missing-field predicates (missingDescription, missingSummary, missingImage, missingLabels, incomplete), and draftPolicy ('exclude', 'include', 'only'). Matches canonical titles and normalised aliases (including short aliases), returning normalised aliases and optional aliasesOmitted on each item. Exact title/alias matches include matchedBy ('title' or 'alias') and matchedAlias; when multiple distinct entities match the exact query in the filtered scope, ambiguousMatch: true (and ambiguousCount on structured responses) is set without suppressing results. Supports labelMatch ('all' default, or 'any'), includeConnectionCount (attaches connectionCount: { inbound, outbound, total }), and pagination with limit and cursor. Calling with only query returns a bare array; calling with structured filters returns { results, truncated, totalMatches?, nextCursor?, ambiguousMatch?, ambiguousCount? }. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn.",
   annotations: {
@@ -215,6 +216,7 @@ const searchEntitiesTool = {
 };
 const getEntityTool = {
   name: "get_entity",
+  title: "Get entry",
   description:
     'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Returns normalised, deduplicated aliases (capped at 16, with optional aliasesOmitted). parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
   annotations: {
@@ -237,6 +239,7 @@ const getEntityTool = {
 };
 const listLabelsTool = {
   name: "list_labels",
+  title: "List labels",
   description:
     "List the labels used across the connected Codex Cryptica vault, ordered by frequency. Returns canonical lowercase label names, entity counts, and hiddenCount when any labelled entries are hidden from players. Supports pagination with limit and cursor.",
   annotations: {
@@ -266,6 +269,7 @@ const listLabelsTool = {
 };
 const listEntityImagesTool = {
   name: "list_entity_images",
+  title: "List entry images",
   description:
     "List safe image attachment metadata and imageRevision for one entry in the connected Codex Cryptica vault, by its ID. Returns roles, labels, captions, alt text, dimensions, MIME types, visibility, hiddenFromPlayers, and safe provenance without image bytes, base64, raw storage paths, or internal prompt notes. Supports pagination with limit and cursor.",
   annotations: {

@@ -90,6 +90,7 @@ export interface VaultAvailabilityProbeResponse {
 
 export const listVaultsTool = {
   name: "list_vaults",
+  title: "List vaults",
   description:
     "List the Codex Cryptica vaults authorised for this connection, including each vault's access scope, current availability, and which vault is active in this session. Never reveals unshared or revoked vaults.",
   annotations: {
@@ -106,6 +107,7 @@ export const listVaultsTool = {
 
 export const getActiveVaultTool = {
   name: "get_active_vault",
+  title: "Get active vault",
   description:
     "Return the currently selected vault context for this MCP session, including its scope and availability, or no_selection if no vault is selected.",
   annotations: {
@@ -122,6 +124,7 @@ export const getActiveVaultTool = {
 
 export const switchVaultTool = {
   name: "switch_vault",
+  title: "Switch vault",
   description:
     "Switch this MCP session's active vault context to another authorised vault ID returned by list_vaults without changing the Codex Cryptica UI or reauthorising. Always inspect availability before reading or changing anything. While more than one vault is connected, every change must also name its vault in vaultId.",
   annotations: {

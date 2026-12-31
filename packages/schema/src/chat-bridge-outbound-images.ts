@@ -36,6 +36,7 @@ export type OutboundImageErrorCode =
 
 export const getEntityImagePreviewTool = {
   name: "get_entity_image_preview",
+  title: "View entry image",
   description:
     "Retrieve a small visual preview (<= 512 px max edge, <= 32 KiB JPEG/WebP) of an existing entity image attachment as an MCP image content block alongside safe attachment metadata. Requires the Codex Cryptica tab open in front. Waits up to 25 seconds for Codex Cryptica to come to the front, so tell a user on a phone to switch to it now and stay there for a few seconds. Never emits raw OPFS paths, internalNotes, or base64 in text.",
   annotations: {
@@ -68,6 +69,7 @@ export const getEntityImagePreviewTool = {
 
 export const exportEntityImageTool = {
   name: "export_entity_image",
+  title: "Export entry image",
   description:
     "Export an existing vault-local PNG, JPEG, or WebP entity image attachment. Requires the Codex Cryptica tab open in front. Waits up to 25 seconds for Codex Cryptica to come to the front, so tell a user on a phone to switch to it now and stay there for a few seconds. Default mode 'url' stages bytes ephemerally in Cloudflare relay memory for up to 120 seconds and returns a single-use HTTPS downloadUrl and resource_link. Mode 'resource' returns an embedded MCP resource blob for small images <= 48 KiB.",
   annotations: {
