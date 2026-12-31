@@ -208,24 +208,40 @@ function formatSearchResult(
   };
 }
 
-async function fetchNotesInBatches(
+async function readMissingNotesMap(
   ids: readonly string[],
   grant: ShareGrant,
   source: NoteSource,
   now: () => number,
   envelope?: RequestEnvelope,
-): Promise<Array<{ id: string; note: SharedNote | null }> | null> {
-  const results: Array<{ id: string; note: SharedNote | null }> = [];
-  for (let i = 0; i < ids.length; i += READ_BATCH_SIZE) {
-    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-    const chunk = ids.slice(i, i + READ_BATCH_SIZE);
-    const notes = await Promise.all(
-      chunk.map((id) => readShared(id, grant, source, now, envelope)),
-    );
-    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
-    chunk.forEach((id, idx) => results.push({ id, note: notes[idx] }));
+): Promise<Map<string, SharedNote> | null> {
+  if (ids.length === 0) return new Map();
+  const fetchedNotes = await Promise.all(
+    ids.map((id) => readShared(id, grant, source, now, envelope)),
+  );
+  if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+  const byId = new Map<string, SharedNote>();
+  for (let i = 0; i < ids.length; i++) {
+    const note = fetchedNotes[i];
+    if (note) byId.set(ids[i], note);
   }
-  return results;
+  return byId;
+}
+
+function appendChunkScores(
+  chunk: readonly string[],
+  words: string[],
+  phraseKey: string | null,
+  preloadedNotes: ReadonlyMap<string, SharedNote> | undefined,
+  fetchedById: ReadonlyMap<string, SharedNote>,
+  scored: Array<{ note: SharedNote; score: number }>,
+): void {
+  for (const id of chunk) {
+    const note = preloadedNotes?.get(id) ?? fetchedById.get(id);
+    if (!note) continue;
+    const value = score(note, words, phraseKey);
+    if (value > 0) scored.push({ note, score: value });
+  }
 }
 
 async function readAndScoreIds(
@@ -239,25 +255,27 @@ async function readAndScoreIds(
   preloadedNotes?: ReadonlyMap<string, SharedNote>,
 ): Promise<Array<{ note: SharedNote; score: number }> | null> {
   const uniqueIds = [...new Set(ids)];
-  const toRead = uniqueIds.filter((id) => !preloadedNotes?.has(id));
-  const fetched = await fetchNotesInBatches(
-    toRead,
-    grant,
-    source,
-    now,
-    envelope,
-  );
-  if (!fetched) return null;
-  const byId = new Map(preloadedNotes);
-  for (const { id, note } of fetched) {
-    if (note) byId.set(id, note);
-  }
   const scored: Array<{ note: SharedNote; score: number }> = [];
-  for (const id of uniqueIds) {
-    const note = byId.get(id);
-    if (!note) continue;
-    const value = score(note, words, phraseKey);
-    if (value > 0) scored.push({ note, score: value });
+  for (let i = 0; i < uniqueIds.length; i += READ_BATCH_SIZE) {
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    const chunk = uniqueIds.slice(i, i + READ_BATCH_SIZE);
+    const missingInChunk = chunk.filter((id) => !preloadedNotes?.has(id));
+    const fetchedById = await readMissingNotesMap(
+      missingInChunk,
+      grant,
+      source,
+      now,
+      envelope,
+    );
+    if (!fetchedById) return null;
+    appendChunkScores(
+      chunk,
+      words,
+      phraseKey,
+      preloadedNotes,
+      fetchedById,
+      scored,
+    );
   }
   scored.sort(
     (a, b) => b.score - a.score || compareByTitleAndId(a.note, b.note),
@@ -339,18 +357,27 @@ async function readFilteredSlice(
   now: () => number,
   envelope?: RequestEnvelope,
 ): Promise<Array<SharedNote | null> | null> {
-  const resolved = new Map(preloaded);
-  const missing = ids.filter((id) => !resolved.has(id));
-  const fetched = await fetchNotesInBatches(
-    missing,
-    grant,
-    source,
-    now,
-    envelope,
-  );
-  if (!fetched) return null;
-  for (const { id, note } of fetched) {
-    if (note) resolved.set(id, note);
+  const resolved = new Map<string, SharedNote>();
+  const missing: string[] = [];
+  for (const id of ids) {
+    const note = preloaded.get(id);
+    if (note) {
+      resolved.set(id, note);
+    } else if (!missing.includes(id)) {
+      missing.push(id);
+    }
+  }
+  for (let i = 0; i < missing.length; i += READ_BATCH_SIZE) {
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    const chunk = missing.slice(i, i + READ_BATCH_SIZE);
+    const notes = await Promise.all(
+      chunk.map((id) => readShared(id, grant, source, now, envelope)),
+    );
+    if (!isGrantCurrent(grant, source, now(), envelope)) return null;
+    for (let j = 0; j < chunk.length; j++) {
+      const note = notes[j];
+      if (note) resolved.set(chunk[j], note);
+    }
   }
   return ids.map((id) => resolved.get(id) ?? null);
 }

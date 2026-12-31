@@ -360,6 +360,58 @@ function toEvaluationEntry(
     : entry;
 }
 
+function partitionCandidatesForHydration(
+  candidates: readonly VaultNoteSummary[],
+  req: ExtendedSearchFields,
+  connectionIndex: VaultConnectionIndex | undefined,
+): {
+  matchedEntries: Set<VaultNoteSummary>;
+  toHydrate: VaultNoteSummary[];
+} {
+  const matchedEntries = new Set<VaultNoteSummary>();
+  const toHydrate: VaultNoteSummary[] = [];
+  for (const entry of candidates) {
+    const connSummary = connectionIndex?.counts[entry.id];
+    if (needsTextHydration(entry, req, connSummary)) {
+      toHydrate.push(entry);
+    } else if (
+      matchesMissingFieldPredicates(
+        toEvaluationEntry(entry, undefined),
+        req,
+        connSummary,
+      )
+    ) {
+      matchedEntries.add(entry);
+    }
+  }
+  return { matchedEntries, toHydrate };
+}
+
+function retainMatchedChunkNotes(
+  chunk: readonly VaultNoteSummary[],
+  notes: readonly (SharedNote | null)[],
+  req: ExtendedSearchFields,
+  connectionIndex: VaultConnectionIndex | undefined,
+  matchedEntries: Set<VaultNoteSummary>,
+  hydratedNotes: Map<string, SharedNote>,
+): void {
+  for (let j = 0; j < chunk.length; j++) {
+    const entry = chunk[j];
+    const note = notes[j];
+    if (
+      note &&
+      matchesMissingFieldPredicates(
+        toEvaluationEntry(entry, note),
+        req,
+        connectionIndex?.counts[entry.id],
+      )
+    ) {
+      matchedEntries.add(entry);
+      hydratedNotes.set(entry.id, note);
+    }
+  }
+}
+
 async function hydrateCandidates(
   candidates: readonly VaultNoteSummary[],
   req: ExtendedSearchFields,
@@ -370,14 +422,15 @@ async function hydrateCandidates(
     batchSize?: number;
   },
 ): Promise<{
+  matched: VaultNoteSummary[];
   hydratedNotes: Map<string, SharedNote>;
-  vanishedIds: Set<string>;
 } | null> {
-  const toHydrate = candidates.filter((entry) =>
-    needsTextHydration(entry, req, connectionIndex?.counts[entry.id]),
+  const { matchedEntries, toHydrate } = partitionCandidatesForHydration(
+    candidates,
+    req,
+    connectionIndex,
   );
   const hydratedNotes = new Map<string, SharedNote>();
-  const vanishedIds = new Set<string>();
   const batchSize = ops.batchSize ?? DEFAULT_READ_BATCH_SIZE;
   for (let i = 0; i < toHydrate.length; i += batchSize) {
     if (!ops.isCurrent()) return null;
@@ -386,13 +439,19 @@ async function hydrateCandidates(
       chunk.map((entry) => ops.readNote(entry.id)),
     );
     if (!ops.isCurrent()) return null;
-    for (let j = 0; j < chunk.length; j++) {
-      const note = notes[j];
-      if (note) hydratedNotes.set(chunk[j].id, note);
-      else vanishedIds.add(chunk[j].id);
-    }
+    retainMatchedChunkNotes(
+      chunk,
+      notes,
+      req,
+      connectionIndex,
+      matchedEntries,
+      hydratedNotes,
+    );
   }
-  return { hydratedNotes, vanishedIds };
+  return {
+    matched: candidates.filter((entry) => matchedEntries.has(entry)),
+    hydratedNotes,
+  };
 }
 
 export function getConnectionCountForSummary(
@@ -467,14 +526,9 @@ export async function filterSearchSummariesWithGraph(
   );
   if (!hydrated) return null;
 
-  const matched = preFiltered.filter((entry) => {
-    if (hydrated.vanishedIds.has(entry.id)) return false;
-    return matchesMissingFieldPredicates(
-      toEvaluationEntry(entry, hydrated.hydratedNotes.get(entry.id)),
-      req,
-      connectionIndex?.counts[entry.id],
-    );
-  });
-
-  return { matched, connectionIndex, hydratedNotes: hydrated.hydratedNotes };
+  return {
+    matched: hydrated.matched,
+    connectionIndex,
+    hydratedNotes: hydrated.hydratedNotes,
+  };
 }

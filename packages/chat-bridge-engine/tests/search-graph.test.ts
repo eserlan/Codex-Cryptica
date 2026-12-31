@@ -745,4 +745,120 @@ describe("search-graph missing-field predicates, lore hydration, and draftPolicy
     };
     expect(await ask({ missingSummary: false })).toBeNull();
   });
+
+  it("drops non-matching notes per READ_BATCH_SIZE chunk during hydration and scoring while preserving exact results and ordering for 40+ candidates", async () => {
+    const matchScores = new Map<number, string>([
+      [2, "dragon"],
+      [15, "dragon fire"],
+      [17, "dragon"],
+      [24, "dragon fire"],
+      [33, "dragon"],
+      [39, "dragon fire"],
+    ]);
+    const hasSummaryOnly = new Set([5, 19, 28, 37]);
+
+    const fixtures = Array.from({ length: 40 }, (_, i) => {
+      const idx = String(i).padStart(2, "0");
+      const matchedBody = matchScores.get(i);
+      const content = matchedBody
+        ? matchedBody
+        : hasSummaryOnly.has(i)
+          ? "ordinary stone"
+          : "";
+      const lore = !matchedBody && !hasSummaryOnly.has(i) ? "dragon fire" : "";
+      return makeEntity(`c-${idx}`, `Candidate ${idx}`, {
+        type: "note",
+        labels: ["batch-test"],
+        content,
+        lore,
+        textLoaded: false,
+      });
+    });
+
+    // 1. Direct filterSearchSummariesWithGraph: hydratedNotes only retains entries passing missingSummary:false (10 of 40)
+    const byId = new Map(fixtures.map((f) => [f.note.id, f.note]));
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const filtered = await filterSearchSummariesWithGraph(
+      fixtures.map((f) => f.summary),
+      parseSearchEntitiesArgs(JSON.stringify({ missingSummary: false }))!,
+      {
+        isCurrent: () => true,
+        readNote: async (id) => {
+          inFlight += 1;
+          peakInFlight = Math.max(peakInFlight, inFlight);
+          await Promise.resolve();
+          inFlight -= 1;
+          return byId.get(id) ?? null;
+        },
+      },
+    );
+    expect(filtered).not.toBeNull();
+    expect(peakInFlight).toBeLessThanOrEqual(16);
+    expect(peakInFlight).toBe(16);
+    expect(filtered!.matched.map((m) => m.id)).toEqual([
+      "c-02",
+      "c-05",
+      "c-15",
+      "c-17",
+      "c-19",
+      "c-24",
+      "c-28",
+      "c-33",
+      "c-37",
+      "c-39",
+    ]);
+    // Non-matching notes (30 lore-only entries across all 3 chunks) were discarded per chunk
+    expect(filtered!.hydratedNotes.size).toBe(10);
+    for (const id of filtered!.hydratedNotes.keys()) {
+      expect(filtered!.matched.some((m) => m.id === id)).toBe(true);
+    }
+
+    // 2. Unfiltered readAndScoreIds over all 40 candidates drops non-matching notes per chunk and orders by score desc then title/id
+    const unfilteredVault = setupGraphVault(fixtures);
+    const origUnfilteredRead = unfilteredVault.source.readNote;
+    let unfilteredInFlight = 0;
+    let unfilteredPeak = 0;
+    unfilteredVault.source.readNote = async (id) => {
+      unfilteredInFlight += 1;
+      unfilteredPeak = Math.max(unfilteredPeak, unfilteredInFlight);
+      await Promise.resolve();
+      unfilteredInFlight -= 1;
+      return origUnfilteredRead(id);
+    };
+
+    const unfilteredPage = JSON.parse(
+      (await unfilteredVault.ask({ query: "dragon fire", limit: 50 }))!,
+    );
+    expect(unfilteredPeak).toBe(16);
+    // 6 with "dragon fire" in content (3) or lore (30) -> wait: 3 have "dragon fire" in content + 30 have "dragon fire" in lore + 3 have "dragon" in content = 36 matches;
+    // Test exact top ordering and exclusion of the 4 "ordinary stone" non-matches:
+    const returnedIds = unfilteredPage.results.map((r: { id: string }) => r.id);
+    expect(returnedIds).toHaveLength(36);
+    for (const nonMatch of ["c-05", "c-19", "c-28", "c-37"]) {
+      expect(returnedIds).not.toContain(nonMatch);
+    }
+    expect(returnedIds.slice(0, 3)).toEqual(["c-00", "c-01", "c-03"]);
+
+    // 3. Combined filtered + text query: drops lore-only at hydration and "ordinary stone" at scoring, reading each candidate once
+    const combinedVault = setupGraphVault(fixtures);
+    const combinedPage = JSON.parse(
+      (await combinedVault.ask({
+        query: "dragon fire",
+        labels: ["batch-test"],
+        missingSummary: false,
+        limit: 50,
+      }))!,
+    );
+    expect(combinedPage.totalMatches).toBe(6);
+    expect(combinedPage.results.map((r: { id: string }) => r.id)).toEqual([
+      "c-15",
+      "c-24",
+      "c-39",
+      "c-02",
+      "c-17",
+      "c-33",
+    ]);
+    expect(combinedVault.reads).toHaveLength(40);
+  });
 });
