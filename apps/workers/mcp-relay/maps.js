@@ -1,6 +1,7 @@
 import {
   parseGetMapPreview,
   parseListEntityMaps,
+  parseSetEntityMapImage,
 } from "schema/src/chat-bridge-maps";
 
 const READ_ONLY = {
@@ -59,6 +60,58 @@ export const mapReadTools = [
     },
   },
 ];
+
+const SET_IMAGE = "set_entity_map_image";
+
+const id = (description, maxLength = 300) => ({
+  type: "string",
+  minLength: 1,
+  maxLength,
+  description,
+});
+
+export const mapWriteTools = [
+  {
+    name: SET_IMAGE,
+    description:
+      "Make an image that is already attached to an entry the picture of that entry's map. Attach a new image first with request_image_transfer and add_entity_image. Call list_entity_maps first. If the entry has no map, leave out mapId and expectedRevision, and one is created. To replace the picture of a map it has, send both: only the picture changes, and pins and fog stay where they were. Use this only when the user asks for a map, not for every floor plan. The map gets its own copy, so the attachment can be removed later. Needs Codex Cryptica open; it may be behind another tab. Only outcome 'saved' means it was saved.",
+    // It can replace the picture of a map.
+    annotations: {
+      readOnlyHint: false,
+      openWorldHint: false,
+      destructiveHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["entityId", "imageId", "requestId"],
+      properties: {
+        entityId: id("The entry's ID from search_entities or get_entity."),
+        imageId: id(
+          "The attached image's ID from list_entity_images, including 'legacy-primary'.",
+          64,
+        ),
+        requestId: id(
+          "A new unique ID for this change. Repeat it only to retry the same change.",
+        ),
+        mapId: id(
+          "The map whose picture to replace, from list_entity_maps. Leave out to create the entry's first map.",
+          100,
+        ),
+        expectedRevision: id(
+          "The map's revision from list_entity_maps. Required with mapId. Refused as stale_revision if the map has changed since.",
+          200,
+        ),
+      },
+    },
+  },
+];
+
+/** The arguments as the app reads them, or null when they are not valid. */
+export function encodeSetMapImage(args) {
+  const parsed = parseSetEntityMapImage(args);
+  return parsed && JSON.stringify(parsed);
+}
 
 const PARSERS = {
   [LIST_MAPS]: parseListEntityMaps,

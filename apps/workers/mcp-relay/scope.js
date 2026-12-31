@@ -12,6 +12,7 @@ const WRITE_TOOL_NAMES = new Set([
   "add_entity_image",
   "update_entity_image",
   "detach_entity_image",
+  "set_entity_map_image",
 ]);
 
 function validateSessionClient(session, clientId) {

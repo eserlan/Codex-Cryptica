@@ -257,12 +257,13 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
 
 ## Entity maps (#6785)
 
-An entry can have a linked map and no image attachments. Two read-scoped tools cover the map's image:
+An entry can have a linked map and no image attachments. Two read-scoped tools and one write-scoped tool cover the map's image:
 
 - `list_entity_maps` (`entityId`): the linked maps, with `mapId`, size, `hiddenFromPlayers`, `revision` and `opensWithViewMap`. An empty list means no linked map. `tab_offline` and `maps_unavailable` do not.
 - `get_map_preview` (`mapId`, optional `expectedRevision`): a small picture of the image. Same consent, foreground, size and log rules as `get_entity_image_preview`. It can also answer `map_not_found`, `no_map_image` or `stale_revision`.
+- `set_entity_map_image` (`entityId`, `imageId`, `requestId`, and `mapId` with `expectedRevision` to replace): makes an attached image the picture of the entry's map. Without `mapId` it creates the first map, hidden from players. Pins and fog stay. The app must be open, but may be behind another tab. The change is never queued for the service worker. The app shows a notice, with Undo for a replaced picture, and keeps the old file for it. A new map is removed only by the user, in the app. Refusals: `map_exists`, `map_not_found`, `stale_revision`, `image_not_found`, `image_unusable`, `image_hidden`, `entity_not_found`, `maps_unavailable`, `save_failed`.
 
-Neither sends file paths, markers, tokens, fog, grid or hex notes. Pins belong to map mode.
+None of them sends file paths, markers, tokens, fog, grid or hex notes. Pins belong to map mode.
 
 **Order:** deploy the web app first, then the relay. An older app answers `app_outdated`.
 
@@ -272,6 +273,8 @@ Neither sends file paths, markers, tokens, fog, grid or hex notes. Pins belong t
 2. Ask about a location without a map, and one whose map is hidden from players.
 3. Replace the map's image in the app, then ask with the old revision. Expect `stale_revision`.
 4. Open another vault, then disconnect. Both must stop the tools. Reconnect and try step 1 again.
+5. Attach an image to the location without a map, and ask ChatGPT to make it the map. View Map must show it. Reload and check again. The notice has no Undo.
+6. Add a pin, then ask ChatGPT to replace the map's picture. The pin must still be there, and Undo must bring the old picture back.
 
 ## Pairing
 

@@ -192,6 +192,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       },
     };
 
+    const mapEdits = [];
     const vaultMap = {
       id: "map-1",
       name: "Cellar",
@@ -212,6 +213,22 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
               errorCode: "map_not_found",
               message: "No map with that ID in this vault.",
             },
+      commitNote: async () => "saved",
+      commitEntityImage: {
+        commitMapImage: async (edit, _current, isExpected) => {
+          if (edit.mapId && !(await isExpected(vaultMap))) {
+            return {
+              ok: false,
+              outcome: "conflict",
+              code: "stale_revision",
+              message: "Nothing was changed. The map has changed.",
+            };
+          }
+          mapEdits.push(edit);
+          vaultMap.imageKey = "maps/cellar-2.webp";
+          return { ok: true, map: vaultMap, replaced: true };
+        },
+      },
       appOrigin: app,
       allowOutboundImageExport: () => outboundConsented && !aiDisabled,
       isForeground: () => visible,
@@ -293,9 +310,9 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     await expect.poll(() => bridge.state.status).toBe("paired");
 
     try {
-      // 1. tools/list includes both readOnly outbound tools (21 total)
+      // 1. tools/list includes both readOnly outbound tools (22 total)
       const list = await callMcp(bearer, "tools/list", {});
-      expect(list.result.tools).toHaveLength(21);
+      expect(list.result.tools).toHaveLength(22);
       for (const name of [
         "get_entity_image_preview",
         "export_entity_image",
@@ -433,6 +450,46 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
           })
         ).error.code,
       ).toBe(-32602);
+
+      // 5c. Its picture is replaced once, and the old revision stops working
+      const replace = {
+        entityId: "secret-map",
+        imageId: "img_hidden",
+        mapId: "map-1",
+        expectedRevision: revision,
+        requestId: "set-map-1",
+      };
+      const replaced = await mapCall("set_entity_map_image", replace);
+      expect(replaced.isError).toBeFalsy();
+      expect(replaced.body).toMatchObject({
+        outcome: "saved",
+        mapId: "map-1",
+        replaced: true,
+      });
+      expect(replaced.body.revision).not.toBe(revision);
+      expect(replaced.content[0].text).not.toContain("maps/");
+      expect((await mapCall("set_entity_map_image", replace)).body).toEqual(
+        replaced.body,
+      );
+      expect(mapEdits).toEqual([replace]);
+      const stale = await mapCall("set_entity_map_image", {
+        ...replace,
+        requestId: "set-map-2",
+      });
+      expect(stale.isError).toBe(true);
+      expect(stale.body).toMatchObject({
+        outcome: "conflict",
+        code: "stale_revision",
+      });
+      const { requestId: _requestId, ...noRequestId } = replace;
+      const { expectedRevision: _revision, ...noRevision } = replace;
+      for (const args of [noRequestId, noRevision]) {
+        const { error } = await callMcp(bearer, "tools/call", {
+          name: "set_entity_map_image",
+          arguments: args,
+        });
+        expect(error.code).toBe(-32602);
+      }
 
       // 6. SVG attachment rejected cleanly
       const svgFail = await callMcp(bearer, "tools/call", {

@@ -42,7 +42,14 @@ import {
   encodeAliasEdit,
 } from "./update.js";
 import { moveEntityTool, encodeMove } from "./move.js";
-import { encodeMapRead, isMapRead, MAP_PREVIEW, mapReadTools } from "./maps.js";
+import {
+  encodeMapRead,
+  encodeSetMapImage,
+  isMapRead,
+  MAP_PREVIEW,
+  mapReadTools,
+  mapWriteTools,
+} from "./maps.js";
 import { sanitiseFileName, validateFileDownloadUrl } from "./image-fetch.js";
 import {
   diagnosticsReadTools,
@@ -582,15 +589,18 @@ const WHY = {
 const FOREGROUND_ONLY_WRITES = new Set([
   ...addImageWriteTools.map((t) => t.name),
   ...imageManageWriteTools.map((t) => t.name),
+  ...mapWriteTools.map((t) => t.name),
 ]);
 
-function foregroundUnconfirmedAnswer(status, vaultField) {
+function foregroundUnconfirmedAnswer(status, vaultField, name) {
   if (status === 504) {
+    const readBack = mapWriteTools.some((tool) => tool.name === name)
+      ? "list_entity_maps"
+      : "list_entity_images";
     return {
       outcome: "unknown",
       ...vaultField,
-      message:
-        "The image change may have been saved. Ask the user to open Codex Cryptica, then call list_entity_images before retrying.",
+      message: `The image change may have been saved. Ask the user to open Codex Cryptica, then call ${readBack} before retrying.`,
     };
   }
   if (status === 503) {
@@ -634,7 +644,7 @@ function unconfirmed(status, name, envelope = null) {
   const vaultField =
     envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {};
   const answer = FOREGROUND_ONLY_WRITES.has(name)
-    ? foregroundUnconfirmedAnswer(status, vaultField)
+    ? foregroundUnconfirmedAnswer(status, vaultField, name)
     : standardUnconfirmedAnswer(status, vaultField);
   return { isError: true, ...text(JSON.stringify(answer)) };
 }
@@ -727,6 +737,7 @@ const WRITE_TOOLS = new Set([
   ...imageTransferWriteTools.map((t) => t.name),
   ...addImageWriteTools.map((t) => t.name),
   ...imageManageWriteTools.map((t) => t.name),
+  ...mapWriteTools.map((t) => t.name),
 ]);
 const jsonEncoder = (parse) => (args) => {
   const parsed = parse(args);
@@ -740,6 +751,7 @@ const WRITE_ENCODERS = new Map([
   ["add_entity_image", jsonEncoder(parseAddEntityImage)],
   ["update_entity_image", jsonEncoder(parseUpdateEntityImage)],
   ["detach_entity_image", jsonEncoder(parseDetachEntityImage)],
+  ...mapWriteTools.map(({ name }) => [name, encodeSetMapImage]),
 ]);
 function encodeWrite(name, args) {
   const encode = WRITE_ENCODERS.get(name);
@@ -1200,6 +1212,7 @@ function dispatch(env, props, method, params) {
         ...imageTransferWriteTools,
         ...addImageWriteTools,
         ...imageManageWriteTools,
+        ...mapWriteTools,
       ];
       return {
         result: {

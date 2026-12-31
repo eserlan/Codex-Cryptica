@@ -45,6 +45,7 @@ const FOREGROUND_WRITES = new Set([
   "add_entity_image",
   "update_entity_image",
   "detach_entity_image",
+  "set_entity_map_image",
 ]);
 // Outbound image probes/exports are read-scoped (`vault:read` allowed) and
 // strictly foreground-only (never queued to background service-worker `/take` or `/answer`).

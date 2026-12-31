@@ -124,6 +124,7 @@ try {
       "add_entity_image",
       "update_entity_image",
       "detach_entity_image",
+      "set_entity_map_image",
     ],
   );
   const call = async (name, args) =>
