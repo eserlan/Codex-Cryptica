@@ -151,10 +151,10 @@ test.describe("Visual Styling Templates", () => {
     expect(mapColor).toBe(explorerColor);
     expect(explorerColor).toBe("rgb(120, 113, 108)");
 
-    // 10. Verify selected fantasy states use gold
+    // 10. Selected activity-bar states use the appearance-owned chrome accent.
     await explorerButton.click();
     await expect(page.getByTestId("entity-explorer-panel")).toBeVisible();
-    await expect(explorerButton).toHaveCSS("color", "rgb(200, 151, 58)");
+    await expect(explorerButton).toHaveCSS("color", "rgb(146, 64, 14)");
 
     // 11. Verify the active vault name remains visible after the theme change
     await expect(page.getByTestId("open-vault-button")).toContainText(
@@ -257,10 +257,10 @@ test.describe("Visual Styling Templates", () => {
 
     await page.getByRole("button", { name: "Neon Night" }).click();
 
-    // Wait for the accent color to update to cyberpunk yellow (#facc15)
+    // Wait for the accent color to update to Cyberpunk's primary pink.
     await expect(page.locator("html")).toHaveCSS(
       "--color-theme-accent",
-      "#facc15",
+      "#f472b6",
     );
 
     await page.getByLabel("Close Settings").click();
@@ -269,10 +269,10 @@ test.describe("Visual Styling Templates", () => {
     const timelineBtn = page.getByRole("button", { name: "TIMELINE" });
     await timelineBtn.click();
 
-    // 3. Verify it has the cyberpunk accent color (#facc15)
+    // 3. Verify it has the Cyberpunk primary accent color (#f472b6).
     // The button should have the color from --color-timeline-primary which is var(--color-theme-accent)
-    // which for cyberpunk is #facc15 (yellow)
-    await expect(timelineBtn).toHaveCSS("color", "rgb(250, 204, 21)"); // #facc15
+    // which for Cyberpunk is #f472b6 (pink).
+    await expect(timelineBtn).toHaveCSS("color", "rgb(244, 114, 182)");
   });
 
   test("Theme selection persists across reloads", async ({ page }) => {
