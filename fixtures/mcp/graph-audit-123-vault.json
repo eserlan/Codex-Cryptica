@@ -1,0 +1,2179 @@
+{
+  "vaultId": "graph-audit-123",
+  "otherVaultId": "graph-audit-other",
+  "defaultVisibility": "visible",
+  "entities": [
+    {
+      "id": "faction-01",
+      "title": "Guild 01",
+      "type": "faction",
+      "labels": ["faction", "coastal"],
+      "aliases": ["Order 1"],
+      "visibility": "visible",
+      "image": "images/faction-01.webp",
+      "content": "Charter and influence of Guild 01.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-02",
+          "type": "enemy"
+        },
+        {
+          "target": "location-01",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-02",
+      "title": "Guild 02",
+      "type": "faction",
+      "labels": ["faction", "urban"],
+      "aliases": ["Order 2"],
+      "visibility": "visible",
+      "image": "images/faction-02.webp",
+      "content": "Charter and influence of Guild 02.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-03",
+          "type": "friendly"
+        },
+        {
+          "target": "location-02",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-03",
+      "title": "Guild 03",
+      "type": "faction",
+      "labels": ["faction", "coastal"],
+      "aliases": ["Order 3"],
+      "visibility": "visible",
+      "image": "images/faction-03.webp",
+      "content": "Charter and influence of Guild 03.",
+      "lore": "Secret treasury ledger 3.",
+      "connections": [
+        {
+          "target": "faction-04",
+          "type": "enemy"
+        },
+        {
+          "target": "location-03",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-04",
+      "title": "Guild 04",
+      "type": "faction",
+      "labels": ["faction", "urban"],
+      "aliases": ["Order 4"],
+      "visibility": "visible",
+      "image": "images/faction-04.webp",
+      "content": "Charter and influence of Guild 04.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-05",
+          "type": "friendly"
+        },
+        {
+          "target": "location-04",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-05",
+      "title": "Guild 05",
+      "type": "faction",
+      "labels": ["faction", "coastal"],
+      "aliases": ["Order 5"],
+      "visibility": "visible",
+      "image": "images/faction-05.webp",
+      "content": "Charter and influence of Guild 05.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-06",
+          "type": "enemy"
+        },
+        {
+          "target": "location-05",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-06",
+      "title": "Guild 06",
+      "type": "faction",
+      "labels": ["faction", "urban"],
+      "aliases": ["Order 6"],
+      "visibility": "visible",
+      "image": "images/faction-06.webp",
+      "content": "Charter and influence of Guild 06.",
+      "lore": "Secret treasury ledger 6.",
+      "connections": [
+        {
+          "target": "faction-07",
+          "type": "friendly"
+        },
+        {
+          "target": "location-06",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-07",
+      "title": "Guild 07",
+      "type": "faction",
+      "labels": ["faction", "coastal"],
+      "aliases": ["Order 7"],
+      "visibility": "visible",
+      "image": "images/faction-07.webp",
+      "content": "Charter and influence of Guild 07.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-08",
+          "type": "enemy"
+        },
+        {
+          "target": "location-07",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-08",
+      "title": "Guild 08",
+      "type": "faction",
+      "labels": ["faction", "urban"],
+      "aliases": ["Order 8"],
+      "visibility": "visible",
+      "image": "images/faction-08.webp",
+      "content": "Charter and influence of Guild 08.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-09",
+          "type": "friendly"
+        },
+        {
+          "target": "location-08",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "faction-09",
+      "title": "Guild 09",
+      "type": "faction",
+      "labels": ["faction", "coastal"],
+      "aliases": ["Order 9"],
+      "visibility": "visible",
+      "image": "placeholder",
+      "content": "Charter and influence of Guild 09.",
+      "lore": "Secret treasury ledger 9.",
+      "connections": [
+        {
+          "target": "faction-01",
+          "type": "enemy"
+        },
+        {
+          "target": "location-01",
+          "type": "owns"
+        }
+      ]
+    },
+    {
+      "id": "location-01",
+      "title": "District 01",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-01.webp",
+      "content": "Landmarks and streets of District 01.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-01",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-02",
+      "title": "District 02",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-02.webp",
+      "content": "",
+      "lore": "Hidden vault beneath the cistern.",
+      "connections": [
+        {
+          "target": "faction-02",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-03",
+      "title": "District 03",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-03.webp",
+      "content": "Landmarks and streets of District 03.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-03",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-04",
+      "title": "District 04",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-04.webp",
+      "content": "Landmarks and streets of District 04.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-04",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-05",
+      "title": "District 05",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-05.webp",
+      "content": "Landmarks and streets of District 05.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-05",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-06",
+      "title": "District 06",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-06.webp",
+      "content": "Landmarks and streets of District 06.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-06",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-07",
+      "title": "District 07",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-07.webp",
+      "content": "Landmarks and streets of District 07.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-07",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-08",
+      "title": "District 08",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-08.webp",
+      "content": "Landmarks and streets of District 08.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-08",
+          "type": "part_of"
+        }
+      ]
+    },
+    {
+      "id": "location-09",
+      "title": "District 09",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-09.webp",
+      "content": "Landmarks and streets of District 09.",
+      "lore": "",
+      "parent": "location-01",
+      "connections": []
+    },
+    {
+      "id": "location-10",
+      "title": "District 10",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-10.webp",
+      "content": "Landmarks and streets of District 10.",
+      "lore": "",
+      "parent": "location-02",
+      "connections": []
+    },
+    {
+      "id": "location-11",
+      "title": "District 11",
+      "type": "location",
+      "labels": ["district"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Landmarks and streets of District 11.",
+      "lore": "",
+      "parent": "location-03",
+      "connections": []
+    },
+    {
+      "id": "location-12",
+      "title": "District 12",
+      "type": "location",
+      "labels": [],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/location-12.webp",
+      "content": "Landmarks and streets of District 12.",
+      "lore": "",
+      "parent": "location-04",
+      "connections": []
+    },
+    {
+      "id": "character-01",
+      "title": "Agent 01",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 1"],
+      "visibility": "visible",
+      "image": "images/character-01.webp",
+      "content": "Dossier for Agent 01.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-01",
+          "type": "friendly"
+        },
+        {
+          "target": "location-01",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-02",
+      "title": "Agent 02",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 2"],
+      "visibility": "visible",
+      "image": "images/character-02.webp",
+      "content": "Dossier for Agent 02.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-02",
+          "type": "friendly"
+        },
+        {
+          "target": "location-02",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-03",
+      "title": "Agent 03",
+      "type": "character",
+      "labels": [],
+      "tags": ["legacy-scout"],
+      "aliases": ["Alias 3"],
+      "visibility": "visible",
+      "image": "images/character-03.webp",
+      "content": "Dossier for Agent 03.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-03",
+          "type": "friendly"
+        },
+        {
+          "target": "location-03",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-04",
+      "title": "Agent 04",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 4"],
+      "visibility": "visible",
+      "image": "silhouette:warrior",
+      "content": "Dossier for Agent 04.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-04",
+          "type": "friendly"
+        },
+        {
+          "target": "location-04",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-05",
+      "title": "Agent 05",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 5"],
+      "visibility": "visible",
+      "image": "images/character-05.webp",
+      "content": "",
+      "lore": "Actually a doppelganger planted by the rival guild.",
+      "connections": [
+        {
+          "target": "faction-05",
+          "type": "friendly"
+        },
+        {
+          "target": "location-05",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-06",
+      "title": "Agent 06",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 6"],
+      "visibility": "visible",
+      "image": "images/character-06.webp",
+      "content": "Dossier for Agent 06.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-06",
+          "type": "friendly"
+        },
+        {
+          "target": "location-06",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-07",
+      "title": "Agent 07",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 7"],
+      "visibility": "visible",
+      "image": "images/character-07.webp",
+      "content": "Dossier for Agent 07.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-07",
+          "type": "friendly"
+        },
+        {
+          "target": "location-07",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-08",
+      "title": "Agent 08",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 8"],
+      "visibility": "visible",
+      "image": "images/character-08.webp",
+      "content": "Dossier for Agent 08.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-08",
+          "type": "friendly"
+        },
+        {
+          "target": "location-08",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-09",
+      "title": "Agent 09",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 9"],
+      "visibility": "visible",
+      "image": "images/character-09.webp",
+      "content": "Dossier for Agent 09.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-09",
+          "type": "friendly"
+        },
+        {
+          "target": "location-09",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-10",
+      "title": "Agent 10",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 10"],
+      "visibility": "visible",
+      "image": "images/character-10.webp",
+      "content": "Dossier for Agent 10.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-01",
+          "type": "friendly"
+        },
+        {
+          "target": "location-10",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-11",
+      "title": "Agent 11",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 11"],
+      "visibility": "visible",
+      "image": "images/character-11.webp",
+      "content": "Dossier for Agent 11.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-02",
+          "type": "friendly"
+        },
+        {
+          "target": "location-11",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-12",
+      "title": "Agent 12",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 12"],
+      "visibility": "visible",
+      "image": "images/character-12.webp",
+      "content": "Dossier for Agent 12.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-03",
+          "type": "friendly"
+        },
+        {
+          "target": "location-12",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-13",
+      "title": "Agent 13",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 13"],
+      "visibility": "visible",
+      "image": "images/character-13.webp",
+      "content": "Dossier for Agent 13.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-04",
+          "type": "friendly"
+        },
+        {
+          "target": "location-01",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-14",
+      "title": "Agent 14",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 14"],
+      "visibility": "visible",
+      "image": "images/character-14.webp",
+      "content": "Dossier for Agent 14.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-05",
+          "type": "friendly"
+        },
+        {
+          "target": "location-02",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-15",
+      "title": "Agent 15",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 15"],
+      "visibility": "visible",
+      "image": "images/character-15.webp",
+      "content": "Dossier for Agent 15.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-06",
+          "type": "friendly"
+        },
+        {
+          "target": "location-03",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-16",
+      "title": "Agent 16",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 16"],
+      "visibility": "visible",
+      "image": "images/character-16.webp",
+      "content": "Dossier for Agent 16.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-07",
+          "type": "friendly"
+        },
+        {
+          "target": "location-04",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-17",
+      "title": "Agent 17",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 17"],
+      "visibility": "visible",
+      "image": "images/character-17.webp",
+      "content": "Dossier for Agent 17.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-08",
+          "type": "friendly"
+        },
+        {
+          "target": "location-05",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-18",
+      "title": "Agent 18",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 18"],
+      "visibility": "visible",
+      "image": "images/character-18.webp",
+      "content": "Dossier for Agent 18.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-09",
+          "type": "friendly"
+        },
+        {
+          "target": "location-06",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-19",
+      "title": "Agent 19",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 19"],
+      "visibility": "visible",
+      "image": "images/character-19.webp",
+      "content": "Dossier for Agent 19.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-01",
+          "type": "friendly"
+        },
+        {
+          "target": "location-07",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-20",
+      "title": "Agent 20",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 20"],
+      "visibility": "visible",
+      "image": "images/character-20.webp",
+      "content": "Dossier for Agent 20.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-02",
+          "type": "friendly"
+        },
+        {
+          "target": "location-08",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-21",
+      "title": "Agent 21",
+      "type": "character",
+      "labels": ["npc"],
+      "aliases": ["Alias 21"],
+      "visibility": "visible",
+      "content": "Dossier for Agent 21.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-03",
+          "type": "friendly"
+        },
+        {
+          "target": "location-09",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "character-22",
+      "title": "Agent 22",
+      "type": "character",
+      "labels": [],
+      "aliases": ["Alias 22"],
+      "visibility": "visible",
+      "image": "images/character-22.webp",
+      "content": "Dossier for Agent 22.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "faction-04",
+          "type": "friendly"
+        },
+        {
+          "target": "location-10",
+          "type": "located_in"
+        }
+      ]
+    },
+    {
+      "id": "note-01",
+      "title": "Chronicle 01",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-01.webp",
+      "content": "Field notes for Chronicle 01.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-01",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-02",
+      "title": "Chronicle 02",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-02.webp",
+      "content": "Field notes for Chronicle 02.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-02",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-03",
+      "title": "Chronicle 03",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-03.webp",
+      "content": "Field notes for Chronicle 03.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-03",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-04",
+      "title": "Chronicle 04",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-04.webp",
+      "content": "Field notes for Chronicle 04.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-04",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-05",
+      "title": "Chronicle 05",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-05.webp",
+      "content": "",
+      "lore": "GM-only secret notes for note-05.",
+      "connections": [
+        {
+          "target": "character-05",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-06",
+      "title": "Chronicle 06",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-06.webp",
+      "content": "",
+      "lore": "GM-only secret notes for note-06.",
+      "connections": [
+        {
+          "target": "character-06",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-07",
+      "title": "Chronicle 07",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-07.webp",
+      "content": "",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-07",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-08",
+      "title": "Chronicle 08",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-08.webp",
+      "content": "",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-08",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-09",
+      "title": "Chronicle 09",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-09.webp",
+      "content": "Field notes for Chronicle 09.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-09",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-10",
+      "title": "Chronicle 10",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-10.webp",
+      "content": "Field notes for Chronicle 10.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-10",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-11",
+      "title": "Chronicle 11",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-11.webp",
+      "content": "Field notes for Chronicle 11.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-11",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-12",
+      "title": "Chronicle 12",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-12.webp",
+      "content": "Field notes for Chronicle 12.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-12",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-13",
+      "title": "Chronicle 13",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-13.webp",
+      "content": "Field notes for Chronicle 13.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-13",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-14",
+      "title": "Chronicle 14",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-14.webp",
+      "content": "Field notes for Chronicle 14.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-14",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-15",
+      "title": "Chronicle 15",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-15.webp",
+      "content": "Field notes for Chronicle 15.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-15",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-16",
+      "title": "Chronicle 16",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-16.webp",
+      "content": "Field notes for Chronicle 16.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-16",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-17",
+      "title": "Chronicle 17",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-17.webp",
+      "content": "Field notes for Chronicle 17.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-17",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-18",
+      "title": "Chronicle 18",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-18.webp",
+      "content": "Field notes for Chronicle 18.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-18",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-19",
+      "title": "Chronicle 19",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-19.webp",
+      "content": "Field notes for Chronicle 19.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-19",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-20",
+      "title": "Chronicle 20",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-20.webp",
+      "content": "Field notes for Chronicle 20.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-20",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-21",
+      "title": "Chronicle 21",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-21.webp",
+      "content": "Field notes for Chronicle 21.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-21",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-22",
+      "title": "Chronicle 22",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-22.webp",
+      "content": "Field notes for Chronicle 22.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-22",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-23",
+      "title": "Chronicle 23",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-23.webp",
+      "content": "Field notes for Chronicle 23.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-01",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-24",
+      "title": "Chronicle 24",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-24.webp",
+      "content": "Field notes for Chronicle 24.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-02",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-25",
+      "title": "Chronicle 25",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-25.webp",
+      "content": "Field notes for Chronicle 25.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-03",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-26",
+      "title": "Chronicle 26",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-26.webp",
+      "content": "Field notes for Chronicle 26.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-04",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-27",
+      "title": "Chronicle 27",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-27.webp",
+      "content": "Field notes for Chronicle 27.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-05",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-28",
+      "title": "Chronicle 28",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-28.webp",
+      "content": "Field notes for Chronicle 28.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-06",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-29",
+      "title": "Chronicle 29",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-29.webp",
+      "content": "Field notes for Chronicle 29.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-07",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-30",
+      "title": "Chronicle 30",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-30.webp",
+      "content": "Field notes for Chronicle 30.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-08",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-31",
+      "title": "Chronicle 31",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-31.webp",
+      "content": "Field notes for Chronicle 31.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-09",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-32",
+      "title": "Chronicle 32",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-32.webp",
+      "content": "Field notes for Chronicle 32.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-10",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-33",
+      "title": "Chronicle 33",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-33.webp",
+      "content": "Field notes for Chronicle 33.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-11",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-34",
+      "title": "Chronicle 34",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-34.webp",
+      "content": "Field notes for Chronicle 34.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-12",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-35",
+      "title": "Chronicle 35",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-35.webp",
+      "content": "Field notes for Chronicle 35.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-13",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-36",
+      "title": "Chronicle 36",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-36.webp",
+      "content": "Field notes for Chronicle 36.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-14",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-37",
+      "title": "Chronicle 37",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-37.webp",
+      "content": "Field notes for Chronicle 37.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-15",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-38",
+      "title": "Chronicle 38",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-38.webp",
+      "content": "Field notes for Chronicle 38.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-16",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-39",
+      "title": "Chronicle 39",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-39.webp",
+      "content": "Field notes for Chronicle 39.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-17",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-40",
+      "title": "Chronicle 40",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-40.webp",
+      "content": "Field notes for Chronicle 40.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-18",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-41",
+      "title": "Chronicle 41",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-41.webp",
+      "content": "Field notes for Chronicle 41.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-19",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-42",
+      "title": "Chronicle 42",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-42.webp",
+      "content": "Field notes for Chronicle 42.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-20",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-43",
+      "title": "Chronicle 43",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-43.webp",
+      "content": "Field notes for Chronicle 43.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-21",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-44",
+      "title": "Chronicle 44",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-44.webp",
+      "content": "Field notes for Chronicle 44.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-22",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-45",
+      "title": "Chronicle 45",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-45.webp",
+      "content": "Field notes for Chronicle 45.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-01",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-46",
+      "title": "Chronicle 46",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-46.webp",
+      "content": "Field notes for Chronicle 46.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-02",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-47",
+      "title": "Chronicle 47",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-47.webp",
+      "content": "Field notes for Chronicle 47.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-03",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-48",
+      "title": "Chronicle 48",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-48.webp",
+      "content": "Field notes for Chronicle 48.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-04",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-49",
+      "title": "Chronicle 49",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-49.webp",
+      "content": "Field notes for Chronicle 49.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-05",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-50",
+      "title": "Chronicle 50",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-50.webp",
+      "content": "Field notes for Chronicle 50.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-06",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-51",
+      "title": "Chronicle 51",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-51.webp",
+      "content": "Field notes for Chronicle 51.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-07",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-52",
+      "title": "Chronicle 52",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-52.webp",
+      "content": "Field notes for Chronicle 52.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-08",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-53",
+      "title": "Chronicle 53",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-53.webp",
+      "content": "Field notes for Chronicle 53.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-09",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-54",
+      "title": "Chronicle 54",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-54.webp",
+      "content": "Field notes for Chronicle 54.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-10",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-55",
+      "title": "Chronicle 55",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-55.webp",
+      "content": "Field notes for Chronicle 55.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-11",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-56",
+      "title": "Chronicle 56",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-56.webp",
+      "content": "Field notes for Chronicle 56.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-12",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-57",
+      "title": "Chronicle 57",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-57.webp",
+      "content": "Field notes for Chronicle 57.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-13",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-58",
+      "title": "Chronicle 58",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-58.webp",
+      "content": "Field notes for Chronicle 58.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-14",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-59",
+      "title": "Chronicle 59",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-59.webp",
+      "content": "Field notes for Chronicle 59.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-15",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-60",
+      "title": "Chronicle 60",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-60.webp",
+      "content": "Field notes for Chronicle 60.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-16",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-61",
+      "title": "Chronicle 61",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-61.webp",
+      "content": "Field notes for Chronicle 61.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-17",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-62",
+      "title": "Chronicle 62",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-62.webp",
+      "content": "Field notes for Chronicle 62.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-18",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-63",
+      "title": "Chronicle 63",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-63.webp",
+      "content": "Field notes for Chronicle 63.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-19",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-64",
+      "title": "Chronicle 64",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-64.webp",
+      "content": "Field notes for Chronicle 64.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-20",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-65",
+      "title": "Chronicle 65",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-65.webp",
+      "content": "Field notes for Chronicle 65.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-21",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-66",
+      "title": "Chronicle 66",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-66.webp",
+      "content": "Field notes for Chronicle 66.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-22",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-67",
+      "title": "Chronicle 67",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-67.webp",
+      "content": "Field notes for Chronicle 67.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-01",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-68",
+      "title": "Chronicle 68",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-68.webp",
+      "content": "Field notes for Chronicle 68.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-02",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-69",
+      "title": "Chronicle 69",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-69.webp",
+      "content": "Field notes for Chronicle 69.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-03",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-70",
+      "title": "Chronicle 70",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-70.webp",
+      "content": "Field notes for Chronicle 70.",
+      "lore": "",
+      "connections": [
+        {
+          "target": "character-04",
+          "type": "related_to"
+        }
+      ]
+    },
+    {
+      "id": "note-71",
+      "title": "Chronicle 71",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-71.webp",
+      "content": "Field notes for Chronicle 71.",
+      "lore": "",
+      "parent": "location-01",
+      "connections": []
+    },
+    {
+      "id": "note-72",
+      "title": "Chronicle 72",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-72.webp",
+      "content": "Field notes for Chronicle 72.",
+      "lore": "",
+      "parent": "location-02",
+      "connections": []
+    },
+    {
+      "id": "note-73",
+      "title": "Chronicle 73",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-73.webp",
+      "content": "Field notes for Chronicle 73.",
+      "lore": "",
+      "parent": "location-03",
+      "connections": []
+    },
+    {
+      "id": "note-74",
+      "title": "Chronicle 74",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "images/note-74.webp",
+      "content": "Field notes for Chronicle 74.",
+      "lore": "",
+      "parent": "location-04",
+      "connections": []
+    },
+    {
+      "id": "note-75",
+      "title": "Chronicle 75",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Field notes for Chronicle 75.",
+      "lore": "",
+      "parent": "location-05",
+      "connections": []
+    },
+    {
+      "id": "note-76",
+      "title": "Chronicle 76",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Field notes for Chronicle 76.",
+      "lore": "",
+      "parent": "location-06",
+      "connections": []
+    },
+    {
+      "id": "note-77",
+      "title": "Chronicle 77",
+      "type": "note",
+      "labels": ["chronicle"],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Field notes for Chronicle 77.",
+      "lore": "",
+      "parent": "location-07",
+      "connections": []
+    },
+    {
+      "id": "note-78",
+      "title": "Chronicle 78",
+      "type": "note",
+      "labels": [],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Field notes for Chronicle 78.",
+      "lore": "",
+      "parent": "location-08",
+      "connections": []
+    },
+    {
+      "id": "note-79",
+      "title": "Chronicle 79",
+      "type": "note",
+      "labels": [],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Field notes for Chronicle 79.",
+      "lore": "",
+      "parent": "location-01",
+      "connections": []
+    },
+    {
+      "id": "note-80",
+      "title": "Chronicle 80",
+      "type": "note",
+      "labels": [],
+      "aliases": [],
+      "visibility": "visible",
+      "image": "",
+      "content": "Field notes for Chronicle 80.",
+      "lore": "",
+      "parent": "location-02",
+      "connections": []
+    }
+  ],
+  "otherVaultEntities": [
+    {
+      "id": "other-vault-orphan",
+      "title": "Other Vault Orphan",
+      "type": "note",
+      "labels": ["other-vault-only"],
+      "aliases": [],
+      "visibility": "visible",
+      "content": "",
+      "lore": "",
+      "connections": []
+    }
+  ]
+}

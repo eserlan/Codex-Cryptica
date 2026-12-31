@@ -53,10 +53,11 @@ import {
 // Entry IDs come from titles, so they can be long.
 const MAX_ARGUMENT_CHARS = 300;
 const CONTROL_CHAR_RE = /[\r\n\0]/;
+const MAX_CONNECTIONS_BOUND = 100_000;
 const searchEntitiesTool = {
   name: "search_entities",
   description:
-    "Search the connected Codex Cryptica vault by text query, labels, and/or entity type. Matches canonical titles and normalised aliases (including short aliases), returning normalised aliases and optional aliasesOmitted on each item. Exact title/alias matches include matchedBy ('title' or 'alias') and matchedAlias; when multiple distinct entities match the exact query in the filtered scope, ambiguousMatch: true (and ambiguousCount on structured responses) is set without suppressing results. Supports labelMatch ('all' default, or 'any') and pagination with limit and cursor. Calling with only query returns a bare array; calling with labels, type, limit, or cursor returns { results, truncated, nextCursor?, ambiguousMatch?, ambiguousCount? }. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn.",
+    "Search or audit the connected Codex Cryptica vault by text query, labels, entity type, graph connectivity predicates (minConnections, maxConnections, connectionTypes, connectedTo, connectionDirection, includeContainment, countMode), missing-field predicates (missingDescription, missingSummary, missingImage, missingLabels, incomplete), and draftPolicy ('exclude', 'include', 'only'). Matches canonical titles and normalised aliases (including short aliases), returning normalised aliases and optional aliasesOmitted on each item. Exact title/alias matches include matchedBy ('title' or 'alias') and matchedAlias; when multiple distinct entities match the exact query in the filtered scope, ambiguousMatch: true (and ambiguousCount on structured responses) is set without suppressing results. Supports labelMatch ('all' default, or 'any'), includeConnectionCount (attaches connectionCount: { inbound, outbound, total }), and pagination with limit and cursor. Calling with only query returns a bare array; calling with structured filters returns { results, truncated, totalMatches?, nextCursor?, ambiguousMatch?, ambiguousCount? }. gmOnlyExcerpt and entries marked hiddenFromPlayers are secrets the players must not learn.",
   annotations: {
     readOnlyHint: true,
     openWorldHint: false,
@@ -69,7 +70,7 @@ const searchEntitiesTool = {
         type: "string",
         maxLength: MAX_ARGUMENT_CHARS,
         description:
-          "Optional search text (max 300 chars). Required unless labels or type is provided.",
+          "Optional search text (max 300 chars). Required unless labels, type, graph predicates, missing-field predicates, or draftPolicy='only' is provided.",
       },
       labels: {
         type: "array",
@@ -108,6 +109,92 @@ const searchEntitiesTool = {
         pattern: "^(?:0|[1-9]\\d{0,5}|v2:[A-Za-z0-9_-]+)$",
         description:
           "Pagination cursor from a previous search_entities response.",
+      },
+      minConnections: {
+        type: "integer",
+        minimum: 0,
+        maximum: MAX_CONNECTIONS_BOUND,
+        description:
+          "Minimum matching connection count (0-100000). Must be <= maxConnections when both are set.",
+      },
+      maxConnections: {
+        type: "integer",
+        minimum: 0,
+        maximum: MAX_CONNECTIONS_BOUND,
+        description:
+          "Maximum matching connection count (0-100000; use 0 to find orphans). Must be >= minConnections when both are set.",
+      },
+      connectionTypes: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: {
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+        },
+        description:
+          "Match edges whose trimmed, lowercased type is in this list (1-20 types; containment edges have type 'parent').",
+      },
+      connectedTo: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+        description:
+          "Match entities connected to this exact entity ID (trimmed).",
+      },
+      connectionDirection: {
+        type: "string",
+        enum: ["incoming", "outgoing", "both"],
+        description:
+          "Edge direction for graph predicates ('both' default). Requires at least one graph filter.",
+      },
+      includeContainment: {
+        type: "boolean",
+        description:
+          "When true, counts entity.parent links as child -> parent containment edges (type 'parent'). Requires a graph filter, includeConnectionCount: true, or incomplete.",
+      },
+      includeConnectionCount: {
+        type: "boolean",
+        description:
+          "When true, attaches connectionCount: { inbound, outbound, total } to each result.",
+      },
+      countMode: {
+        type: "string",
+        enum: ["edges", "neighbors"],
+        description:
+          "How connections are counted: 'edges' (default) or 'neighbors' (distinct neighbour IDs). Requires a graph filter or includeConnectionCount: true.",
+      },
+      missingDescription: {
+        type: "boolean",
+        description:
+          "Filter by whether summary, contentPreview, content, and lore are all empty (matches Vault Audit).",
+      },
+      missingSummary: {
+        type: "boolean",
+        description:
+          "Filter by whether summary, contentPreview, and content are all empty (excludes GM lore, matching Table summaryMode).",
+      },
+      missingImage: {
+        type: "boolean",
+        description:
+          "Filter by whether the entity lacks a real image (absent, empty, silhouette, or placeholder).",
+      },
+      missingLabels: {
+        type: "boolean",
+        description:
+          "Filter by whether the entity has no labels (or legacy tags).",
+      },
+      incomplete: {
+        type: "boolean",
+        description:
+          "Filter by whether the entity lacks a description or has 0 connections under the active containment/count settings.",
+      },
+      draftPolicy: {
+        type: "string",
+        enum: ["exclude", "include", "only"],
+        description:
+          "Draft handling: defaults to 'exclude' on audit/graph queries and 'include' on metadata/text queries; 'only' isolates drafts.",
       },
     },
     additionalProperties: false,
@@ -300,6 +387,7 @@ function validateArrayProperty(rule, value) {
 function validateProperty(rule, value) {
   if (rule.type === "string") return validateStringProperty(rule, value);
   if (rule.type === "integer") return validateIntegerProperty(rule, value);
+  if (rule.type === "boolean") return typeof value === "boolean";
   if (rule.type === "array") return validateArrayProperty(rule, value);
   return false;
 }
@@ -344,18 +432,77 @@ const searchValidationSchema = {
       ...searchEntitiesTool.inputSchema.properties.type,
       noControlChars: true,
     },
+    connectionTypes: {
+      ...searchEntitiesTool.inputSchema.properties.connectionTypes,
+      items: {
+        ...searchEntitiesTool.inputSchema.properties.connectionTypes.items,
+        noControlChars: true,
+      },
+    },
+    connectedTo: {
+      ...searchEntitiesTool.inputSchema.properties.connectedTo,
+      noControlChars: true,
+    },
   },
 };
 
 const isNonEmptyString = (val) =>
   typeof val === "string" && val.trim().length > 0;
 
+function hasGraphFilter(args) {
+  return (
+    Object.hasOwn(args, "minConnections") ||
+    Object.hasOwn(args, "maxConnections") ||
+    Object.hasOwn(args, "connectionTypes") ||
+    Object.hasOwn(args, "connectedTo")
+  );
+}
+
+function hasMissingFieldFilter(args) {
+  return (
+    Object.hasOwn(args, "missingDescription") ||
+    Object.hasOwn(args, "missingSummary") ||
+    Object.hasOwn(args, "missingImage") ||
+    Object.hasOwn(args, "missingLabels") ||
+    Object.hasOwn(args, "incomplete")
+  );
+}
+
 function hasSearchTarget(args) {
   return (
     isNonEmptyString(args.query) ||
     isNonEmptyString(args.type) ||
-    (Array.isArray(args.labels) && args.labels.length > 0)
+    (Array.isArray(args.labels) && args.labels.length > 0) ||
+    hasGraphFilter(args) ||
+    hasMissingFieldFilter(args) ||
+    args.draftPolicy === "only"
   );
+}
+
+function hasValidSearchPairing(args) {
+  if (Object.hasOwn(args, "labelMatch") && !Object.hasOwn(args, "labels")) {
+    return false;
+  }
+  if (
+    Object.hasOwn(args, "minConnections") &&
+    Object.hasOwn(args, "maxConnections") &&
+    args.minConnections > args.maxConnections
+  ) {
+    return false;
+  }
+  const hasGraph = hasGraphFilter(args);
+  const hasCount = args.includeConnectionCount === true;
+  if (Object.hasOwn(args, "connectionDirection") && !hasGraph) return false;
+  if (Object.hasOwn(args, "countMode") && !hasGraph && !hasCount) return false;
+  if (
+    Object.hasOwn(args, "includeContainment") &&
+    !hasGraph &&
+    !hasCount &&
+    !Object.hasOwn(args, "incomplete")
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function searchArgument(schema, args) {
@@ -363,13 +510,12 @@ function searchArgument(schema, args) {
   if (Object.keys(args).length === 1 && Object.hasOwn(args, "query")) {
     return legacyArgument({ required: ["query"] }, args);
   }
-  if (Object.hasOwn(args, "labelMatch") && !Object.hasOwn(args, "labels")) {
-    return null;
-  }
-  if (!hasSearchTarget(args)) return null;
   const targetSchema =
     schema === searchEntitiesTool.inputSchema ? searchValidationSchema : schema;
-  return objectArgument(targetSchema, args);
+  const encoded = objectArgument(targetSchema, args);
+  if (!encoded) return null;
+  if (!hasSearchTarget(args) || !hasValidSearchPairing(args)) return null;
+  return encoded;
 }
 
 // Encodes read arguments: raw string for legacy reads, JSON for object-arg reads.

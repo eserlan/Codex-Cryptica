@@ -25,6 +25,7 @@ import {
   type VaultAccessProvider,
   type VaultAccessStatus,
   type VaultEntry,
+  type VaultNoteSummary,
   type VaultScopedNoteSource,
 } from "chat-bridge-engine";
 import {
@@ -110,13 +111,24 @@ export interface InactiveVaultAccessProviderDeps {
   idGenerator?: IdGenerator;
 }
 
+type InactiveSnapshotEntry = VaultEntry & {
+  content?: string;
+  lore?: string;
+  textLoaded: boolean;
+};
+
 function toVaultEntry(entity: LocalEntity): VaultEntry {
+  const raw = entity as LocalEntity & { tags?: string[]; summary?: string };
   return {
     id: entity.id,
     title: entity.title,
     type: entity.type,
+    status: entity.status,
     aliases: entity.aliases,
     labels: entity.labels,
+    tags: raw.tags,
+    summary: raw.summary,
+    contentPreview: entity.contentPreview,
     parent: entity.parent,
     filePath: entity._path?.join("/"),
     _path: entity._path,
@@ -129,6 +141,46 @@ function toVaultEntry(entity: LocalEntity): VaultEntry {
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
     connections: entity.connections,
+  };
+}
+
+function toSnapshotEntry(entity: LocalEntity): InactiveSnapshotEntry {
+  const textLoaded = entity.contentLoaded === true;
+  return {
+    ...toVaultEntry(entity),
+    ...(textLoaded
+      ? { content: entity.content ?? "", lore: entity.lore ?? "" }
+      : {}),
+    textLoaded,
+  };
+}
+
+function toInactiveNoteSummary(
+  entry: InactiveSnapshotEntry,
+  hidden: boolean,
+): VaultNoteSummary {
+  return {
+    id: entry.id,
+    title: entry.title,
+    type: entry.type,
+    labels: normalizeEntityLabels(entry.labels),
+    aliases: normalizeEntityAliases(entry.aliases),
+    hidden,
+    ...(entry.status !== undefined ? { status: entry.status } : {}),
+    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+    ...(entry.contentPreview !== undefined
+      ? { contentPreview: entry.contentPreview }
+      : {}),
+    ...(entry.textLoaded
+      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
+      : {}),
+    textLoaded: entry.textLoaded,
+    ...(entry.image !== undefined ? { image: entry.image } : {}),
+    ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
+    ...(entry.connections !== undefined
+      ? { connections: entry.connections }
+      : {}),
   };
 }
 
@@ -561,7 +613,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       accessDeps,
     );
 
-    const entriesSnapshot = new Map<string, VaultEntry>();
+    const entriesSnapshot = new Map<string, InactiveSnapshotEntry>();
     let snapshotLoaded = false;
 
     let released = false;
@@ -581,7 +633,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
 
     const refreshSnapshot = async (): Promise<Map<
       string,
-      VaultEntry
+      InactiveSnapshotEntry
     > | null> => {
       const latest = await listInactiveVaultEntities(
         vaultId,
@@ -591,7 +643,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       if (!latest.ok) return null;
       entriesSnapshot.clear();
       for (const [id, entity] of latest.value) {
-        entriesSnapshot.set(id, toVaultEntry(entity));
+        entriesSnapshot.set(id, toSnapshotEntry(entity));
       }
       snapshotLoaded = true;
       return entriesSnapshot;
@@ -599,7 +651,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
 
     const ensureSnapshot = async (): Promise<Map<
       string,
-      VaultEntry
+      InactiveSnapshotEntry
     > | null> => {
       if (snapshotLoaded) return entriesSnapshot;
       return await refreshSnapshot();
@@ -642,12 +694,12 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         );
         if (!readResult.ok || !readResult.value) return null;
         const entity = readResult.value;
-        const vaultEntry = toVaultEntry(entity);
-        entriesSnapshot.set(entity.id, vaultEntry);
+        const snapshotEntry = toSnapshotEntry(entity);
+        entriesSnapshot.set(entity.id, snapshotEntry);
         return toSharedNote(
-          vaultEntry,
+          snapshotEntry,
           { content: entity.content ?? "", lore: entity.lore ?? "" },
-          isSecret(vaultEntry),
+          isSecret(snapshotEntry),
         );
       },
       connectionsOf: (id) => {
@@ -675,14 +727,9 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
         if (!(await isStillValid(false))) return [];
         const snapshot = await ensureSnapshot();
         if (!snapshot) return [];
-        return [...snapshot.values()].map((entry) => ({
-          id: entry.id,
-          title: entry.title,
-          type: entry.type,
-          labels: normalizeEntityLabels(entry.labels),
-          aliases: normalizeEntityAliases(entry.aliases),
-          hidden: isSecret(entry),
-        }));
+        return [...snapshot.values()].map((entry) =>
+          toInactiveNoteSummary(entry, isSecret(entry)),
+        );
       },
       readEntityImages: async (id) => {
         if (!(await isStillValid(false))) return null;

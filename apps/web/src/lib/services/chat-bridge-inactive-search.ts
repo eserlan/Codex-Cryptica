@@ -42,12 +42,20 @@ export interface InactiveVaultExactLookupOptions {
 }
 
 function toGraphVaultEntry(record: GraphEntityRecord): VaultEntry {
+  const raw = record as GraphEntityRecord & {
+    tags?: string[];
+    summary?: string;
+  };
   return {
     id: record.id,
     title: record.title,
     type: record.type,
+    status: record.status,
     aliases: record.aliases,
     labels: record.labels,
+    tags: raw.tags,
+    summary: raw.summary,
+    contentPreview: record.contentPreview,
     parent: record.parent,
     filePath: record.filePath,
     _path: record._path,

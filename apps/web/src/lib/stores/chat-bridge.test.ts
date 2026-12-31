@@ -933,6 +933,7 @@ describe("createVaultNoteSource", () => {
         labels: ["publishing", "world-building"],
         aliases: [],
         hidden: false,
+        textLoaded: false,
       },
       {
         id: "2",
@@ -941,6 +942,7 @@ describe("createVaultNoteSource", () => {
         labels: ["hidden", "royalty"],
         aliases: [],
         hidden: true,
+        textLoaded: false,
       },
       {
         id: "3",
@@ -949,6 +951,65 @@ describe("createVaultNoteSource", () => {
         labels: ["draft-only"],
         aliases: [],
         hidden: true,
+        status: "draft",
+        textLoaded: false,
+      },
+    ]);
+    expect(vault.readFullEntity).not.toHaveBeenCalled();
+
+    vault.allEntities = [
+      {
+        id: "warm-lore",
+        title: "Warm Lore",
+        type: "location",
+        labels: [],
+        tags: ["legacy"],
+        summary: "",
+        contentPreview: "Secret lore leaked into preview",
+        content: "Secret lore leaked into preview",
+        lore: undefined,
+        contentLoaded: false,
+        image: "silhouette:tower",
+        parent: "citadel",
+        connections: [{ target: "citadel", type: "part_of" }],
+      },
+      {
+        id: "hydrated",
+        title: "Hydrated Note",
+        type: "note",
+        labels: ["ready"],
+        content: "Public body",
+        lore: "GM lore",
+        contentLoaded: true,
+      },
+    ] as never;
+
+    expect(await source.listNotes?.()).toEqual([
+      {
+        id: "warm-lore",
+        title: "Warm Lore",
+        type: "location",
+        labels: [],
+        aliases: [],
+        hidden: false,
+        tags: ["legacy"],
+        summary: "",
+        contentPreview: "Secret lore leaked into preview",
+        textLoaded: false,
+        image: "silhouette:tower",
+        parent: "citadel",
+        connections: [{ target: "citadel", type: "part_of" }],
+      },
+      {
+        id: "hydrated",
+        title: "Hydrated Note",
+        type: "note",
+        labels: ["ready"],
+        aliases: [],
+        hidden: false,
+        content: "Public body",
+        lore: "GM lore",
+        textLoaded: true,
       },
     ]);
     expect(vault.readFullEntity).not.toHaveBeenCalled();

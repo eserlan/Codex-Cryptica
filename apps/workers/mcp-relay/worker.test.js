@@ -486,6 +486,20 @@ describe("/mcp", () => {
       "type",
       "limit",
       "cursor",
+      "minConnections",
+      "maxConnections",
+      "connectionTypes",
+      "connectedTo",
+      "connectionDirection",
+      "includeContainment",
+      "includeConnectionCount",
+      "countMode",
+      "missingDescription",
+      "missingSummary",
+      "missingImage",
+      "missingLabels",
+      "incomplete",
+      "draftPolicy",
     ]);
     const aliasesTool = result.tools.find(
       (tool) => tool.name === "update_entity_aliases",
@@ -607,39 +621,84 @@ describe("/mcp", () => {
     ])
       expect((await call("list_labels", args)).error.code).toBe(-32602);
 
-    for (const args of [
-      {},
-      undefined,
-      null,
-      [],
-      { limit: 5 },
-      { cursor: "0" },
-      { labelMatch: "any" },
-      { query: "king", labelMatch: "any" },
-      { labels: [] },
-      { labels: "npc" },
-      { labels: [""] },
-      { labels: ["bad\nlabel"] },
-      { labels: ["x".repeat(65)] },
-      { labels: Array.from({ length: 21 }, () => "a") },
-      { labels: ["a"], labelMatch: "some" },
-      { labelMatch: "some" },
-      { type: "" },
-      { type: "  " },
-      { type: "a\nb" },
-      { type: "x".repeat(65) },
-      { limit: 0 },
-      { limit: 51 },
-      { limit: 1.5 },
-      { limit: "10" },
-      { cursor: "-1" },
-      { cursor: "01" },
-      { cursor: "abc" },
-      { query: "x", vault: "other" },
-      { query: "   " },
-      { query: "x".repeat(301), labels: ["a"] },
-    ])
-      expect((await call("search_entities", args)).error.code).toBe(-32602);
+    await Promise.all(
+      [
+        {},
+        undefined,
+        null,
+        [],
+        { limit: 5 },
+        { cursor: "0" },
+        { labelMatch: "any" },
+        { query: "king", labelMatch: "any" },
+        { labels: [] },
+        { labels: "npc" },
+        { labels: [""] },
+        { labels: ["bad\nlabel"] },
+        { labels: ["x".repeat(65)] },
+        { labels: Array.from({ length: 21 }, () => "a") },
+        { labels: ["a"], labelMatch: "some" },
+        { labelMatch: "some" },
+        { type: "" },
+        { type: "  " },
+        { type: "a\nb" },
+        { type: "x".repeat(65) },
+        { limit: 0 },
+        { limit: 51 },
+        { limit: 1.5 },
+        { limit: "10" },
+        { cursor: "-1" },
+        { cursor: "01" },
+        { cursor: "abc" },
+        { query: "x", vault: "other" },
+        { query: "   " },
+        { query: "x".repeat(301), labels: ["a"] },
+        { includeConnectionCount: true },
+        { draftPolicy: "exclude" },
+        { draftPolicy: "include" },
+        { draftPolicy: "all" },
+        { includeContainment: true, includeConnectionCount: true },
+        { minConnections: -1 },
+        { minConnections: 100001 },
+        { minConnections: 1.5 },
+        { minConnections: "0" },
+        { maxConnections: -1 },
+        { maxConnections: 100001 },
+        { maxConnections: 1.5 },
+        { maxConnections: "0" },
+        { minConnections: 5, maxConnections: 2 },
+        { connectionTypes: [] },
+        { connectionTypes: [""] },
+        { connectionTypes: ["  "] },
+        { connectionTypes: ["bad\ntype"] },
+        { connectionTypes: ["x".repeat(65)] },
+        { connectionTypes: Array.from({ length: 21 }, () => "a") },
+        { connectionTypes: "ally" },
+        { connectedTo: "" },
+        { connectedTo: "   " },
+        { connectedTo: "bad\nid" },
+        { connectedTo: "x".repeat(301) },
+        { connectedTo: 123 },
+        { connectionDirection: "both" },
+        { query: "king", connectionDirection: "incoming" },
+        { minConnections: 1, connectionDirection: "sideways" },
+        { query: "king", countMode: "neighbors" },
+        { query: "king", includeConnectionCount: true, countMode: "nodes" },
+        { query: "king", includeContainment: true },
+        { missingDescription: "true" },
+        { missingSummary: 1 },
+        { missingImage: null },
+        { missingLabels: "false" },
+        { incomplete: 0 },
+        { includeContainment: "yes", maxConnections: 0 },
+        { includeConnectionCount: 1, maxConnections: 0 },
+        { maxConnections: 0, visibility: "visible" },
+        { maxConnections: 0, includeHiddenConnections: false },
+        { maxConnections: 0, ignoreSelfLoops: true },
+      ].map(async (args) => {
+        expect((await call("search_entities", args)).error.code).toBe(-32602);
+      }),
+    );
 
     for (const args of [
       undefined,
@@ -1636,6 +1695,260 @@ describe("the browser tab", () => {
         textOf(await call("get_entity", { id: "guide" }, bearer)),
       )
       .toMatch(/has ended/);
+  }, 15_000);
+
+  it("forwards graph, completeness, and draftPolicy search_entities calls through the relay to chat-bridge-engine", async () => {
+    const graphNotes = {
+      keep: {
+        id: "keep",
+        title: "Keep",
+        type: "location",
+        aliases: [],
+        labels: ["stronghold"],
+        content: "Main fortress.",
+        lore: "",
+        hidden: false,
+        image: "images/keep.webp",
+        connections: [{ target: "envoy", type: "friendly" }],
+      },
+      envoy: {
+        id: "envoy",
+        title: "Envoy",
+        type: "character",
+        aliases: [],
+        labels: ["npc"],
+        content: "",
+        lore: "Envoy secret.",
+        hidden: false,
+        connections: [{ target: "keep", type: "friendly" }],
+      },
+      crypt: {
+        id: "crypt",
+        title: "Crypt",
+        type: "location",
+        aliases: [],
+        labels: ["crypt"],
+        parentId: "keep",
+        content: "",
+        lore: "Vault lore.",
+        hidden: false,
+        image: "images/crypt.webp",
+        connections: [],
+      },
+      hermit: {
+        id: "hermit",
+        title: "Hermit",
+        type: "character",
+        aliases: [],
+        labels: [],
+        content: "",
+        lore: "",
+        hidden: false,
+        connections: [],
+      },
+      "draft-note": {
+        id: "draft-note",
+        title: "Draft Note",
+        type: "note",
+        aliases: [],
+        labels: ["wip"],
+        status: "draft",
+        content: "",
+        lore: "",
+        hidden: false,
+        connections: [{ target: "keep", type: "friendly" }],
+      },
+    };
+    const summaries = [
+      {
+        id: "keep",
+        title: "Keep",
+        type: "location",
+        labels: ["stronghold"],
+        aliases: [],
+        hidden: false,
+        image: "images/keep.webp",
+        content: "Main fortress.",
+        lore: "",
+        textLoaded: true,
+        connections: [{ target: "envoy", type: "friendly" }],
+      },
+      {
+        id: "envoy",
+        title: "Envoy",
+        type: "character",
+        labels: ["npc"],
+        aliases: [],
+        hidden: false,
+        content: "",
+        lore: "Envoy secret.",
+        textLoaded: true,
+        connections: [{ target: "keep", type: "friendly" }],
+      },
+      {
+        id: "crypt",
+        title: "Crypt",
+        type: "location",
+        labels: ["crypt"],
+        aliases: [],
+        hidden: false,
+        image: "images/crypt.webp",
+        parent: "keep",
+        contentPreview: "Vault lore.",
+        textLoaded: false,
+        connections: [],
+      },
+      {
+        id: "hermit",
+        title: "Hermit",
+        type: "character",
+        labels: [],
+        aliases: [],
+        hidden: false,
+        content: "",
+        lore: "",
+        textLoaded: true,
+        connections: [],
+      },
+      {
+        id: "draft-note",
+        title: "Draft Note",
+        type: "note",
+        labels: ["wip"],
+        aliases: [],
+        hidden: false,
+        status: "draft",
+        content: "",
+        lore: "",
+        textLoaded: true,
+        connections: [{ target: "keep", type: "friendly" }],
+      },
+    ];
+    const readCalls = [];
+    const bridge = new ChatBridgeConnection({
+      relayUrl: base,
+      source: {
+        activeVaultId: () => "vault-graph",
+        findNotes: async () => Object.keys(graphNotes),
+        readNote: async (id) => {
+          readCalls.push(id);
+          return graphNotes[id] ?? null;
+        },
+        connectionsOf: () => [],
+        listNotes: async () => summaries,
+      },
+      appOrigin: app,
+      fetch: (url, init) => fetch(url, { ...init, headers: { origin: app } }),
+      createSocket: (_url, protocols) =>
+        new TabSocket("/connect", protocols, app),
+    });
+    await bridge.start(async () => ({ secret: password }));
+    await expect.poll(() => bridge.state.status).toBe("waiting-for-client");
+    const bearer = await signIn(bridge.state.pairingCode);
+    await expect.poll(() => bridge.state.client).toBe("ChatGPT");
+
+    try {
+      const orphansWithContain = JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            { maxConnections: 0, includeContainment: true, limit: 50 },
+            bearer,
+          ),
+        ),
+      );
+      expect(orphansWithContain.results.map((r) => r.id)).toEqual(["hermit"]);
+      expect(orphansWithContain.totalMatches).toBe(1);
+
+      const orphansNoContain = JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            { maxConnections: 0, includeContainment: false, limit: 50 },
+            bearer,
+          ),
+        ),
+      );
+      expect(orphansNoContain.results.map((r) => r.id)).toEqual([
+        "crypt",
+        "hermit",
+      ]);
+
+      readCalls.length = 0;
+      const missingSummary = JSON.parse(
+        textOf(await call("search_entities", { missingSummary: true }, bearer)),
+      );
+      expect(missingSummary.results.map((r) => r.id)).toEqual([
+        "crypt",
+        "envoy",
+        "hermit",
+      ]);
+      expect(missingSummary.totalMatches).toBe(3);
+      expect(readCalls).toEqual(["crypt", "envoy", "hermit"]);
+
+      const missingDesc = JSON.parse(
+        textOf(
+          await call("search_entities", { missingDescription: true }, bearer),
+        ),
+      );
+      expect(missingDesc.results.map((r) => r.id)).toEqual(["hermit"]);
+
+      const keepNeighbors = JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            {
+              query: "Keep",
+              includeConnectionCount: true,
+              includeContainment: true,
+              countMode: "neighbors",
+            },
+            bearer,
+          ),
+        ),
+      );
+      expect(keepNeighbors.results[0]).toMatchObject({
+        id: "keep",
+        connectionCount: { inbound: 2, outbound: 1, total: 2 },
+      });
+
+      const draftsOnly = JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            { draftPolicy: "only", includeConnectionCount: true },
+            bearer,
+          ),
+        ),
+      );
+      expect(draftsOnly).toMatchObject({
+        results: [
+          {
+            id: "draft-note",
+            connectionCount: { inbound: 0, outbound: 0, total: 0 },
+          },
+        ],
+        truncated: false,
+        totalMatches: 1,
+      });
+
+      const parentLinks = JSON.parse(
+        textOf(
+          await call(
+            "search_entities",
+            {
+              connectedTo: "keep",
+              connectionTypes: ["parent"],
+              includeContainment: true,
+            },
+            bearer,
+          ),
+        ),
+      );
+      expect(parentLinks.results.map((r) => r.id)).toEqual(["crypt"]);
+    } finally {
+      bridge.disconnect();
+    }
   }, 15_000);
 
   it("lets the app's service worker answer for a sleeping page", async () => {
