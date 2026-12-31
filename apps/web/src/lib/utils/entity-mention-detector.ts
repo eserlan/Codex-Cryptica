@@ -131,6 +131,26 @@ function lookupRootChild(
     : getChild(root, code);
 }
 
+function advanceAutomaton(
+  root: TrieNode,
+  asciiRoot: (TrieNode | undefined)[] | undefined,
+  node: TrieNode,
+  code: number,
+): TrieNode {
+  let next =
+    node === root
+      ? lookupRootChild(root, asciiRoot, code)
+      : getChild(node, code);
+  while (next === undefined && node !== root) {
+    node = node.fail!;
+    next =
+      node === root
+        ? lookupRootChild(root, asciiRoot, code)
+        : getChild(node, code);
+  }
+  return next ?? root;
+}
+
 function findFailureNode(
   root: TrieNode,
   asciiRoot: (TrieNode | undefined)[] | undefined,
@@ -392,22 +412,7 @@ export function detectEntityMentionsWithIndex(
 
   for (let i = 0; i < lower.length; i++) {
     const code = lower.charCodeAt(i);
-    let next =
-      node === root
-        ? code < 128 && asciiRoot !== undefined
-          ? asciiRoot[code]
-          : getChild(root, code)
-        : getChild(node, code);
-    while (next === undefined && node !== root) {
-      node = node.fail!;
-      next =
-        node === root
-          ? code < 128 && asciiRoot !== undefined
-            ? asciiRoot[code]
-            : getChild(root, code)
-          : getChild(node, code);
-    }
-    node = next ?? root;
+    node = advanceAutomaton(root, asciiRoot, node, code);
     if (node.length === 0 && node.dictFail === null) continue;
 
     const lEnd = i + 1;
