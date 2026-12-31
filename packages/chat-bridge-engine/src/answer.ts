@@ -45,7 +45,9 @@ import {
   hasExtendedSearchFields,
   shouldEmitTotalMatches,
 } from "./search-graph";
+import { executeAnalyzeGraph } from "./graph-analysis-command";
 import { isEnvelopeCurrent } from "./scope";
+import { executeAuditVault } from "./vault-audit-command";
 import {
   MAX_REPLY_CHARS,
   type BridgeCommand,
@@ -999,6 +1001,19 @@ export async function answerCommand(
   }
   if (command.name === "list_entity_images") {
     return listEntityImagesCommand(command.value, grant, source, now, envelope);
+  }
+  if (command.name === "audit_vault" || command.name === "analyze_graph") {
+    const ops = {
+      grant,
+      source,
+      now,
+      envelope,
+      isCurrent: () => isGrantCurrent(grant, source, now(), envelope),
+      readNote: (id: string) => readShared(id, grant, source, now, envelope),
+    };
+    return command.name === "audit_vault"
+      ? executeAuditVault(command.value, ops)
+      : executeAnalyzeGraph(command.value, ops);
   }
   if (command.name !== "get_entity") return null;
   const note = await readShared(command.value, grant, source, now, envelope);

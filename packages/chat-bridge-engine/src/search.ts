@@ -266,7 +266,7 @@ export function compareByTitleAndId(
 /** Checks whether a vault entry summary satisfies label and type filters. */
 export function matchesNoteFilters(
   entry: VaultNoteSummary,
-  req: SearchEntitiesRequest,
+  req: Pick<SearchEntitiesRequest, "type" | "labels" | "labelMatch">,
 ): boolean {
   if (req.type !== undefined && entry.type.trim().toLowerCase() !== req.type) {
     return false;

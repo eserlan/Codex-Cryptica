@@ -1750,5 +1750,92 @@ describe("storedVault", () => {
       truncated: false,
       totalMatches: 1,
     });
+
+    // audit_vault and analyze_graph reflect pending withChanges writes identically to foreground
+    const diagRes = runBg([
+      batch(
+        [],
+        [
+          send("q-audit", "audit_vault", {
+            includeContainment: true,
+            categories: ["zeroConnections", "missingDescriptions"],
+          }),
+          send("q-graph", "analyze_graph", {
+            includeContainment: true,
+            sections: ["orphans", "disconnectedComponents"],
+          }),
+        ],
+      ),
+    ]);
+    await diagRes.runCustom();
+    const diagById = Object.fromEntries(
+      diagRes.calls.map((c) => [c.fields.id, JSON.parse(c.fields.text)]),
+    );
+    expect(diagById["q-audit"]).toMatchObject({
+      snapshotEntityCount: 4,
+      scopedEntityCount: 4,
+      counts: {
+        totalEntities: 4,
+        zeroConnections: 1,
+        missingDescriptions: 1,
+      },
+      findings: {
+        zeroConnections: {
+          total: 1,
+          items: [{ id: "marsh-hermit" }],
+        },
+        missingDescriptions: {
+          total: 1,
+          items: [{ id: "marsh-hermit" }],
+        },
+      },
+    });
+    expect(diagById["q-graph"]).toMatchObject({
+      snapshotEntityCount: 4,
+      edgeCount: 2,
+      orphans: {
+        total: 1,
+        items: [{ id: "marsh-hermit" }],
+      },
+      disconnectedComponents: {
+        componentCount: 2,
+        clusterCount: 1,
+        isolatedNodeCount: 1,
+      },
+    });
+
+    // AI-disabled refuses audit_vault and analyze_graph in storedVault and background
+    const disabledSource = storedVault(
+      "v",
+      bgEntries,
+      bgTexts,
+      (e) => e.visibility === "hidden",
+      true,
+    );
+    expect(await disabledSource.listNotes?.()).toEqual([]);
+    const aiOffSent: string[] = [];
+    await answerInBackground({
+      loadShare: async () => share,
+      isAiDisabled: async () => true,
+      forgetShare: async () => {},
+      renewShare: async () => {},
+      openVault: async () => ({
+        entries: bgEntries,
+        texts: bgTexts,
+        isSecret: () => false,
+        changes: [],
+      }),
+      addChange: async () => "added",
+      onStored: async () => {},
+      onWaitingWrite: async () => {},
+      fetch: async (url) => {
+        aiOffSent.push(url);
+        return Response.json({
+          reads: [send("r-off", "audit_vault", {})],
+          writes: 0,
+        });
+      },
+    });
+    expect(aiOffSent).toEqual([]);
   });
 });

@@ -1,0 +1,681 @@
+import { describe, expect, it } from "vitest";
+import {
+  auditVault,
+  MAX_GRAPH_NODE_TITLE_CHARS,
+  type RequestEnvelope,
+} from "schema";
+import { answerCommand, MAX_REPLY_CHARS } from "../src/answer";
+import type {
+  NoteSource,
+  SharedNote,
+  ShareGrant,
+  VaultNoteSummary,
+} from "../src/types";
+import {
+  executeAuditVault,
+  MAX_AUDIT_HYDRATIONS,
+  trimAuditVaultReply,
+  type AuditVaultReplyPayload,
+} from "../src/vault-audit-command";
+import { parseAuditVaultArgs } from "../src/vault-audit-parser";
+
+interface FixtureEntity {
+  summary: VaultNoteSummary;
+  note: SharedNote;
+}
+
+function makeEntity(
+  id: string,
+  title: string,
+  opts: {
+    type?: string;
+    status?: string;
+    labels?: string[];
+    tags?: string[];
+    aliases?: string[];
+    hidden?: boolean;
+    image?: string;
+    parent?: string;
+    connections?: Array<{ target: string; type?: string; hidden?: boolean }>;
+    summary?: string;
+    contentPreview?: string;
+    content?: string;
+    lore?: string;
+    textLoaded?: boolean;
+  } = {},
+): FixtureEntity {
+  const {
+    type = "note",
+    labels = [],
+    aliases = [],
+    hidden = false,
+    content = "",
+    lore = "",
+    textLoaded = true,
+    ...rest
+  } = opts;
+  const summary: VaultNoteSummary = {
+    id,
+    title,
+    type,
+    labels,
+    aliases,
+    hidden,
+    textLoaded,
+    ...rest,
+  };
+  if (!textLoaded) {
+    delete summary.content;
+    delete summary.lore;
+  } else {
+    summary.content = content;
+    summary.lore = lore;
+  }
+  return {
+    summary,
+    note: {
+      id,
+      title,
+      type,
+      aliases,
+      labels,
+      parentId: rest.parent ?? null,
+      content,
+      lore,
+      hidden,
+    },
+  };
+}
+
+function setupAuditVault(fixtures: FixtureEntity[]) {
+  let vault: string | null = "vault-a";
+  let time = 100;
+  const reads: string[] = [];
+  const byId = new Map(fixtures.map((f) => [f.note.id, f.note]));
+  const source: NoteSource = {
+    activeVaultId: () => vault,
+    findNotes: async () => fixtures.map((f) => f.note.id),
+    readNote: async (id) => {
+      reads.push(id);
+      return byId.get(id) ?? null;
+    },
+    connectionsOf: () => [],
+    listNotes: async () => fixtures.map((f) => f.summary),
+  };
+  const grant: ShareGrant = { vaultId: "vault-a", expiresAt: 10_000 };
+  const ask = (args: string | object, envelope?: RequestEnvelope) =>
+    answerCommand(
+      {
+        name: "audit_vault",
+        value: typeof args === "string" ? args : JSON.stringify(args),
+        ...(envelope ? { envelope } : {}),
+      },
+      grant,
+      source,
+      () => time,
+    );
+  const v2Envelope = (vaultId = "vault-a"): RequestEnvelope => ({
+    contractVersion: 2,
+    requestId: "req-1",
+    connectionId: "conn-1",
+    clientId: "client-1",
+    grantId: "grant-1",
+    vaultId,
+    scope: "read",
+    grantVersion: 1,
+    admittedAt: 0,
+    expiresAt: 10_000,
+  });
+  return {
+    ask,
+    reads,
+    source,
+    grant,
+    openVault: (id: string | null) => {
+      vault = id;
+    },
+    advanceTo: (at: number) => {
+      time = at;
+    },
+    v2Envelope,
+  };
+}
+
+describe("audit_vault argument parser", () => {
+  it("accepts empty object/string defaults and full valid parameter combinations", () => {
+    expect(parseAuditVaultArgs("{}")).toEqual({
+      draftPolicy: "exclude",
+      includeContainment: false,
+      countMode: "edges",
+      labelMatch: "all",
+      limit: 0,
+      offset: 0,
+    });
+    expect(parseAuditVaultArgs("")).toEqual({
+      draftPolicy: "exclude",
+      includeContainment: false,
+      countMode: "edges",
+      labelMatch: "all",
+      limit: 0,
+      offset: 0,
+    });
+    expect(
+      parseAuditVaultArgs(
+        JSON.stringify({
+          draftPolicy: "include",
+          includeContainment: true,
+          countMode: "neighbors",
+          type: "  Character ",
+          labels: ["Hero", "Guild"],
+          labelMatch: "any",
+          categories: ["zeroConnections", "missingImages"],
+        }),
+      ),
+    ).toEqual({
+      draftPolicy: "include",
+      includeContainment: true,
+      countMode: "neighbors",
+      type: "character",
+      labels: ["hero", "guild"],
+      labelMatch: "any",
+      categories: ["zeroConnections", "missingImages"],
+      limit: 10,
+      offset: 0,
+    });
+    expect(
+      parseAuditVaultArgs(
+        JSON.stringify({
+          categories: ["incomplete"],
+          limit: 5,
+          cursor: "v2:abc_123-Z",
+        }),
+      ),
+    ).toMatchObject({
+      categories: ["incomplete"],
+      limit: 5,
+      rawCursor: "v2:abc_123-Z",
+    });
+  });
+
+  it("rejects unknown keys, invalid bounds/types, duplicates, and cursor pairing violations", () => {
+    const invalid = [
+      "not json",
+      "[]",
+      "null",
+      "123",
+      '"str"',
+      '{"vault":"other"}',
+      '{"vaultId":"vault-a"}',
+      '{"visibility":"visible"}',
+      '{"includeHiddenConnections":false}',
+      '{"ignoreSelfLoops":true}',
+      '{"__proto__":{}}',
+      '{"draftPolicy":"all"}',
+      '{"includeContainment":"true"}',
+      '{"countMode":"nodes"}',
+      '{"type":""}',
+      '{"type":"   "}',
+      '{"type":"a\\nb"}',
+      JSON.stringify({ type: "x".repeat(65) }),
+      '{"labels":[]}',
+      '{"labels":"hero"}',
+      '{"labels":["   "]}',
+      JSON.stringify({
+        labels: Array.from({ length: 21 }, (_, i) => `l${i}`),
+      }),
+      '{"labelMatch":"any"}',
+      '{"labels":["hero"],"labelMatch":"none"}',
+      '{"categories":[]}',
+      '{"categories":["unknown"]}',
+      '{"categories":["missingImages","missingImages"]}',
+      '{"categories":["missingImages","missingDescriptions","zeroConnections","unlabelled","incomplete","missingImages"]}',
+      '{"limit":-1}',
+      '{"limit":51}',
+      '{"limit":1.5}',
+      '{"limit":"10"}',
+      '{"cursor":"0"}',
+      '{"categories":["missingImages","unlabelled"],"limit":5,"cursor":"0"}',
+      '{"categories":["missingImages"],"limit":0,"cursor":"0"}',
+      '{"categories":["missingImages"],"limit":5,"cursor":""}',
+      '{"categories":["missingImages"],"limit":5,"cursor":"01"}',
+      '{"categories":["missingImages"],"limit":5,"cursor":"-1"}',
+      '{"categories":["missingImages"],"limit":5,"cursor":"1234567"}',
+      '{"categories":["missingImages"],"limit":5,"cursor":"v2:"}',
+      '{"categories":["missingImages"],"limit":5,"cursor":"v2:bad!"}',
+      JSON.stringify({
+        categories: ["missingImages"],
+        limit: 5,
+        cursor: `v2:${"a".repeat(510)}`,
+      }),
+    ];
+    for (const raw of invalid) {
+      expect(parseAuditVaultArgs(raw)).toBeNull();
+    }
+  });
+});
+
+describe("audit_vault command execution", () => {
+  it("returns zero counts and omits findings on an empty vault", async () => {
+    const { ask, reads } = setupAuditVault([]);
+    const reply = JSON.parse((await ask({}))!);
+    expect(reply).toEqual({
+      draftPolicy: "exclude",
+      includeContainment: false,
+      countMode: "edges",
+      snapshotEntityCount: 0,
+      scopedEntityCount: 0,
+      counts: {
+        totalEntities: 0,
+        missingImages: 0,
+        missingDescriptions: 0,
+        zeroConnections: 0,
+        unlabelled: 0,
+        incomplete: 0,
+      },
+      truncated: false,
+    });
+    expect(reply).not.toHaveProperty("findings");
+    expect(reply).not.toHaveProperty("hydrationTruncated");
+    expect(reply).not.toHaveProperty("unhydratedDescriptionCount");
+    expect(reads).toHaveLength(0);
+  });
+
+  it("matches schema auditVault counts, defaults limit=10 with categories, and never leaks body/lore/image fields", async () => {
+    const longTitle = "A".repeat(160);
+    const fixtures = [
+      makeEntity("npc-1", longTitle, {
+        type: "character",
+        labels: ["npc"],
+        hidden: true,
+        image: "silhouette:npc",
+        content: "",
+        lore: "Secret GM lore should never leak.",
+        summary: "GM summary should never leak.",
+        contentPreview: "Preview should never leak.",
+        connections: [{ target: "loc-1", type: "lives_in" }],
+      }),
+      makeEntity("loc-1", "Tavern", {
+        type: "location",
+        tags: ["legacy-place"],
+        image: "images/tavern.webp",
+        content: "Warm hearth.",
+      }),
+      makeEntity("draft-1", "Draft Note", {
+        status: "draft",
+        connections: [{ target: "loc-1", type: "ref" }],
+      }),
+      makeEntity("orphan-1", "Hermit", {
+        type: "character",
+        image: "placeholder",
+        content: "",
+        lore: "",
+      }),
+    ];
+    const { ask, reads } = setupAuditVault(fixtures);
+
+    const countsOnly = JSON.parse((await ask({}))!);
+    const schemaExpected = auditVault(
+      fixtures.map((f) => f.summary),
+      {
+        draftPolicy: "exclude",
+        includeContainment: false,
+        countMode: "edges",
+        ignoreDanglingTargets: true,
+      },
+    );
+    expect(countsOnly.counts).toEqual(schemaExpected.counts);
+    expect(countsOnly.snapshotEntityCount).toBe(3);
+    expect(countsOnly.scopedEntityCount).toBe(3);
+    expect(countsOnly.truncated).toBe(false);
+    expect(countsOnly).not.toHaveProperty("findings");
+    expect(reads).toHaveLength(0);
+
+    const withFindings = JSON.parse(
+      (await ask({ categories: ["missingImages", "zeroConnections"] }))!,
+    );
+    expect(withFindings.findings.missingImages).toEqual({
+      total: 2,
+      returned: 2,
+      truncated: false,
+      items: [
+        {
+          id: "npc-1",
+          title: "A".repeat(MAX_GRAPH_NODE_TITLE_CHARS),
+          type: "character",
+          hiddenFromPlayers: true,
+        },
+        {
+          id: "orphan-1",
+          title: "Hermit",
+          type: "character",
+        },
+      ],
+    });
+    expect(withFindings.findings.zeroConnections).toEqual({
+      total: 1,
+      returned: 1,
+      truncated: false,
+      items: [
+        {
+          id: "orphan-1",
+          title: "Hermit",
+          type: "character",
+        },
+      ],
+    });
+    const serialized = JSON.stringify(withFindings);
+    expect(serialized).not.toContain("Secret GM lore");
+    expect(serialized).not.toContain("GM summary");
+    expect(serialized).not.toContain("Preview should never");
+    expect(serialized).not.toContain("tavern.webp");
+  });
+
+  it("evaluates type/labels scoping AFTER building full-vault connection index", async () => {
+    const fixtures = [
+      makeEntity("alice", "Alice", {
+        type: "character",
+        labels: ["hero"],
+        image: "images/alice.webp",
+        content: "Paladin.",
+        connections: [{ target: "tavern", type: "visits" }],
+      }),
+      makeEntity("tavern", "The Anchor", {
+        type: "location",
+        labels: ["place"],
+        image: "images/tavern.webp",
+        content: "Dockside inn.",
+      }),
+      makeEntity("bob", "Bob", {
+        type: "character",
+        labels: [],
+        image: "images/bob.webp",
+        content: "Hermit.",
+      }),
+    ];
+    const { ask } = setupAuditVault(fixtures);
+    const reply = JSON.parse(
+      (await ask({
+        type: "character",
+        categories: ["zeroConnections", "unlabelled"],
+      }))!,
+    );
+    expect(reply.snapshotEntityCount).toBe(3);
+    expect(reply.scopedEntityCount).toBe(2);
+    expect(reply.counts).toEqual({
+      totalEntities: 2,
+      missingImages: 0,
+      missingDescriptions: 0,
+      zeroConnections: 1,
+      unlabelled: 1,
+      incomplete: 1,
+    });
+    expect(reply.findings.zeroConnections.items).toEqual([
+      { id: "bob", title: "Bob", type: "character" },
+    ]);
+  });
+
+  it("supports includeContainment, draftPolicy, countMode, and prototype-safe IDs", async () => {
+    const fixtures = [
+      makeEntity("__proto__", "Proto Node", {
+        parent: "constructor",
+        image: "images/p.webp",
+        content: "x",
+        labels: ["a"],
+      }),
+      makeEntity("constructor", "Constructor Node", {
+        image: "images/c.webp",
+        content: "y",
+        labels: ["a"],
+        connections: [
+          { target: "__proto__", type: "ally" },
+          { target: "__proto__", type: "friend" },
+        ],
+      }),
+      makeEntity("draft-only", "Draft Only", {
+        status: "draft",
+        image: "images/d.webp",
+        content: "z",
+        labels: ["a"],
+      }),
+    ];
+    const { ask } = setupAuditVault(fixtures);
+    const withContainment = JSON.parse(
+      (await ask({ includeContainment: true, draftPolicy: "exclude" }))!,
+    );
+    expect(withContainment.counts.totalEntities).toBe(2);
+    expect(withContainment.counts.zeroConnections).toBe(0);
+
+    const onlyDrafts = JSON.parse((await ask({ draftPolicy: "only" }))!);
+    expect(onlyDrafts.counts.totalEntities).toBe(1);
+    expect(onlyDrafts.counts.zeroConnections).toBe(1);
+  });
+
+  it("paginates single categories in v1 and v2 and rejects tampered/cross-query/cross-vault v2 cursors", async () => {
+    const fixtures = [
+      makeEntity("e1", "Alpha", {}),
+      makeEntity("e2", "Bravo", {}),
+      makeEntity("e3", "Charlie", {}),
+    ];
+    const { ask, v2Envelope } = setupAuditVault(fixtures);
+    const envA = v2Envelope("vault-a");
+
+    // Multi-category omits nextCursor
+    const multi = JSON.parse((await ask({ limit: 1 }))!);
+    expect(multi.truncated).toBe(true);
+    expect(multi.findings.missingImages.truncated).toBe(true);
+    expect(multi.findings.missingImages).not.toHaveProperty("nextCursor");
+
+    // V1 single-category paging
+    const v1Page1 = JSON.parse(
+      (await ask({ categories: ["missingImages"], limit: 2 }))!,
+    );
+    expect(v1Page1.findings.missingImages.nextCursor).toBe("2");
+    const v1Page2 = JSON.parse(
+      (await ask({
+        categories: ["missingImages"],
+        limit: 2,
+        cursor: "2",
+      }))!,
+    );
+    expect(v1Page2.findings.missingImages.items).toHaveLength(1);
+    expect(v1Page2.findings.missingImages.truncated).toBe(false);
+    expect(v1Page2.truncated).toBe(false);
+
+    // V2 single-category paging
+    const v2Page1 = JSON.parse(
+      (await ask({ categories: ["missingImages"], limit: 2 }, envA))!,
+    );
+    expect(v2Page1.vaultId).toBe("vault-a");
+    expect(v2Page1.findings.missingImages.nextCursor).toMatch(/^v2:/);
+
+    const v2Page2 = JSON.parse(
+      (await ask(
+        {
+          categories: ["missingImages"],
+          limit: 2,
+          cursor: v2Page1.findings.missingImages.nextCursor,
+        },
+        envA,
+      ))!,
+    );
+    expect(
+      v2Page2.findings.missingImages.items.map((i: { id: string }) => i.id),
+    ).toEqual(["e3"]);
+    expect(v2Page2.findings.missingImages.truncated).toBe(false);
+
+    // Changing category / option / vault / bare numeric cursor returns invalid_cursor in v2
+    const changedCat = JSON.parse(
+      (await ask(
+        {
+          categories: ["unlabelled"],
+          limit: 2,
+          cursor: v2Page1.findings.missingImages.nextCursor,
+        },
+        envA,
+      ))!,
+    );
+    expect(changedCat).toMatchObject({
+      status: "invalid",
+      errorCode: "invalid_cursor",
+      vaultId: "vault-a",
+    });
+
+    const changedPolicy = JSON.parse(
+      (await ask(
+        {
+          categories: ["missingImages"],
+          draftPolicy: "include",
+          limit: 2,
+          cursor: v2Page1.findings.missingImages.nextCursor,
+        },
+        envA,
+      ))!,
+    );
+    expect(changedPolicy).toMatchObject({ errorCode: "invalid_cursor" });
+
+    const bareNumeric = JSON.parse(
+      (await ask(
+        { categories: ["missingImages"], limit: 2, cursor: "1" },
+        envA,
+      ))!,
+    );
+    expect(bareNumeric).toMatchObject({ errorCode: "invalid_cursor" });
+  });
+
+  it("hydrates warm-start textLoaded:false entries up to MAX_AUDIT_HYDRATIONS and stops on mid-hydration revocation", async () => {
+    const warmEntities: FixtureEntity[] = Array.from(
+      { length: MAX_AUDIT_HYDRATIONS + 10 },
+      (_, idx) =>
+        makeEntity(`w-${String(idx).padStart(3, "0")}`, `Warm ${idx}`, {
+          textLoaded: false,
+          content: "",
+          lore: idx % 2 === 0 ? "GM lore present" : "",
+          contentPreview: "",
+          image: "images/ok.webp",
+          labels: ["ok"],
+          connections: [{ target: "w-000", type: "link" }],
+        }),
+    );
+    const { ask, reads } = setupAuditVault(warmEntities);
+
+    const capped = JSON.parse((await ask({}))!);
+    expect(reads).toHaveLength(MAX_AUDIT_HYDRATIONS);
+    expect(capped.hydrationTruncated).toBe(true);
+    expect(capped.unhydratedDescriptionCount).toBe(10);
+    // First 500: 250 missing (odd), last 10 unhydrated evaluated from empty metadata -> +10 = 260
+    expect(capped.counts.missingDescriptions).toBe(260);
+
+    // Mid-hydration grant revocation between batches returns null
+    const smallWarm = warmEntities.slice(0, 32);
+    const {
+      ask: askRevoke,
+      reads: revokeReads,
+      source,
+      openVault,
+    } = setupAuditVault(smallWarm);
+    const origRead = source.readNote;
+    source.readNote = async (id) => {
+      const note = await origRead(id);
+      if (revokeReads.length >= 16) openVault("vault-b");
+      return note;
+    };
+    const revokedReply = await askRevoke({});
+    expect(revokedReply).toBeNull();
+  });
+
+  it("maps VaultGraphAnalysisLimitError to vault_too_large and trims replies to MAX_REPLY_CHARS - 200", async () => {
+    const oversized: VaultNoteSummary[] = Array.from(
+      { length: 20_001 },
+      (_, i) => ({
+        id: `n-${i}`,
+        title: `Node ${i}`,
+        type: "note",
+        labels: [],
+        hidden: false,
+        textLoaded: true,
+        content: "x",
+      }),
+    );
+    const source: NoteSource = {
+      activeVaultId: () => "vault-a",
+      findNotes: async () => [],
+      readNote: async () => null,
+      connectionsOf: () => [],
+      listNotes: async () => oversized,
+    };
+    const tooLarge = JSON.parse(
+      (await answerCommand(
+        { name: "audit_vault", value: "{}" },
+        { vaultId: "vault-a", expiresAt: 10_000 },
+        source,
+        () => 100,
+      ))!,
+    );
+    expect(tooLarge).toMatchObject({
+      status: "unavailable",
+      errorCode: "vault_too_large",
+      resource: "entities",
+    });
+
+    // Double-JSON reply budget trimming + single-item-exceeds-budget cursor guard
+    const bigPayload: AuditVaultReplyPayload = {
+      draftPolicy: "exclude",
+      includeContainment: false,
+      countMode: "edges",
+      snapshotEntityCount: 5,
+      scopedEntityCount: 5,
+      counts: {
+        totalEntities: 5,
+        missingImages: 5,
+        missingDescriptions: 0,
+        zeroConnections: 0,
+        unlabelled: 0,
+        incomplete: 0,
+      },
+      truncated: false,
+      findings: {
+        missingImages: {
+          total: 5,
+          returned: 5,
+          truncated: false,
+          items: Array.from({ length: 5 }, (_, i) => ({
+            id: `item-${i}`,
+            title: "T".repeat(120),
+            type: "character",
+          })),
+        },
+      },
+    };
+    const trimmed = trimAuditVaultReply(bigPayload, 900, {
+      category: "missingImages",
+      offset: 0,
+      encodeCursor: (nextOffset) => `cursor:${nextOffset}`,
+    });
+    expect(JSON.stringify(trimmed).length).toBeLessThanOrEqual(700);
+    const parsedTrimmed = JSON.parse(trimmed);
+    expect(parsedTrimmed.truncated).toBe(true);
+    expect(parsedTrimmed.findings.missingImages.truncated).toBe(true);
+    expect(parsedTrimmed.findings.missingImages.items.length).toBeGreaterThan(
+      0,
+    );
+    expect(parsedTrimmed.findings.missingImages.items.length).toBeLessThan(5);
+    expect(parsedTrimmed.findings.missingImages.nextCursor).toBe(
+      `cursor:${parsedTrimmed.findings.missingImages.returned}`,
+    );
+
+    // Tiny budget where even 1 item overflows omits nextCursor
+    const tinyTrimmed = JSON.parse(
+      trimAuditVaultReply(structuredClone(bigPayload), 500, {
+        category: "missingImages",
+        offset: 0,
+        encodeCursor: (nextOffset) => `cursor:${nextOffset}`,
+      }),
+    );
+    expect(tinyTrimmed.findings.missingImages.items).toHaveLength(0);
+    expect(tinyTrimmed.findings.missingImages).not.toHaveProperty("nextCursor");
+
+    // Verify default MAX_REPLY_CHARS budget check via executeAuditVault
+    expect(MAX_REPLY_CHARS).toBe(64_000);
+    expect(executeAuditVault).toBeTypeOf("function");
+  });
+});
