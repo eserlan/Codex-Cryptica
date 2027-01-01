@@ -1,29 +1,33 @@
 <script lang="ts">
   import { CampaignGeneration } from "./campaign-generation.svelte.js";
-  import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { selectRumourForPlay } from "generator-engine/rumour-play-selection";
   import type { SelectedAdventureForPlay } from "generator-engine/adventure-play-selection";
-  import { systemClock, systemIdGenerator } from "#lib/utils/runtime-deps.js";
-  import {
-    rumourAdventureHandoff,
-    buildRumourScenario,
-    buildReadyAdventureScenario,
-  } from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
+  import { systemClock } from "#lib/utils/runtime-deps.js";
+  import { rumourAdventureHandoff } from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
   import CampaignReviewPlayActions from "./CampaignReviewPlayActions.svelte";
+  import OneShotSaveCompletion from "./OneShotSaveCompletion.svelte";
   import {
     campaignGeneratorSaver,
-    toOneShotExistingEntities,
     type CampaignSaveOptions,
     type CampaignSaveContext,
   } from "./campaign-generator-save.js";
   import {
     CONTEXTUAL_THEME_STYLE,
+    formatOneShotSaveError,
+    getModalStageTitle,
+    launchGeneratedAdventure,
+    launchGeneratedRumour,
     shouldShieldGeneratorSpoilers,
     toBusinessExistingTitles,
     toBusinessSource,
   } from "./campaign-generator-helpers.js";
+  import { toExistingEntitySummaries } from "#lib/services/adventure/adventure-graph-materialiser-gateway.js";
+  import { buildOneShotParentCandidates } from "#lib/services/generators/one-shot-materialise-save.js";
+  import { IncompleteMaterialisationRollbackError } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
+  import {
+    filterByMaterialisedAdventureLabel,
+    openMaterialisedAdventureRoot,
+  } from "./one-shot-completion-actions.js";
   import { publishGeneratedCapture } from "#lib/services/generator-journal-capture.js";
   import {
     type CampaignGenerateInput,
@@ -54,10 +58,8 @@
     buildDelveBossContext,
     isDelveDraft,
   } from "#lib/services/seo/generator-handoffs.js";
-
   import { oracle } from "#lib/stores/oracle.svelte.js";
   import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
-
   import CampaignGeneratorConfigure from "./CampaignGeneratorConfigure.svelte";
   import CampaignGeneratorReview from "./CampaignGeneratorReview.svelte";
   import CampaignGenerationProgress from "./CampaignGenerationProgress.svelte";
@@ -159,9 +161,21 @@
     !generation.requestVaultId ||
       vault.activeVaultId === generation.requestVaultId,
   );
-  const oneShotExistingEntities = $derived(
-    sameRequestVault ? toOneShotExistingEntities(vault.entities) : [],
+  const oneShotExistingSummaries = $derived(
+    sameRequestVault ? toExistingEntitySummaries(vault.entities) : [],
   );
+  const oneShotParentCandidates = $derived(
+    buildOneShotParentCandidates(oneShotExistingSummaries),
+  );
+  let spoilerRevealed = $state(false);
+  const oneShotSpoilerShielded = $derived(
+    shouldShieldSpoilers(generation.draft?.sourceGeneratorId) &&
+      !spoilerRevealed,
+  );
+
+  $effect(() => {
+    if (!generation.draft) spoilerRevealed = false;
+  });
 
   $effect(() => {
     if (generation.draft && !sameRequestVault) generation.reset();
@@ -217,79 +231,26 @@
     );
   }
 
-  function requirePlayContext(
-    expectedId: "rumour" | "adventure",
-    missingCode: string,
-  ): { draft: GeneratedDraft; vaultId: string } {
-    const draft = generation.draft;
-    const vaultId = oracle.vault.activeVaultId;
-    if (
-      !draft ||
-      draft.sourceGeneratorId !== expectedId ||
-      (expectedId === "rumour" && !draft.content)
-    ) {
-      throw new Error(missingCode);
-    }
-    // Playing sends campaign and GM context to Oracle; AI Disabled blocks it.
-    if (!vaultId || vault.isGuest) throw new Error("oracle-unavailable");
-    if (discoveryPolicyStore.aiDisabled) throw new Error("ai-disabled");
-    return { draft, vaultId };
-  }
-
-  async function navigateToAdventurePlay(prepare: () => void): Promise<void> {
-    prepare();
-    try {
-      await goto(resolve("/(app)/adventure"));
-      close({ preserveSession: true });
-    } catch (cause) {
-      rumourAdventureHandoff.clear();
-      throw cause;
-    }
-  }
-
-  async function playGeneratedRumour(index: number): Promise<void> {
-    const { draft, vaultId } = requirePlayContext(
-      "rumour",
-      "missing-rumour-draft",
-    );
-    const selected = selectRumourForPlay(
-      { title: draft.title, content: draft.content!, lore: draft.lore },
-      index,
-      undefined,
-      draft.rumourBatchId,
-    );
-    await navigateToAdventurePlay(() =>
-      rumourAdventureHandoff.prepare(
-        vaultId,
-        selected,
-        buildRumourScenario(selected, systemIdGenerator.uuid()),
-        $state.snapshot(draft),
-      ),
-    );
-  }
-
   let reviewRef = $state<ReturnType<typeof CampaignGeneratorReview> | null>(
     null,
   );
   let playActionBusy = $state(false);
 
-  async function playGeneratedAdventure(
-    selected: SelectedAdventureForPlay,
-  ): Promise<void> {
-    const { draft, vaultId } = requirePlayContext(
-      "adventure",
-      "missing-adventure-draft",
+  const playGeneratedRumour = (index: number) =>
+    launchGeneratedRumour(
+      generation.draft,
+      index,
+      (d) => $state.snapshot(d),
+      () => close({ preserveSession: true }),
     );
-    const activeDraft = reviewRef?.getUpdatedDraft() ?? draft;
-    await navigateToAdventurePlay(() =>
-      rumourAdventureHandoff.prepareAdventure(
-        vaultId,
-        selected,
-        buildReadyAdventureScenario(selected, systemIdGenerator.uuid()),
-        $state.snapshot(activeDraft),
-      ),
+
+  const playGeneratedAdventure = (selected: SelectedAdventureForPlay) =>
+    launchGeneratedAdventure(
+      generation.draft,
+      selected,
+      (d) => $state.snapshot(reviewRef?.getUpdatedDraft() ?? d),
+      () => close({ preserveSession: true }),
     );
-  }
 
   async function onSave(
     reviewed: GeneratedDraft,
@@ -303,8 +264,9 @@
     if (generation.stage === "saving") return;
     generation.stage = "saving";
     generation.errorMsg = null;
+    const isOneShot = Boolean(reviewed.oneShot);
     try {
-      await campaignGeneratorSaver.save(
+      const outcome = await campaignGeneratorSaver.save(
         reviewed,
         createRelationship,
         {
@@ -314,6 +276,8 @@
           magicSystemSource,
           requestVaultId: generation.requestVaultId,
           oneShotPackageId: generation.oneShotPackageId,
+          useGraphMaterialiser: isOneShot,
+          deferNavigation: isOneShot,
           options,
           themeId,
           generatorOptions: generation.lastRunContext?.options,
@@ -321,11 +285,46 @@
         },
         svc,
       );
+      if (isOneShot && outcome) {
+        generation.savedOutcome = outcome;
+        generation.stage = "saved";
+        return;
+      }
       close({ preserveSession: true });
     } catch (err) {
-      generation.errorMsg = err instanceof Error ? err.message : String(err);
+      if (!sameRequestVault) {
+        if (err instanceof IncompleteMaterialisationRollbackError) {
+          generation.draft = null;
+          generation.oneShotPackageId = null;
+          generation.requestVaultId = null;
+          generation.errorMsg = formatOneShotSaveError(
+            err,
+            oneShotSpoilerShielded,
+          );
+          generation.stage = "error";
+        } else {
+          generation.reset();
+        }
+        return;
+      }
+      generation.errorMsg = formatOneShotSaveError(err, oneShotSpoilerShielded);
       generation.stage = "review";
     }
+  }
+
+  function onOpenSavedRoot() {
+    if (!generation.savedOutcome) return;
+    openMaterialisedAdventureRoot(
+      generation.savedOutcome.rootEntityId,
+      generation.savedOutcome.rootTitle,
+    );
+    close({ preserveSession: true });
+  }
+
+  function onFilterSavedLabel() {
+    if (!generation.savedOutcome) return;
+    filterByMaterialisedAdventureLabel(generation.savedOutcome.adventureLabel);
+    close({ preserveSession: true });
   }
 
   const themeId = $derived(themeStore.worldThemeId ?? "workspace");
@@ -344,17 +343,7 @@
       ? openBossFromDraft
       : undefined,
   );
-
-  const title = $derived(
-    generation.stage === "configure"
-      ? "Generate"
-      : generation.stage === "generating"
-        ? "Generating…"
-        : generation.stage === "review" || generation.stage === "saving"
-          ? "Review Draft"
-          : "Error",
-  );
-
+  const title = $derived(getModalStageTitle(generation.stage));
   const useContextualTheme = $derived(workflow.launchMode === "contextual");
   const contextualThemeVars = $derived(
     useContextualTheme ? CONTEXTUAL_THEME_STYLE : undefined,
@@ -377,7 +366,6 @@
   style={contextualThemeVars}
   data-themed={useContextualTheme ? "theme" : "chrome"}
 >
-  <!-- Header -->
   <div
     class="flex items-start justify-between border-b border-chrome-border px-5 py-4"
   >
@@ -388,9 +376,7 @@
       >
         {title}
       </h2>
-      <div class="mt-1">
-        <ReportProblemButton area="generators" />
-      </div>
+      <div class="mt-1"><ReportProblemButton area="generators" /></div>
       {#if workflow.launchMode === "contextual" && workflow.sourceEntityId}
         <p class="mt-1 text-xs text-chrome-muted" data-testid="contextual-hint">
           Generating related content for
@@ -410,7 +396,6 @@
     </button>
   </div>
 
-  <!-- Body -->
   <!-- fallow-ignore-next-line css-broken-reference -->
   <div class="px-5 py-4 overflow-y-auto max-h-[70vh] md:max-h-[85vh]">
     {#if generation.stage === "configure"}
@@ -441,6 +426,7 @@
     {:else if (generation.stage === "review" || generation.stage === "saving") && generation.draft}
       {#if generation.errorMsg}
         <p
+          role="alert"
           class="mb-3 rounded border border-red-800/40 bg-red-950/30 px-3 py-2 text-xs text-red-400"
         >
           {generation.errorMsg}
@@ -449,12 +435,15 @@
       <CampaignGeneratorReview
         bind:this={reviewRef}
         {businessExistingTitles}
-        {oneShotExistingEntities}
+        {oneShotExistingSummaries}
+        oneShotPackageId={generation.oneShotPackageId}
+        {oneShotParentCandidates}
         requestVaultId={generation.requestVaultId}
         {businessSource}
         {magicSystemSource}
         businessUseAI={aiPolicy.isEnabled && aiPolicy.isAvailable}
         bind:draft={generation.draft}
+        bind:spoilerRevealed
         categories={categories.list}
         saving={generation.stage === "saving" || playActionBusy}
         {themeId}
@@ -481,9 +470,19 @@
         onplayadventure={playGeneratedAdventure}
         onclosepreserve={() => close({ preserveSession: true })}
       />
+    {:else if generation.stage === "saved" && generation.savedOutcome}
+      <OneShotSaveCompletion
+        outcome={generation.savedOutcome}
+        spoilerShielded={oneShotSpoilerShielded}
+        onOpenRoot={onOpenSavedRoot}
+        onFilterByLabel={onFilterSavedLabel}
+        onClose={() => close({ preserveSession: true })}
+      />
     {:else if generation.stage === "error"}
       <div class="py-4">
-        <p class="mb-4 text-sm text-red-400">{generation.errorMsg}</p>
+        <p role="alert" class="mb-4 text-sm text-red-400">
+          {generation.errorMsg}
+        </p>
         <button
           type="button"
           class="px-4 py-2 border border-chrome-border rounded-lg text-xs font-bold uppercase tracking-wider text-chrome-muted hover:text-chrome-text hover:border-chrome-accent transition-colors"

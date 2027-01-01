@@ -917,12 +917,26 @@ describe("CampaignGeneratorModal", () => {
       ).toBeTruthy();
     });
 
-    it("propagates edited title, links matched vault entities, and passes requestVaultId on Save", async () => {
+    it("propagates edited title, confirmedReuse, and requestVaultId on Save, transitioning to completion summary", async () => {
       const { campaignGeneratorSaver } =
         await import("./campaign-generator-save.js");
       const saveSpy = vi
         .spyOn(campaignGeneratorSaver, "save")
-        .mockResolvedValue(undefined);
+        .mockResolvedValue({
+          rootEntityId: "root-1",
+          rootTitle: "Edited Vault One-Shot",
+          adventureLabel: "adventure:edited-vault-one-shot",
+          packageId: "one-shot-pkg-1",
+          packageHash: "hash-1",
+          createdCount: 5,
+          reusedCount: 1,
+          edgesCreated: 4,
+          edgesSkipped: 0,
+          hiddenCount: 3,
+          warnings: [],
+          reusedEntityIds: ["npc-1"],
+          createdEntityIds: ["root-1"],
+        });
       (vaultMock as any).activeVaultId = "vault-1";
       vaultMock.entities = {
         "npc-1": { id: "npc-1", title: "Captain Vance", type: "character" },
@@ -939,30 +953,38 @@ describe("CampaignGeneratorModal", () => {
         await fireEvent.input(titleInput, {
           target: { value: "Edited Vault One-Shot" },
         });
-        expect(
-          (
-            screen.getByLabelText(
-              "Action for Captain Vance",
-            ) as HTMLSelectElement
-          ).value,
-        ).toBe("link");
+        const reuseSelect = (await screen.findByLabelText(
+          "Match action for Captain Vance",
+        )) as HTMLSelectElement;
+        expect(reuseSelect.value).toBe("");
+        await fireEvent.change(reuseSelect, { target: { value: "npc-1" } });
 
-        await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+        const saveBtn = screen.getByRole("button", {
+          name: /^Save$/i,
+        }) as HTMLButtonElement;
+        await vi.waitFor(() => expect(saveBtn.disabled).toBe(false));
+        await fireEvent.click(saveBtn);
         await vi.waitFor(() => expect(saveSpy).toHaveBeenCalledOnce());
 
         expect(saveSpy.mock.calls[0]?.[0].title).toBe("Edited Vault One-Shot");
         expect(saveSpy.mock.calls[0]?.[2]).toEqual(
           expect.objectContaining({
             requestVaultId: "vault-1",
+            useGraphMaterialiser: true,
+            deferNavigation: true,
             options: expect.objectContaining({
               oneShotChoices: expect.objectContaining({
                 noteTitle: "Edited Vault One-Shot",
                 gmOnly: true,
+                confirmedReuse: expect.objectContaining({}),
                 requestVaultId: "vault-1",
               }),
             }),
           }),
         );
+        expect(
+          await screen.findByTestId("one-shot-save-completion"),
+        ).toBeTruthy();
       } finally {
         saveSpy.mockRestore();
         vaultMock.entities = {};
@@ -1013,7 +1035,9 @@ describe("CampaignGeneratorModal", () => {
         await vi.waitFor(() =>
           expect(screen.queryByTestId("one-shot-review-panel")).toBeNull(),
         );
-        expect(screen.queryByLabelText("Action for Captain Vance")).toBeNull();
+        expect(
+          screen.queryByLabelText("Match action for Captain Vance"),
+        ).toBeNull();
         expect(
           await screen.findByRole("button", { name: "Generate" }),
         ).toBeTruthy();

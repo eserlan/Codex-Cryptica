@@ -1,3 +1,19 @@
+import { goto } from "$app/navigation";
+import { resolve } from "$app/paths";
+import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
+import { selectRumourForPlay } from "generator-engine/rumour-play-selection";
+import type { SelectedAdventureForPlay } from "generator-engine/adventure-play-selection";
+import {
+  buildReadyAdventureScenario,
+  buildRumourScenario,
+  rumourAdventureHandoff,
+} from "#lib/stores/oracle/rumour-adventure-handoff.svelte.js";
+import { oracle } from "#lib/stores/oracle.svelte.js";
+import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js";
+import { vault } from "#lib/stores/vault.svelte.js";
+import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
+import { IncompleteMaterialisationRollbackError } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
+import type { CampaignGenerationStage } from "./campaign-generation.svelte.js";
 import type { CampaignSaveContext } from "./campaign-generator-save.js";
 
 export const CONTEXTUAL_THEME_STYLE = [
@@ -47,4 +63,138 @@ export function toBusinessSource(source?: {
   return source && BUSINESS_SOURCE_TYPES.has(source.entityType)
     ? (source as NonNullable<CampaignSaveContext["businessSource"]>)
     : undefined;
+}
+
+/** Return the modal header title for the current generation lifecycle stage. */
+export function getModalStageTitle(stage: CampaignGenerationStage): string {
+  switch (stage) {
+    case "configure":
+      return "Generate";
+    case "generating":
+      return "Generating…";
+    case "review":
+    case "saving":
+      return "Review Draft";
+    case "saved":
+      return "Adventure Saved";
+    default:
+      return "Error";
+  }
+}
+
+function formatIncompleteRollbackMessage(
+  err: IncompleteMaterialisationRollbackError,
+): string {
+  const created = err.remainingCreatedIds.length;
+  const labels = err.unrevertedLabelEntityIds.length;
+  if (created === 0 && labels === 0) {
+    return "Could not finish saving and rollback was incomplete; check the original vault for any remaining changes.";
+  }
+  const entryWord = created === 1 ? "entry" : "entries";
+  const labelWord = labels === 1 ? "update" : "updates";
+  return `Could not finish saving and rollback was incomplete: ${created} created ${entryWord} and ${labels} reused-entry label ${labelWord} may remain in the original vault.`;
+}
+
+function formatShieldedSaveMessage(message: string): string {
+  if (/World changed|Active vault changed/i.test(message)) {
+    return "World changed while saving this one-shot. Please review and retry.";
+  }
+  if (/AbortError|aborted/i.test(message)) {
+    return "Saving was cancelled before completion. No entries were kept.";
+  }
+  return "Could not save this adventure. Your draft is preserved; reveal the adventure or retry.";
+}
+
+/** Format a save error for display, keeping IncompleteMaterialisationRollbackError counts clear and spoiler-safe. */
+export function formatOneShotSaveError(
+  err: unknown,
+  spoilerShielded = false,
+): string {
+  if (err instanceof IncompleteMaterialisationRollbackError) {
+    return formatIncompleteRollbackMessage(err);
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return spoilerShielded ? formatShieldedSaveMessage(message) : message;
+}
+
+function requirePlayContext(
+  draft: GeneratedDraft | null,
+  expectedId: "rumour" | "adventure",
+  missingCode: string,
+): { draft: GeneratedDraft; vaultId: string } {
+  const vaultId = oracle.vault.activeVaultId;
+  if (
+    !draft ||
+    draft.sourceGeneratorId !== expectedId ||
+    (expectedId === "rumour" && !draft.content)
+  ) {
+    throw new Error(missingCode);
+  }
+  // Playing sends campaign and GM context to Oracle; AI Disabled blocks it.
+  if (!vaultId || vault.isGuest) throw new Error("oracle-unavailable");
+  if (discoveryPolicyStore.aiDisabled) throw new Error("ai-disabled");
+  return { draft, vaultId };
+}
+
+async function navigateToAdventurePlay(
+  prepare: () => void,
+  onNavigated: () => void,
+): Promise<void> {
+  prepare();
+  try {
+    await goto(resolve("/(app)/adventure"));
+    onNavigated();
+  } catch (cause) {
+    rumourAdventureHandoff.clear();
+    throw cause;
+  }
+}
+
+export async function launchGeneratedRumour(
+  draft: GeneratedDraft | null,
+  index: number,
+  snapshotDraft: (d: GeneratedDraft) => GeneratedDraft,
+  onNavigated: () => void,
+): Promise<void> {
+  const ctx = requirePlayContext(draft, "rumour", "missing-rumour-draft");
+  const selected = selectRumourForPlay(
+    {
+      title: ctx.draft.title,
+      content: ctx.draft.content!,
+      lore: ctx.draft.lore,
+    },
+    index,
+    undefined,
+    ctx.draft.rumourBatchId,
+  );
+  await navigateToAdventurePlay(
+    () =>
+      rumourAdventureHandoff.prepare(
+        ctx.vaultId,
+        selected,
+        buildRumourScenario(selected, systemIdGenerator.uuid()),
+        snapshotDraft(ctx.draft),
+      ),
+    onNavigated,
+  );
+}
+
+export async function launchGeneratedAdventure(
+  draft: GeneratedDraft | null,
+  selected: SelectedAdventureForPlay,
+  resolveActiveDraft: (d: GeneratedDraft) => GeneratedDraft,
+  onNavigated: () => void,
+): Promise<void> {
+  const ctx = requirePlayContext(draft, "adventure", "missing-adventure-draft");
+  const activeDraft = resolveActiveDraft(ctx.draft);
+  await navigateToAdventurePlay(
+    () =>
+      rumourAdventureHandoff.prepareAdventure(
+        ctx.vaultId,
+        selected,
+        buildReadyAdventureScenario(selected, systemIdGenerator.uuid()),
+        activeDraft,
+      ),
+    onNavigated,
+  );
 }

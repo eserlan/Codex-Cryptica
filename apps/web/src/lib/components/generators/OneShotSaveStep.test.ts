@@ -2,186 +2,332 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { generateOneShotLocal } from "generator-engine/public-one-shot";
-import {
-  buildOneShotSavePlan,
-  type OneShotExistingEntityRef,
-  type OneShotSavePlan,
-} from "generator-engine/one-shot-save";
+import type { ExistingEntitySummary } from "@codex/adventure-engine/materialiser";
+import { buildOneShotMaterialisePlan } from "#lib/services/generators/one-shot-materialise-save.js";
+import type {
+  OneShotMaterialisePlanResult,
+  OneShotParentCandidate,
+} from "#lib/services/generators/one-shot-materialise-types.js";
 import OneShotSaveStep from "./OneShotSaveStep.svelte";
 
-function makePlan(options?: {
-  noteCollision?: boolean;
-  matchFirstNpc?: boolean;
-  matchFirstLocation?: boolean;
-  mentionFaction?: boolean;
+async function makePlan(options?: {
+  titleOverride?: string;
+  existingEntities?: ExistingEntitySummary[];
+  confirmedReuse?: Record<string, string>;
+  packageId?: string;
+  parentId?: string | null;
+  gmOnly?: boolean;
   withSource?: boolean;
-}): OneShotSavePlan {
+}): Promise<{
+  adventureTitle: string;
+  planResult: OneShotMaterialisePlanResult;
+}> {
   const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
-  const existingEntities: OneShotExistingEntityRef[] = [];
-
-  if (options?.noteCollision) {
-    existingEntities.push({
-      id: "note-existing",
-      title: adventure.title,
-      type: "note",
-    });
+  if (options?.titleOverride) {
+    adventure.title = options.titleOverride;
   }
-  if (options?.matchFirstNpc) {
-    existingEntities.push({
-      id: "npc-existing",
-      title: adventure.npcs[0].name,
-      type: "character",
-    });
-  }
-  if (options?.matchFirstLocation) {
-    existingEntities.push({
-      id: "loc-existing",
-      title: adventure.scenes[0].location,
-      type: "location",
-    });
-  }
-  if (options?.mentionFaction) {
-    adventure.briefing.hook = `${adventure.briefing.hook} The Lantern Guild watches the docks.`;
-    existingEntities.push({
-      id: "fac-existing",
-      title: "Lantern Guild",
-      type: "faction",
-    });
-  }
-
-  return buildOneShotSavePlan(adventure, {
-    existingEntities,
+  const planResult = await buildOneShotMaterialisePlan(adventure, {
+    existingEntities: options?.existingEntities ?? [],
     source: options?.withSource
       ? { entityId: "src-1", entityType: "location" }
       : undefined,
+    choices: {
+      packageId: options?.packageId ?? "one-shot-test-pkg",
+      parentId: options?.parentId,
+      gmOnly: options?.gmOnly ?? true,
+      confirmedReuse: options?.confirmedReuse,
+    },
   });
+  return { adventureTitle: adventure.title, planResult };
 }
 
 describe("OneShotSaveStep", () => {
-  it("defaults GM-only to true, unmatched entities to un-ticked, and cancel emits zero saves", async () => {
-    const plan = makePlan();
+  it("renders materialisation preview counts, adventure label, gmOnly default, and emits choices on Save without writing on Cancel", async () => {
+    const { adventureTitle, planResult } = await makePlan();
+    if (!planResult.ok) throw new Error("expected ok plan");
     const onSave = vi.fn();
     const onCancel = vi.fn();
 
     render(OneShotSaveStep, {
-      props: { plan, busy: false, onSave, onCancel },
+      props: {
+        adventureTitle,
+        planResult,
+        busy: false,
+        onSave,
+        onCancel,
+      },
     });
 
     const gmOnlyToggle = screen.getByTestId(
       "one-shot-gm-only-toggle",
     ) as HTMLInputElement;
     expect(gmOnlyToggle.checked).toBe(true);
+    expect(
+      screen.getByText(
+        /GM Briefing & Cheat Sheet and Endings always stay hidden/i,
+      ),
+    ).toBeTruthy();
 
-    const firstNpcCreate = plan.npcs.find((item) => item.kind === "create")!;
-    if (firstNpcCreate.kind !== "create")
-      throw new Error("expected create item");
-    const npcBox = screen.getByRole("checkbox", {
-      name: new RegExp(`Create ${firstNpcCreate.draft.title}`),
-    }) as HTMLInputElement;
-    expect(npcBox.checked).toBe(false);
+    expect(
+      screen.getByTestId("one-shot-adventure-label").textContent,
+    ).toContain(planResult.plan.adventureLabel);
+
+    const summary = screen.getByTestId("one-shot-preview-summary");
+    expect(summary.textContent).toContain("New entries");
+    expect(summary.textContent).toContain(
+      String(planResult.plan.summary.createdCount),
+    );
+    expect(summary.textContent).toContain(
+      String(planResult.plan.summary.edgeCount),
+    );
 
     await fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
     expect(onCancel).toHaveBeenCalledOnce();
     expect(onSave).not.toHaveBeenCalled();
 
     await fireEvent.click(gmOnlyToggle);
-    await fireEvent.click(npcBox);
     await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-
     expect(onSave).toHaveBeenCalledOnce();
-    expect(onSave.mock.calls[0][0]).toMatchObject({
-      noteTitle: plan.note.title,
+    expect(onSave.mock.calls[0]![0]).toMatchObject({
+      noteTitle: adventureTitle,
       gmOnly: false,
-      createTicks: expect.objectContaining({
-        [firstNpcCreate.itemId]: true,
-      }),
+      parentId: null,
+      confirmedReuse: {},
     });
   });
 
-  it("shows note collision warning and emits trimmed replacement title", async () => {
-    const plan = makePlan({ noteCollision: true });
-    const onSave = vi.fn();
-
-    render(OneShotSaveStep, {
-      props: { plan, busy: false, onSave, onCancel: vi.fn() },
-    });
-
-    expect(screen.getByTestId("note-collision-warning")).toBeTruthy();
-    await fireEvent.input(
-      screen.getByLabelText(new RegExp(`Rename ${plan.note.title}`)),
-      { target: { value: "  Renamed Vault One-Shot  " } },
-    );
-    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-
-    expect(onSave.mock.calls[0][0].noteTitle).toBe("Renamed Vault One-Shot");
-  });
-
-  it("defaults matched NPCs and locations to Link existing and allows switching to Create new (rename) or Skip", async () => {
-    const plan = makePlan({
-      matchFirstNpc: true,
-      matchFirstLocation: true,
-      mentionFaction: true,
+  it("supports parent selection defaulting to contextual source and switching to Vault root", async () => {
+    const parents: OneShotParentCandidate[] = [
+      {
+        id: "arc-1",
+        title: "Northern Arc",
+        type: "note",
+        visibility: "visible",
+      },
+      {
+        id: "src-1",
+        title: "Grey Quay",
+        type: "location",
+        visibility: "visible",
+      },
+    ];
+    const { adventureTitle, planResult } = await makePlan({
+      existingEntities: [
+        { id: "src-1", title: "Grey Quay", type: "location" },
+        { id: "arc-1", title: "Northern Arc", type: "note" },
+      ],
       withSource: true,
     });
     const onSave = vi.fn();
 
     render(OneShotSaveStep, {
-      props: { plan, busy: false, onSave, onCancel: vi.fn() },
+      props: {
+        adventureTitle,
+        planResult,
+        parentCandidates: parents,
+        source: { entityId: "src-1", entityType: "location" },
+        busy: false,
+        onSave,
+        onCancel: vi.fn(),
+      },
     });
 
-    const matchedNpc = plan.npcs.find((n) => n.kind === "match")!;
-    const matchedLoc = plan.locations.find((l) => l.kind === "match")!;
-    if (matchedNpc.kind !== "match" || matchedLoc.kind !== "match") {
-      throw new Error("expected matched items");
-    }
-
-    const npcAction = screen.getByLabelText(
-      `Action for ${matchedNpc.entityTitle}`,
+    const parentSelect = screen.getByTestId(
+      "one-shot-parent-select",
     ) as HTMLSelectElement;
-    const locAction = screen.getByLabelText(
-      `Action for ${matchedLoc.entityTitle}`,
+    expect(parentSelect.value).toBe("src-1");
+
+    await fireEvent.change(parentSelect, { target: { value: "arc-1" } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(onSave.mock.calls[0]![0].parentId).toBe("arc-1");
+
+    await fireEvent.change(parentSelect, { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(onSave.mock.calls[1]![0].parentId).toBeNull();
+  });
+
+  it("renders reuse-provenance read-only and ambiguous-title / ambiguous-duplicate selectors sorted by entityId", async () => {
+    const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+    const npc0 = adventure.npcs[0]!;
+    const npc1 = adventure.npcs[1]!;
+    const npc2 = adventure.npcs[2] ?? adventure.npcs[0]!;
+    const provNpc = adventure.npcs[2] ? npc2 : adventure.npcs[1]!;
+
+    const existingEntities: ExistingEntitySummary[] = [
+      {
+        id: "prov-npc",
+        title: provNpc.name,
+        type: "character",
+        adventureSource: {
+          packageId: "one-shot-test-pkg",
+          packageHash: "any",
+          sourceId: provNpc.id,
+        },
+      },
+      {
+        id: "npc-single",
+        title: npc0.name,
+        type: "character",
+      },
+      {
+        id: "npc-dup-b",
+        title: npc1.name,
+        type: "character",
+      },
+      {
+        id: "npc-dup-a",
+        title: npc1.name,
+        type: "character",
+      },
+    ];
+
+    const planResult = await buildOneShotMaterialisePlan(adventure, {
+      existingEntities,
+      choices: { packageId: "one-shot-test-pkg" },
+    });
+    if (!planResult.ok) throw new Error("expected ok plan");
+
+    const onSave = vi.fn();
+    render(OneShotSaveStep, {
+      props: {
+        adventureTitle: adventure.title,
+        planResult,
+        busy: false,
+        onSave,
+        onCancel: vi.fn(),
+      },
+    });
+
+    const provSection = screen.getByTestId("one-shot-reuse-provenance");
+    expect(provSection.textContent).toContain(provNpc.name);
+    expect(provSection.textContent).toContain("Reusing existing");
+
+    const dupSelect = screen.getByLabelText(
+      `Match action for ${npc1.name}`,
     ) as HTMLSelectElement;
-    expect(npcAction.value).toBe("link");
-    expect(locAction.value).toBe("link");
+    expect(dupSelect.value).toBe("");
+    const optionValues = Array.from(dupSelect.options).map((o) => o.value);
+    expect(optionValues).toEqual(["", "npc-dup-a", "npc-dup-b"]);
 
-    await fireEvent.change(npcAction, { target: { value: "create" } });
-    const renameNpc = screen.getByLabelText(
-      `New name for ${matchedNpc.createDraft!.title}`,
-    ) as HTMLInputElement;
-    await fireEvent.input(renameNpc, { target: { value: "Twin NPC" } });
-    await fireEvent.change(locAction, { target: { value: "skip" } });
-
-    const mentionBox = screen.getByRole("checkbox", {
-      name: /Link Lantern Guild/i,
-    }) as HTMLInputElement;
-    expect(mentionBox.checked).toBe(true);
-    await fireEvent.click(mentionBox);
-
-    const sourceSelect = screen.getByLabelText(
-      /Link label/i,
-    ) as HTMLSelectElement;
-    await fireEvent.change(sourceSelect, { target: { value: "set in" } });
-
+    await fireEvent.change(
+      screen.getByLabelText(`Match action for ${npc0.name}`),
+      { target: { value: "npc-single" } },
+    );
+    await fireEvent.change(dupSelect, { target: { value: "npc-dup-b" } });
     await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
 
-    expect(onSave.mock.calls[0][0]).toMatchObject({
-      matchActions: expect.objectContaining({
-        [matchedNpc.itemId]: "create",
-        [matchedLoc.itemId]: "skip",
-        [plan.mentions[0].itemId]: "skip",
-      }),
-      renames: expect.objectContaining({
-        [matchedNpc.itemId]: "Twin NPC",
-      }),
-      sourceTicked: true,
-      sourceLabel: "set in",
+    expect(onSave.mock.calls[0]![0].confirmedReuse).toEqual({
+      [npc0.id]: "npc-single",
+      [npc1.id]: "npc-dup-b",
     });
   });
 
-  it("disables controls while busy", () => {
-    const plan = makePlan();
+  it("shows root collision warning and emits trimmed replacement title", async () => {
+    const { adventureTitle, planResult } = await makePlan({
+      titleOverride: "Colliding Adventure",
+      existingEntities: [
+        { id: "note-1", title: "Colliding Adventure", type: "note" },
+      ],
+    });
+    const onSave = vi.fn();
+
     render(OneShotSaveStep, {
-      props: { plan, busy: true, onSave: vi.fn(), onCancel: vi.fn() },
+      props: {
+        adventureTitle,
+        planResult,
+        busy: false,
+        onSave,
+        onCancel: vi.fn(),
+      },
+    });
+
+    expect(screen.getByTestId("note-collision-warning")).toBeTruthy();
+    await fireEvent.input(screen.getByLabelText("Rename Colliding Adventure"), {
+      target: { value: "  Renamed Adventure  " },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    expect(onSave.mock.calls[0]![0].noteTitle).toBe("Renamed Adventure");
+  });
+
+  it("displays role=alert validation errors and disables Save, and masks hidden parents/warnings/details when spoilerShielded", async () => {
+    const invalidAdventure = generateOneShotLocal({
+      durationHours: 3,
+    }).oneShot!;
+    invalidAdventure.scenes[0] = {
+      ...invalidAdventure.scenes[0]!,
+      kind: "middle",
+    };
+    const invalidPlan = await buildOneShotMaterialisePlan(invalidAdventure, {
+      existingEntities: [],
+      choices: { packageId: "pkg-invalid" },
+    });
+    expect(invalidPlan.ok).toBe(false);
+
+    const parents: OneShotParentCandidate[] = [
+      {
+        id: "vis-1",
+        title: "Public Tavern",
+        type: "location",
+        visibility: "visible",
+      },
+      {
+        id: "hid-1",
+        title: "HIDDEN_LAIR_SECRET",
+        type: "location",
+        visibility: "hidden",
+      },
+    ];
+
+    const { rerender } = render(OneShotSaveStep, {
+      props: {
+        adventureTitle: invalidAdventure.title,
+        planResult: invalidPlan,
+        parentCandidates: parents,
+        source: { entityId: "hid-1", entityType: "location" },
+        busy: false,
+        spoilerShielded: true,
+        onSave: vi.fn(),
+        onCancel: vi.fn(),
+      },
+    });
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Reveal the full adventure");
+    expect(
+      (screen.getByRole("button", { name: /^Save$/i }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(screen.queryByText(/HIDDEN_LAIR_SECRET/)).toBeNull();
+    expect(screen.getByText(/Public Tavern/)).toBeTruthy();
+    expect(
+      (screen.getByTestId("one-shot-parent-select") as HTMLSelectElement).value,
+    ).toBe("");
+
+    // Unshielded renders actual validation error messages
+    await rerender({
+      adventureTitle: invalidAdventure.title,
+      planResult: invalidPlan,
+      parentCandidates: parents,
+      source: { entityId: "hid-1", entityType: "location" },
+      busy: false,
+      spoilerShielded: false,
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    });
+    expect(screen.getByRole("alert").textContent).toMatch(/opening/i);
+  });
+
+  it("disables controls while busy", async () => {
+    const { adventureTitle, planResult } = await makePlan();
+    render(OneShotSaveStep, {
+      props: {
+        adventureTitle,
+        planResult,
+        busy: true,
+        onSave: vi.fn(),
+        onCancel: vi.fn(),
+      },
     });
 
     expect(
@@ -192,279 +338,5 @@ describe("OneShotSaveStep", () => {
       (screen.getByRole("button", { name: /^Cancel$/i }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
-  });
-
-  it("paginates mention rows to 20 initially and reveals the rest on Show more (Finding 7)", async () => {
-    const basePlan = makePlan();
-    const mentions = Array.from({ length: 30 }, (_, index) => ({
-      kind: "match" as const,
-      itemId: `mention-${index}`,
-      entityId: `ent-${index}`,
-      entityTitle: `Mentioned Guild ${index + 1}`,
-      entityType: "faction",
-      relationLabel: "related",
-      action: "link" as const,
-    }));
-    const plan: OneShotSavePlan = { ...basePlan, mentions };
-
-    render(OneShotSaveStep, {
-      props: { plan, busy: false, onSave: vi.fn(), onCancel: vi.fn() },
-    });
-
-    expect(
-      screen.getAllByRole("checkbox", { name: /Link Mentioned Guild/i }),
-    ).toHaveLength(20);
-    expect(screen.queryByText(/Mentioned Guild 21/)).toBeNull();
-
-    const showMore = screen.getByRole("button", {
-      name: /Show more \(10 remaining\)/i,
-    });
-    await fireEvent.click(showMore);
-
-    expect(
-      screen.getAllByRole("checkbox", { name: /Link Mentioned Guild/i }),
-    ).toHaveLength(30);
-    expect(screen.getByText(/Mentioned Guild 30/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Show more/i })).toBeNull();
-  });
-
-  it("hides NPC, location, mention, and matched names when spoilerShielded while keeping title, GM-only, source link, and Save/Cancel", async () => {
-    const plan = makePlan({
-      matchFirstNpc: true,
-      matchFirstLocation: true,
-      mentionFaction: true,
-      withSource: true,
-    });
-    const onSave = vi.fn();
-    const matchedNpc = plan.npcs.find((n) => n.kind === "match")!;
-    const unmatchedNpc = plan.npcs.find((n) => n.kind === "create")!;
-    const matchedLoc = plan.locations.find((l) => l.kind === "match")!;
-    if (
-      matchedNpc.kind !== "match" ||
-      unmatchedNpc.kind !== "create" ||
-      matchedLoc.kind !== "match"
-    ) {
-      throw new Error("expected matched and create items");
-    }
-
-    render(OneShotSaveStep, {
-      props: {
-        plan,
-        busy: false,
-        spoilerShielded: true,
-        onSave,
-        onCancel: vi.fn(),
-      },
-    });
-
-    expect(screen.getByTestId("one-shot-save-spoiler-note")).toBeTruthy();
-    expect(screen.getByText(plan.note.title)).toBeTruthy();
-    expect(
-      (screen.getByTestId("one-shot-gm-only-toggle") as HTMLInputElement)
-        .checked,
-    ).toBe(true);
-    expect(
-      screen.getByRole("checkbox", {
-        name: /Link to the entity you opened this from/i,
-      }),
-    ).toBeTruthy();
-    expect(screen.queryByText(matchedNpc.entityTitle)).toBeNull();
-    expect(screen.queryByText(unmatchedNpc.draft.title)).toBeNull();
-    expect(screen.queryByText(matchedLoc.entityTitle)).toBeNull();
-    expect(screen.queryByText(/Lantern Guild/)).toBeNull();
-
-    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-    expect(onSave).toHaveBeenCalledOnce();
-    expect(onSave.mock.calls[0][0]).toMatchObject({
-      noteTitle: plan.note.title,
-      gmOnly: true,
-      sourceTicked: true,
-      createTicks: expect.objectContaining({
-        [unmatchedNpc.itemId]: false,
-      }),
-    });
-  });
-
-  it("blocks Save with role=alert until a matched entity switched to create-new has a distinct non-blank name", async () => {
-    const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
-    const matchedNpcSource = adventure.npcs[0]!;
-    const plan = buildOneShotSavePlan(adventure, {
-      existingEntities: [
-        {
-          id: "npc-existing",
-          title: matchedNpcSource.name,
-          type: "character",
-          aliases: ["The Quiet Ferryman"],
-        },
-      ],
-    });
-    const matchedNpc = plan.npcs.find((n) => n.kind === "match")!;
-    if (matchedNpc.kind !== "match") throw new Error("expected matched NPC");
-    const onSave = vi.fn();
-
-    render(OneShotSaveStep, {
-      props: { plan, busy: false, onSave, onCancel: vi.fn() },
-    });
-
-    const saveButton = screen.getByRole("button", {
-      name: /^Save$/i,
-    }) as HTMLButtonElement;
-    expect(saveButton.disabled).toBe(false);
-
-    await fireEvent.change(
-      screen.getByLabelText(`Action for ${matchedNpc.entityTitle}`),
-      { target: { value: "create" } },
-    );
-
-    const renameInput = screen.getByLabelText(
-      `New name for ${matchedNpc.createDraft!.title}`,
-    ) as HTMLInputElement;
-    expect(saveButton.disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toMatch(/Enter a new name/i);
-
-    await fireEvent.input(renameInput, {
-      target: { value: `  ${matchedNpc.entityTitle.toUpperCase()}  ` },
-    });
-    expect(saveButton.disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toMatch(/different from/i);
-
-    await fireEvent.input(renameInput, {
-      target: { value: "  the quiet ferryman " },
-    });
-    expect(saveButton.disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toMatch(/aliases/i);
-
-    await fireEvent.input(renameInput, { target: { value: "Twin Ferryman" } });
-    expect(saveButton.disabled).toBe(false);
-    expect(screen.queryByRole("alert")).toBeNull();
-
-    await fireEvent.click(saveButton);
-    expect(onSave).toHaveBeenCalledOnce();
-    expect(onSave.mock.calls[0][0].renames).toEqual({
-      [matchedNpc.itemId]: "Twin Ferryman",
-    });
-  });
-
-  it("clears stale noteRename when note collision disappears and emits the edited plan.note.title", async () => {
-    const collidingPlan = makePlan({ noteCollision: true });
-    const onSave = vi.fn();
-
-    const { rerender } = render(OneShotSaveStep, {
-      props: {
-        plan: collidingPlan,
-        busy: false,
-        onSave,
-        onCancel: vi.fn(),
-      },
-    });
-
-    await fireEvent.input(
-      screen.getByLabelText(new RegExp(`Rename ${collidingPlan.note.title}`)),
-      { target: { value: "Stale Collision Rename" } },
-    );
-
-    const updatedPlan: OneShotSavePlan = {
-      ...collidingPlan,
-      note: {
-        ...collidingPlan.note,
-        title: "Fresh Edited Adventure Title",
-        collision: undefined,
-      },
-    };
-    await rerender({
-      plan: updatedPlan,
-      busy: false,
-      onSave,
-      onCancel: vi.fn(),
-    });
-
-    expect(screen.queryByTestId("note-collision-warning")).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-
-    expect(onSave).toHaveBeenCalledOnce();
-    expect(onSave.mock.calls[0][0].noteTitle).toBe(
-      "Fresh Edited Adventure Title",
-    );
-
-    // If a new collision occurs later, the rename input starts empty again.
-    const nextCollidingPlan: OneShotSavePlan = {
-      ...updatedPlan,
-      note: {
-        ...updatedPlan.note,
-        title: "Another Colliding Title",
-        collision: "note-other",
-      },
-    };
-    await rerender({
-      plan: nextCollidingPlan,
-      busy: false,
-      onSave,
-      onCancel: vi.fn(),
-    });
-    const nextRenameInput = screen.getByLabelText(
-      /Rename Another Colliding Title/,
-    ) as HTMLInputElement;
-    expect(nextRenameInput.value).toBe("");
-  });
-
-  it("prunes overrides and renames when a matched location B is replaced by C", async () => {
-    const baseAdventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
-    const adventureB = {
-      ...baseAdventure,
-      scenes: baseAdventure.scenes.map((scene, index) =>
-        index === 1 ? { ...scene, location: "Location B" } : scene,
-      ),
-    };
-    const adventureC = {
-      ...baseAdventure,
-      scenes: baseAdventure.scenes.map((scene, index) =>
-        index === 1 ? { ...scene, location: "Location C" } : scene,
-      ),
-    };
-    const existingEntities: OneShotExistingEntityRef[] = [
-      { id: "loc-b-existing", title: "Location B", type: "location" },
-      { id: "loc-c-existing", title: "Location C", type: "location" },
-    ];
-    const planB = buildOneShotSavePlan(adventureB, { existingEntities });
-    const planC = buildOneShotSavePlan(adventureC, { existingEntities });
-    const locB = planB.locations.find(
-      (item) => item.kind === "match" && item.entityTitle === "Location B",
-    );
-    const locC = planC.locations.find(
-      (item) => item.kind === "match" && item.entityTitle === "Location C",
-    );
-    if (locB?.kind !== "match" || locC?.kind !== "match") {
-      throw new Error("expected matched locations B and C");
-    }
-
-    const onSave = vi.fn();
-    const { rerender } = render(OneShotSaveStep, {
-      props: { plan: planB, busy: false, onSave, onCancel: vi.fn() },
-    });
-
-    await fireEvent.change(screen.getByLabelText("Action for Location B"), {
-      target: { value: "create" },
-    });
-    await fireEvent.input(screen.getByLabelText("New name for Location B"), {
-      target: { value: "Location B Twin" },
-    });
-
-    await rerender({ plan: planC, busy: false, onSave, onCancel: vi.fn() });
-
-    const locCAction = screen.getByLabelText(
-      "Action for Location C",
-    ) as HTMLSelectElement;
-    expect(locCAction.value).toBe("link");
-    expect(screen.queryByLabelText("New name for Location C")).toBeNull();
-
-    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-    expect(onSave).toHaveBeenCalledOnce();
-    expect(onSave.mock.calls[0][0].matchActions).toEqual(
-      expect.objectContaining({ [locC.itemId]: "link" }),
-    );
-    expect(onSave.mock.calls[0][0].matchActions).not.toHaveProperty(
-      locB.itemId,
-    );
-    expect(onSave.mock.calls[0][0].renames).toEqual({});
   });
 });

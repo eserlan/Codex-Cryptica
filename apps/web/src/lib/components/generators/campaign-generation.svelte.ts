@@ -7,6 +7,7 @@ import type {
   GeneratorRunRequest,
 } from "generator-engine/campaign-generator-types";
 import type { StagedProgressStep } from "generator-engine/staged-progress";
+import type { OneShotMaterialiseOutcome } from "#lib/services/generators/one-shot-materialise-types.js";
 import { publishGeneratedCapture } from "#lib/services/generator-journal-capture.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
@@ -15,7 +16,13 @@ import {
   type CampaignGenerateInput,
 } from "./campaign-generator-request.js";
 
-type Stage = "configure" | "generating" | "review" | "saving" | "error";
+export type CampaignGenerationStage =
+  | "configure"
+  | "generating"
+  | "review"
+  | "saving"
+  | "saved"
+  | "error";
 
 export interface CampaignRunContext {
   generatorId: string;
@@ -46,7 +53,7 @@ const defaultDeps: CampaignGenerationDeps = {
 
 /** Per-modal generation lifecycle, including cancellation and progressive preview. */
 export class CampaignGeneration {
-  stage = $state<Stage>("configure");
+  stage = $state<CampaignGenerationStage>("configure");
   draft = $state<GeneratedDraft | null>(null);
   lastRunContext = $state<CampaignRunContext | null>(null);
   streamedFields = $state<Record<string, string>>({});
@@ -55,6 +62,7 @@ export class CampaignGeneration {
   progressSteps = $state<StagedProgressStep[] | null>(null);
   requestVaultId = $state<string | null>(null);
   oneShotPackageId = $state<string | null>(null);
+  savedOutcome = $state<OneShotMaterialiseOutcome | null>(null);
   errorMsg = $state<string | null>(null);
   private abortController: AbortController | null = null;
   private pendingRunContext: CampaignRunContext | null = null;
@@ -94,6 +102,7 @@ export class CampaignGeneration {
     this.progressSteps = null;
     this.requestVaultId = null;
     this.oneShotPackageId = null;
+    this.savedOutcome = null;
   }
 
   cancel() {
@@ -119,6 +128,7 @@ export class CampaignGeneration {
       : null;
     this.requestVaultId = this.deps.getActiveVaultId?.() ?? null;
     this.lastRunContext = null;
+    this.savedOutcome = null;
     this.errorMsg = null;
     this.stage = "review";
   }
@@ -132,6 +142,7 @@ export class CampaignGeneration {
     this.lastRunContext = this.pendingRunContext;
     this.pendingRunContext = null;
     this.progressSteps = null;
+    this.savedOutcome = null;
     this.errorMsg = null;
     this.stage = "review";
     try {
