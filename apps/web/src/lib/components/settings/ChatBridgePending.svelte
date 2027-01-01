@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { ChangeReceipt } from "chat-bridge-engine";
   import {
     buildChatBridgeDiagnostics,
@@ -83,13 +84,33 @@
   }
 
   let pendingSummary = $state.raw<VaultPendingSummary[]>([]);
-  let recentReceipts = $state.raw<ChangeReceipt[]>([]);
+  let loadedReceipts = $state.raw<{
+    vaultId: string;
+    items: ChangeReceipt[];
+  } | null>(null);
   let loadError = $state<string | null>(null);
   const activeVaultId = $derived(vault.activeVaultId ?? null);
+  const visibleReceipts = $derived(
+    activeVaultId && loadedReceipts?.vaultId === activeVaultId
+      ? loadedReceipts.items
+      : [],
+  );
 
   $effect(() => {
-    if (vault.isGuest) return;
-    const vaultId = activeVaultId;
+    if (vault.isGuest) {
+      loadedReceipts = null;
+      return;
+    }
+    const targetVaultId = activeVaultId;
+    if (
+      !targetVaultId ||
+      untrack(
+        () =>
+          loadedReceipts !== null && loadedReceipts.vaultId !== targetVaultId,
+      )
+    ) {
+      loadedReceipts = null;
+    }
     void changes.waiting;
     void changes.problems.length;
     const readSummary =
@@ -102,17 +123,19 @@
       try {
         const [summary, receipts] = await Promise.all([
           readSummary(),
-          vaultId ? readReceipts(vaultId) : Promise.resolve([]),
+          targetVaultId ? readReceipts(targetVaultId) : Promise.resolve([]),
         ]);
         if (cancelled) return;
         pendingSummary = summary;
-        recentReceipts = receipts;
+        loadedReceipts = targetVaultId
+          ? { vaultId: targetVaultId, items: receipts }
+          : null;
         loadError = null;
       } catch (error) {
         if (cancelled) return;
+        loadedReceipts = null;
         if (error instanceof Error && error.name === "MissingAPIError") {
           pendingSummary = [];
-          recentReceipts = [];
           loadError = null;
           return;
         }
@@ -265,7 +288,7 @@
       </div>
     </div>
 
-    {#if recentReceipts.length > 0}
+    {#if visibleReceipts.length > 0}
       <div class="space-y-1.5">
         <p class="text-xs font-semibold text-chrome-text">
           Recent chat-change outcomes
@@ -274,7 +297,7 @@
           data-testid="chat-bridge-recent-outcomes"
           class="space-y-1 text-xs text-chrome-muted"
         >
-          {#each recentReceipts as receipt, index (`${receipt.requestId}:${receipt.at}:${index}`)}
+          {#each visibleReceipts as receipt, index (`${receipt.requestId}:${receipt.at}:${index}`)}
             <li
               class="flex flex-wrap items-center justify-between gap-2 rounded border border-chrome-border bg-chrome-bg px-2.5 py-1.5"
             >

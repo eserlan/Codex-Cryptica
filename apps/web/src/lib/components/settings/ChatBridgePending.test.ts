@@ -46,6 +46,7 @@ function renderPending(
     loadPendingSummary?: () => Promise<
       Array<{ vaultId: string; waiting: number; held: number }>
     >;
+    loadRecentReceipts?: (vaultId: string) => Promise<ChangeReceipt[]>;
   } = {},
 ) {
   const {
@@ -68,6 +69,7 @@ function renderPending(
       location: { hostname: "codexcryptica.com", pathname: "/app" },
     },
     loadPendingSummary = vi.fn(async () => pendingSummary),
+    loadRecentReceipts = vi.fn(async () => recentReceipts),
   } = overrides;
 
   const problems = Array.from({ length: problemsCount }, (_, i) => ({
@@ -98,7 +100,7 @@ function renderPending(
       },
       diagnosticsInput,
       loadPendingSummary,
-      loadRecentReceipts: vi.fn(async () => recentReceipts),
+      loadRecentReceipts,
     },
   });
 }
@@ -234,5 +236,62 @@ describe("ChatBridgePending", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Could not load local pending changes");
+  });
+
+  it("clears Vault A receipts when switching to Vault B and listRecentReceipts rejects", async () => {
+    const hash = "a".repeat(64);
+    const loadRecentReceipts = vi.fn(async (vaultId: string) => {
+      if (vaultId === "vault-a") {
+        return [
+          {
+            requestId: "req-vault-a-1",
+            payloadHash: hash,
+            kind: "edit" as const,
+            outcome: "applied" as const,
+            at: 1_700_000_000_000,
+          },
+          {
+            requestId: "req-vault-a-2",
+            payloadHash: hash,
+            kind: "labels" as const,
+            outcome: "conflicted" as const,
+            at: 1_700_000_010_000,
+          },
+        ];
+      }
+      throw new Error("IDB read failed for Vault B");
+    });
+
+    const { container, rerender } = renderPending({
+      activeVaultId: "vault-a",
+      vaultName: "Dalespire",
+      loadRecentReceipts,
+    });
+
+    await waitFor(() => {
+      const list = screen.getByTestId("chat-bridge-recent-outcomes");
+      expect(list.textContent).toContain("req-vault-a-1");
+      expect(list.textContent).toContain("applied");
+      expect(list.textContent).toContain("req-vault-a-2");
+      expect(list.textContent).toContain("conflicted");
+    });
+
+    await rerender({
+      vault: {
+        activeVaultId: "vault-b",
+        vaultName: "Irondeep",
+        isGuest: false,
+      },
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load local pending changes or recent outcomes.",
+    );
+    expect(screen.queryByTestId("chat-bridge-recent-outcomes")).toBeNull();
+    expect(container.textContent).not.toContain("req-vault-a-1");
+    expect(container.textContent).not.toContain("req-vault-a-2");
+    expect(container.textContent).not.toContain("applied");
+    expect(container.textContent).not.toContain("conflicted");
   });
 });
