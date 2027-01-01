@@ -135,6 +135,12 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
     const linkExport = formatPendingChangesExport([linkChange]);
     expect(linkExport.hasGmOnly).toBe(false);
     expect(linkExport.text).toContain("e1 -> e2 [allied_with (in secret)]");
+
+    const hiddenLinkExport = formatPendingChangesExport([
+      { ...linkChange, command: { ...linkChange.command, hidden: true } },
+    ]);
+    expect(hiddenLinkExport.hasGmOnly).toBe(true);
+    expect(hiddenLinkExport.text).toContain("[HIDDEN FROM PLAYERS]");
   });
 
   it("vaultDeleted removes only the deleted vault's waiting changes even without an active share", async () => {

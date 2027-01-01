@@ -81,11 +81,16 @@ function formatEntryBody(
 function formatLinkBody(
   change: Extract<StoredChange, { kind: "link" }>,
 ): BodyDescription {
-  const { sourceId, targetId, relation, label } = change.command;
+  const { sourceId, targetId, relation, label, hidden } = change.command;
   const detail = label ? `${relation} (${label})` : relation;
+  const parts = [
+    `Relationship: ${change.title}`,
+    hidden === true ? "[HIDDEN FROM PLAYERS]" : "",
+    `${sourceId} -> ${targetId} [${detail}]`,
+  ].filter(Boolean);
   return {
-    body: `Relationship: ${change.title}\n${sourceId} -> ${targetId} [${detail}]`,
-    gmOnly: false,
+    body: parts.join("\n"),
+    gmOnly: hidden === true,
   };
 }
 
