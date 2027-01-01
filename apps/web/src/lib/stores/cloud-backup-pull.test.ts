@@ -293,6 +293,37 @@ describe("pull, merge and retry", () => {
     expect((await h.dirty.snapshot("v-1")).length).toBe(1);
   });
 
+  it("defers rebase without a failure when flushPendingChanges reports drained: false", async () => {
+    let drained = false;
+    const h = await setup(
+      {
+        delta: [DIVERGED, DIVERGED],
+        changes: [feed(2, [e("b", "Remote B")])],
+      },
+      {},
+      { flushPendingChanges: async () => ({ drained }) },
+    );
+    await h.start();
+    h.local.set("a", e("a", "A", { content: "mine" }));
+    await h.base.recordSent("v-1", [e("a", "A")], []);
+
+    await h.store.recordLocalChange("v-1", { kind: "entity", ids: ["a"] });
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(h.count("delta")).toBe(1);
+    expect(h.count("changes")).toBe(0);
+    expect(h.store.autoState).toBe("pending");
+    expect((await h.dirty.snapshot("v-1")).length).toBe(1);
+
+    drained = true;
+    await h.store.flushAutoSync();
+    expect(h.count("delta")).toBe(3);
+    expect(h.count("changes")).toBe(1);
+    expect(h.local.get("b")?.title).toBe("Remote B");
+    expect(h.store.autoState).toBe("saved");
+    expect(await h.dirty.snapshot("v-1")).toEqual([]);
+  });
+
   it("loads the bundle on resync and keeps a local-only entity", async () => {
     const h = await setup({
       changes: [ok({ status: "resync", revision: 5 })],

@@ -223,7 +223,10 @@
         </div>
       {/if}
     </div>
-    <p class="mt-2 text-theme-danger empty:hidden" role="alert">
+    <p
+      class="mt-2 rounded-lg border border-theme-danger/40 bg-theme-danger/10 px-3 py-2 text-xs text-theme-text empty:hidden"
+      role="alert"
+    >
       {actionError ?? errorText ?? listError ?? ""}
     </p>
 

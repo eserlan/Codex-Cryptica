@@ -312,16 +312,16 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await storeLabel(IDS[0]);
       const { page, entities } = openPage();
       void page.save();
-      await page.settle();
+      expect(await page.settle()).toEqual({ drained: true });
       expect(smiths(entities)).toEqual([IDS[0]]);
       await storeLabel(IDS[1]);
-      await page.settle();
+      expect(await page.settle()).toEqual({ drained: true });
       expect(smiths(entities)).toEqual([IDS[0], IDS[1]]);
     });
 
     it("does not take the lock when nothing waits", async () => {
       const alone = vi.fn(async (run: () => Promise<void>) => run());
-      await openPage(alone).page.settle();
+      expect(await openPage(alone).page.settle()).toEqual({ drained: true });
       expect(alone).not.toHaveBeenCalled();
     });
 
@@ -334,16 +334,18 @@ describe("changes answered with stored are never lost (#6746)", () => {
         new Promise<void>((resolve) => (finish = resolve)),
       );
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let settledResult;
       try {
         const settled = page.settle();
         await vi.waitFor(() =>
           expect(notes.loadEntityContent).toHaveBeenCalled(),
         );
         vi.advanceTimersByTime(2_000);
-        await settled;
+        settledResult = await settled;
       } finally {
         vi.useRealTimers();
       }
+      expect(settledResult).toEqual({ drained: false });
       expect([smiths(entities), await waiting()]).toMatchObject([
         [],
         [{ requestId: `smith-${IDS[0]}` }],
@@ -351,6 +353,19 @@ describe("changes answered with stored are never lost (#6746)", () => {
       finish();
       await page.save();
       expect(smiths(entities)).toEqual([IDS[0]]);
+    });
+
+    it("reports drained: false when another tab holds the lock and drained: true when only held changes remain", async () => {
+      await pair(openGrants(), KEY);
+      await storeLabel(IDS[0]);
+      const { page: busyPage } = openPage(async () => {});
+      expect(await busyPage.settle()).toEqual({ drained: false });
+
+      await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+      const { page: heldPage } = openPage();
+      await heldPage.save();
+      expect(heldPage.problems).toHaveLength(1);
+      expect(await heldPage.settle()).toEqual({ drained: true });
     });
   });
 

@@ -75,7 +75,13 @@ async function makePendingContentEdit(
   } as StoredChange;
 }
 
-async function setupHarness(remoteEntity: MergeEntity) {
+async function setupHarness(
+  remoteEntity: MergeEntity,
+  opts: {
+    alone?: (run: () => Promise<void>) => Promise<void>;
+    loadEntityContent?: () => Promise<void>;
+  } = {},
+) {
   const order: string[] = [];
   const king = createEntity(
     "King",
@@ -92,7 +98,7 @@ async function setupHarness(remoteEntity: MergeEntity) {
     isInitialized: true,
     isGuest: false,
     status: "idle" as "idle" | "loading" | "saving" | "error",
-    loadEntityContent: vi.fn(async () => {}),
+    loadEntityContent: vi.fn(opts.loadEntityContent ?? (async () => {})),
     isContentVerified: () => true,
     confirmSaved: vi.fn(async () => true),
     updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
@@ -105,7 +111,7 @@ async function setupHarness(remoteEntity: MergeEntity) {
     notes,
     write: vaultWriter(notes, () => false),
     settings: entityDb.appSettings,
-    alone: async (run) => run(),
+    alone: opts.alone ?? (async (run) => run()),
     listen: () => () => {},
     notify: vi.fn(),
   });
@@ -148,10 +154,11 @@ async function setupHarness(remoteEntity: MergeEntity) {
     syncStopped: false,
   };
 
-  let flushImpl: () => Promise<void> = async () => {
+  let flushImpl: () => Promise<boolean | { drained: boolean }> = async () => {
     order.push("flush:start");
-    await changes.settle();
-    order.push(`flush:done:${entities.king.content}`);
+    const result = await changes.settle();
+    order.push(`flush:done:${entities.king.content}:drained=${result.drained}`);
+    return result;
   };
 
   const deps: CloudBackupDeps = {
@@ -232,7 +239,9 @@ async function setupHarness(remoteEntity: MergeEntity) {
     entities,
     state,
     pulls,
-    setFlush: (fn: () => Promise<void>) => {
+    changes,
+    notes,
+    setFlush: (fn: () => Promise<boolean | { drained: boolean }>) => {
       flushImpl = fn;
     },
   };
@@ -259,7 +268,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(outcome).toEqual({ kind: "done" });
     expect(h.order).toEqual([
       "flush:start",
-      "flush:done:From chat.",
+      "flush:done:From chat.:drained=true",
       "readLocal:From chat.",
       "apply",
     ]);
@@ -287,7 +296,8 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
   });
 
-  it("continues the pull best-effort when flushPendingChanges throws", async () => {
+  it("defers the pull without reading or overwriting local state when flushPendingChanges throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const h = await setupHarness({
       id: "king",
       title: "High King",
@@ -301,12 +311,96 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     });
 
     const outcome = await h.pulls.pullForPush();
-    expect(outcome).toEqual({ kind: "done" });
-    expect(h.order[0]).toBe("flush:throw");
-    expect(h.entities.king.title).toBe("High King");
+    expect(outcome).toEqual({ kind: "busy" });
+    expect(h.order).toEqual(["flush:throw"]);
+    expect(h.entities.king.title).toBe("King");
+    warn.mockRestore();
   });
 
-  it("leaves held chat-bridge changes intact in storage when flush cannot apply them", async () => {
+  it("defers the pull when the cross-tab lock is busy so stale local state is never merged", async () => {
+    const h = await setupHarness(
+      {
+        id: "king",
+        title: "High King",
+        type: "character",
+        content: "Old.",
+        lore: "Secret.",
+      },
+      { alone: async () => {} },
+    );
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "busy" });
+    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
+    expect(h.entities.king.title).toBe("King");
+    expect(h.entities.king.content).toBe("Old.");
+    expect((await entityDb.appSettings.get(CHANGES_KEY))?.value).toHaveLength(
+      1,
+    );
+  });
+
+  it("defers the pull when settle() times out during a slow write, then merges cleanly once drained", async () => {
+    let finishWrite = () => {};
+    let holdWrite = true;
+    const h = await setupHarness(
+      {
+        id: "king",
+        title: "High King",
+        type: "character",
+        content: "Old.",
+        lore: "Secret.",
+      },
+      {
+        loadEntityContent: () =>
+          holdWrite
+            ? new Promise<void>((resolve) => {
+                finishWrite = () => {
+                  holdWrite = false;
+                  resolve();
+                };
+              })
+            : Promise.resolve(),
+      },
+    );
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let outcome;
+    try {
+      const pullPromise = h.pulls.pullForPush();
+      await vi.waitFor(() =>
+        expect(h.notes.loadEntityContent).toHaveBeenCalled(),
+      );
+      vi.advanceTimersByTime(2_000);
+      outcome = await pullPromise;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(outcome).toEqual({ kind: "busy" });
+    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
+    expect(h.entities.king.title).toBe("King");
+
+    finishWrite();
+    await h.changes.save();
+    h.order.length = 0;
+
+    const retryOutcome = await h.pulls.pullForPush();
+    expect(retryOutcome).toEqual({ kind: "done" });
+    expect(h.order).toEqual([
+      "flush:start",
+      "flush:done:From chat.:drained=true",
+      "readLocal:From chat.",
+      "apply",
+    ]);
+    expect(h.entities.king.title).toBe("High King");
+    expect(h.entities.king.content).toBe("From chat.");
+  });
+
+  it("leaves held chat-bridge changes intact in storage and still completes the pull", async () => {
     const h = await setupHarness({
       id: "king",
       title: "High King",
@@ -323,7 +417,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(outcome).toEqual({ kind: "done" });
     expect(h.order).toEqual([
       "flush:start",
-      "flush:done:Old.",
+      "flush:done:Old.:drained=true",
       "readLocal:Old.",
       "apply",
     ]);

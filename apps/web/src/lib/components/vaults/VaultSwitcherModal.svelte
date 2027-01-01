@@ -3,7 +3,10 @@
   import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
   import type { VaultRecord } from "#lib/utils/idb.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
-  import { checkPendingChangesBeforeAction } from "#lib/stores/pending-changes-gate.js";
+  import {
+    checkPendingChangesBeforeAction,
+    countPendingChangesForVault,
+  } from "#lib/stores/pending-changes-gate.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import ModalShell from "#lib/components/ui/ModalShell.svelte";
   import {
@@ -170,6 +173,17 @@
     }
   };
 
+  const deleteVaultMessage = (
+    vaultName: string,
+    pendingCount: number,
+  ): string => {
+    const pendingWarning =
+      pendingCount > 0
+        ? ` ${pendingCount === 1 ? "1 waiting chat-app change" : `${pendingCount} waiting chat-app changes`} for this vault will also be deleted. Queued changes may include GM-only notes. To keep a copy first, cancel and use Save a copy under Settings → AI.`
+        : "";
+    return `Are you sure you want to permanently delete "${vaultName}" and all its files?${pendingWarning} This action cannot be undone.`;
+  };
+
   const handleDelete = async (id: string) => {
     if (isLoading) return;
     const v = vaultRegistry.availableVaults.find((v) => v.id === id);
@@ -178,20 +192,26 @@
     isLoading = true;
     try {
       const gate = await checkPendingChangesBeforeAction(id);
-      const pendingWarning = gate.needsConfirmation
-        ? ` ${gate.remaining === 1 ? "1 waiting chat-app change" : `${gate.remaining} waiting chat-app changes`} for this vault will also be deleted.`
-        : "";
+      let shownCount = gate.remaining;
 
-      const confirmed = await notificationStore.confirm({
-        title: "Delete Vault",
-        message: `Are you sure you want to permanently delete "${v.name}" and all its files?${pendingWarning} This action cannot be undone.`,
-        confirmLabel: "Delete Forever",
-        cancelLabel: "Cancel",
-        isDangerous: true,
-      });
+      const confirmDelete = (count: number) =>
+        notificationStore.confirm({
+          title: "Delete Vault",
+          message: deleteVaultMessage(v.name, count),
+          confirmLabel: "Delete Forever",
+          cancelLabel: "Cancel",
+          isDangerous: true,
+        });
 
-      if (confirmed) {
-        await vault.deleteVault(id);
+      let confirmed = await confirmDelete(shownCount);
+      while (confirmed) {
+        const latestCount = await countPendingChangesForVault(id);
+        if (latestCount === shownCount) {
+          await vault.deleteVault(id);
+          break;
+        }
+        shownCount = latestCount;
+        confirmed = await confirmDelete(shownCount);
       }
     } catch (e) {
       console.error(e);

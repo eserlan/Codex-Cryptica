@@ -4,7 +4,7 @@ import { entityDb } from "#lib/utils/entity-db.js";
 import { chatBridgeChanges } from "./chat-bridge-changes.svelte";
 
 export interface PendingChangesGateDeps {
-  flush?: () => Promise<void>;
+  flush?: () => Promise<unknown>;
   countPending?: (vaultId: string) => Promise<number>;
 }
 

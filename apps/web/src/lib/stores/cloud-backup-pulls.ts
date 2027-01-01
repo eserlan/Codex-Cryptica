@@ -33,6 +33,8 @@ export type PullOutcome =
   | { kind: "done" }
   /** Open editors held entries back; the revision did not advance. */
   | { kind: "held" }
+  /** Pending chat-app writes did not drain cleanly; defer until the next tick. */
+  | { kind: "busy" }
   /** An older worker without the change feed. */
   | { kind: "unsupported" }
   | { kind: "off" }
@@ -265,10 +267,20 @@ export class CloudBackupPulls {
     if (!record?.enabled || record.linkGone || !deps.base) {
       return { kind: "off" };
     }
-    try {
-      await deps.flushPendingChanges?.();
-    } catch {
-      // Best-effort flush; continue pulling even if chat-bridge queue flush fails.
+    if (deps.flushPendingChanges) {
+      let drained: boolean;
+      try {
+        const result = await deps.flushPendingChanges();
+        drained =
+          typeof result === "boolean" ? result : Boolean(result?.drained);
+      } catch (error) {
+        console.warn(
+          "[CloudBackup] Deferring pull; pending chat-bridge changes failed to flush",
+          error,
+        );
+        return { kind: "busy" };
+      }
+      if (!drained) return { kind: "busy" };
     }
     const read = await this.readFeed(record, vaultId);
     if ("outcome" in read) return read.outcome;

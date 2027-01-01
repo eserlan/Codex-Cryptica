@@ -163,7 +163,11 @@ describe("CloudBackupRestorePointsSettings", () => {
   ])("shows %s as an alert", (outcome, text) => {
     rollback.result = { outcome, date: "2026-11-01" };
     show();
-    expect(screen.getByRole("alert").textContent).toBe(text);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(text);
+    expect(alert.className).toContain("text-theme-text");
+    expect(alert.className).toContain("bg-theme-danger/10");
+    expect(alert.className).toContain("border-theme-danger/40");
   });
 
   it("explains a failed list and an empty list", () => {

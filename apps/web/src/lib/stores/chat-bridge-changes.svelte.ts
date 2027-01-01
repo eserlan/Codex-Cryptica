@@ -197,6 +197,8 @@ export class ChatBridgeChanges {
     this.deps = { ...defaults(), ...deps };
   }
 
+  private lastSaveOk = true;
+
   isSaving(change: Pick<StoredChange, "requestId" | "grantId">): boolean {
     return this.saving.has(changeIdentityKey(change.requestId, change.grantId));
   }
@@ -223,28 +225,38 @@ export class ChatBridgeChanges {
   }
 
   /**
-   * Saves what waits before the chat app gets an answer, so that it reads its
-   * own changes. Gives up after a moment, as the answer matters more.
+   * Saves what waits before the chat app gets an answer or a cloud pull reads
+   * local state. Gives up after a moment and reports whether all un-held
+   * waiting changes drained cleanly.
    */
-  async settle(): Promise<void> {
+  async settle(): Promise<{ drained: boolean }> {
     const vaultId = this.openVault();
-    if (!vaultId) return;
+    if (!vaultId) {
+      const { activeVaultId, isGuest } = this.deps.notes;
+      return { drained: !activeVaultId || isGuest };
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, SETTLE_MS);
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), SETTLE_MS);
     });
     try {
-      await Promise.race([this.saveWaiting(vaultId), timeout]);
+      const drained = await Promise.race([this.saveWaiting(vaultId), timeout]);
+      return { drained };
     } catch (error) {
       console.warn("[ChatBridge] Could not look for stored changes", error);
+      return { drained: false };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private async saveWaiting(vaultId: string): Promise<void> {
-    if (this.running || (await this.load(vaultId)).some((c) => !c.problem))
-      await this.save();
+  private async saveWaiting(vaultId: string): Promise<boolean> {
+    const hasWaiting = async () =>
+      (await this.load(vaultId)).some((c) => !c.problem);
+    if (!this.running && !(await hasWaiting())) return true;
+    await this.save();
+    if (!this.lastSaveOk || this.openVault() !== vaultId) return false;
+    return !(await hasWaiting());
   }
 
   private async saveAll(): Promise<void> {
@@ -252,9 +264,10 @@ export class ChatBridgeChanges {
     try {
       do {
         this.again = false;
-        await this.saveOnce();
+        this.lastSaveOk = await this.saveOnce();
       } while (this.again);
     } catch (error) {
+      this.lastSaveOk = false;
       console.warn("[ChatBridge] Could not save the stored changes", error);
       this.retryLater();
     }
@@ -529,9 +542,9 @@ export class ChatBridgeChanges {
     return isReady ? activeVaultId : null;
   }
 
-  private async saveOnce(): Promise<void> {
+  private async saveOnce(): Promise<boolean> {
     const vaultId = this.openVault();
-    if (!vaultId) return;
+    if (!vaultId) return false;
     const tally = newTally();
     const held: StoredChange[] = [];
     let started = false;
@@ -555,6 +568,7 @@ export class ChatBridgeChanges {
     if (this.openVault() === vaultId) await this.show(vaultId);
     this.report(tally);
     this.reportHeld(held);
+    return started && tally.skipped.size === 0 && this.openVault() === vaultId;
   }
 
   private async hold(

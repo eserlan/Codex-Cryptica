@@ -8,6 +8,8 @@ import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
 const {
+  checkGateMock,
+  countPendingMock,
   confirmMock,
   createVaultMock,
   deleteVaultMock,
@@ -17,6 +19,11 @@ const {
   writeFolderFilesToVaultMock,
   vaultRegistryMock,
 } = vi.hoisted(() => ({
+  checkGateMock: vi.fn(async (_vaultId: string) => ({
+    remaining: 0,
+    needsConfirmation: false,
+  })),
+  countPendingMock: vi.fn(async (_vaultId: string) => 0),
   confirmMock: vi.fn(async () => false),
   createVaultMock: vi.fn(async () => "vault-1"),
   deleteVaultMock: vi.fn(async () => undefined),
@@ -91,6 +98,17 @@ vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   },
 }));
 
+vi.mock("#lib/stores/pending-changes-gate.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("#lib/stores/pending-changes-gate.js")
+  >("#lib/stores/pending-changes-gate.js");
+  return {
+    ...actual,
+    checkPendingChangesBeforeAction: checkGateMock,
+    countPendingChangesForVault: countPendingMock,
+  };
+});
+
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", async () => {
   const actual = await vi.importActual<
     typeof import("#lib/stores/ui/modal-ui.svelte.js")
@@ -101,6 +119,10 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", async () => {
 describe("VaultSwitcherModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    checkGateMock.mockReset();
+    checkGateMock.mockResolvedValue({ remaining: 0, needsConfirmation: false });
+    countPendingMock.mockReset();
+    countPendingMock.mockResolvedValue(0);
     vaultRegistry.availableVaults = [];
     vaultRegistry.activeVaultId = null;
     modalUIStore.vaultSwitcherIntent = null;
@@ -306,6 +328,100 @@ describe("VaultSwitcherModal", () => {
     await waitFor(() =>
       expect(deleteVaultMock).toHaveBeenCalledWith("old-vault"),
     );
+  });
+
+  it("warns about GM-only notes and Settings → AI Save a copy when pending changes exist", async () => {
+    vaultRegistry.availableVaults = [
+      {
+        id: "old-vault",
+        name: "Old Vault",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 0,
+      },
+    ];
+    vaultRegistry.activeVaultId = "active-vault";
+    checkGateMock.mockResolvedValueOnce({
+      remaining: 2,
+      needsConfirmation: true,
+    });
+    confirmMock.mockResolvedValueOnce(false);
+    renderModal();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete Old Vault" }),
+    );
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledOnce());
+    const message = (
+      confirmMock.mock.calls[0] as unknown as [{ message: string }]
+    )[0].message;
+    expect(message).toContain("2 waiting chat-app changes");
+    expect(message).toContain("GM-only");
+    expect(message).toContain("Save a copy");
+    expect(message).toContain("Settings → AI");
+    expect(deleteVaultMock).not.toHaveBeenCalled();
+  });
+
+  it("re-prompts with the updated count when a background change arrives during delete confirmation", async () => {
+    vaultRegistry.availableVaults = [
+      {
+        id: "old-vault",
+        name: "Old Vault",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 0,
+      },
+    ];
+    vaultRegistry.activeVaultId = "active-vault";
+    checkGateMock.mockResolvedValueOnce({
+      remaining: 0,
+      needsConfirmation: false,
+    });
+    let liveCount = 0;
+    countPendingMock.mockImplementation(async () => liveCount);
+    confirmMock
+      .mockImplementationOnce(async () => {
+        liveCount = 1;
+        return true;
+      })
+      .mockResolvedValueOnce(false);
+
+    renderModal();
+    const deleteButton = screen.getByRole("button", {
+      name: "Delete Old Vault",
+    });
+
+    await fireEvent.click(deleteButton);
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(2));
+    const secondMessage = (
+      confirmMock.mock.calls[1] as unknown as [{ message: string }]
+    )[0].message;
+    expect(secondMessage).toContain("1 waiting chat-app change");
+    expect(secondMessage).toContain("GM-only");
+    expect(secondMessage).toContain("Save a copy");
+    expect(secondMessage).toContain("Settings → AI");
+    expect(deleteVaultMock).not.toHaveBeenCalled();
+
+    checkGateMock.mockResolvedValueOnce({
+      remaining: 1,
+      needsConfirmation: true,
+    });
+    confirmMock
+      .mockImplementationOnce(async () => {
+        liveCount = 2;
+        return true;
+      })
+      .mockResolvedValueOnce(true);
+
+    await fireEvent.click(deleteButton);
+    await waitFor(() =>
+      expect(deleteVaultMock).toHaveBeenCalledWith("old-vault"),
+    );
+    expect(confirmMock).toHaveBeenCalledTimes(4);
+    expect(
+      (confirmMock.mock.calls[3] as unknown as [{ message: string }])[0]
+        .message,
+    ).toContain("2 waiting chat-app changes");
   });
 
   it("triggers Quick Start (mounted once, globally) via the shared modalUIStore flag instead of a local duplicate", async () => {
