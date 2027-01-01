@@ -138,6 +138,7 @@ describe("ContextMenu", () => {
           source: "node-a",
           target: "node-b",
           connectionType: "ally",
+          label: "Sworn",
         }),
       },
       renderedPosition: { x: 10, y: 20 },
@@ -239,6 +240,7 @@ describe("ContextMenu", () => {
       "node-a",
       "node-b",
       "ally",
+      "Sworn",
     );
   });
 

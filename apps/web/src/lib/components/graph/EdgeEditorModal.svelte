@@ -31,6 +31,7 @@
         editingEdge.type,
         edgeEditType,
         edgeEditInput,
+        editingEdge.label,
       );
       editingEdge = null;
     }
@@ -130,6 +131,7 @@
                     editingEdge.source,
                     editingEdge.target,
                     editingEdge.type,
+                    editingEdge.label,
                   );
                   editingEdge = null;
                 }

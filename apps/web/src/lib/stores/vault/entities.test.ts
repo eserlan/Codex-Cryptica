@@ -845,6 +845,56 @@ describe("Vault Entities Operations", () => {
       const { updatedSource } = removeConnection({ e1 }, "e1", "e2", "enemy");
       expect(updatedSource!.connections).toHaveLength(0);
     });
+
+    describe("with several links of one type to the same entry", () => {
+      const e1 = {
+        id: "e1",
+        status: "active",
+        connections: [
+          { target: "e2", type: "related_to", label: "Guards" },
+          { target: "e2", type: "related_to", label: "Owes money to" },
+          { target: "e2", type: "related_to" },
+        ],
+      } as any;
+      const labels = (e: any) => e.connections.map((c: any) => c.label);
+      const rename = (old?: string) =>
+        updateConnection(
+          { e1 },
+          "e1",
+          "e2",
+          "related_to",
+          "related_to",
+          "New",
+          old,
+        ).updatedSource;
+      const remove = (old?: string) =>
+        removeConnection({ e1 }, "e1", "e2", "related_to", old).updatedSource;
+
+      it("changes only the link with the given label", () => {
+        expect(labels(rename("Guards"))).toEqual([
+          "New",
+          "Owes money to",
+          undefined,
+        ]);
+        expect(labels(remove("Guards"))).toEqual(["Owes money to", undefined]);
+      });
+
+      // Lists pass the missing label; the graph shows the type in its place.
+      it.each(["", "related_to"])("finds the unlabelled link by %j", (old) => {
+        expect(labels(rename(old))).toEqual(["Guards", "Owes money to", "New"]);
+        expect(labels(remove(old))).toEqual(["Guards", "Owes money to"]);
+      });
+
+      it("changes nothing when no link has the label", () => {
+        expect(rename("Gone")).toBeNull();
+        expect(remove("Gone")).toBeNull();
+      });
+
+      it("still changes every link of the type without a label", () => {
+        expect(labels(rename())).toEqual(["New", "New", "New"]);
+        expect(labels(remove())).toEqual([]);
+      });
+    });
   });
 
   describe("bulk operations", () => {

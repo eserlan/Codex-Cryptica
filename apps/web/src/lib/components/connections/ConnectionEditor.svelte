@@ -61,6 +61,7 @@
         before.type,
         next.type,
         next.label,
+        before.label ?? "",
       );
     }
     onSave();
