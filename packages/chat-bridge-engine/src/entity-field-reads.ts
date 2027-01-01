@@ -1,8 +1,4 @@
-import {
-  computeCursorFingerprint,
-  MAX_CURSOR_OFFSET,
-  SCOPED_CURSOR_PREFIX,
-} from "schema";
+import { SCOPED_CURSOR_PREFIX } from "schema";
 import {
   isValidBridgeKey,
   makeEntityFieldReadRevision,
@@ -19,6 +15,8 @@ export const ENTITY_FIELD_REPLY_BUDGET_CHARS = MAX_REPLY_CHARS - 200;
 
 const MAX_CURSOR_LENGTH = 512;
 const HEX_16_RE = /^[a-f0-9]{16}$/;
+const HEX_32_RE = /^[a-f0-9]{32}$/;
+const PLACEHOLDER_CURSOR_MAC = "0".repeat(32);
 const ALLOWED_ARGS = new Set([
   "id",
   "field",
@@ -83,9 +81,8 @@ function isValidLimit(value: unknown): value is number {
 function isValidOffset(value: unknown): value is number {
   return (
     typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= MAX_CURSOR_OFFSET
+    Number.isSafeInteger(value) &&
+    value >= 0
   );
 }
 
@@ -178,15 +175,35 @@ function fromBase64Url(encoded: string): string | null {
   }
 }
 
-function computeFieldCursorFingerprint(
+let cursorMacKeyPromise: Promise<CryptoKey> | null = null;
+
+function getCursorMacKey(): Promise<CryptoKey> {
+  if (!cursorMacKeyPromise) {
+    cursorMacKeyPromise = crypto.subtle.generateKey(
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+  }
+  return cursorMacKeyPromise;
+}
+
+async function computeFieldCursorMac(
   vaultId: string,
   id: string,
   field: EditableBodyField,
   mode: FieldReadMode,
+  offset: number,
+  rev: string,
 ): Promise<string> {
-  return computeCursorFingerprint(
-    `get_entity_field:${JSON.stringify([vaultId, id, field, mode])}`,
+  const key = await getCursorMacKey();
+  const data = new TextEncoder().encode(
+    `get_entity_field:${JSON.stringify([vaultId, id, field, mode, offset, rev])}`,
   );
+  const sig = await crypto.subtle.sign("HMAC", key, data);
+  return Array.from(new Uint8Array(sig).slice(0, 16))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 /** Encodes a revision-pinned `v2:` pagination cursor for `get_entity_field`. */
@@ -245,18 +262,18 @@ export async function decodeEntityFieldCursor(options: {
     tool !== "get_entity_field" ||
     !isValidOffset(offset) ||
     typeof fp !== "string" ||
-    !HEX_16_RE.test(fp) ||
+    !HEX_32_RE.test(fp) ||
     typeof rev !== "string" ||
     !HEX_16_RE.test(rev)
   ) {
     return { ok: false, errorCode: "invalid_cursor" };
   }
-  const [from0Fp, partialFp] = await Promise.all([
-    computeFieldCursorFingerprint(vaultId, id, field, "from0"),
-    computeFieldCursorFingerprint(vaultId, id, field, "partial"),
+  const [from0Mac, partialMac] = await Promise.all([
+    computeFieldCursorMac(vaultId, id, field, "from0", offset, rev),
+    computeFieldCursorMac(vaultId, id, field, "partial", offset, rev),
   ]);
   const mode: FieldReadMode | null =
-    fp === from0Fp ? "from0" : fp === partialFp ? "partial" : null;
+    fp === from0Mac ? "from0" : fp === partialMac ? "partial" : null;
   if (!mode) return { ok: false, errorCode: "invalid_cursor" };
   if (rev !== liveSha256.slice(0, 16).toLowerCase()) {
     return { ok: false, errorCode: "stale_revision" };
@@ -398,12 +415,6 @@ async function buildEntityFieldPage(options: {
   const totalLength = text.length;
   const fieldCode = fieldReadCodeFor(field);
   const mode: FieldReadMode = readFromStart ? "from0" : "partial";
-  const fp = await computeFieldCursorFingerprint(
-    cursorVaultId,
-    note.id,
-    field,
-    mode,
-  );
   const rev = liveSha256.slice(0, 16).toLowerCase();
 
   const [proofRevision, truncatedRevision] = await Promise.all([
@@ -411,7 +422,10 @@ async function buildEntityFieldPage(options: {
     makeEntityRevision(note, responseVaultId, fieldCode),
   ]);
 
-  const buildPayload = (end: number): GetEntityFieldResponse => {
+  const buildPayload = (
+    end: number,
+    cursorMac = PLACEHOLDER_CURSOR_MAC,
+  ): GetEntityFieldResponse => {
     const chunk = text.slice(offset, end);
     const nextOffset = offset + chunk.length;
     const hasMore = nextOffset < totalLength;
@@ -432,7 +446,7 @@ async function buildEntityFieldPage(options: {
               vaultId: cursorVaultId,
               tool: "get_entity_field",
               offset: nextOffset,
-              fp,
+              fp: cursorMac,
               rev,
             }),
           }
@@ -441,6 +455,22 @@ async function buildEntityFieldPage(options: {
       ...(note.hidden ? { hiddenFromPlayers: true } : {}),
       ...(responseVaultId ? { vaultId: responseVaultId } : {}),
     };
+  };
+
+  const finalizePayload = async (end: number): Promise<string> => {
+    const nextOffset = end;
+    const cursorMac =
+      nextOffset < totalLength
+        ? await computeFieldCursorMac(
+            cursorVaultId,
+            note.id,
+            field,
+            mode,
+            nextOffset,
+            rev,
+          )
+        : PLACEHOLDER_CURSOR_MAC;
+    return JSON.stringify(buildPayload(end, cursorMac));
   };
 
   if (offset === totalLength) {
@@ -475,7 +505,7 @@ async function buildEntityFieldPage(options: {
   if (
     doubleJsonLength(buildPayload(maxEnd)) <= ENTITY_FIELD_REPLY_BUDGET_CHARS
   ) {
-    return JSON.stringify(buildPayload(maxEnd));
+    return finalizePayload(maxEnd);
   }
 
   const bestEnd = findFittingEnd(
@@ -486,7 +516,7 @@ async function buildEntityFieldPage(options: {
     totalLength,
     buildPayload,
   );
-  return JSON.stringify(buildPayload(bestEnd));
+  return finalizePayload(bestEnd);
 }
 
 export interface ExecuteGetEntityFieldOps {

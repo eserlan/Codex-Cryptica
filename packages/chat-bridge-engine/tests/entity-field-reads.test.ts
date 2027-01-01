@@ -261,7 +261,11 @@ describe("parseGetEntityFieldArgs", () => {
     ).toBeNull();
     expect(
       parseGetEntityFieldArgs(
-        JSON.stringify({ id: "a", field: "content", offset: 1_000_000 }),
+        JSON.stringify({
+          id: "a",
+          field: "content",
+          offset: Number.MAX_SAFE_INTEGER + 1,
+        }),
       ),
     ).toBeNull();
     expect(
@@ -439,6 +443,92 @@ describe("executeGetEntityField", () => {
       },
     );
     expect(raw).toBeNull();
+  });
+
+  it("rejects a tampered cursor offset so clients cannot skip to a full-field proof", async () => {
+    const note = makeUpstreamBellNote();
+    const firstRaw = await executeGetEntityField(
+      JSON.stringify({ id: note.id, field: "content", offset: 0, limit: 10 }),
+      {
+        readNote: async () => note,
+        isCurrent: () => true,
+        cursorVaultId: "vault-upstream",
+        responseVaultId: "vault-upstream",
+      },
+    );
+    const first = JSON.parse(firstRaw!);
+    expect(first.hasMore).toBe(true);
+
+    // Decode the emitted cursor, tamper with its offset to jump to totalLength,
+    // and re-encode it.
+    const encoded = (first.nextCursor as string).slice("v2:".length);
+    const padded = encoded.replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - (padded.length % 4)) % 4;
+    const payload = JSON.parse(atob(padded + "=".repeat(padLen)));
+    payload.offset = note.content.length;
+    const forged =
+      "v2:" +
+      btoa(JSON.stringify(payload))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+
+    const forgedRaw = await executeGetEntityField(
+      JSON.stringify({ id: note.id, field: "content", cursor: forged }),
+      {
+        readNote: async () => note,
+        isCurrent: () => true,
+        cursorVaultId: "vault-upstream",
+        responseVaultId: "vault-upstream",
+      },
+    );
+    const forgedRes = JSON.parse(forgedRaw!);
+    expect(forgedRes.status).toBe("invalid");
+    expect(forgedRes.errorCode).toBe("invalid_cursor");
+    expect(forgedRes.complete).toBeUndefined();
+  });
+
+  it("paginates cleanly across offsets above 999_999", async () => {
+    const largeContent = `${"a".repeat(1_000_020)}END-MARKER`;
+    const note = makeUpstreamBellNote({ content: largeContent });
+
+    const page1Raw = await executeGetEntityField(
+      JSON.stringify({
+        id: note.id,
+        field: "content",
+        offset: 999_990,
+        limit: 20,
+      }),
+      {
+        readNote: async () => note,
+        isCurrent: () => true,
+        cursorVaultId: "vault-upstream",
+        responseVaultId: "vault-upstream",
+      },
+    );
+    const page1 = JSON.parse(page1Raw!);
+    expect(page1.hasMore).toBe(true);
+    expect(page1.nextOffset).toBe(1_000_010);
+    expect(page1.nextCursor).toBeDefined();
+
+    const page2Raw = await executeGetEntityField(
+      JSON.stringify({
+        id: note.id,
+        field: "content",
+        cursor: page1.nextCursor,
+        limit: 100,
+      }),
+      {
+        readNote: async () => note,
+        isCurrent: () => true,
+        cursorVaultId: "vault-upstream",
+        responseVaultId: "vault-upstream",
+      },
+    );
+    const page2 = JSON.parse(page2Raw!);
+    expect(page2.hasMore).toBe(false);
+    expect(page2.offset).toBe(1_000_010);
+    expect(page2.chunk).toBe(`${"a".repeat(10)}END-MARKER`);
   });
 });
 
