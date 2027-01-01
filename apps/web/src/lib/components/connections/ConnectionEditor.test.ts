@@ -70,6 +70,7 @@ describe("ConnectionEditor GM-only option", () => {
       "related_to",
       "related_to",
       "opens onto",
+      link.label,
     );
     expect(vault.updateEntity.mock.invocationCallOrder[0]).toBeLessThan(
       vault.updateConnection.mock.invocationCallOrder[0]!,

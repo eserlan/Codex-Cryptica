@@ -217,6 +217,7 @@ describe("DetailStatusTab", () => {
       "entity-1",
       "target-1",
       "friendly",
+      "Friend of",
     );
   });
 
@@ -239,6 +240,7 @@ describe("DetailStatusTab", () => {
       "source-1",
       "entity-1",
       "enemy",
+      "Enemy of",
     );
   });
 

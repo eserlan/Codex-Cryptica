@@ -90,6 +90,34 @@ describe("EdgeEditorModal Dismissal", () => {
     expect(container.querySelector(".fixed.inset-0")).toBeTruthy();
   });
 
+  it("saves and severs only the link with the label it was opened on", async () => {
+    const { unmount } = render(EdgeEditorModal, { editingEdge });
+    await fireEvent.input(screen.getByLabelText("Label"), {
+      target: { value: "sworn foes" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Sync Data" }));
+    expect(vault.updateConnection).toHaveBeenCalledWith(
+      "s1",
+      "t1",
+      "rivals_of",
+      expect.any(String),
+      "sworn foes",
+      "related",
+    );
+    unmount();
+
+    render(EdgeEditorModal, { editingEdge });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Sever Connection" }),
+    );
+    expect(vault.removeConnection).toHaveBeenCalledWith(
+      "s1",
+      "t1",
+      "rivals_of",
+      "related",
+    );
+  });
+
   it("shows a read-only full label when a guest opens an edge", () => {
     testVault.isGuest = true;
 

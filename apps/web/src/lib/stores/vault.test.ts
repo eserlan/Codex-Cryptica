@@ -737,7 +737,7 @@ describe("VaultStore", () => {
         .mockResolvedValue(true);
 
       await testVault.addConnection("s", "t", "friend");
-      await testVault.removeConnection("s", "t", "friend");
+      await testVault.removeConnection("s", "t", "friend", "Ally");
 
       expect(addSpy).toHaveBeenCalledWith(
         "s",
@@ -746,7 +746,7 @@ describe("VaultStore", () => {
         undefined,
         undefined,
       );
-      expect(removeSpy).toHaveBeenCalledWith("s", "t", "friend");
+      expect(removeSpy).toHaveBeenCalledWith("s", "t", "friend", "Ally");
     });
 
     it("redirects a family-alias label between two characters to a real family link", async () => {
@@ -866,8 +866,15 @@ describe("VaultStore", () => {
       const updateSpy = vi
         .spyOn(testVault.entityStore, "updateConnection")
         .mockResolvedValue(true);
-      await testVault.updateConnection("s", "t", "old", "new", "label");
-      expect(updateSpy).toHaveBeenCalledWith("s", "t", "old", "new", "label");
+      await testVault.updateConnection("s", "t", "old", "new", "label", "was");
+      expect(updateSpy).toHaveBeenCalledWith(
+        "s",
+        "t",
+        "old",
+        "new",
+        "label",
+        "was",
+      );
     });
 
     it("should add and remove labels", async () => {

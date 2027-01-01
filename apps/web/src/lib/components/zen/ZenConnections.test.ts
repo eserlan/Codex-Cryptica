@@ -166,6 +166,7 @@ describe("ZenConnections component", () => {
       "entity-1",
       "entity-2",
       "ALLY",
+      "Ally Of",
     );
   });
 

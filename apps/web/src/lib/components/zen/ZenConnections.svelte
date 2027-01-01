@@ -62,9 +62,9 @@
     if (conn.isChild) {
       vault.updateEntity(conn.id, { parent: undefined });
     } else if (conn.isOutbound) {
-      vault.removeConnection(entityId, conn.id, conn.type);
+      vault.removeConnection(entityId, conn.id, conn.type, conn.rawLabel ?? "");
     } else {
-      vault.removeConnection(conn.id, entityId, conn.type);
+      vault.removeConnection(conn.id, entityId, conn.type, conn.rawLabel ?? "");
     }
   }
 </script>

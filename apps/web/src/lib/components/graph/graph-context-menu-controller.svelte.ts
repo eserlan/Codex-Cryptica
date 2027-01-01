@@ -39,9 +39,12 @@ export class GraphContextMenuController {
 
   targetId = $state<string | null>(null);
   selectedNodes = $state<string[]>([]);
-  targetEdge = $state<{ source: string; target: string; type: string } | null>(
-    null,
-  );
+  targetEdge = $state<{
+    source: string;
+    target: string;
+    type: string;
+    label?: string;
+  } | null>(null);
 
   pickerTimeout: number | null = null;
   categoryPickerTimeout: number | null = null;
@@ -135,6 +138,7 @@ export class GraphContextMenuController {
         source: data.source,
         target: data.target,
         type: data.connectionType || data.type || "neutral",
+        label: data.label,
       };
       this.position = evt.renderedPosition || { x: 0, y: 0 };
       this.contextMenuOpen = true;
@@ -219,7 +223,12 @@ export class GraphContextMenuController {
   handleDeleteEdge = async () => {
     const edge = this.takeEditableEdge();
     if (!edge) return;
-    await this.deps.vault.removeConnection(edge.source, edge.target, edge.type);
+    await this.deps.vault.removeConnection(
+      edge.source,
+      edge.target,
+      edge.type,
+      edge.label,
+    );
   };
 
   clearPickerTimeout = () => {

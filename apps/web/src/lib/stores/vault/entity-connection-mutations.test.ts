@@ -50,6 +50,36 @@ describe("EntityConnectionMutations", () => {
     );
   });
 
+  it("renames and removes one of two links of the same type, and saves the other", async () => {
+    const { context, persistence } = mutationTestContext();
+    const service = new EntityConnectionMutations(context);
+    await service.addConnection("hero", "place", "knows", "Guards");
+    await service.addConnection("hero", "place", "knows", "Owes");
+    const labels = () =>
+      context.entities.hero.connections.map((c: any) => c.label);
+
+    await service.updateConnection(
+      "hero",
+      "place",
+      "knows",
+      "knows",
+      "Protects",
+      "Guards",
+    );
+    expect(labels()).toEqual(["Protects", "Owes"]);
+    await service.removeConnection("hero", "place", "knows", "Protects");
+    expect(labels()).toEqual(["Owes"]);
+    expect(persistence.scheduleSave).toHaveBeenLastCalledWith(
+      context.entities.hero,
+    );
+
+    vi.mocked(persistence.scheduleSave).mockClear();
+    expect(
+      await service.removeConnection("hero", "place", "knows", "Gone"),
+    ).toBe(false);
+    expect(persistence.scheduleSave).not.toHaveBeenCalled();
+  });
+
   it("does not save or announce absent connections and propagates save failures", async () => {
     const { context, persistence } = mutationTestContext();
     const service = new EntityConnectionMutations(context);

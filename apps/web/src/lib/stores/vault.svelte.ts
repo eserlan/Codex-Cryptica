@@ -400,8 +400,8 @@ export class VaultStore {
   ) {
     return this.entityStore.setConnectionsHidden(updates);
   }
-  removeConnection(sId: string, tId: string, type: string) {
-    return this.entityStore.removeConnection(sId, tId, type);
+  removeConnection(sId: string, tId: string, type: string, label?: string) {
+    return this.entityStore.removeConnection(sId, tId, type, label);
   }
   /** Add a family link, writing both sides and blocking circular ancestry. */
   addFamilyLink(
@@ -422,8 +422,9 @@ export class VaultStore {
     oldT: string,
     newT: string,
     newL?: string,
+    oldL?: string,
   ) {
-    return this.entityStore.updateConnection(sId, tId, oldT, newT, newL);
+    return this.entityStore.updateConnection(sId, tId, oldT, newT, newL, oldL);
   }
   addLabel(id: string, label: string) {
     return this.entityStore.addLabel(id, label);
