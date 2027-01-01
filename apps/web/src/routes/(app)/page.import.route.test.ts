@@ -516,8 +516,11 @@ describe.each(["route", "import component"])(
         }),
       );
       expect(screen.getByTestId("one-shot-save-completion")).toBeTruthy();
+      // Theme and welcome prompts wait on this until the summary is closed.
+      expect(onboardingStore.publicImportHandoff).toBe("pending");
 
       await fireEvent.click(screen.getByRole("button", { name: /^Close$/i }));
+      expect(onboardingStore.publicImportHandoff).toBeNull();
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
@@ -748,6 +751,78 @@ describe.each(["route", "import component"])(
         persistentMain.remove();
       }
     });
+
+    it.each(["while saving", "on the saved screen"])(
+      "releases the first-run prompts when the page is left %s",
+      async (moment) => {
+        const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+        check.mockResolvedValueOnce({
+          status: "needs_adventure_confirmation" as const,
+          envelope: createPendingAdventureEnvelope({
+            packageId: "route-adv-leave",
+            sourceGeneratorType: "one-shot-adventure-generator",
+            adventureKind: "one-shot",
+            data: adventure as unknown as Record<string, unknown>,
+          }),
+          vaults: [{ id: "v1", name: "Default Vault" }],
+          activeVaultId: "v1",
+          activeVaultName: "Default Vault",
+          fingerprint: "4".repeat(64),
+        });
+        let finishSave!: (result: unknown) => void;
+        executeAdventure.mockReturnValueOnce(
+          new Promise((resolve) => (finishSave = resolve)),
+        );
+        const saved = {
+          status: "ok",
+          value: {
+            rootEntityId: "adv-root-leave",
+            rootTitle: adventure.title,
+            adventureLabel: "adventure:leave-test",
+            packageId: "route-adv-leave",
+            packageHash: "h1",
+            createdCount: 5,
+            reusedCount: 0,
+            edgesCreated: 4,
+            edgesSkipped: 0,
+            hiddenCount: 2,
+            warnings: [],
+            reusedEntityIds: [],
+            createdEntityIds: ["adv-root-leave"],
+          },
+          vaultName: "Default Vault",
+          isFirstRunVault: false,
+        };
+
+        const { unmount } = renderSubject();
+        await screen.findByRole("dialog", undefined, { timeout: 4000 });
+        const button = await screen.findByRole("button", {
+          name: /^Import adventure$/i,
+        });
+        await waitFor(() =>
+          expect((button as HTMLButtonElement).disabled).toBe(false),
+        );
+        await fireEvent.click(button);
+        await waitFor(() => expect(executeAdventure).toHaveBeenCalledOnce());
+        expect(onboardingStore.publicImportHandoff).toBe("pending");
+
+        if (moment === "on the saved screen") {
+          finishSave(saved);
+          await screen.findByTestId("one-shot-save-completion");
+          expect(onboardingStore.publicImportHandoff).toBe("pending");
+          unmount();
+        } else {
+          unmount();
+          finishSave(saved);
+          await waitFor(() =>
+            expect(notificationStore.notification?.message).toContain(
+              adventure.title,
+            ),
+          );
+        }
+        expect(onboardingStore.publicImportHandoff).toBeNull();
+      },
+    );
 
     it("aborts, rolls back written entities, and never reports success when another tab discards mid-materialisation", async () => {
       const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;

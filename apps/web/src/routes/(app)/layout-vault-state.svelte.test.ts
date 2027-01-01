@@ -19,6 +19,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
 }));
 import { vault } from "#lib/stores/vault.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
+import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { initializeLayoutVaultState } from "./layout-vault-state.svelte.js";
 
 describe("layout vault view persistence", () => {
@@ -45,6 +46,7 @@ describe("layout vault view persistence", () => {
   });
   afterEach(() => {
     dispose?.();
+    onboardingStore.publicImportHandoff = null;
     vi.restoreAllMocks();
   });
 
@@ -62,6 +64,22 @@ describe("layout vault view persistence", () => {
     expect(modalUIStore.showZenMode).toBe(true);
     expect(modalUIStore.zenModeActiveTab).toBe("connections");
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual(state);
+  });
+
+  it("does not reopen an entry over a waiting import", () => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        selectedEntityId: "present",
+        zenModeEntityId: "present",
+        showZenMode: true,
+      }),
+    );
+    onboardingStore.publicImportHandoff = "pending";
+    initialize();
+    expect(modalUIStore.closeZenMode).toHaveBeenCalledOnce();
+    expect(modalUIStore.showZenMode).toBe(false);
+    expect(vault.selectedEntityId).toBe("present");
   });
 
   it("clears missing entity references and closes Zen Mode", () => {
