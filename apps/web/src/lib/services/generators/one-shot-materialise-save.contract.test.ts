@@ -10,75 +10,10 @@ import {
   isPlayerSafeEntity,
   type Entity,
 } from "schema";
-import { createDefaultVaultGateway } from "#lib/services/adventure/adventure-graph-materialiser-gateway.js";
-import {
-  addConnection as addVaultConnectionRecord,
-  createEntity as createVaultEntityRecord,
-  updateEntity as updateVaultEntityRecord,
-} from "#lib/stores/vault/entities.js";
-import type { LocalEntity } from "#lib/stores/vault/types.js";
+import { createRealVault } from "#lib/services/adventure/adventure-graph-contract.fixtures.js";
+import { createEntity as createVaultEntityRecord } from "#lib/stores/vault/entities.js";
 import { parseMarkdown, stringifyEntity } from "#lib/utils/markdown.js";
 import { materialiseOneShotToVault } from "./one-shot-materialise-save";
-
-function createRealVault(initialEntities: Record<string, LocalEntity> = {}) {
-  let entities: Record<string, LocalEntity> = { ...initialEntities };
-  let activeVaultId: string | null = "vault-contract";
-
-  const gateway = createDefaultVaultGateway({
-    get activeVaultId() {
-      return activeVaultId;
-    },
-    get entities() {
-      return entities;
-    },
-    async createEntity(type, title, initialData = {}) {
-      const created = createVaultEntityRecord(
-        title,
-        type,
-        initialData,
-        entities,
-      );
-      entities = { ...entities, [created.id]: created };
-      return created.id;
-    },
-    async addConnection(sourceId, targetId, type, label, strength, options) {
-      const res = addVaultConnectionRecord(
-        entities,
-        sourceId,
-        targetId,
-        type,
-        label,
-        strength,
-        options,
-      );
-      entities = res.entities;
-      return res.updatedSource !== null;
-    },
-    async updateEntity(id, updates) {
-      const res = updateVaultEntityRecord(entities, id, updates);
-      entities = res.entities;
-      return res.updated !== null;
-    },
-    async bulkDelete(ids) {
-      const next = { ...entities };
-      for (const id of ids) delete next[id];
-      entities = next;
-      return { failedIds: [], cancelledIds: [] };
-    },
-    async flushPendingSaves() {},
-  });
-
-  return {
-    gateway,
-    getEntities: () => entities,
-    setEntities: (next: Record<string, LocalEntity>) => {
-      entities = next;
-    },
-    setActiveVaultId: (id: string | null) => {
-      activeVaultId = id;
-    },
-  };
-}
 
 function buildCanaryOneShot(): {
   adventure: OneShotAdventure;

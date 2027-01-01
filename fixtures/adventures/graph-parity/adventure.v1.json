@@ -1,0 +1,261 @@
+{
+  "formatVersion": "adventure-json/v1",
+  "id": "the-salt-oath",
+  "title": "The Salt Oath",
+  "version": "1.2.0",
+  "description": "A branching journey across a drowned causeway.",
+  "premise": {
+    "background": "The salt wardens of Morrow Fen have stopped answering their bells.",
+    "hook": "Reeve Anselm Pike asks the party to cross before the spring tide.",
+    "theme": ["duty", "betrayal"],
+    "tone": "Cold and watchful"
+  },
+  "source": {
+    "title": "Fenland Journeys",
+    "authors": ["Codex Cryptica contributors"],
+    "publisher": "Fen Lantern Press",
+    "publishedDate": "2026-11-02",
+    "url": "https://example.com/fenland-journeys",
+    "license": "CC0-1.0"
+  },
+  "system": {
+    "name": "System-agnostic",
+    "targetParty": { "sizeMin": 3, "sizeMax": 5, "levelMin": 2, "levelMax": 4 }
+  },
+  "locations": [
+    {
+      "id": "loc-fen",
+      "name": "Morrow Fen",
+      "summary": "A drowned plain crossed by one raised road.",
+      "description": "Posts mark the road where the water covers it.",
+      "aliases": ["The Drowned Mile"],
+      "labels": ["fenland"],
+      "visibility": "player-visible",
+      "epistemicStatus": "explicit",
+      "sourceRef": {
+        "chapter": "Chapter One",
+        "section": "The Fen",
+        "page": 4,
+        "pageEnd": 6
+      }
+    },
+    {
+      "id": "loc-gatehouse",
+      "name": "The Tide Gatehouse",
+      "summary": "A squat tower over the sluice.",
+      "parentLocationId": "loc-fen",
+      "connections": [
+        {
+          "targetLocationId": "loc-vault",
+          "description": "A stair behind the winch.",
+          "travelConditions": ["Only passable at low water."]
+        }
+      ],
+      "visibility": "player-visible",
+      "epistemicStatus": "inferred"
+    },
+    {
+      "id": "loc-vault",
+      "name": "The Oath Vault",
+      "summary": "Rows of salt tablets, each scored through.",
+      "parentLocationId": "loc-gatehouse",
+      "visibility": "gm-only",
+      "epistemicStatus": "explicit"
+    }
+  ],
+  "actors": [
+    {
+      "id": "actor-anselm",
+      "name": "Anselm Pike",
+      "kind": "character",
+      "summary": "An anxious reeve with wet boots.",
+      "description": "He carries the village ledger everywhere.",
+      "role": "Patron",
+      "motivation": "Hide that he sold the wardens' grain.",
+      "disposition": "Helpful until the grain is mentioned.",
+      "aliases": ["The Reeve"],
+      "locationId": "loc-fen",
+      "visibility": "player-visible",
+      "fieldVisibility": { "motivation": "gm-only", "disposition": "gm-only" },
+      "epistemicStatus": "explicit"
+    },
+    {
+      "id": "actor-eel",
+      "name": "The Grey Eel",
+      "kind": "creature",
+      "summary": "A pale eel as long as a barge.",
+      "factionId": "faction-wardens",
+      "locationId": "loc-vault",
+      "visibility": "gm-only",
+      "epistemicStatus": "ambiguous"
+    }
+  ],
+  "factions": [
+    {
+      "id": "faction-wardens",
+      "name": "The Salt Wardens",
+      "summary": "Keepers of the road and its bells.",
+      "goals": ["Keep the sluice closed.", "Recover the stolen grain."],
+      "dispositionTowardsParty": "Wary of anyone sent by the reeve.",
+      "visibility": "player-visible",
+      "fieldVisibility": { "goals": "gm-only" },
+      "epistemicStatus": "explicit"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene-causeway",
+      "title": "The Silent Causeway",
+      "summary": "The party sets out as the bells fail to answer.",
+      "locationId": "loc-fen",
+      "readAloud": ["The posts march into fog.", "No bell rings."],
+      "body": "Each post has a fresh notch cut at water height.",
+      "conditions": ["Begins two hours before high water."],
+      "branches": [
+        {
+          "targetSceneId": "scene-gatehouse",
+          "description": "Follow the posts to the tower.",
+          "condition": "The party leaves before the tide turns."
+        },
+        {
+          "targetSceneId": "scene-vault",
+          "description": "Wade along the sluice channel.",
+          "condition": "Someone can hold their breath for a minute.",
+          "optional": true
+        }
+      ],
+      "visibility": "player-visible",
+      "epistemicStatus": "explicit"
+    },
+    {
+      "id": "scene-gatehouse",
+      "title": "The Warden's Bargain",
+      "summary": "A lone warden offers the winch handle for a promise.",
+      "locationId": "loc-gatehouse",
+      "optional": true,
+      "branches": [
+        {
+          "targetSceneId": "scene-vault",
+          "description": "Take the stair behind the winch."
+        }
+      ],
+      "visibility": "player-visible",
+      "epistemicStatus": "explicit"
+    },
+    {
+      "id": "scene-vault",
+      "title": "The Scored Tablets",
+      "summary": "The eel circles beneath the broken oaths.",
+      "locationId": "loc-vault",
+      "visibility": "gm-only",
+      "epistemicStatus": "explicit"
+    }
+  ],
+  "encounters": [
+    {
+      "id": "enc-eel",
+      "title": "Eel in the Dark",
+      "sceneId": "scene-vault",
+      "locationId": "loc-vault",
+      "description": "The eel strikes at any light on the water.",
+      "conditions": ["Starts when a tablet is moved."],
+      "actorIds": ["actor-eel"],
+      "alternativeSolutions": [
+        {
+          "method": "Restore an oath",
+          "description": "Reading a tablet aloud calms the eel.",
+          "socialBypassOfCombat": true
+        }
+      ],
+      "visibility": "gm-only",
+      "epistemicStatus": "explicit"
+    },
+    {
+      "id": "enc-wader",
+      "title": "Lost Wader",
+      "locationId": "loc-fen",
+      "description": "A grain smuggler is stuck to the waist in silt.",
+      "actorIds": [],
+      "alternativeSolutions": [],
+      "visibility": "gm-only",
+      "epistemicStatus": "explicit"
+    }
+  ],
+  "clues": [
+    {
+      "id": "clue-notches",
+      "text": "The notches rise faster than the tide should.",
+      "reveals": "Someone has opened the sluice by hand.",
+      "leadTargetId": "loc-gatehouse",
+      "placedSceneId": "scene-causeway",
+      "placedLocationId": "loc-fen",
+      "alternativeSourceId": "actor-anselm",
+      "visibility": "gm-only",
+      "epistemicStatus": "inferred",
+      "sourceRef": {
+        "section": "Reading the Posts",
+        "textQuote": "three fingers an hour"
+      }
+    }
+  ],
+  "rumours": [
+    {
+      "id": "rumour-wardens",
+      "text": "The wardens drowned themselves in shame.",
+      "truth": "false",
+      "sourceActorId": "actor-anselm",
+      "sourceLocationId": "loc-fen",
+      "targetEntityId": "faction-wardens",
+      "visibility": "player-visible",
+      "epistemicStatus": "explicit"
+    }
+  ],
+  "items": [
+    {
+      "id": "item-winch",
+      "name": "Bronze Winch Handle",
+      "summary": "Cold, heavy and green at the grip.",
+      "description": "It fits only the tide gate.",
+      "locationId": "loc-gatehouse",
+      "actorId": "actor-anselm",
+      "visibility": "player-visible",
+      "epistemicStatus": "explicit"
+    }
+  ],
+  "secrets": [
+    {
+      "id": "secret-grain",
+      "text": "Anselm sold the wardens' winter grain to pay a private debt.",
+      "relatedEntityIds": ["actor-anselm", "faction-wardens"],
+      "visibility": "gm-only",
+      "epistemicStatus": "inferred",
+      "sourceRef": { "section": "The Reeve's Ledger" }
+    }
+  ],
+  "endings": [
+    {
+      "id": "ending-kept",
+      "title": "The Oath Kept",
+      "description": "The sluice closes and the bells answer again.",
+      "conditions": ["The party restores at least one oath."],
+      "epistemicStatus": "explicit"
+    },
+    {
+      "id": "ending-drowned",
+      "title": "The Road Lost",
+      "description": "The fen takes the causeway and the village with it.",
+      "conditions": ["The sluice stays open past high water."],
+      "epistemicStatus": "inferred"
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "unresolved-warden",
+      "code": "MISSING_NAME",
+      "message": "The lone warden is never named in the source.",
+      "relatedEntityId": "scene-gatehouse",
+      "context": "Two passages disagree on the warden's age.",
+      "epistemicStatus": "unresolved"
+    }
+  ]
+}

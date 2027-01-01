@@ -4,12 +4,14 @@ import {
   shortClueLabel,
   type EdgeEmitter,
   type EdgeType,
+  type ReusedEdgeNote,
   type ReverseSpec,
   type VisRec,
 } from "./edge-emitter";
 import { buildNodeKey } from "./labels-and-ids";
 import {
   MAX_MATERIALISE_EDGES,
+  type ExistingEntitySummary,
   type MaterialisationDocument,
   type MaterialisationError,
   type MaterialisationWarning,
@@ -26,12 +28,13 @@ export interface EdgePlanningInput {
   hasEndings: boolean;
   reusedByNodeKey: Map<string, ReusedEntityPlan>;
   hiddenByNodeKey: Map<string, boolean>;
+  existingById?: ReadonlyMap<string, ExistingEntitySummary>;
 }
 
 export interface EdgePlanningResult {
   edges: PlannedConnectionEdge[];
   warnings: MaterialisationWarning[];
-  reusedEdgeNotes: string[];
+  reusedEdgeNotes: ReusedEdgeNote[];
 }
 
 export type EdgePlanningOutcome =
@@ -326,7 +329,12 @@ export function planConnectionEdges(
   const { doc, hasBriefing, hasEndings, reusedByNodeKey, hiddenByNodeKey } =
     input;
   const { emitter, edges, warnings, reusedEdgeNotes, isLimitExceeded } =
-    createEdgeEmitter(doc, reusedByNodeKey, hiddenByNodeKey);
+    createEdgeEmitter(
+      doc,
+      reusedByNodeKey,
+      hiddenByNodeKey,
+      input.existingById,
+    );
   emitRootEdges(doc, hasBriefing, hasEndings, emitter);
   doc.scenes.forEach((sc, i) => {
     const sKey = buildNodeKey("scene", sc.sourceId);

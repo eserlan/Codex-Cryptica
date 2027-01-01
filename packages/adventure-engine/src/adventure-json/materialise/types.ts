@@ -438,6 +438,7 @@ export type MaterialisedScene = Strip<
   kind?: "opening" | "middle" | "climax";
   oneShot?: {
     scene: MaterialisableOneShotScene;
+    openingSituation?: string;
     openingFirstDecision?: string;
     turn?: MaterialisableOneShotInput["turn"];
     resourceSpends?: Array<{
@@ -451,6 +452,7 @@ export type MaterialisedScene = Strip<
     targetSceneId: string;
     description: string;
     condition?: string;
+    optional?: boolean;
   }>;
   actorIds: string[];
   encounters: MaterialisedEncounter[];
