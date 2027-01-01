@@ -1,14 +1,9 @@
 import { buildBusinessSavePlan } from "generator-engine/business-save";
 import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
-import {
-  buildOneShotEntityIndex,
-  buildOneShotSavePlan,
-} from "generator-engine/one-shot-save";
 import { composeDraftVaultFields } from "generator-engine/campaign-generator-service-core";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
 import type { CampaignGeneratorService } from "generator-engine/campaign-generator-service";
 import { vault } from "#lib/stores/vault.svelte.js";
-import { createVaultScopedDeleter } from "#lib/stores/vault/vault-scoped-delete.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
 import { revisionService } from "#lib/services/RevisionService.svelte.js";
 import {
@@ -22,11 +17,15 @@ import {
 import {
   buildOneShotPersistChoices,
   resolveOneShotSource,
-  saveOneShotToVault,
   toOneShotExistingEntities,
   type OneShotSaveChoices,
 } from "#lib/services/generators/one-shot-vault-save.js";
 export { toOneShotExistingEntities };
+import {
+  materialiseOneShotToVault,
+  toMaterialiserVaultGateway,
+} from "#lib/services/generators/one-shot-materialise-save.js";
+import type { OneShotMaterialiseOutcome } from "#lib/services/generators/one-shot-materialise-types.js";
 import { savePointCrawlToVault } from "#lib/services/generators/point-crawl-vault-save.js";
 import { openSavedEntityInEditor } from "#lib/services/generators/generator-save-handoff.js";
 import { publishGeneratedSaved } from "#lib/services/generator-journal-capture.js";
@@ -64,6 +63,8 @@ export interface CampaignSaveContext {
     entityType: string;
   };
   requestVaultId?: string | null;
+  oneShotPackageId?: string | null;
+  deferNavigation?: boolean;
   options?: CampaignSaveOptions;
   themeId?: string;
   generatorOptions?: Record<string, unknown>;
@@ -78,7 +79,7 @@ const defaultDeps = {
   revisionService,
   saveBusinessToVault,
   saveMagicSystemToVault,
-  saveOneShotToVault,
+  materialiseOneShotToVault,
   savePointCrawlToVault,
   openSavedEntityInEditor,
   publishGeneratedSaved,
@@ -92,9 +93,9 @@ const defaultDeps = {
 
 export type CampaignGeneratorSaverDeps = Omit<
   typeof defaultDeps,
-  "themeStore" | "autoAttachGeneratedPortrait" | "saveOneShotToVault"
+  "themeStore" | "autoAttachGeneratedPortrait" | "materialiseOneShotToVault"
 > & {
-  saveOneShotToVault?: typeof saveOneShotToVault;
+  materialiseOneShotToVault?: typeof materialiseOneShotToVault;
   themeStore?: { worldThemeId?: string | null };
   autoAttachGeneratedPortrait?: (
     input: AutoAttachPortraitInput,
@@ -177,37 +178,17 @@ export class CampaignGeneratorSaver {
     }
   }
 
-  private createVaultGateway(expectedVaultId?: string | null) {
+  private createVaultGateway() {
     const { vault } = this.deps;
-    const knownPaths = new Map<string, readonly string[]>();
-    const deleteInVault = createVaultScopedDeleter(
-      vault as Parameters<typeof createVaultScopedDeleter>[0],
-      () => this.getActiveVaultId(),
-      knownPaths,
-    );
     return {
-      createEntity: async (
+      createEntity: (
         type: Parameters<typeof vault.createEntity>[0],
         title: string,
         data: Parameters<typeof vault.createEntity>[2],
-      ) => {
-        const id = await vault.createEntity(type, title, data);
-        const rawPath =
-          expectedVaultId && this.getActiveVaultId() === expectedVaultId
-            ? vault.entities?.[id]?._path
-            : undefined;
-        if (rawPath) {
-          knownPaths.set(id, Array.isArray(rawPath) ? rawPath : [rawPath]);
-        }
-        return id;
-      },
+      ) => vault.createEntity(type, title, data),
       addConnection: (src: string, tgt: string, rel: string, label?: string) =>
         vault.addConnection(src, tgt, rel, label),
-      bulkDelete: (ids: string[]) =>
-        expectedVaultId
-          ? vault.bulkDelete(ids, expectedVaultId)
-          : vault.bulkDelete(ids),
-      ...(deleteInVault ? { deleteInVault } : {}),
+      bulkDelete: (ids: string[]) => vault.bulkDelete(ids),
     };
   }
 
@@ -421,9 +402,12 @@ export class CampaignGeneratorSaver {
   private resolveOneShotRequestVault(
     context: CampaignSaveContext,
   ): string | null | undefined {
+    const getActive =
+      context.options?.oneShotChoices?.getActiveVaultId ??
+      (() => this.getActiveVaultId());
     const requestVaultId =
       context.options?.oneShotChoices?.requestVaultId ?? context.requestVaultId;
-    if (requestVaultId && this.getActiveVaultId() !== requestVaultId) {
+    if (requestVaultId && (getActive() ?? null) !== requestVaultId) {
       throw new Error(
         "World changed while saving this one-shot. Please review and retry.",
       );
@@ -435,37 +419,31 @@ export class CampaignGeneratorSaver {
     reviewed: GeneratedDraft,
     createRelationship: boolean,
     context: CampaignSaveContext,
-  ) {
+  ): Promise<OneShotMaterialiseOutcome> {
     const requestVaultId = this.resolveOneShotRequestVault(context);
-    const { vault } = this.deps;
-    const persistOneShot = this.deps.saveOneShotToVault ?? saveOneShotToVault;
+    const materialise =
+      this.deps.materialiseOneShotToVault ?? materialiseOneShotToVault;
     const source = resolveOneShotSource(context);
-    const existingEntities = toOneShotExistingEntities(vault.entities ?? {});
-    const entityIndex = buildOneShotEntityIndex(existingEntities);
-    const plan = buildOneShotSavePlan(reviewed.oneShot!, {
-      existingEntities,
-      entityIndex,
-      source,
-    });
     const choices = context.options?.oneShotChoices;
     const persistChoices = buildOneShotPersistChoices(
       choices,
       createRelationship,
       Boolean(source),
       requestVaultId,
-      () => this.getActiveVaultId(),
+      choices?.getActiveVaultId ?? (() => this.getActiveVaultId()),
     );
-    const result = await persistOneShot(
-      plan,
-      this.createVaultGateway(requestVaultId),
-      persistChoices,
-    );
-    const savedDraft = {
-      ...reviewed,
-      title: choices?.noteTitle?.trim() || reviewed.title,
-    };
+    const packageId = persistChoices.packageId ?? context.oneShotPackageId;
+    const outcome = await materialise(reviewed.oneShot!, {
+      vault: toMaterialiserVaultGateway(this.deps.vault),
+      source,
+      choices: packageId ? { ...persistChoices, packageId } : persistChoices,
+    });
+    const savedDraft = { ...reviewed, title: outcome.rootTitle };
     this.recordSaved(savedDraft);
-    this.finishBatchSave(result.noteId, savedDraft, context);
+    if (!context.deferNavigation) {
+      this.finishBatchSave(outcome.rootEntityId, savedDraft, context);
+    }
+    return outcome;
   }
 
   async save(
@@ -473,7 +451,7 @@ export class CampaignGeneratorSaver {
     createRelationship: boolean,
     context: CampaignSaveContext,
     service: Pick<CampaignGeneratorService, "saveDraft">,
-  ): Promise<void> {
+  ): Promise<OneShotMaterialiseOutcome | void> {
     if (reviewed.oneShot)
       return this.saveOneShot(reviewed, createRelationship, context);
     if (reviewed.business) return this.saveBusiness(reviewed, context);

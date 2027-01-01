@@ -54,6 +54,7 @@ export class CampaignGeneration {
   currentPhase = $state<string | null>(null);
   progressSteps = $state<StagedProgressStep[] | null>(null);
   requestVaultId = $state<string | null>(null);
+  oneShotPackageId = $state<string | null>(null);
   errorMsg = $state<string | null>(null);
   private abortController: AbortController | null = null;
   private pendingRunContext: CampaignRunContext | null = null;
@@ -64,6 +65,10 @@ export class CampaignGeneration {
     this.streamedFields = {};
     this.streamedJson = "";
     this.currentPhase = null;
+  }
+
+  private createOneShotPackageId(): string {
+    return `one-shot-${this.deps.idGenerator?.() ?? crypto.randomUUID()}`;
   }
 
   private hasVaultSwitched(runVaultId: string | null): boolean {
@@ -88,6 +93,7 @@ export class CampaignGeneration {
     this.pendingRunContext = null;
     this.progressSteps = null;
     this.requestVaultId = null;
+    this.oneShotPackageId = null;
   }
 
   cancel() {
@@ -105,9 +111,12 @@ export class CampaignGeneration {
   }
 
   /** Show a previously generated draft again, without re-publishing it. */
-  restoreDraft(draft: GeneratedDraft) {
+  restoreDraft(draft: GeneratedDraft, oneShotPackageId?: string | null) {
     this.cancel();
     this.draft = this.withRumourBatchId(draft);
+    this.oneShotPackageId = draft.oneShot
+      ? oneShotPackageId?.trim() || this.createOneShotPackageId()
+      : null;
     this.requestVaultId = this.deps.getActiveVaultId?.() ?? null;
     this.lastRunContext = null;
     this.errorMsg = null;
@@ -117,6 +126,9 @@ export class CampaignGeneration {
   private receiveDraft(draft: GeneratedDraft) {
     // A final draft supersedes non-terminal errors (the engine falls back locally).
     this.draft = this.withRumourBatchId(draft);
+    this.oneShotPackageId = draft.oneShot
+      ? this.createOneShotPackageId()
+      : null;
     this.lastRunContext = this.pendingRunContext;
     this.pendingRunContext = null;
     this.progressSteps = null;

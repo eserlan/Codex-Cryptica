@@ -101,34 +101,69 @@ test.describe("One-Shot Adventure Builder in campaign vaults (#6791)", () => {
       timeout: 15_000,
     });
 
-    const savedNote = await page.evaluate(
+    const savedGraph = await page.evaluate(
       ({ title, srcId }) => {
         const entities = Object.values((window as any).vault.entities) as any[];
-        const note = entities.find(
-          (e) => e.type === "note" && e.title === title,
+        const root = entities.find(
+          (e) =>
+            e.type === "note" && e.kind === "adventure" && e.title === title,
         );
-        return note
-          ? {
-              id: note.id,
-              kind: note.kind,
-              visibility: note.visibility,
-              content: note.content,
-              lore: note.lore,
-              linkedToSource: (note.connections ?? []).some(
-                (c: any) => c.target === srcId,
-              ),
-            }
-          : null;
+        if (!root) return null;
+        const advLabel = (root.labels ?? []).find((l: string) =>
+          l.startsWith("adventure:"),
+        );
+        const children = entities.filter((e) => e.parent === root.id);
+        const briefing = children.find((e) => e.kind === "gm-briefing");
+        const endings = children.find((e) => e.kind === "ending");
+        const scenes = children.filter((e) => e.kind === "scene");
+        return {
+          id: root.id,
+          kind: root.kind,
+          parent: root.parent,
+          visibility: root.visibility,
+          labels: root.labels ?? [],
+          advLabel,
+          content: root.content,
+          sourceFormat: root.adventureSource?.sourceFormat,
+          linkedToSource: (root.connections ?? []).some(
+            (c: any) => c.target === srcId,
+          ),
+          sceneCount: scenes.length,
+          briefing: briefing
+            ? {
+                visibility: briefing.visibility,
+                labels: briefing.labels ?? [],
+                lore: briefing.lore,
+              }
+            : null,
+          endings: endings
+            ? {
+                visibility: endings.visibility,
+                labels: endings.labels ?? [],
+              }
+            : null,
+        };
       },
       { title: customTitle, srcId: sourceId },
     );
 
-    expect(savedNote).not.toBeNull();
-    expect(savedNote!.kind).toBe("one-shot");
-    expect(savedNote!.visibility).toBe("hidden");
-    expect(savedNote!.content).not.toContain("SECRET_SMOKETEST_TRUTH");
-    expect(savedNote!.lore).toContain("SECRET_SMOKETEST_TRUTH");
-    expect(savedNote!.linkedToSource).toBe(true);
+    expect(savedGraph).not.toBeNull();
+    expect(savedGraph!.kind).toBe("adventure");
+    expect(savedGraph!.parent).toBe(sourceId);
+    expect(savedGraph!.visibility).toBe("hidden");
+    expect(savedGraph!.labels).toContain("one-shot");
+    expect(savedGraph!.advLabel).toBe("adventure:smoked-one-shot-at-grey-quay");
+    expect(savedGraph!.sourceFormat).toBe("one-shot/v1");
+    expect(savedGraph!.content).not.toContain("SECRET_SMOKETEST_TRUTH");
+    expect(savedGraph!.linkedToSource).toBe(true);
+    expect(savedGraph!.sceneCount).toBeGreaterThanOrEqual(2);
+    expect(savedGraph!.briefing).not.toBeNull();
+    expect(savedGraph!.briefing!.visibility).toBe("hidden");
+    expect(savedGraph!.briefing!.labels).toContain("hidden");
+    expect(savedGraph!.briefing!.lore).toMatch(/SECRET\\?_SMOKETEST\\?_TRUTH/);
+    expect(savedGraph!.endings).not.toBeNull();
+    expect(savedGraph!.endings!.visibility).toBe("hidden");
+    expect(savedGraph!.endings!.labels).toContain("hidden");
   });
 
   test.describe("mobile picker", () => {

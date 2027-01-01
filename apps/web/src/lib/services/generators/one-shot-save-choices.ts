@@ -17,6 +17,9 @@ import { applyVisibilityLabels, renameOccurrences } from "./vault-save-helpers";
 export interface OneShotSaveChoices {
   noteTitle?: string;
   gmOnly?: boolean;
+  packageId?: string | null;
+  parentId?: string | null;
+  confirmedReuse?: Record<string, string>;
   renames?: Record<string, string>;
   createTicks?: Record<string, boolean>;
   matchActions?: Record<string, OneShotMatchAction>;
