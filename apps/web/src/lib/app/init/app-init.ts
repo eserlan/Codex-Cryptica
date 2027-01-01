@@ -12,6 +12,7 @@ import {
 } from "#lib/config/chat-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
+import { vaultEventBus } from "#lib/stores/vault/events.svelte.js";
 import {
   browserSessionStorage,
   browserStorage,
@@ -110,11 +111,12 @@ export function initializeGlobalListeners(_calendarStore?: any) {
 
   // Clean up any waiting chat-bridge changes when a vault is deleted, even if
   // that vault had no active share on this session.
-  const unsubDeletedQueue = vault.onVaultDeleted((vaultId) => {
+  const unsubDeletedQueue = vaultEventBus.subscribe((event) => {
+    if (event.type !== "VAULT_DELETED") return;
     void entityDb.appSettings
-      .delete(CHAT_BRIDGE_CHANGES_PREFIX + vaultId)
+      .delete(CHAT_BRIDGE_CHANGES_PREFIX + event.vaultId)
       .catch(() => undefined);
-  });
+  }, "chat-bridge-changes-vault-deleted");
 
   return () => {
     disposed = true;
