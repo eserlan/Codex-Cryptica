@@ -122,3 +122,17 @@ export function connectionsOf<Entry extends VaultEntry>(
   }
   return links;
 }
+
+/** Preserves presence of optional metadata without adding undefined fields. */
+export function optionalEntryFields(
+  entry: VaultEntry,
+): Pick<VaultEntry, "status" | "tags" | "summary" | "contentPreview"> {
+  return {
+    ...(entry.status !== undefined ? { status: entry.status } : {}),
+    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
+    ...(entry.contentPreview !== undefined
+      ? { contentPreview: entry.contentPreview }
+      : {}),
+  };
+}

@@ -220,7 +220,7 @@ export const ReportProvenanceSchema = z.object({
 
 export type ReportProvenance = z.infer<typeof ReportProvenanceSchema>;
 
-/** Where a Creature entry came from in an approved adventure package. */
+/** Where a materialised or imported adventure entry came from. */
 export const AdventureSourceSchema = z.object({
   packageId: z.string(),
   packageVersion: z.string(),
@@ -231,6 +231,30 @@ export const AdventureSourceSchema = z.object({
   sourceAuthors: z.array(z.string()).optional(),
   sourceLicense: z.string().optional(),
   artCredit: z.string().optional(),
+  sourceId: z.string().optional(),
+  sourceFormat: z
+    .enum([
+      "adventure-json/v1",
+      "one-shot/v1",
+      "legacy-source-package",
+      "adventure-scenario/v1",
+    ])
+    .optional(),
+  sourceRole: z
+    .enum([
+      "root",
+      "scene",
+      "actor",
+      "location",
+      "faction",
+      "item",
+      "clue",
+      "ending",
+      "gm-briefing",
+    ])
+    .optional(),
+  adventureLabel: z.string().optional(),
+  order: z.number().int().min(0).optional(),
 });
 
 export type AdventureSource = z.infer<typeof AdventureSourceSchema>;

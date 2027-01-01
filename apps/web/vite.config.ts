@@ -148,6 +148,10 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      "@codex/adventure-engine/materialiser": resolve(
+        __dirname,
+        "../../packages/adventure-engine/src/adventure-json/materialise/index.ts",
+      ),
       "@codex/adventure-engine/oracle-play-context": resolve(
         __dirname,
         "../../packages/adventure-engine/src/oracle-play-context.ts",

@@ -313,6 +313,7 @@
           businessSource,
           magicSystemSource,
           requestVaultId: generation.requestVaultId,
+          oneShotPackageId: generation.oneShotPackageId,
           options,
           themeId,
           generatorOptions: generation.lastRunContext?.options,

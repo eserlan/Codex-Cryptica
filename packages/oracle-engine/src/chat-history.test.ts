@@ -215,6 +215,30 @@ describe("ChatHistoryService", () => {
       expect(service.messages[0].id).toBe("m2");
     });
 
+    it("should restore image URLs when loading the new vault", async () => {
+      (globalThis as any).URL = {
+        createObjectURL: vi.fn(() => "restored-vault-image"),
+        revokeObjectURL: originalURL?.revokeObjectURL,
+      } as any;
+      await service.init(mockDB, "vault-1");
+      mockDB.appSettings.get.mockResolvedValue({
+        value: [
+          {
+            id: "m2",
+            role: "assistant",
+            imageBlob: new Blob([]),
+            content: "image",
+          },
+        ],
+      });
+
+      await service.switchVault("vault-2");
+
+      expect(service.messages[0].imageUrl).toBe("restored-vault-image");
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+      (globalThis as any).URL = originalURL;
+    });
+
     it("should revoke blob URLs from the old vault on switch", async () => {
       (globalThis as any).URL = {
         revokeObjectURL: vi.fn(),
@@ -459,6 +483,22 @@ describe("ChatHistoryService", () => {
       expect(svc.messages[1]).toBe(activeRef);
       expect(svc.messages[1].content).toBe("Part 1 Part 2 Part 3");
       expect(mockDB.appSettings.put).not.toHaveBeenCalled();
+    });
+
+    it("ignores streamed updates for messages that are not in history", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+
+      await svc.updateMessage("missing", { content: "ignored" }, false);
+
+      expect(svc.streamingMessageId).toBeNull();
+      expect(svc.messages).toEqual([]);
+      expect(manual.scheduler.schedule).not.toHaveBeenCalled();
     });
 
     it("shallow-clones messages in addMessage so external raw mutation does not mask streamed updates", async () => {

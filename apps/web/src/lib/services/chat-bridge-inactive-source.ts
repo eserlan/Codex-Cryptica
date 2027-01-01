@@ -1,3 +1,4 @@
+import { toVaultEntry } from "./chat-bridge-vault-entity";
 import type { IDBPDatabase } from "idb";
 import {
   hasEntityDescription,
@@ -12,6 +13,7 @@ import {
   type VaultGrantScope,
 } from "schema";
 import {
+  optionalEntryFields,
   aggregateLabels,
   connectionsOf,
   effectiveGrantScope,
@@ -122,33 +124,6 @@ type InactiveSnapshotEntry = VaultEntry & {
   hasDescription?: boolean;
 };
 
-function toVaultEntry(entity: LocalEntity): VaultEntry {
-  const raw = entity as LocalEntity & { tags?: string[]; summary?: string };
-  return {
-    id: entity.id,
-    title: entity.title,
-    type: entity.type,
-    status: entity.status,
-    aliases: entity.aliases,
-    labels: entity.labels,
-    tags: raw.tags,
-    summary: raw.summary,
-    contentPreview: entity.contentPreview,
-    parent: entity.parent,
-    filePath: entity._path?.join("/"),
-    _path: entity._path,
-    visibility: entity.visibility,
-    image: entity.image,
-    thumbnail: entity.thumbnail,
-    imageFocus: entity.imageFocus,
-    imageArtDirection: entity.imageArtDirection,
-    images: entity.images,
-    createdAt: entity.createdAt,
-    updatedAt: entity.updatedAt,
-    connections: entity.connections,
-  };
-}
-
 function toSnapshotEntry(
   entity: LocalEntity & { hasDescription?: boolean },
   includeBodies = true,
@@ -208,12 +183,7 @@ function toInactiveNoteSummary(
     labels: normalizeEntityLabels(entry.labels),
     aliases: normalizeEntityAliases(entry.aliases),
     hidden,
-    ...(entry.status !== undefined ? { status: entry.status } : {}),
-    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
-    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
-    ...(entry.contentPreview !== undefined
-      ? { contentPreview: entry.contentPreview }
-      : {}),
+    ...optionalEntryFields(entry),
     ...inactiveSummaryBodyFields(entry, includeBodies),
     textLoaded: entry.textLoaded,
     ...(entry.image !== undefined ? { image: entry.image } : {}),

@@ -21,7 +21,7 @@
       aria-busy={busy === "export"}
       title="Export Adventure JSON v1"
       data-testid="canvas-export-adventure-v1"
-      class="h-8 bg-theme-surface backdrop-blur-md border border-theme-text/75 px-2.5 shadow-sm transition-all hover:border-theme-primary text-theme-text flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed"
+      class="h-8 bg-theme-surface backdrop-blur-md border border-theme-text/75 px-2.5 shadow-sm transition-all hover:border-theme-primary text-theme-text flex items-center gap-1.5 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-not-allowed"
     >
       <span
         aria-hidden="true"
@@ -40,7 +40,7 @@
         aria-busy={busy === "play"}
         title="Save & Play Full Module in Adventure Mode"
         data-testid="canvas-save-play-adventure-v1"
-        class="h-8 bg-theme-primary border border-theme-primary px-2.5 shadow-sm transition-all hover:brightness-110 text-theme-on-primary flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed"
+        class="h-8 bg-theme-primary border border-theme-primary px-2.5 shadow-sm transition-all hover:brightness-110 text-theme-on-primary flex items-center gap-1.5 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none disabled:cursor-not-allowed"
       >
         <span
           aria-hidden="true"

@@ -131,24 +131,29 @@ function lookupRootChild(
     : getChild(root, code);
 }
 
-function advanceAutomaton(
-  root: TrieNode,
-  asciiRoot: (TrieNode | undefined)[] | undefined,
+function collectNodeMatches(
   node: TrieNode,
-  code: number,
-): TrieNode {
-  let next =
-    node === root
-      ? lookupRootChild(root, asciiRoot, code)
-      : getChild(node, code);
-  while (next === undefined && node !== root) {
-    node = node.fail!;
-    next =
-      node === root
-        ? lookupRootChild(root, asciiRoot, code)
-        : getChild(node, code);
-  }
-  return next ?? root;
+  text: string,
+  lowerToOrig: Int32Array | null,
+  index: number,
+  currentEntityId: string,
+  candidates: CandidateMatch[],
+): void {
+  if (node.length === 0 && node.dictFail === null) return;
+
+  const lowerEnd = index + 1;
+  const originalEnd = lowerToOrig !== null ? lowerToOrig[lowerEnd] : lowerEnd;
+  if (originalEnd === -1 || isWordCharAt(text, originalEnd)) return;
+
+  collectBoundaryMatches(
+    node,
+    text,
+    lowerToOrig,
+    lowerEnd,
+    originalEnd,
+    currentEntityId,
+    candidates,
+  );
 }
 
 function findFailureNode(
@@ -412,22 +417,19 @@ export function detectEntityMentionsWithIndex(
 
   for (let i = 0; i < lower.length; i++) {
     const code = lower.charCodeAt(i);
-    node = advanceAutomaton(root, asciiRoot, node, code);
-    if (node.length === 0 && node.dictFail === null) continue;
-
-    const lEnd = i + 1;
-    const origEnd = lowerToOrig !== null ? lowerToOrig[lEnd] : lEnd;
-    if (origEnd === -1 || isWordCharAt(text, origEnd)) continue;
-
-    collectBoundaryMatches(
-      node,
-      text,
-      lowerToOrig,
-      lEnd,
-      origEnd,
-      currentEntityId,
-      candidates,
-    );
+    let next =
+      node === root
+        ? lookupRootChild(root, asciiRoot, code)
+        : getChild(node, code);
+    while (next === undefined && node !== root) {
+      node = node.fail!;
+      next =
+        node === root
+          ? lookupRootChild(root, asciiRoot, code)
+          : getChild(node, code);
+    }
+    node = next ?? root;
+    collectNodeMatches(node, text, lowerToOrig, i, currentEntityId, candidates);
   }
 
   return selectNonOverlappingMatches(text, candidates);

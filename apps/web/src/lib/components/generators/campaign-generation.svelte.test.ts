@@ -322,4 +322,55 @@ describe("campaign generation lifecycle", () => {
     expect(state.stage).toBe("review");
     expect(state.requestVaultId).toBe("vault-b");
   });
+
+  it("pins a fresh oneShotPackageId per one-shot draft, preserves it on restore, and clears it on configure/reset", async () => {
+    let counter = 0;
+    const oneShotDraft: GeneratedDraft = {
+      ...draft,
+      entityType: "note",
+      sourceGeneratorId: "one-shot",
+      oneShot: { title: "Lanterns" } as GeneratedDraft["oneShot"],
+    };
+    const deps = {
+      requestBuilder: {
+        build: vi.fn(async () => request as GeneratorRunRequest),
+      },
+      service: {
+        generateDraftStream: vi.fn(async function* () {
+          yield { type: "draft" as const, draft: oneShotDraft };
+        }),
+      },
+      publishGeneratedCapture: vi.fn(),
+      clock: { now: () => 123 },
+      idGenerator: () => `uuid-${++counter}`,
+    };
+    const state = new CampaignGeneration(
+      deps as unknown as ConstructorParameters<typeof CampaignGeneration>[0],
+    );
+
+    await state.generate(
+      { generatorId: "one-shot", options: {}, useAI: false },
+      null,
+      policy,
+    );
+    expect(state.oneShotPackageId).toBe("one-shot-uuid-1");
+
+    const kept = state.draft!;
+    const pinnedId = state.oneShotPackageId!;
+    state.configure();
+    expect(state.oneShotPackageId).toBeNull();
+
+    state.restoreDraft(kept, pinnedId);
+    expect(state.oneShotPackageId).toBe("one-shot-uuid-1");
+
+    state.reset();
+    expect(state.oneShotPackageId).toBeNull();
+
+    // Non-one-shot draft leaves oneShotPackageId null
+    deps.service.generateDraftStream.mockImplementationOnce(async function* () {
+      yield { type: "draft" as const, draft };
+    });
+    await state.generate(request, null, policy);
+    expect(state.oneShotPackageId).toBeNull();
+  });
 });

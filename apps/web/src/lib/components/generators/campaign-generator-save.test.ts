@@ -47,6 +47,21 @@ function setup() {
       createdLocationIds: {},
       linkedEntityIds: ["source"],
     })),
+    materialiseOneShotToVault: vi.fn(async () => ({
+      rootEntityId: "one-shot-note-id",
+      rootTitle: "Renamed One-Shot",
+      adventureLabel: "adventure:renamed-one-shot",
+      packageId: "one-shot-pkg-1",
+      packageHash: "hash-1",
+      createdCount: 5,
+      reusedCount: 0,
+      edgesCreated: 4,
+      edgesSkipped: 0,
+      hiddenCount: 3,
+      warnings: [],
+      reusedEntityIds: [],
+      createdEntityIds: ["one-shot-note-id"],
+    })),
     savePointCrawlToVault: vi.fn(async () => ({ overviewNoteId: "overview" })),
     openSavedEntityInEditor: vi.fn(),
     publishGeneratedSaved: vi.fn(),
@@ -359,18 +374,58 @@ describe("campaign generator saving", () => {
     expect(deps.openSavedEntityInEditor).toHaveBeenCalledTimes(2);
   });
 
-  it("saves one-shot drafts through saveOneShotToVault with existing entity refs and requestVaultId", async () => {
+  it("routes default saveOneShot through saveOneShotToVault and honours unchecked items, skip actions, and renames", async () => {
     const { deps, saver, context, service } = setup();
+    const { saveOneShotToVault: realLegacySave } = await vi.importActual<
+      typeof import("#lib/services/generators/one-shot-vault-save.js")
+    >("#lib/services/generators/one-shot-vault-save.js");
+    deps.saveOneShotToVault.mockImplementation(realLegacySave as never);
+
     const out = generateOneShotLocal({ durationHours: 3 });
+    const skippedNpc = out.oneShot!.npcs[0]!;
+    const tickedNpc = out.oneShot!.npcs[1]!;
+    const uncheckedNpc = out.oneShot!.npcs[2];
+    const uncheckedLoc = out.oneShot!.scenes[0]!.location;
+    const uncheckedLocId = `loc:${uncheckedLoc.trim().toLowerCase()}`;
+
+    (deps.vault.entities as Record<string, unknown>)["matched-npc-id"] = {
+      id: "matched-npc-id",
+      title: skippedNpc.name,
+      type: "character",
+    };
+
+    const createdTitles: Array<{ type: string; title: string; kind?: string }> =
+      [];
+    let seq = 0;
+    deps.vault.createEntity.mockImplementation(
+      async (type: string, title: string, data?: { kind?: string }) => {
+        seq += 1;
+        createdTitles.push({ type, title, kind: data?.kind });
+        return `created-${seq}`;
+      },
+    );
+
     context.requestVaultId = "vault-1";
     context.options = {
       oneShotChoices: {
-        noteTitle: "Renamed One-Shot",
+        noteTitle: "Renamed Legacy One-Shot",
         gmOnly: true,
         sourceTicked: true,
+        createTicks: {
+          [tickedNpc.id]: true,
+          ...(uncheckedNpc ? { [uncheckedNpc.id]: false } : {}),
+          [uncheckedLocId]: false,
+        },
+        matchActions: {
+          [skippedNpc.id]: "skip",
+        },
+        renames: {
+          [tickedNpc.id]: "Renamed Legacy Companion",
+        },
       },
     };
-    await saver.save(
+
+    const outcome = await saver.save(
       {
         ...draft,
         title: out.title,
@@ -383,15 +438,94 @@ describe("campaign generator saving", () => {
       service,
     );
 
-    expect(deps.saveOneShotToVault).toHaveBeenCalledWith(
-      expect.objectContaining({
-        note: expect.objectContaining({ kind: "one-shot", gmOnly: true }),
-        source: expect.objectContaining({ entityId: "source" }),
-      }),
+    expect(outcome).toBeUndefined();
+    expect(deps.materialiseOneShotToVault).not.toHaveBeenCalled();
+    expect(deps.saveOneShotToVault).toHaveBeenCalledOnce();
+    expect(createdTitles).toEqual([
+      {
+        type: "note",
+        title: "Renamed Legacy One-Shot",
+        kind: "one-shot",
+      },
+      {
+        type: "character",
+        title: "Renamed Legacy Companion",
+        kind: undefined,
+      },
+    ]);
+    if (uncheckedNpc) {
+      expect(createdTitles.map((c) => c.title)).not.toContain(
+        uncheckedNpc.name,
+      );
+    }
+    expect(createdTitles.map((c) => c.title)).not.toContain(uncheckedLoc);
+    expect(deps.vault.addConnection).toHaveBeenCalledWith(
+      "created-1",
+      "source",
+      "related",
+      undefined,
+    );
+    expect(deps.vault.addConnection).toHaveBeenCalledWith(
+      "created-1",
+      "created-2",
+      "features",
+      undefined,
+    );
+    expect(
+      deps.vault.addConnection.mock.calls.some(
+        ([, target]) => target === "matched-npc-id",
+      ),
+    ).toBe(false);
+    expect(deps.vault.selectedEntityId).toBe("created-1");
+    expect(deps.openSavedEntityInEditor).toHaveBeenCalledWith(
+      "created-1",
+      "Renamed Legacy One-Shot",
       expect.any(Object),
-      expect.objectContaining({
+    );
+  });
+
+  it("saves one-shot drafts through materialiseOneShotToVault when useGraphMaterialiser is true", async () => {
+    const { deps, saver, context, service } = setup();
+    const out = generateOneShotLocal({ durationHours: 3 });
+    context.requestVaultId = "vault-1";
+    context.oneShotPackageId = "one-shot-pinned-1";
+    context.useGraphMaterialiser = true;
+    context.options = {
+      oneShotChoices: {
         noteTitle: "Renamed One-Shot",
-        requestVaultId: "vault-1",
+        gmOnly: true,
+        sourceTicked: true,
+      },
+    };
+    const outcome = await saver.save(
+      {
+        ...draft,
+        title: out.title,
+        entityType: "note",
+        sourceGeneratorId: "one-shot",
+        oneShot: out.oneShot,
+      },
+      true,
+      context,
+      service,
+    );
+
+    expect(outcome).toMatchObject({
+      rootEntityId: "one-shot-note-id",
+      rootTitle: "Renamed One-Shot",
+      adventureLabel: "adventure:renamed-one-shot",
+    });
+    expect(deps.saveOneShotToVault).not.toHaveBeenCalled();
+    expect(deps.materialiseOneShotToVault).toHaveBeenCalledWith(
+      out.oneShot,
+      expect.objectContaining({
+        source: expect.objectContaining({ entityId: "source" }),
+        choices: expect.objectContaining({
+          noteTitle: "Renamed One-Shot",
+          packageId: "one-shot-pinned-1",
+          requestVaultId: "vault-1",
+          sourceTicked: true,
+        }),
       }),
     );
     expect(deps.vault.selectedEntityId).toBe("one-shot-note-id");
@@ -401,17 +535,35 @@ describe("campaign generator saving", () => {
       expect.any(Object),
     );
     expect(service.saveDraft).not.toHaveBeenCalled();
+
+    deps.openSavedEntityInEditor.mockClear();
+    deps.vault.selectedEntityId = null;
+    await saver.save(
+      {
+        ...draft,
+        title: out.title,
+        entityType: "note",
+        sourceGeneratorId: "one-shot",
+        oneShot: out.oneShot,
+      },
+      true,
+      { ...context, deferNavigation: true },
+      service,
+    );
+    expect(deps.openSavedEntityInEditor).not.toHaveBeenCalled();
+    expect(deps.vault.selectedEntityId).toBeNull();
   });
 
-  it("refuses to save a one-shot when the active vault changed since generation", async () => {
+  it("refuses to save a one-shot when the active vault changed since generation (useGraphMaterialiser: true)", async () => {
     const { deps, saver, context, service } = setup();
-    const { saveOneShotToVault: realSaveOneShotToVault } =
+    const { materialiseOneShotToVault: realMaterialise } =
       await vi.importActual<
-        typeof import("#lib/services/generators/one-shot-vault-save.js")
-      >("#lib/services/generators/one-shot-vault-save.js");
-    deps.saveOneShotToVault.mockImplementation(realSaveOneShotToVault as never);
+        typeof import("#lib/services/generators/one-shot-materialise-save.js")
+      >("#lib/services/generators/one-shot-materialise-save.js");
+    deps.materialiseOneShotToVault.mockImplementation(realMaterialise as never);
     deps.vault.activeVaultId = "vault-2";
     context.requestVaultId = "vault-1";
+    context.useGraphMaterialiser = true;
     const out = generateOneShotLocal({ durationHours: 3 });
 
     await expect(
@@ -460,17 +612,33 @@ describe("campaign generator saving", () => {
       ),
     ).rejects.toThrow(/World changed/);
 
+    await expect(
+      saver.save(
+        {
+          ...draft,
+          title: out.title,
+          entityType: "note",
+          sourceGeneratorId: "one-shot",
+          oneShot: out.oneShot,
+        },
+        false,
+        { ...context, useGraphMaterialiser: true },
+        service,
+      ),
+    ).rejects.toThrow(/World changed/);
+
     expect(entitiesSpy).not.toHaveBeenCalled();
     expect(deps.saveOneShotToVault).not.toHaveBeenCalled();
+    expect(deps.materialiseOneShotToVault).not.toHaveBeenCalled();
   });
 
-  it("cleans up created entities in requestVaultId handle when active vault switches mid-save without deleting from Vault B", async () => {
+  it("cleans up created entities in requestVaultId handle when active vault switches mid-save without deleting from Vault B (useGraphMaterialiser: true)", async () => {
     const { deps, saver, context, service } = setup();
-    const { saveOneShotToVault: realSaveOneShotToVault } =
+    const { materialiseOneShotToVault: realMaterialise } =
       await vi.importActual<
-        typeof import("#lib/services/generators/one-shot-vault-save.js")
-      >("#lib/services/generators/one-shot-vault-save.js");
-    deps.saveOneShotToVault.mockImplementation(realSaveOneShotToVault as never);
+        typeof import("#lib/services/generators/one-shot-materialise-save.js")
+      >("#lib/services/generators/one-shot-materialise-save.js");
+    deps.materialiseOneShotToVault.mockImplementation(realMaterialise as never);
 
     const removeEntryA = vi.fn(async () => {});
     const removeEntryB = vi.fn(async () => {});
@@ -493,6 +661,7 @@ describe("campaign generator saving", () => {
       return "note-created-in-v1";
     });
     context.requestVaultId = "vault-1";
+    context.useGraphMaterialiser = true;
     const out = generateOneShotLocal({ durationHours: 3 });
 
     await expect(
@@ -508,7 +677,7 @@ describe("campaign generator saving", () => {
         context,
         service,
       ),
-    ).rejects.toThrow(/World changed/);
+    ).rejects.toThrow(/Active vault changed|World changed/);
 
     expect(getSpecificVaultHandle).toHaveBeenCalledWith("vault-1");
     expect(removeEntryA).toHaveBeenCalledWith("note-created-in-v1.md", {
