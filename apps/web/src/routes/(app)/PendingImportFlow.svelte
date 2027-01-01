@@ -255,9 +255,38 @@
     executeClaimed: <T>(
       fp: string,
       pkgId: string,
-      run: (assertOwned: () => boolean) => Promise<T>,
+      run: (
+        assertOwned: () => boolean,
+        signal?: AbortSignal,
+        registerRollback?: (rollback: (value: T) => Promise<void>) => void,
+      ) => Promise<T>,
     ) => seoImportService.executeClaimedPendingAdventure(fp, pkgId, run),
   };
+
+  function recordImportedAdventure(
+    confirmation: PendingAdventureConfirmation,
+    entityId: string,
+    importedCount: number,
+    isFirstRunVault: boolean,
+  ) {
+    onboardingStore.dismissLandingPage();
+    onboardingStore.dismissWorldPage();
+    onboardingStore.publicImportHandoff = null;
+    postImportContextStore.recordImport({
+      entityId,
+      vaultId: vault.activeVaultId ?? null,
+      sourceGeneratorType: confirmation.envelope.sourceGeneratorType,
+      importedCount,
+      isFirstRunVault,
+    });
+  }
+
+  function surfaceAdventureSaveError(message: string) {
+    adventureSaveError = message;
+    if (!pendingAdventureConfirmation) {
+      notificationStore.notify(message, "error");
+    }
+  }
 
   async function confirmAdventureImport(
     choices: PendingAdventureMaterialiseChoices,
@@ -277,19 +306,15 @@
         runnerDeps,
       );
       if (res.status === "error") {
-        adventureSaveError = res.message;
+        surfaceAdventureSaveError(res.message);
         return;
       }
-      onboardingStore.dismissLandingPage();
-      onboardingStore.dismissWorldPage();
-      onboardingStore.publicImportHandoff = null;
-      postImportContextStore.recordImport({
-        entityId: res.outcome.rootEntityId,
-        vaultId: vault.activeVaultId ?? null,
-        sourceGeneratorType: confirmation.envelope.sourceGeneratorType,
-        importedCount: res.outcome.createdCount,
-        isFirstRunVault: res.isFirstRunVault,
-      });
+      recordImportedAdventure(
+        confirmation,
+        res.outcome.rootEntityId,
+        res.outcome.createdCount,
+        res.isFirstRunVault,
+      );
       pendingAdventureConfirmation = null;
       deferredAdventurePackageId = null;
       adventureCompletionView = { confirmation, outcome: res.outcome };
@@ -315,19 +340,15 @@
         runnerDeps,
       );
       if (res.status === "error") {
-        adventureSaveError = res.message;
+        surfaceAdventureSaveError(res.message);
         return;
       }
-      onboardingStore.dismissLandingPage();
-      onboardingStore.dismissWorldPage();
-      onboardingStore.publicImportHandoff = null;
-      postImportContextStore.recordImport({
-        entityId: res.entityId,
-        vaultId: vault.activeVaultId ?? null,
-        sourceGeneratorType: confirmation.envelope.sourceGeneratorType,
-        importedCount: 1,
-        isFirstRunVault: res.isFirstRunVault,
-      });
+      recordImportedAdventure(
+        confirmation,
+        res.entityId,
+        1,
+        res.isFirstRunVault,
+      );
       clearPendingImportUI();
       notificationStore.notify(
         `Added "${res.title}" to ${res.vaultName}`,

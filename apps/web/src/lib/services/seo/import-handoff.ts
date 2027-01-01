@@ -159,6 +159,15 @@ export class ImportHandoff {
       if (removeFailure) return removeFailure;
     }
     this.applyConsumedCleanup(options, packageId, shouldRemovePending);
+    if (!shouldRemovePending) {
+      return {
+        ok: false,
+        failureKind: "unknown",
+        stale: true,
+        message:
+          "This staged adventure was discarded or replaced in another tab.",
+      };
+    }
     return { ok: true };
   }
 

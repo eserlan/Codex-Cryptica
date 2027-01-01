@@ -44,6 +44,7 @@ export type PendingImportResult =
 export type ExecuteClaimedPendingAdventureResult<T> =
   | { status: "ok"; value: T; vaultName: string; isFirstRunVault: boolean }
   | { status: "claimed" }
+  | { status: "cancelled"; message: string }
   | {
       status: "failed";
       message: string;
@@ -52,7 +53,12 @@ export type ExecuteClaimedPendingAdventureResult<T> =
 
 export type DiscardPendingImportResult =
   | { ok: true }
-  | { ok: false; failureKind: BrowserStorageFailureKind; message: string };
+  | {
+      ok: false;
+      failureKind: BrowserStorageFailureKind;
+      message: string;
+      stale?: boolean;
+    };
 
 export type SeoImportOptions = PendingImportClaimOptions;
 

@@ -50,6 +50,7 @@ export interface PendingAdventureMaterialiseChoices {
   requestVaultId?: string | null;
   getActiveVaultId?: () => string | null;
   signal?: AbortSignal;
+  beforeWrite?: () => void;
 }
 
 export interface BuildPendingAdventurePlanOptions {
@@ -262,6 +263,7 @@ function ensureVaultScopeAndSignal(
     );
   }
   assertNotAborted(choices?.signal);
+  choices?.beforeWrite?.();
 }
 
 function formatPlanOutcome(
@@ -375,6 +377,7 @@ export async function materialisePendingAdventure(
     requestVaultId: expectedVaultId,
     getActiveVaultId: () => readActiveVaultId(gateway, choices),
     signal: choices?.signal,
+    ...(choices?.beforeWrite ? { beforeWrite: choices.beforeWrite } : {}),
   });
   return formatPlanOutcome(planned.plan, applied);
 }

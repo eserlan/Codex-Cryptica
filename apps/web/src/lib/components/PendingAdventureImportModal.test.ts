@@ -618,4 +618,122 @@ describe("PendingAdventureImportModal", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Close$/i }));
     expect(onCloseCompleted).toHaveBeenCalledTimes(3);
   });
+
+  it("paginates and filters ambiguous reuse decisions, keeps selected reuse visible, caps candidate options, and uses solid Discard border", async () => {
+    const { envelope, adventure } = makeOneShotEnvelope({
+      packageId: "pkg-reuse-bounds",
+      mutate: (adv) => {
+        const templateNpc = adv.npcs[0]!;
+        const needed = Math.max(0, 45 - adv.npcs.length);
+        const extra = Array.from({ length: needed }, (_, idx) => {
+          const totalIdx = adv.npcs.length + idx;
+          return {
+            ...templateNpc,
+            id: `extra-npc-${totalIdx}`,
+            name:
+              totalIdx === 40
+                ? "Pinned Quartermaster"
+                : `Guild Agent ${String(totalIdx).padStart(2, "0")}`,
+          };
+        });
+        adv.npcs = [...adv.npcs, ...extra];
+      },
+    });
+    const npc0 = adventure.npcs[0]!;
+    const npc40 = adventure.npcs[40]!;
+    const existingSummaries: ExistingEntitySummary[] = [
+      ...adventure.npcs.map((n, idx) => ({
+        id: `existing-${idx}`,
+        title: n.name,
+        type: "character",
+      })),
+      // 30 extra duplicate candidates for npc0 + 1 selected out-of-slice candidate at z-last
+      ...Array.from({ length: 30 }, (_, i) => ({
+        id: `cand-npc0-${String(i).padStart(2, "0")}`,
+        title: npc0.name,
+        type: "character",
+      })),
+      {
+        id: "z-selected-late-cand",
+        title: npc0.name,
+        type: "character",
+      },
+    ];
+
+    render(PendingAdventureImportModal, {
+      props: {
+        envelope,
+        vaults: [{ id: "v1", name: "Main Vault" }],
+        activeVaultId: "v1",
+        activeVaultName: "Main Vault",
+        existingSummaries,
+        initialChoices: {
+          confirmedReuse: {
+            [npc0.id]: "z-selected-late-cand",
+            [npc40.id]: "existing-40",
+          },
+        },
+        onSwitchVault: vi.fn(),
+        onImport: vi.fn(),
+        onKeepForLater: vi.fn(),
+        onDiscard: vi.fn(),
+        onCloseCompleted: vi.fn(),
+      },
+    });
+
+    const reuseFieldset = await screen.findByTestId(
+      "one-shot-reuse-confirmations",
+    );
+    const initialSelects = reuseFieldset.querySelectorAll("select");
+    expect(initialSelects.length).toBeLessThanOrEqual(20);
+    expect(
+      screen.getByTestId("one-shot-reuse-pagination").textContent,
+    ).toContain("Showing 20 of 45");
+
+    // Selected reuse decision at index 40 and out-of-slice candidate on npc0 remain visible
+    const pinnedSelect = screen.getByLabelText(
+      `Match action for ${npc40.name}`,
+    ) as HTMLSelectElement;
+    expect(pinnedSelect.value).toBe("existing-40");
+
+    const npc0Select = screen.getByLabelText(
+      `Match action for ${npc0.name}`,
+    ) as HTMLSelectElement;
+    // "Create new" + <= 25 candidate options = <= 26 total options, keeping selected candidate
+    expect(npc0Select.options.length).toBeLessThanOrEqual(26);
+    expect(npc0Select.options[0]?.value).toBe("");
+    expect(npc0Select.value).toBe("z-selected-late-cand");
+    expect(
+      Array.from(npc0Select.options).some(
+        (o) => o.value === "z-selected-late-cand",
+      ),
+    ).toBe(true);
+
+    // "Show more" expands the visible list
+    const reuseShowMore = screen
+      .getByTestId("one-shot-reuse-pagination")
+      .querySelector("button")!;
+    await fireEvent.click(reuseShowMore);
+    expect(reuseFieldset.querySelectorAll("select").length).toBeGreaterThan(20);
+
+    // Filtering narrows the list while keeping selected reuse decisions visible
+    const filterInput = screen.getByTestId(
+      "one-shot-reuse-filter",
+    ) as HTMLInputElement;
+    await fireEvent.input(filterInput, { target: { value: "guild agent 42" } });
+    expect(
+      screen.getByLabelText("Match action for Guild Agent 42"),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText(`Match action for ${npc40.name}`),
+    ).toBeTruthy();
+    expect(
+      screen.queryByLabelText("Match action for Guild Agent 01"),
+    ).toBeNull();
+
+    // Discard button uses solid border-chrome-danger for AA contrast
+    const discardBtn = screen.getByRole("button", { name: /^Discard$/i });
+    expect(discardBtn.className).toContain("border-chrome-danger");
+    expect(discardBtn.className).not.toContain("border-chrome-danger/60");
+  });
 });

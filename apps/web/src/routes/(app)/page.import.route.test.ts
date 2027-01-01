@@ -3,9 +3,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateOneShotLocal } from "generator-engine/public-one-shot";
 import RoutePage from "./+page.svelte";
 import PendingImportFlow from "./PendingImportFlow.svelte";
+import { vault } from "#lib/stores/vault.svelte.js";
 import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { seoImportService } from "#lib/services/seo/import-handler.js";
+import { ImportHandoff } from "#lib/services/seo/import-handoff.js";
+import { executeClaimedPendingAdventureTask } from "#lib/services/seo/pending-adventure-execution.js";
+import { PendingImportClaimCoordinator } from "#lib/services/seo/pending-import-claim.js";
 import {
   createPendingAdventureEnvelope,
   readPendingAdventureChoices,
@@ -27,9 +31,14 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
     isInitialized: true,
     activeVaultId: "v1",
     selectedEntityId: null,
-    entities: {},
+    entities: {} as Record<string, any>,
     isGuest: false,
     status: "idle",
+    createEntity: vi.fn(),
+    updateEntity: vi.fn(),
+    addConnection: vi.fn(),
+    bulkDelete: vi.fn(),
+    deleteInVault: vi.fn(),
   },
 }));
 vi.mock("#lib/stores/ui/layout-ui.svelte.js", () => ({
@@ -119,6 +128,16 @@ describe.each(["route", "import component"])(
       discard.mockReset();
       executeAdventure.mockReset();
       localStorage.clear();
+      for (const key of Object.keys(vault.entities)) {
+        delete vault.entities[key];
+      }
+      vault.activeVaultId = "v1";
+      vault.selectedEntityId = null;
+      vi.mocked(vault.createEntity).mockReset();
+      vi.mocked(vault.updateEntity).mockReset();
+      vi.mocked(vault.addConnection).mockReset();
+      vi.mocked(vault.bulkDelete).mockReset();
+      vi.mocked(vault.deleteInVault).mockReset();
       notificationStore.notification = null;
       onboardingStore.publicImportHandoff = null;
       onboardingStore.dismissedWorldPage = false;
@@ -540,6 +559,136 @@ describe.each(["route", "import component"])(
       await fireEvent.click(screen.getByRole("button", { name: /^Discard$/i }));
       expect(discard).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("aborts, rolls back written entities, and never reports success when another tab discards mid-materialisation", async () => {
+      const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const envelope = createPendingAdventureEnvelope({
+        packageId: "route-adv-discard-race",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventure as unknown as Record<string, unknown>,
+      });
+      const raw = JSON.stringify(envelope);
+      localStorage.setItem("__codex_pending_import", raw);
+
+      const bytes = new TextEncoder().encode(raw);
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+      const fp = Array.from(new Uint8Array(digest), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+
+      const confirmation = {
+        status: "needs_adventure_confirmation" as const,
+        envelope,
+        vaults: [{ id: "v1", name: "Default Vault" }],
+        activeVaultId: "v1",
+        activeVaultName: "Default Vault",
+        fingerprint: fp,
+      };
+      check.mockResolvedValueOnce(confirmation);
+
+      const storageApi = {
+        getItem: (k: string) => localStorage.getItem(k),
+        setItem: (k: string, v: string) => localStorage.setItem(k, v),
+        removeItem: (k: string) => localStorage.removeItem(k),
+      };
+      const tabAClaims = new PendingImportClaimCoordinator(() => storageApi, {
+        tabId: "tab-a",
+      });
+      const tabBClaims = new PendingImportClaimCoordinator(() => storageApi, {
+        tabId: "tab-b",
+      });
+      const tabBHandoff = new ImportHandoff(
+        storageApi,
+        tabBClaims,
+        window,
+        document,
+      );
+      const tabAHandoff = new ImportHandoff(
+        storageApi,
+        tabAClaims,
+        window,
+        document,
+      );
+
+      let seq = 0;
+      vi.mocked(vault.createEntity).mockImplementation(
+        async (type: any, title: string, data: any) => {
+          const id = `race-ent-${++seq}`;
+          vault.entities[id] = {
+            id,
+            type,
+            title,
+            labels: data?.labels ?? [],
+            connections: [],
+          };
+          if (seq === 2) {
+            tabBHandoff.discardPendingImport();
+            window.dispatchEvent(
+              new StorageEvent("storage", {
+                key: "__codex_pending_import",
+                newValue: null,
+              }),
+            );
+          }
+          return id;
+        },
+      );
+      vi.mocked(vault.updateEntity).mockResolvedValue(true as never);
+      vi.mocked(vault.addConnection).mockResolvedValue(true as never);
+      vi.mocked(vault.bulkDelete).mockImplementation(async (ids: string[]) => {
+        for (const id of ids) delete vault.entities[id];
+        return { failedIds: [], cancelledIds: [] };
+      });
+      vi.mocked(vault.deleteInVault).mockImplementation(
+        async (_vaultId: string, ids: string[]) => {
+          for (const id of ids) delete vault.entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        },
+      );
+
+      executeAdventure.mockImplementation((fingerprint, pkgId, run) =>
+        executeClaimedPendingAdventureTask(
+          {
+            storage: storageApi,
+            claims: tabAClaims,
+            handoff: tabAHandoff,
+            stagedRawPayloads: new Map([[fp, raw]]),
+            now: () => Date.now(),
+            isFirstRunVault: () => Object.keys(vault.entities).length === 0,
+            resolveVaultName: () => "Default Vault",
+          },
+          fingerprint,
+          pkgId,
+          run,
+        ),
+      );
+
+      renderSubject();
+      await screen.findByRole("dialog", undefined, { timeout: 4000 });
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("button", {
+              name: /^Import adventure$/i,
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Import adventure$/i }),
+      );
+
+      await waitFor(() => expect(executeAdventure).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(notificationStore.notification?.type).toBe("error"),
+      );
+      expect(Object.keys(vault.entities)).toHaveLength(0);
+      expect(screen.queryByTestId("one-shot-save-completion")).toBeNull();
+      expect(notificationStore.notification?.message).not.toMatch(/^Saved /);
+      expect(localStorage.getItem("__codex_pending_import")).toBeNull();
     });
   },
 );

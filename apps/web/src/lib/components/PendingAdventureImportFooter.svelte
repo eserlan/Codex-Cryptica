@@ -30,7 +30,7 @@
       type="button"
       disabled={isBusy}
       onclick={onDiscard}
-      class="rounded-lg border border-chrome-danger/60 bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-danger transition-colors hover:bg-chrome-danger/10 disabled:opacity-50"
+      class="rounded-lg border border-chrome-danger bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-danger transition-colors hover:bg-chrome-danger/10 disabled:opacity-50"
     >
       Discard
     </button>

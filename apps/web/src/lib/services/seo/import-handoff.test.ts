@@ -120,7 +120,7 @@ describe("import handoff", () => {
     });
     expect(failure.message).toContain("Import failed");
   });
-  it("preserves a newer PENDING_IMPORT_KEY payload and its choices when expectedRawPayload does not match", () => {
+  it("preserves a newer PENDING_IMPORT_KEY payload and its choices while returning stale failure when expectedRawPayload does not match", () => {
     const { handoff, storage, claims, data } = setup();
     const choicesKeyA = "__codex_pending_adventure_choices:pkg-a";
     const choicesKeyB = "__codex_pending_adventure_choices:pkg-b";
@@ -135,13 +135,37 @@ describe("import handoff", () => {
       expectedRawPayload: "payload-a",
     });
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toMatchObject({
+      ok: false,
+      stale: true,
+      message: expect.any(String),
+    });
     expect(data.get("__codex_pending_import")).toBe("payload-b");
     expect(data.get(choicesKeyB)).toBe(JSON.stringify({ noteTitle: "B" }));
     expect(data.has(choicesKeyA)).toBe(false);
     expect(storage.removeItem).not.toHaveBeenCalledWith(
       "__codex_pending_import",
     );
+    expect(claims.clear).not.toHaveBeenCalled();
+    expect(claims.broadcastOutcome).not.toHaveBeenCalled();
+  });
+
+  it("returns stale failure when PENDING_IMPORT_KEY was discarded before consumePendingImport", () => {
+    const { handoff, claims, data } = setup();
+    data.delete("__codex_pending_import");
+
+    const result = handoff.consumePendingImport({
+      broadcast: "imported",
+      fingerprint: "fp-a",
+      choicesPackageId: "pkg-a",
+      expectedRawPayload: "payload-a",
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      stale: true,
+      message: expect.any(String),
+    });
     expect(claims.clear).not.toHaveBeenCalled();
     expect(claims.broadcastOutcome).not.toHaveBeenCalled();
   });

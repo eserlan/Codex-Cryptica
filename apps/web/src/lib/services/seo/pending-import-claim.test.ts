@@ -5,6 +5,7 @@ import {
   PENDING_IMPORT_KEY,
   PendingImportClaimCoordinator,
   subscribeCrossTabPendingImportClear,
+  subscribeCrossTabPendingImportInvalidation,
 } from "./pending-import-claim";
 
 const CLAIM_KEY = "__codex_pending_import_claim";
@@ -191,5 +192,97 @@ describe("subscribeCrossTabPendingImportClear", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("strict live ownership and invalidation", () => {
+  it("isActivelyOwned rejects absent, expired, wrong-fingerprint, and other-tab claims and renew refuses to resurrect cleared claims", () => {
+    let now = 1_000;
+    const storage = makeMemoryStorage();
+    const tabA = new PendingImportClaimCoordinator(() => storage, {
+      clock: () => now,
+      tabId: "tab-a",
+      claimTtlMs: 5_000,
+    });
+    const tabB = new PendingImportClaimCoordinator(() => storage, {
+      clock: () => now,
+      tabId: "tab-b",
+      claimTtlMs: 5_000,
+    });
+
+    // Absent claim is NOT actively owned
+    expect(tabA.isActivelyOwned("fp-1")).toBe(false);
+    expect(tabA.renew("fp-1")).toBe(false);
+
+    // Acquired claim is actively owned only by tabA for fp-1
+    expect(tabA.tryAcquire("fp-1")).toBe(true);
+    expect(tabA.isActivelyOwned("fp-1")).toBe(true);
+    expect(tabA.isActivelyOwned("fp-other")).toBe(false);
+    expect(tabB.isActivelyOwned("fp-1")).toBe(false);
+
+    // Clearing claim (as on discard) revokes active ownership and prevents renew resurrection
+    tabB.clear();
+    expect(tabA.isActivelyOwned("fp-1")).toBe(false);
+    expect(tabA.renew("fp-1")).toBe(false);
+    expect(storage.getItem(CLAIM_KEY)).toBeNull();
+
+    // Expired claim is NOT actively owned and cannot be renewed
+    expect(tabA.tryAcquire("fp-1")).toBe(true);
+    now += 5_000;
+    expect(tabA.isActivelyOwned("fp-1")).toBe(false);
+    expect(tabA.renew("fp-1")).toBe(false);
+  });
+
+  it("subscribeCrossTabPendingImportInvalidation fires on payload removal, payload replacement, claim change, and BroadcastChannel outcomes", () => {
+    const listeners = new Set<(event: MessageEvent) => void>();
+    const close = vi.fn();
+    class FakeBroadcastChannel {
+      addEventListener(type: string, cb: (event: MessageEvent) => void) {
+        if (type === "message") listeners.add(cb);
+      }
+      close() {
+        close();
+        listeners.clear();
+      }
+    }
+
+    const onInvalidated = vi.fn();
+    const stop = subscribeCrossTabPendingImportInvalidation(
+      onInvalidated,
+      () => new FakeBroadcastChannel() as unknown as BroadcastChannel,
+    );
+
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "unrelated", newValue: "x" }),
+    );
+    expect(onInvalidated).not.toHaveBeenCalled();
+
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: PENDING_IMPORT_KEY,
+        newValue: '{"replaced":true}',
+      }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: CLAIM_KEY,
+        newValue: null,
+      }),
+    );
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: PENDING_IMPORT_KEY, newValue: null }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    for (const cb of listeners) {
+      cb({ data: { type: "discarded" } } as MessageEvent);
+    }
+    expect(onInvalidated).toHaveBeenCalledTimes(5);
+
+    stop();
+    expect(close).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: PENDING_IMPORT_KEY, newValue: null }),
+    );
+    expect(onInvalidated).toHaveBeenCalledTimes(5);
   });
 });

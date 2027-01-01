@@ -95,6 +95,54 @@ export function subscribeCrossTabPendingImportClear(
 }
 
 /**
+ * Listens for another browser tab discarding, replacing, or stealing the
+ * active pending import or claim so in-flight materialisation can abort.
+ */
+export function subscribeCrossTabPendingImportInvalidation(
+  onInvalidated: () => void,
+  channelFactory: (name: string) => BroadcastChannel | null = (name) =>
+    typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(name),
+): () => void {
+  const hasWindow = typeof window !== "undefined";
+  const handleStorageChange = (event: StorageEvent) => {
+    if (
+      event.key === null ||
+      event.key === PENDING_IMPORT_KEY ||
+      event.key === PENDING_IMPORT_CLAIM_KEY
+    ) {
+      onInvalidated();
+    }
+  };
+  if (hasWindow) {
+    window.addEventListener("storage", handleStorageChange);
+  }
+
+  let channel: BroadcastChannel | null = null;
+  try {
+    channel = channelFactory(PENDING_IMPORT_CHANNEL_NAME);
+    channel?.addEventListener("message", (event) => {
+      const type = (event.data as { type?: string } | null)?.type;
+      if (type === "imported" || type === "discarded") {
+        onInvalidated();
+      }
+    });
+  } catch {
+    channel = null;
+  }
+
+  return () => {
+    if (hasWindow) {
+      window.removeEventListener("storage", handleStorageChange);
+    }
+    try {
+      channel?.close();
+    } catch {
+      // ignore close failures
+    }
+  };
+}
+
+/**
  * Coordinates single-tab ownership of `__codex_pending_import` across concurrent
  * browser tabs using a bounded-TTL claim record in storage plus best-effort
  * BroadcastChannel notifications.
@@ -145,7 +193,7 @@ export class PendingImportClaimCoordinator {
       PENDING_IMPORT_CLAIM_KEY,
       JSON.stringify(nextClaim),
     );
-    return !this.isClaimHeldByOther(this.read(), fingerprint);
+    return this.isActivelyOwned(fingerprint);
   }
 
   read(): ImportClaim | null {
@@ -167,8 +215,26 @@ export class PendingImportClaimCoordinator {
     }
   }
 
+  /**
+   * Strict live-ownership check: returns true only when storage holds a
+   * non-expired claim owned by this tab for the exact fingerprint.
+   */
+  isActivelyOwned(fingerprint: string): boolean {
+    try {
+      const claim = this.read();
+      return Boolean(
+        claim &&
+        claim.fingerprint === fingerprint &&
+        claim.tabId === this.tabId &&
+        claim.expiresAt > this.now(),
+      );
+    } catch {
+      return false;
+    }
+  }
+
   renew(fingerprint: string): boolean {
-    if (!this.isOwned(fingerprint)) return false;
+    if (!this.isActivelyOwned(fingerprint)) return false;
     return this.writeClaim(fingerprint);
   }
 
@@ -189,6 +255,13 @@ export class PendingImportClaimCoordinator {
 
   clear(): void {
     this.getStorage().removeItem(PENDING_IMPORT_CLAIM_KEY);
+  }
+
+  subscribeInvalidation(onInvalidated: () => void): () => void {
+    return subscribeCrossTabPendingImportInvalidation(
+      onInvalidated,
+      this.channelFactory,
+    );
   }
 
   broadcastOutcome(message: {
