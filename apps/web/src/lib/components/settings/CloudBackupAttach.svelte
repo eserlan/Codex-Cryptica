@@ -9,6 +9,7 @@
    * under its complexity budget.
    */
   import { cloudBackupStore } from "#lib/stores/cloud-backup.svelte.js";
+  import { checkPendingChangesBeforeAction } from "#lib/stores/pending-changes-gate.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { parseRecoveryKey } from "@codex/cloud-backup-sync";
 
@@ -33,6 +34,20 @@
         "error",
       );
       return;
+    }
+    const gate = await checkPendingChangesBeforeAction(vaultId);
+    if (gate.needsConfirmation) {
+      const countText =
+        gate.remaining === 1
+          ? "1 chat-app change is"
+          : `${gate.remaining} chat-app changes are`;
+      const confirmed = await notificationStore.confirm({
+        title: "Waiting Chat-App Changes",
+        message: `${countText} still waiting to be saved for this vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
+        confirmLabel: "Continue and leave them waiting",
+        cancelLabel: "Cancel",
+      });
+      if (!confirmed) return;
     }
     busy = true;
     let ok: boolean;

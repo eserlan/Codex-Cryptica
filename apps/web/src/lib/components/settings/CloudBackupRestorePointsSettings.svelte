@@ -5,6 +5,7 @@
    * the trash.
    */
   import { cloudBackupStore } from "#lib/stores/cloud-backup.svelte.js";
+  import { checkPendingChangesBeforeAction } from "#lib/stores/pending-changes-gate.js";
   import { trashEvictionNotice } from "#lib/stores/cloud-backup-types.js";
 
   let {
@@ -82,6 +83,20 @@
   });
 
   async function start(date: string) {
+    const gate = await checkPendingChangesBeforeAction(vaultId);
+    if (gate.needsConfirmation) {
+      const countText =
+        gate.remaining === 1
+          ? "1 chat-app change is"
+          : `${gate.remaining} chat-app changes are`;
+      const proceed = await confirm({
+        title: "Waiting Chat-App Changes",
+        message: `${countText} still waiting to be saved for this vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
+        confirmLabel: "Continue and leave them waiting",
+        cancelLabel: "Cancel",
+      });
+      if (!proceed) return;
+    }
     const counts = await rollback.preview(vaultId, date);
     if (!counts) return;
     const evictionWarning = counts.trashEvicted

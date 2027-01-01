@@ -203,6 +203,8 @@ export interface CloudBackupDeps {
   artworkScope?: ArtworkBackupScope;
   artworkConsent?: CloudBackupArtworkConsent;
   activeVaultId: () => string | null;
+  /** Optional hook to save waiting chat-bridge changes before a cloud pull. */
+  flushPendingChanges?: () => Promise<void>;
   /**
    * Vault-writing side of restore. Injected rather than imported so this store
    * has no direct dependency on the vault store, and so tests can assert the

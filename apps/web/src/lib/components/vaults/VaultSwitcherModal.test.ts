@@ -298,7 +298,7 @@ describe("VaultSwitcherModal", () => {
     const button = screen.getByRole("button", { name: "Delete Old Vault" });
 
     await fireEvent.click(button);
-    expect(confirmMock).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledOnce());
     expect(deleteVaultMock).not.toHaveBeenCalled();
 
     confirmMock.mockResolvedValueOnce(true);

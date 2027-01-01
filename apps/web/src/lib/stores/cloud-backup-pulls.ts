@@ -265,6 +265,11 @@ export class CloudBackupPulls {
     if (!record?.enabled || record.linkGone || !deps.base) {
       return { kind: "off" };
     }
+    try {
+      await deps.flushPendingChanges?.();
+    } catch {
+      // Best-effort flush; continue pulling even if chat-bridge queue flush fails.
+    }
     const read = await this.readFeed(record, vaultId);
     if ("outcome" in read) return read.outcome;
     const loaded = await this.loadFed(record, read.feed, read.statusAt);

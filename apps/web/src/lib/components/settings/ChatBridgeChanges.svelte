@@ -5,6 +5,7 @@
     chatBridgeChanges,
     type ChatBridgeChanges,
   } from "#lib/stores/chat-bridge-changes.svelte.js";
+  import { formatPendingChangesExport } from "#lib/stores/pending-changes-gate.js";
 
   let {
     changes = chatBridgeChanges,
@@ -168,6 +169,23 @@
       copied = "Could not copy. Select the text and copy it yourself.";
     }
   }
+
+  const exportPreview = $derived(formatPendingChangesExport(changes.problems));
+
+  function saveCopy() {
+    const { text, hasGmOnly } = exportPreview;
+    if (!text) return;
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "codex-cryptica-waiting-changes.txt";
+    link.click();
+    URL.revokeObjectURL(url);
+    copied = hasGmOnly
+      ? "Saved a local copy. Warning: this file includes GM-only secrets — keep it away from players."
+      : "Saved a local copy.";
+  }
 </script>
 
 {#if waitingText}
@@ -187,14 +205,25 @@
     >
       Changes from your chat app that need you
     </h4>
-    {#if ended.length > 1}
-      <button
-        type="button"
-        class={button}
-        disabled={changes.saving.size > 0}
-        onclick={() => void changes.add(ended)}
-        >Add all {ended.length} to vault</button
-      >
+    <div class="flex flex-wrap gap-2">
+      {#if ended.length > 1}
+        <button
+          type="button"
+          class={button}
+          disabled={changes.saving.size > 0}
+          onclick={() => void changes.add(ended)}
+          >Add all {ended.length} to vault</button
+        >
+      {/if}
+      <button type="button" class={button} onclick={saveCopy}>
+        Save a copy
+      </button>
+    </div>
+    {#if exportPreview.hasGmOnly}
+      <p class="text-xs text-chrome-muted">
+        Warning: these waiting changes include GM-only lore. Keep any saved copy
+        away from players.
+      </p>
     {/if}
     <ul class="space-y-4">
       {#each changes.problems as change (change.requestId)}

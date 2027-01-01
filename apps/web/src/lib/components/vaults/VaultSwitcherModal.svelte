@@ -3,6 +3,7 @@
   import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
   import type { VaultRecord } from "#lib/utils/idb.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import { checkPendingChangesBeforeAction } from "#lib/stores/pending-changes-gate.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import ModalShell from "#lib/components/ui/ModalShell.svelte";
   import {
@@ -127,6 +128,23 @@
 
   const handleSwitch = async (id: string) => {
     if (id === vaultRegistry.activeVaultId) return;
+    const currentId = vaultRegistry.activeVaultId;
+    if (currentId) {
+      const gate = await checkPendingChangesBeforeAction(currentId);
+      if (gate.needsConfirmation) {
+        const countText =
+          gate.remaining === 1
+            ? "1 chat-app change is"
+            : `${gate.remaining} chat-app changes are`;
+        const confirmed = await notificationStore.confirm({
+          title: "Waiting Chat-App Changes",
+          message: `${countText} still waiting to be saved in the current vault. You can review them in Settings → Chat app. Switch vaults and leave them waiting?`,
+          confirmLabel: "Continue and leave them waiting",
+          cancelLabel: "Cancel",
+        });
+        if (!confirmed) return;
+      }
+    }
     isLoading = true;
     try {
       await vault.switchVault(id);
@@ -155,9 +173,14 @@
     const v = vaultRegistry.availableVaults.find((v) => v.id === id);
     if (!v) return;
 
+    const gate = await checkPendingChangesBeforeAction(id);
+    const pendingWarning = gate.needsConfirmation
+      ? ` ${gate.remaining === 1 ? "1 waiting chat-app change" : `${gate.remaining} waiting chat-app changes`} for this vault will also be deleted.`
+      : "";
+
     const confirmed = await notificationStore.confirm({
       title: "Delete Vault",
-      message: `Are you sure you want to permanently delete "${v.name}" and all its files? This action cannot be undone.`,
+      message: `Are you sure you want to permanently delete "${v.name}" and all its files?${pendingWarning} This action cannot be undone.`,
       confirmLabel: "Delete Forever",
       cancelLabel: "Cancel",
       isDangerous: true,

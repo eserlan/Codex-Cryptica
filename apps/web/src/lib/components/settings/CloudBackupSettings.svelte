@@ -10,6 +10,7 @@
    * provider — and how to get rid of it.
    */
   import { cloudBackupStore } from "#lib/stores/cloud-backup.svelte.js";
+  import { checkPendingChangesBeforeAction } from "#lib/stores/pending-changes-gate.js";
   import { featureFlags } from "#lib/stores/feature-flags.svelte.js";
   import CloudBackupAttach from "#lib/components/settings/CloudBackupAttach.svelte";
   import AdventureBackupSettings from "#lib/components/settings/AdventureBackupSettings.svelte";
@@ -253,6 +254,22 @@
         "error",
       );
       return;
+    }
+    if (vault.activeVaultId) {
+      const gate = await checkPendingChangesBeforeAction(vault.activeVaultId);
+      if (gate.needsConfirmation) {
+        const countText =
+          gate.remaining === 1
+            ? "1 chat-app change is"
+            : `${gate.remaining} chat-app changes are`;
+        const confirmed = await notificationStore.confirm({
+          title: "Waiting Chat-App Changes",
+          message: `${countText} still waiting to be saved in the current vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
+          confirmLabel: "Continue and leave them waiting",
+          cancelLabel: "Cancel",
+        });
+        if (!confirmed) return;
+      }
     }
     busy = true;
     // Lands in a new vault, so whatever is open is never silently replaced
