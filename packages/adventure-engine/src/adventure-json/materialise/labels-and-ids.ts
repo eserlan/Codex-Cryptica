@@ -144,8 +144,9 @@ export function allocateAdventureLabel(
       forceNewCopy,
     );
   if (!forceNewCopy) {
-    // World entries this adventure reused carry its label without a source
-    // record, so only another adventure's own label blocks using it again.
+    // The first save picked a label nothing else had. Entries without a source
+    // record got it since then, by being reused or by hand, so only another
+    // adventure's own label blocks using it again.
     const reusable = matchingLabels.find((lbl) => !claimedLabels.has(lbl));
     if (reusable) return reusable;
   }
