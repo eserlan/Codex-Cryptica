@@ -37,6 +37,8 @@ import { dispatchVaultContextTool } from "./vaults.js";
 import {
   updateTool,
   encodeEdit,
+  patchFieldTool,
+  encodeFieldPatch,
   updateLabelsTool,
   encodeLabelEdit,
   updateAliasesTool,
@@ -675,6 +677,7 @@ const WHY = {
   429: TOO_MANY,
 };
 const FOREGROUND_ONLY_WRITES = new Set([
+  patchFieldTool.name,
   ...addImageWriteTools.map((t) => t.name),
   ...imageManageWriteTools.map((t) => t.name),
   ...mapWriteTools.map((t) => t.name),
@@ -819,6 +822,7 @@ function accepted(result, name) {
 }
 const WRITE_TOOLS = new Set([
   updateTool.name,
+  patchFieldTool.name,
   updateLabelsTool.name,
   updateAliasesTool.name,
   moveEntityTool.name,
@@ -834,6 +838,7 @@ const jsonEncoder = (parse) => (args) => {
 };
 const WRITE_ENCODERS = new Map([
   [updateTool.name, encodeEdit],
+  [patchFieldTool.name, encodeFieldPatch],
   [updateLabelsTool.name, encodeLabelEdit],
   [updateAliasesTool.name, encodeAliasEdit],
   [moveEntityTool.name, encodeMove],
@@ -1294,6 +1299,7 @@ function dispatch(env, props, method, params) {
       const contextTools = isMultiVault ? vaultContextTools : [];
       const writeTools = [
         updateTool,
+        patchFieldTool,
         updateLabelsTool,
         updateAliasesTool,
         moveEntityTool,

@@ -89,6 +89,83 @@ export const updateTool = {
     additionalProperties: false,
   },
 };
+const MAX_PATCH_OPS = 20;
+const MAX_FIND_CHARS = 8_000;
+const MAX_REPLACE_CHARS = 16_000;
+const ALLOWED_PATCH_KEYS = new Set([
+  "id",
+  "revision",
+  "requestId",
+  "field",
+  "edits",
+  "expectedVaultId",
+]);
+const ALLOWED_PATCH_OP_KEYS = new Set([
+  "find",
+  "replace",
+  "replaceAll",
+  "expectedMatches",
+]);
+export const patchFieldTool = {
+  name: "patch_entity_field",
+  title: "Patch entry field",
+  description:
+    "Apply one or more atomic exact-match text replacements to content or gmOnlyLore without replacing the entire field. Requires the entry's current revision (or a matching get_entity_field proof when the field was truncated) and a unique requestId. Rejects missing or ambiguous matches unless replaceAll is true with an explicit expectedMatches count. Untouched text, links, labels, aliases, and visibility are preserved. Returns the updated revision, editsApplied, and replacements.",
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    openWorldHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      ...changeInputs,
+      field: {
+        type: "string",
+        enum: ["content", "gmOnlyLore"],
+        description: "The body field to patch.",
+      },
+      edits: {
+        type: "array",
+        minItems: 1,
+        maxItems: MAX_PATCH_OPS,
+        description:
+          "Ordered exact-match replacements applied atomically in memory.",
+        items: {
+          type: "object",
+          properties: {
+            find: {
+              type: "string",
+              minLength: 1,
+              maxLength: MAX_FIND_CHARS,
+              description: "Exact non-empty substring to replace.",
+            },
+            replace: {
+              type: "string",
+              maxLength: MAX_REPLACE_CHARS,
+              description: "Literal replacement text.",
+            },
+            replaceAll: {
+              type: "boolean",
+              description:
+                "Set true to replace every occurrence (requires expectedMatches).",
+            },
+            expectedMatches: {
+              type: "integer",
+              minimum: 1,
+              description:
+                "Required when replaceAll is true; must equal the exact occurrence count.",
+            },
+          },
+          required: ["find", "replace"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["id", "revision", "requestId", "field", "edits"],
+    additionalProperties: false,
+  },
+};
 const labelListSchema = {
   type: "array",
   maxItems: MAX_LABEL_MUTATION_ITEMS,
@@ -303,5 +380,73 @@ export function encodeAliasEdit(args) {
       : {}),
     ...(lists.add.length > 0 ? { add: lists.add } : {}),
     ...(lists.remove.length > 0 ? { remove: lists.remove } : {}),
+  });
+}
+function isValidPatchString(value, minLen, maxLen) {
+  return (
+    typeof value === "string" &&
+    value.length >= minLen &&
+    value.length <= maxLen
+  );
+}
+function parsePatchOp(raw) {
+  if (!isPlainObjectWithAllowedKeys(raw, ALLOWED_PATCH_OP_KEYS)) return null;
+  const { find, replace, replaceAll, expectedMatches } = raw;
+  if (
+    !isValidPatchString(find, 1, MAX_FIND_CHARS) ||
+    !isValidPatchString(replace, 0, MAX_REPLACE_CHARS)
+  ) {
+    return null;
+  }
+  if (replaceAll !== undefined && typeof replaceAll !== "boolean") return null;
+  if (replaceAll === true) {
+    if (
+      typeof expectedMatches !== "number" ||
+      !Number.isInteger(expectedMatches) ||
+      expectedMatches < 1
+    ) {
+      return null;
+    }
+    return { find, replace, replaceAll: true, expectedMatches };
+  }
+  if (expectedMatches !== undefined && expectedMatches !== 1) return null;
+  return {
+    find,
+    replace,
+    ...(replaceAll === false ? { replaceAll: false } : {}),
+    ...(expectedMatches === 1 ? { expectedMatches: 1 } : {}),
+  };
+}
+export function encodeFieldPatch(args) {
+  if (!isPlainObjectWithAllowedKeys(args, ALLOWED_PATCH_KEYS)) return null;
+  const { id, revision, requestId, field, edits } = args;
+  if (!isValidKey(id) || !isValidKey(revision) || !isValidKey(requestId)) {
+    return null;
+  }
+  if (field !== "content" && field !== "gmOnlyLore") return null;
+  const vault = parseOptionalExpectedVaultId(args);
+  if (!vault.ok) return null;
+  if (
+    !Array.isArray(edits) ||
+    edits.length === 0 ||
+    edits.length > MAX_PATCH_OPS
+  ) {
+    return null;
+  }
+  const parsedEdits = [];
+  for (const item of edits) {
+    const op = parsePatchOp(item);
+    if (!op) return null;
+    parsedEdits.push(op);
+  }
+  return JSON.stringify({
+    id,
+    revision,
+    requestId,
+    field,
+    edits: parsedEdits,
+    ...(typeof vault.value === "string"
+      ? { expectedVaultId: vault.value }
+      : {}),
   });
 }

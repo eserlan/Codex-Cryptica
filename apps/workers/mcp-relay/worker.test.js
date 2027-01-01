@@ -418,6 +418,7 @@ describe("/mcp", () => {
       "audit_vault",
       "analyze_graph",
       "update_entity",
+      "patch_entity_field",
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
@@ -441,6 +442,7 @@ describe("/mcp", () => {
     // The review also asks why a tool wants each value, so each has to say it.
     for (const name of [
       "update_entity",
+      "patch_entity_field",
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
@@ -457,6 +459,7 @@ describe("/mcp", () => {
     expect(new Set(titles).size).toBe(titles.length);
     expect(namesWith("destructiveHint")).toEqual([
       "update_entity",
+      "patch_entity_field",
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
@@ -3422,7 +3425,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(23);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(24);
   });
 
   it("limits the password and pairing pages as well", async () => {

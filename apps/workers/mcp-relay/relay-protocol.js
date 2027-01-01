@@ -43,6 +43,7 @@ export const READS = new Set([
 // Binary image commits require live tab memory (`InMemoryTransferSessionStore`)
 // and must never be queued into the service worker's `changes` store.
 const FOREGROUND_WRITES = new Set([
+  "patch_entity_field",
   "add_entity_image",
   "update_entity_image",
   "detach_entity_image",

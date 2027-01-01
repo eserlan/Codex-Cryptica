@@ -309,7 +309,7 @@ describe("alias & rename continuity MCP wire-layer acceptance (#6751)", () => {
 
     const rwTools = (await h.rpc("tools/list", {}, rw.ctx)).result.tools;
     const roTools = (await h.rpc("tools/list", {}, ro.ctx)).result.tools;
-    expect(rwTools).toHaveLength(23);
+    expect(rwTools).toHaveLength(24);
     expect(roTools).toHaveLength(12);
 
     const aliasTool = rwTools.find((t) => t.name === "update_entity_aliases");

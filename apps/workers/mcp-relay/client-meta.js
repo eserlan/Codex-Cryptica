@@ -28,6 +28,7 @@ const COMMAND_CAPABILITIES = Object.freeze({
   analyze_graph: Object.freeze(["analyze_graph"]),
   list_labels: Object.freeze(["list_labels"]),
   get_entity_field: Object.freeze(["get_entity_field"]),
+  patch_entity_field: Object.freeze(["patch_entity_field"]),
 });
 
 const VALID_RESPONDERS = new Set(["foreground", "background", "none"]);
