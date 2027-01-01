@@ -76,6 +76,30 @@ describe("EntityList Filtering", () => {
     explorerUIStore.clearLabelFilters();
   });
 
+  it("clears search text and type filters when another view asks for one label", async () => {
+    render(EntityList);
+    const search = screen.getByPlaceholderText(
+      "Search entities...",
+    ) as HTMLInputElement;
+    await fireEvent.input(search, { target: { value: "Merchant" } });
+    await fireEvent.click(screen.getByLabelText("Filter by NPC"));
+    await waitFor(() => expect(screen.queryByText("Dallan")).toBeNull());
+
+    explorerUIStore.showOnlyLabel("historical");
+
+    await waitFor(() => expect(screen.getByText("Dallan")).toBeTruthy());
+    expect(search.value).toBe("");
+    expect(
+      screen.getByLabelText("Filter by NPC").getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.queryByText("Merchant")).toBeNull();
+
+    // A later search is not cleared again by the same request.
+    await fireEvent.input(search, { target: { value: "zzz" } });
+    await waitFor(() => expect(screen.queryByText("Dallan")).toBeNull());
+    expect(search.value).toBe("zzz");
+  });
+
   it("filters entities when a label pill is clicked", async () => {
     render(EntityList);
 

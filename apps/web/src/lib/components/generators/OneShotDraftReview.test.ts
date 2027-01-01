@@ -87,6 +87,7 @@ describe("OneShotDraftReview", () => {
       expect(planSpy).toHaveBeenCalledTimes(2);
 
       // Newer edit supersedes the still-pending request 2
+      const pendingAtEdit = pendingResolvers[0]!;
       await fireEvent.input(screen.getByLabelText("Title"), {
         target: { value: "Final Fresh Title" },
       });
@@ -102,6 +103,15 @@ describe("OneShotDraftReview", () => {
         onSave: vi.fn(),
         onCancel: vi.fn(),
       });
+      // An answer that lands before the debounce fires is already out of date.
+      pendingAtEdit.resolve(
+        await buildOneShotMaterialisePlan(
+          { ...adventure, title: "First Stale Edit" },
+          { existingEntities: summaries, choices: {} },
+        ),
+      );
+      await settleAsyncPlan();
+      expect(screen.queryByText(/adventure:first-stale-edit/)).toBeNull();
       await vi.advanceTimersByTimeAsync(200);
       expect(planSpy).toHaveBeenCalledTimes(3);
       expect(pendingResolvers).toHaveLength(2);
@@ -205,6 +215,92 @@ describe("OneShotDraftReview", () => {
       packageId: "one-shot-live-pkg",
       confirmedReuse: {},
     });
+  });
+
+  it("drops a reuse choice when the character it was confirmed for is renamed", async () => {
+    const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+    const npc0 = adventure.npcs[0]!;
+    const onSave = vi.fn();
+    const props = {
+      saving: false,
+      packageId: "one-shot-rename-pkg",
+      existingSummaries: [
+        { id: "npc-existing", title: npc0.name, type: "character" },
+      ] as ExistingEntitySummary[],
+      onUpdateAdventure: vi.fn(),
+      onSave,
+      onCancel: vi.fn(),
+    };
+    const { rerender } = render(OneShotDraftReview, {
+      props: { ...props, adventure },
+    });
+    await fireEvent.change(
+      await screen.findByLabelText(`Match action for ${npc0.name}`),
+      { target: { value: "npc-existing" } },
+    );
+    const reused = (n: number) =>
+      waitFor(() =>
+        expect(
+          screen.getByTestId("one-shot-preview-summary").textContent,
+        ).toMatch(new RegExp(`Reused\\s+${n}`)),
+      );
+    await reused(1);
+
+    // An unrelated edit keeps the choice.
+    await rerender({ ...props, adventure: { ...adventure, hook: "New hook" } });
+    await reused(1);
+
+    await rerender({
+      ...props,
+      adventure: {
+        ...adventure,
+        npcs: adventure.npcs.map((n, i) =>
+          i === 0 ? { ...n, name: "Someone Else Entirely" } : n,
+        ),
+      },
+    });
+    await reused(0);
+    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0]![0].confirmedReuse).toEqual({});
+  });
+
+  it("does not plan while saving and plans once more when saving ends", async () => {
+    const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+    const planBuilder = vi.fn(buildOneShotMaterialisePlan);
+    const props = {
+      adventure,
+      packageId: "one-shot-saving-pkg",
+      planBuilder,
+      onUpdateAdventure: vi.fn(),
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    };
+    const summaries = (n: number): ExistingEntitySummary[] =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `e-${i}`,
+        title: `Entry ${i}`,
+        type: "note",
+      }));
+    const { rerender } = render(OneShotDraftReview, {
+      props: { ...props, saving: false, existingSummaries: summaries(1) },
+    });
+    await screen.findByTestId("one-shot-preview-summary");
+    const before = planBuilder.mock.calls.length;
+    for (const n of [2, 3, 4]) {
+      await rerender({
+        ...props,
+        saving: true,
+        existingSummaries: summaries(n),
+      });
+    }
+    expect(planBuilder).toHaveBeenCalledTimes(before);
+    await rerender({
+      ...props,
+      saving: false,
+      existingSummaries: summaries(4),
+    });
+    expect(planBuilder).toHaveBeenCalledTimes(before + 1);
   });
 
   it("hides reuse list and hidden parents when spoilerShield is active until revealed", async () => {

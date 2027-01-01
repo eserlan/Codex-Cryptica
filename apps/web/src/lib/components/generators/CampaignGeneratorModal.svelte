@@ -161,13 +161,23 @@
   const isOneShotReviewActive = $derived(
     isOneShotReviewStage(workflow.open, generation.stage, generation.draft),
   );
-  const oneShotReviewData = $derived(
-    resolveOneShotReviewData(
-      isOneShotReviewActive,
-      sameRequestVault,
-      vault.entities,
-    ),
-  );
+  // Saving rewrites the vault entry by entry; keep the last review data until
+  // it ends instead of rebuilding it after every write.
+  let lastOneShotReviewData: ReturnType<typeof resolveOneShotReviewData> = {
+    existingSummaries: [],
+    parentCandidates: [],
+  };
+  const oneShotReviewData = $derived.by(() => {
+    if (generation.stage !== "saving") {
+      lastOneShotReviewData = resolveOneShotReviewData(
+        isOneShotReviewActive,
+        sameRequestVault,
+        vault.entities,
+        generation.leftoverEntityIds,
+      );
+    }
+    return lastOneShotReviewData;
+  });
   let spoilerRevealed = $state(false);
   const oneShotSpoilerShielded = $derived(
     shouldShieldSpoilers(generation.draft?.sourceGeneratorId) &&
@@ -218,12 +228,16 @@
   });
 
   function close(options: { preserveSession?: boolean } = {}) {
+    // A finished save keeps its session however the dialog is dismissed.
+    const preserveSession =
+      options.preserveSession ?? generation.stage === "saved";
     generation.reset();
     modalUIStore.closeGeneratorWorkflow();
-    if (!options.preserveSession) generatorSessionManager.reset();
+    if (!preserveSession) generatorSessionManager.reset();
   }
 
   function onGenerate(req: CampaignGenerateInput) {
+    spoilerRevealed = false;
     return generation.generate(
       req,
       workflow.sourceEntityId,
@@ -266,6 +280,11 @@
     generation.stage = "saving";
     generation.errorMsg = null;
     const isOneShot = Boolean(reviewed.oneShot);
+    // A vault switch resets the generation, clearing both the draft and its vault.
+    const saveVaultId = generation.requestVaultId;
+    const isInvalidated = () =>
+      !generation.draft ||
+      Boolean(saveVaultId && vault.activeVaultId !== saveVaultId);
     try {
       const outcome = await campaignGeneratorSaver.save(
         reviewed,
@@ -277,6 +296,7 @@
           magicSystemSource,
           requestVaultId: generation.requestVaultId,
           oneShotPackageId: generation.oneShotPackageId,
+          leftoverEntityIds: $state.snapshot(generation.leftoverEntityIds),
           useGraphMaterialiser: isOneShot,
           deferNavigation: isOneShot,
           options,
@@ -287,30 +307,34 @@
         svc,
       );
       if (isOneShot && outcome) {
+        if (isInvalidated()) return;
         generation.savedOutcome = outcome;
         generation.stage = "saved";
         return;
       }
       close({ preserveSession: true });
     } catch (err) {
-      if (!sameRequestVault) {
-        if (err instanceof IncompleteMaterialisationRollbackError) {
-          generation.draft = null;
-          generation.oneShotPackageId = null;
-          generation.requestVaultId = null;
-          generation.errorMsg = formatOneShotSaveError(
-            err,
-            oneShotSpoilerShielded,
-          );
-          generation.stage = "error";
-        } else {
-          generation.reset();
-        }
-        return;
-      }
-      generation.errorMsg = formatOneShotSaveError(err, oneShotSpoilerShielded);
-      generation.stage = "review";
+      handleSaveFailure(err, isInvalidated());
     }
+  }
+
+  function handleSaveFailure(err: unknown, invalidated: boolean) {
+    const incomplete = err instanceof IncompleteMaterialisationRollbackError;
+    if (invalidated && !incomplete) {
+      if (generation.draft) generation.reset();
+      return;
+    }
+    generation.errorMsg = formatOneShotSaveError(err, oneShotSpoilerShielded);
+    if (invalidated) {
+      // There is no draft to go back to, so show the warning on its own.
+      generation.draft = null;
+      generation.oneShotPackageId = null;
+      generation.requestVaultId = null;
+      generation.stage = "error";
+      return;
+    }
+    if (incomplete) generation.leftoverEntityIds = err.remainingCreatedIds;
+    generation.stage = "review";
   }
 
   function onOpenSavedRoot() {
@@ -318,6 +342,7 @@
     openMaterialisedAdventureRoot(
       generation.savedOutcome.rootEntityId,
       generation.savedOutcome.rootTitle,
+      { useEntityModal: isAdventureRoute },
     );
     close({ preserveSession: true });
   }

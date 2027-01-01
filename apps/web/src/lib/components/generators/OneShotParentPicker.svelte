@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { OneShotParentCandidate } from "#lib/services/generators/one-shot-materialise-types.js";
 
+  import { buildEntityOptionLabels } from "./one-shot-option-labels.js";
+
   const PARENT_OPTION_LIMIT = 48;
 
   let {
@@ -20,6 +22,7 @@
   let searchQuery = $state("");
   let visibleLimit = $state(PARENT_OPTION_LIMIT);
 
+  const optionLabels = $derived(buildEntityOptionLabels(candidates));
   const normalizedQuery = $derived(searchQuery.trim().toLowerCase());
   const filteredCandidates = $derived(
     normalizedQuery
@@ -69,12 +72,12 @@
     <option value="">Vault root</option>
     {#if pinnedSelected}
       <option value={pinnedSelected.id}>
-        {pinnedSelected.title} ({pinnedSelected.type})
+        {optionLabels.get(pinnedSelected.id)}
       </option>
     {/if}
     {#each slicedCandidates as candidate (candidate.id)}
       <option value={candidate.id}>
-        {candidate.title} ({candidate.type})
+        {optionLabels.get(candidate.id)}
       </option>
     {/each}
   </select>

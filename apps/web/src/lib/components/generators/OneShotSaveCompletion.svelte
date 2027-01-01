@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { OneShotMaterialiseOutcome } from "#lib/services/generators/one-shot-materialise-types.js";
   import { formatMaterialisationWarning } from "./one-shot-completion-actions.js";
 
@@ -15,6 +16,10 @@
     onFilterByLabel: () => void;
     onClose: () => void;
   } = $props();
+
+  // The Save button that had focus is gone; keep focus inside the dialog.
+  let heading: HTMLHeadingElement;
+  onMount(() => heading.focus());
 
   const warningMessages = $derived(
     outcome.warnings.map((warning) =>
@@ -35,8 +40,10 @@
         class="icon-[lucide--check-circle-2] h-4 w-4 text-chrome-accent"
       ></span>
       <h3
+        bind:this={heading}
         id="one-shot-completion-heading"
-        class="text-helper font-bold uppercase tracking-wider text-chrome-text"
+        tabindex="-1"
+        class="text-helper font-bold uppercase tracking-wider text-chrome-text outline-none"
       >
         Adventure saved to your vault
       </h3>

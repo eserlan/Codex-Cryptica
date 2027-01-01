@@ -480,6 +480,37 @@ describe("campaign generator saving", () => {
     expect(deps.vault.selectedEntityId).toBeNull();
   });
 
+  it("removes entries left by a failed save before retrying, and stops if it cannot", async () => {
+    const { deps, saver, context, service } = setup();
+    const out = generateOneShotLocal({ durationHours: 3 });
+    const oneShotDraft = {
+      ...draft,
+      sourceGeneratorId: "one-shot" as const,
+      oneShot: out.oneShot,
+    };
+    const bulkDelete = vi.fn(async (_ids: string[], _vaultId?: string) => ({
+      failedIds: ["saved"],
+      cancelledIds: [] as string[],
+    }));
+    Object.assign(deps.vault, { bulkDelete });
+    const retry = {
+      ...context,
+      requestVaultId: "vault-1",
+      leftoverEntityIds: ["saved", "already-gone"],
+      useGraphMaterialiser: true,
+    };
+
+    await expect(
+      saver.save(oneShotDraft, false, retry, service),
+    ).rejects.toMatchObject({ remainingCreatedIds: ["saved"] });
+    expect(deps.materialiseOneShotToVault).not.toHaveBeenCalled();
+
+    bulkDelete.mockResolvedValue({ failedIds: [], cancelledIds: [] });
+    await saver.save(oneShotDraft, false, retry, service);
+    expect(bulkDelete).toHaveBeenLastCalledWith(["saved"], "vault-1");
+    expect(deps.materialiseOneShotToVault).toHaveBeenCalledOnce();
+  });
+
   it("refuses to save a one-shot when the active vault changed since generation (useGraphMaterialiser: true)", async () => {
     const { deps, saver, context, service } = setup();
     const { materialiseOneShotToVault: realMaterialise } =

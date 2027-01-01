@@ -403,6 +403,22 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
     ).toBe(true);
   });
 
+  it("hides every new entry when gmOnlyDefault is on, and only GM-only ones when off", async () => {
+    const world = ["actor", "location", "faction", "item"];
+    const worldNodes = (p: M.AdventureMaterialisationPlan) =>
+      p.nodes.filter((n) => world.includes(n.role));
+
+    const gmOnly = await v1Ok(makeRichV1(), { gmOnlyDefault: true });
+    expect(worldNodes(gmOnly).length).toBeGreaterThan(0);
+    for (const node of gmOnly.nodes) {
+      expect([node.title, node.visibility]).toEqual([node.title, "hidden"]);
+      expect(node.labels).toContain("hidden");
+    }
+
+    const open = await v1Ok(makeRichV1(), { gmOnlyDefault: false });
+    expect(worldNodes(open).some((n) => n.visibility !== "hidden")).toBe(true);
+  });
+
   it("persists reusedEdgeNotes in a hidden gm-briefing child note when root and endpoints are all reused", async () => {
     const base = loadJson<AdventureJsonV1>(MINIMAL);
     const pkg: AdventureJsonV1 = {

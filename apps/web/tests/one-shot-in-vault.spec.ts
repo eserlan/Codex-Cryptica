@@ -157,6 +157,9 @@ test.describe("One-Shot Adventure Builder in campaign vaults (#6808)", () => {
           sceneCount: scenes.length,
           endingCount: endings.length,
           npcCount: npcs.length,
+          allNewEntriesHidden: entities
+            .filter((e) => e.adventureSource)
+            .every((e) => e.visibility === "hidden"),
         };
       },
       { title: customTitle, srcId: sourceId },
@@ -184,6 +187,7 @@ test.describe("One-Shot Adventure Builder in campaign vaults (#6808)", () => {
     expect(graphSnapshot.sceneCount).toBeGreaterThan(0);
     expect(graphSnapshot.endingCount).toBeGreaterThan(0);
     expect(graphSnapshot.npcCount).toBeGreaterThan(0);
+    expect(graphSnapshot.allNewEntriesHidden).toBe(true);
 
     await page
       .getByRole("button", { name: /Filter by adventure label/i })

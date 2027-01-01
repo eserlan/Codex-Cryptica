@@ -70,6 +70,8 @@
       ? choices.noteTitle
       : "",
   );
+  // Stays true once the user types, so clearing the field never unmounts it.
+  let renameEdited = $state(false);
   // svelte-ignore state_referenced_locally
   let gmOnlyOverride = $state<boolean | undefined>(choices?.gmOnly);
   // svelte-ignore state_referenced_locally
@@ -107,7 +109,7 @@
       rootDecision?.status === "ambiguous-duplicate",
   );
   const showRootRename = $derived(
-    hasRootCollision || noteRename.trim().length > 0,
+    hasRootCollision || renameEdited || noteRename.trim().length > 0,
   );
   const effectiveTitle = $derived(noteRename.trim() || adventureTitle);
   const canSave = $derived(
@@ -135,6 +137,7 @@
   $effect(() => {
     if (adventureTitle !== prevAdventureTitle) {
       prevAdventureTitle = adventureTitle;
+      renameEdited = false;
       if (noteRename !== "") {
         noteRename = "";
       }
@@ -282,6 +285,7 @@
           disabled={busy}
           placeholder="Optional replacement title"
           oninput={(e) => {
+            renameEdited = true;
             noteRename = e.currentTarget.value;
             notifyChoices();
           }}

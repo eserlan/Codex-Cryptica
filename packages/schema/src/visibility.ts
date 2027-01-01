@@ -604,10 +604,17 @@ function sanitizeLegacyEntityMedia(
   }
 }
 
+const ADVENTURE_LABEL_PREFIX = "adventure:";
+
+const isAdventureLabel = (label: string) =>
+  label.trim().toLowerCase().startsWith(ADVENTURE_LABEL_PREFIX);
+
 /**
  * Canonical player-safe entity projection shared by Guest export and
  * player-visible vault tools: strips GM-only fields (`lore`, `artDirection`,
- * `adventureArtwork`, `adventureSource`, private artwork paths) and redacts
+ * `adventureArtwork`, `adventureSource`, private artwork paths) and
+ * `adventure:<slug>` labels, which spell out the title of an adventure that may
+ * be hidden and mark the visible entries it reuses. Also redacts
  * biome reference links plus dangling links to excluded entities.
  */
 export function sanitizePlayerSafeEntity(
@@ -621,6 +628,9 @@ export function sanitizePlayerSafeEntity(
   delete sanitized.artDirection;
   delete sanitized.adventureArtwork;
   delete sanitized.adventureSource;
+  if (sanitized.labels?.some(isAdventureLabel)) {
+    sanitized.labels = sanitized.labels.filter((l) => !isAdventureLabel(l));
+  }
   const safeMetadata = sanitizeEntityMetadata(sanitized.metadata);
   if (safeMetadata === undefined) {
     delete sanitized.metadata;

@@ -63,6 +63,8 @@ export class CampaignGeneration {
   requestVaultId = $state<string | null>(null);
   oneShotPackageId = $state<string | null>(null);
   savedOutcome = $state<OneShotMaterialiseOutcome | null>(null);
+  /** Entries a failed save created and could not remove; cleared before a retry. */
+  leftoverEntityIds = $state<string[]>([]);
   errorMsg = $state<string | null>(null);
   private abortController: AbortController | null = null;
   private pendingRunContext: CampaignRunContext | null = null;
@@ -103,6 +105,7 @@ export class CampaignGeneration {
     this.requestVaultId = null;
     this.oneShotPackageId = null;
     this.savedOutcome = null;
+    this.leftoverEntityIds = [];
   }
 
   cancel() {

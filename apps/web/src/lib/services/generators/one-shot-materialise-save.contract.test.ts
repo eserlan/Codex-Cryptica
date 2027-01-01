@@ -93,14 +93,31 @@ function buildCanaryOneShot(): {
   const npcCanary = "CANARY_6808A_NPC_MOTIVE";
   const endingCanary = "CANARY_6808A_ENDING_CONSEQUENCE";
   return {
-    canaries: [secretCanary, npcCanary, endingCanary],
+    canaries: [
+      secretCanary,
+      npcCanary,
+      endingCanary,
+      "CANARY_NPC_NAME",
+      "CANARY_LOCATION_NAME",
+      "adventure:grey-quay-mystery",
+    ],
     adventure: {
       ...base,
       title: "Grey Quay Mystery",
       briefing: { ...base.briefing, secret: secretCanary },
       npcs: base.npcs.map((n, idx) =>
-        idx === 0 ? { ...n, motivation: npcCanary } : n,
+        idx === 1
+          ? n
+          : {
+              ...n,
+              name: `CANARY_NPC_NAME ${idx}`,
+              ...(idx === 0 ? { motivation: npcCanary } : {}),
+            },
       ),
+      scenes: base.scenes.map((s, idx) => ({
+        ...s,
+        location: `CANARY_LOCATION_NAME ${idx}`,
+      })),
       endings: base.endings.map((e, idx) =>
         idx === 0 ? { ...e, consequence: endingCanary } : e,
       ),
@@ -241,6 +258,13 @@ describe("one-shot-materialise-save cross-layer contract (#6808a)", () => {
       publisherVersion: "1.0.0",
     });
     const serialized = JSON.stringify(bundle);
+    const created = Object.values(entities).filter((e) => e.adventureSource);
+    expect(created.some((e) => e.type === "character")).toBe(true);
+    expect(created.some((e) => e.type === "location")).toBe(true);
+    // The reused entry is still shared; only its adventure label is private.
+    expect(
+      bundle.entities.find((e) => e.id === existingNpc.id)?.labels,
+    ).toEqual(["ally"]);
     for (const canary of [
       ...canaries,
       "EXISTING_SOURCE_LORE_CANARY",

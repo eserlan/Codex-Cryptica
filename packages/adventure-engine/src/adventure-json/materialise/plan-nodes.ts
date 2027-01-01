@@ -236,6 +236,7 @@ function buildRootAndMetaSpecs(ctx: NodePlanningContext): NodeSpec[] {
 }
 
 function worldSpec(
+  ctx: NodePlanningContext,
   rec: WorldMeta & { sourceId: string; name: string },
   role: SourceRole,
   type: PlannedEntityNode["type"],
@@ -244,9 +245,7 @@ function worldSpec(
   gmSpec = "",
   extraLore: readonly string[] = [],
   extraVis: ReadonlyArray<[string, string | undefined, string?]> = [],
-  extra: Partial<Pick<NodeSpec, "actorIds" | "encounterIds">> & {
-    extraHidden?: boolean;
-  } = {},
+  extra: Partial<Pick<NodeSpec, "actorIds" | "encounterIds">> = {},
 ): NodeSpec {
   const t = splitWorldRecordText(rec, visSpec, gmSpec, extraLore, extraVis);
   return {
@@ -256,10 +255,11 @@ function worldSpec(
     type,
     title: rec.name,
     parentNodeKey,
+    // Guest export checks each entry on its own, never through its parent.
     isHidden:
+      ctx.gmOnlyDefault ||
       rec.visibility === "gm-only" ||
-      isFieldGmOnly(rec, "name") ||
-      Boolean(extra.extraHidden),
+      isFieldGmOnly(rec, "name"),
     aliases: t.aliases,
     extraLabels: t.extraLabels,
     actorIds: extra.actorIds,
@@ -285,6 +285,7 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
         ? bnk("location", l.parentLocationId)
         : ROOT_KEY;
       return worldSpec(
+        ctx,
         l,
         "location",
         "location",
@@ -296,6 +297,7 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
     }),
     ...doc.actors.map((a) =>
       worldSpec(
+        ctx,
         a,
         "actor",
         a.kind,
@@ -305,7 +307,6 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
         [],
         [["summary", a.cues, "Cues"]],
         {
-          extraHidden: ctx.gmOnlyDefault && Boolean(a.isAntagonist),
           actorIds: [a.sourceId],
           encounterIds: doc.scenes.flatMap((s) =>
             s.encounters
@@ -317,6 +318,7 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
     ),
     ...doc.factions.map((f) =>
       worldSpec(
+        ctx,
         f,
         "faction",
         "faction",
@@ -332,6 +334,7 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
     ),
     ...doc.items.map((i) =>
       worldSpec(
+        ctx,
         i,
         "item",
         "item",

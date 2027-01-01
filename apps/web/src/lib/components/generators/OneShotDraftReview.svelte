@@ -77,6 +77,8 @@
   let planError = $state<string | null>(null);
   let planDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   let planRequestId = 0;
+  /** What each reuse choice was confirmed for, so a renamed source drops it. */
+  const confirmedIdentities = new Map<string, string>();
 
   const spoilerShielded = $derived(spoilerShield && !spoilerRevealed);
 
@@ -157,17 +159,46 @@
     return entriesA.every(([k, v]) => b[k] === v);
   }
 
-  function stripInvalidReuseSources(
+  function sourceIdentities(
+    res: OneShotMaterialisePlanResult | undefined,
+  ): Map<string, string> {
+    if (!res?.ok) return new Map();
+    return new Map(
+      res.plan.matchDecisions.map((d) => [
+        d.sourceId,
+        `${d.entityType}:${d.title.trim().toLowerCase()}`,
+      ]),
+    );
+  }
+
+  function findStaleReuseSources(
+    reuse: Readonly<Record<string, string>>,
+    res: OneShotMaterialisePlanResult,
+  ): Set<string> {
+    if (!res.ok) {
+      return new Set(
+        res.errors
+          .filter((e) => e.code === "INVALID_REUSE_TARGET" && e.entityId)
+          .map((e) => e.entityId!),
+      );
+    }
+    const current = sourceIdentities(res);
+    return new Set(
+      Object.keys(reuse).filter((sid) => {
+        const confirmed = confirmedIdentities.get(sid);
+        const now = current.get(sid);
+        return Boolean(confirmed && now && confirmed !== now);
+      }),
+    );
+  }
+
+  /** `reuse` without choices that no longer apply, or null when all still do. */
+  function stripStaleReuse(
     reuse: Readonly<Record<string, string>>,
     res: OneShotMaterialisePlanResult,
   ): Record<string, string> | null {
-    if (res.ok || Object.keys(reuse).length === 0) return null;
-    const invalidSources = new Set(
-      res.errors
-        .filter((e) => e.code === "INVALID_REUSE_TARGET" && e.entityId)
-        .map((e) => e.entityId!),
-    );
-    if (invalidSources.size === 0) return null;
+    const invalidSources = findStaleReuseSources(reuse, res);
+    if (!Object.keys(reuse).some((sid) => invalidSources.has(sid))) return null;
     const cleaned: Record<string, string> = {};
     for (const [sid, eid] of Object.entries(reuse)) {
       if (!invalidSources.has(sid)) cleaned[sid] = eid;
@@ -215,24 +246,22 @@
     };
 
     try {
-      let res = await buildPlan(currentAdventure, {
-        existingEntities: currentSummaries,
-        choices: activeChoices,
-        source: currentSource,
-        loadMaterialiser: loader,
-      });
-      if (requestId !== planRequestId) return undefined;
-
-      const cleanedReuse = stripInvalidReuseSources(prunedReuse, res);
-      if (cleanedReuse) {
-        activeChoices = { ...activeChoices, confirmedReuse: cleanedReuse };
-        res = await buildPlan(currentAdventure, {
+      const plan = () =>
+        buildPlan(currentAdventure, {
           existingEntities: currentSummaries,
           choices: activeChoices,
           source: currentSource,
           loadMaterialiser: loader,
         });
+      let res = await plan();
+      if (requestId !== planRequestId) return undefined;
+
+      let cleanedReuse = stripStaleReuse(prunedReuse, res);
+      while (cleanedReuse) {
+        activeChoices = { ...activeChoices, confirmedReuse: cleanedReuse };
+        res = await plan();
         if (requestId !== planRequestId) return undefined;
+        cleanedReuse = stripStaleReuse(cleanedReuse, res);
       }
 
       syncPrunedReuse(
@@ -296,6 +325,8 @@
       return;
     }
 
+    // Discard any plan still in flight now, not when the timer fires.
+    planRequestId += 1;
     planDebounceTimer = setTimeout(() => {
       planDebounceTimer = undefined;
       const requestId = ++planRequestId;
@@ -315,6 +346,8 @@
   }
 
   $effect(() => {
+    // Every write during a save changes the vault; plan again once it ends.
+    if (saving) return;
     const currentAdventure = adventure;
     const currentSummaries = existingSummaries;
     const currentSource = source;
@@ -339,7 +372,18 @@
     };
   });
 
+  function recordConfirmedIdentities(next: OneShotMaterialiseChoices) {
+    const shown = sourceIdentities(planResult);
+    for (const [sid, entityId] of Object.entries(next.confirmedReuse ?? {})) {
+      const identity = shown.get(sid);
+      if (identity && choices.confirmedReuse?.[sid] !== entityId) {
+        confirmedIdentities.set(sid, identity);
+      }
+    }
+  }
+
   function handleChoicesChange(next: OneShotMaterialiseChoices) {
+    recordConfirmedIdentities(next);
     const noteTitleChanged = next.noteTitle !== choices.noteTitle;
     choices = next;
     schedulePlan(
@@ -378,7 +422,11 @@
       if (!flushed || !flushed.ok) return;
     }
     if (planStatus !== "ready" || !planResult?.ok) return;
-    onSave(mergedChoices);
+    // Planning may have dropped reuse choices that no longer apply.
+    onSave({
+      ...mergedChoices,
+      confirmedReuse: $state.snapshot(choices.confirmedReuse) ?? {},
+    });
   }
 </script>
 

@@ -250,6 +250,92 @@ describe("OneShotSaveStep", () => {
     expect(onSave.mock.calls[0]![0].noteTitle).toBe("Renamed Adventure");
   });
 
+  it("keeps the rename field open while it is cleared and retyped", async () => {
+    const { adventureTitle, planResult } = await makePlan({
+      titleOverride: "Colliding Adventure",
+      existingEntities: [
+        { id: "note-1", title: "Colliding Adventure", type: "note" },
+      ],
+    });
+    const { planResult: clearPlan } = await makePlan({
+      titleOverride: "Colliding Adventure",
+    });
+    const props = {
+      adventureTitle,
+      busy: false,
+      onSave: vi.fn(),
+      onCancel: vi.fn(),
+    };
+    const { rerender } = render(OneShotSaveStep, {
+      props: { ...props, planResult },
+    });
+    const rename = screen.getByLabelText("Rename Colliding Adventure");
+    await fireEvent.input(rename, { target: { value: "New" } });
+    await rerender({ ...props, planResult: clearPlan });
+    await fireEvent.input(rename, { target: { value: "" } });
+    expect(screen.getByLabelText("Rename Colliding Adventure")).toBe(rename);
+
+    await rerender({
+      ...props,
+      adventureTitle: "Another Title",
+      planResult: clearPlan,
+    });
+    expect(screen.queryByLabelText(/^Rename /)).toBeNull();
+  });
+
+  it("offers reuse only for world entries and tells same-named entries apart", async () => {
+    const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+    const npc = adventure.npcs[0]!;
+    const scene = adventure.scenes[0]!;
+    const twins = ["dock-a", "dock-b"].map((id) => ({
+      id,
+      title: "Old Dock",
+      type: "location",
+      visibility: "visible" as const,
+    }));
+    const planResult = await buildOneShotMaterialisePlan(adventure, {
+      existingEntities: [
+        ...twins,
+        { id: "npc-a", title: npc.name, type: "character" },
+        { id: "npc-b", title: npc.name, type: "character" },
+        { id: "scene-note", title: scene.title, type: "note" },
+      ],
+      choices: { packageId: "one-shot-test-pkg" },
+    });
+    if (!planResult.ok) throw new Error("expected ok plan");
+    expect(
+      planResult.plan.matchDecisions.some(
+        (d) => d.role === "scene" && d.status === "ambiguous-title",
+      ),
+    ).toBe(true);
+
+    render(OneShotSaveStep, {
+      props: {
+        adventureTitle: adventure.title,
+        planResult,
+        parentCandidates: twins,
+        busy: false,
+        onSave: vi.fn(),
+        onCancel: vi.fn(),
+      },
+    });
+    expect(
+      screen.queryByLabelText(`Match action for ${scene.title}`),
+    ).toBeNull();
+    const texts = (el: HTMLElement) =>
+      Array.from((el as HTMLSelectElement).options).map((o) =>
+        o.textContent!.trim(),
+      );
+    const npcOptions = texts(
+      screen.getByLabelText(`Match action for ${npc.name}`),
+    );
+    expect(npcOptions.some((t) => t.includes("npc-a"))).toBe(true);
+    expect(npcOptions.some((t) => t.includes("npc-b"))).toBe(true);
+    const parents = texts(screen.getByTestId("one-shot-parent-select"));
+    expect(parents).toContain("Old Dock (location) · dock-a");
+    expect(parents).toContain("Old Dock (location) · dock-b");
+  });
+
   it("displays role=alert validation errors and disables Save, and masks hidden parents/warnings/details when spoilerShielded", async () => {
     const invalidAdventure = generateOneShotLocal({
       durationHours: 3,

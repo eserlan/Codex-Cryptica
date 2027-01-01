@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { render, screen, fireEvent } from "@testing-library/svelte";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeAll, describe, expect, it, vi, beforeEach } from "vitest";
 
 (global as any).$state = (v: any) => v;
 (global as any).$derived = (fn: () => any) => fn();
@@ -875,6 +875,11 @@ describe("CampaignGeneratorModal", () => {
   });
 
   describe("one-shot review and save step", () => {
+    // The first load of the planner is slow; do it outside the tests' waits.
+    beforeAll(async () => {
+      await import("@codex/adventure-engine/materialiser");
+    });
+
     async function oneShotDraft(matchedNpcTitle?: string) {
       const { generateOneShotLocal } =
         await vi.importActual<typeof import("generator-engine")>(
@@ -945,7 +950,9 @@ describe("CampaignGeneratorModal", () => {
       };
       try {
         store._workflow.generatorId = "one-shot";
-        Object.assign(draftOverrides, await oneShotDraft("Captain Vance"));
+        const matchedDraft = await oneShotDraft("Captain Vance");
+        const npcSourceId = matchedDraft.oneShot!.npcs[0]!.id;
+        Object.assign(draftOverrides, matchedDraft);
         render(CampaignGeneratorModal);
 
         await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
@@ -978,7 +985,7 @@ describe("CampaignGeneratorModal", () => {
               oneShotChoices: expect.objectContaining({
                 noteTitle: "Edited Vault One-Shot",
                 gmOnly: true,
-                confirmedReuse: expect.objectContaining({}),
+                confirmedReuse: { [npcSourceId]: "npc-1" },
                 requestVaultId: "vault-1",
               }),
             }),
