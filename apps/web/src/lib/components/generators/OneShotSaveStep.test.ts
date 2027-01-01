@@ -339,4 +339,90 @@ describe("OneShotSaveStep", () => {
         .disabled,
     ).toBe(true);
   });
+
+  it("bounds rendered parent options, supports case-insensitive search and Show more, and keeps selected parent visible", async () => {
+    const manyParents: OneShotParentCandidate[] = Array.from(
+      { length: 120 },
+      (_, idx) => ({
+        id: `p-${idx}`,
+        title:
+          idx === 95
+            ? "Zircon Citadel"
+            : `Region ${String(idx).padStart(3, "0")}`,
+        type: "location",
+        visibility: "visible",
+      }),
+    );
+    const { adventureTitle, planResult } = await makePlan({
+      existingEntities: manyParents.map((p) => ({
+        id: p.id,
+        title: p.title,
+        type: p.type,
+      })),
+      parentId: "p-95",
+    });
+
+    const onSave = vi.fn();
+    render(OneShotSaveStep, {
+      props: {
+        adventureTitle,
+        planResult,
+        parentCandidates: manyParents,
+        choices: {
+          noteTitle: adventureTitle,
+          gmOnly: true,
+          parentId: "p-95",
+          confirmedReuse: {},
+        },
+        busy: false,
+        onSave,
+        onCancel: vi.fn(),
+      },
+    });
+
+    const parentSelect = screen.getByTestId(
+      "one-shot-parent-select",
+    ) as HTMLSelectElement;
+    // Bounded initial render: <= 50 options, while preserving Vault root + out-of-slice p-95
+    expect(parentSelect.options.length).toBeLessThanOrEqual(50);
+    expect(parentSelect.value).toBe("p-95");
+    expect(Array.from(parentSelect.options).some((o) => o.value === "")).toBe(
+      true,
+    );
+    expect(
+      Array.from(parentSelect.options).some((o) => o.value === "p-95"),
+    ).toBe(true);
+
+    // Search finds a candidate beyond the initial slice (case-insensitive)
+    const filterInput = screen.getByPlaceholderText(
+      /Filter parent entries/i,
+    ) as HTMLInputElement;
+    await fireEvent.input(filterInput, { target: { value: "region 110" } });
+    expect(
+      Array.from(parentSelect.options).some((o) => o.value === "p-110"),
+    ).toBe(true);
+    // Selected p-95 stays preserved in the select even while filtered to another match
+    expect(parentSelect.value).toBe("p-95");
+    expect(
+      Array.from(parentSelect.options).some((o) => o.value === "p-95"),
+    ).toBe(true);
+
+    // Clear search -> back to initial bounded slice; "Show more" expands slice
+    await fireEvent.input(filterInput, { target: { value: "" } });
+    const countBeforeShowMore = parentSelect.options.length;
+    expect(countBeforeShowMore).toBeLessThanOrEqual(50);
+
+    await fireEvent.click(screen.getByRole("button", { name: /Show more/i }));
+    expect(parentSelect.options.length).toBeGreaterThan(countBeforeShowMore);
+
+    // Negative search shows empty state without dropping Vault root or selected p-95
+    await fireEvent.input(filterInput, {
+      target: { value: "no-such-vault-entry" },
+    });
+    expect(screen.getByTestId("one-shot-parent-empty")).toBeTruthy();
+    expect(Array.from(parentSelect.options).map((o) => o.value)).toEqual([
+      "",
+      "p-95",
+    ]);
+  });
 });

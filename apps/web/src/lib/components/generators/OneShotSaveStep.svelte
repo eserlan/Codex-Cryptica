@@ -11,6 +11,7 @@
     OneShotParentCandidate,
   } from "#lib/services/generators/one-shot-materialise-types.js";
   import OneShotMaterialisePreview from "./OneShotMaterialisePreview.svelte";
+  import OneShotParentPicker from "./OneShotParentPicker.svelte";
   import OneShotReuseList from "./OneShotReuseList.svelte";
   import SaveStepSourceLink from "./SaveStepSourceLink.svelte";
 
@@ -288,27 +289,16 @@
       </label>
     {/if}
 
-    <label class="flex flex-col gap-1 text-helper text-chrome-muted">
-      <span>Save under (parent entry)</span>
-      <select
-        aria-label="Save under (parent entry)"
-        class={inputClass}
-        value={parentId}
-        disabled={busy}
-        onchange={(e) => {
-          parentId = e.currentTarget.value;
-          notifyChoices();
-        }}
-        data-testid="one-shot-parent-select"
-      >
-        <option value="">Vault root</option>
-        {#each visibleParentCandidates as candidate (candidate.id)}
-          <option value={candidate.id}>
-            {candidate.title} ({candidate.type})
-          </option>
-        {/each}
-      </select>
-    </label>
+    <OneShotParentPicker
+      candidates={visibleParentCandidates}
+      {parentId}
+      {busy}
+      {inputClass}
+      onSelect={(nextId) => {
+        parentId = nextId;
+        notifyChoices();
+      }}
+    />
 
     <div class="flex flex-col gap-1">
       <label

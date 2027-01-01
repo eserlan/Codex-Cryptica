@@ -335,7 +335,9 @@ describe("CampaignGeneratorModal", () => {
       "--color-chrome-accent: var(--color-theme-primary)",
     );
     expect(style).toContain("--color-chrome-text: var(--color-theme-text)");
-    expect(style).toContain("--color-chrome-muted: var(--color-theme-muted)");
+    expect(style).toContain(
+      "--color-chrome-muted: color-mix(in srgb, var(--color-theme-text) 85%, var(--color-theme-surface))",
+    );
   });
 
   // Regression for #2742: with a vault open, generating a result and

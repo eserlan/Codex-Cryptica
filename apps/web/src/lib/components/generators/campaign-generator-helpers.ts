@@ -13,15 +13,51 @@ import { discoveryPolicyStore } from "#lib/stores/ui/discovery-policy.svelte.js"
 import { vault } from "#lib/stores/vault.svelte.js";
 import { systemIdGenerator } from "#lib/utils/runtime-deps.js";
 import { IncompleteMaterialisationRollbackError } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
+import { toExistingEntitySummaries } from "#lib/services/adventure/adventure-graph-materialiser-gateway.js";
+import type { MaterialiserEntitySnapshot } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
+import { buildOneShotParentCandidates } from "#lib/services/generators/one-shot-materialise-save.js";
+import type { ExistingEntitySummary } from "@codex/adventure-engine/materialiser";
+import type { OneShotParentCandidate } from "#lib/services/generators/one-shot-materialise-types.js";
 import type { CampaignGenerationStage } from "./campaign-generation.svelte.js";
 import type { CampaignSaveContext } from "./campaign-generator-save.js";
+
+export function isOneShotReviewStage(
+  modalOpen: boolean,
+  stage: CampaignGenerationStage,
+  draft: GeneratedDraft | null,
+): boolean {
+  return (
+    modalOpen &&
+    (stage === "review" || stage === "saving") &&
+    draft?.sourceGeneratorId === "one-shot" &&
+    Boolean(draft?.oneShot)
+  );
+}
+
+export function resolveOneShotReviewData(
+  active: boolean,
+  sameRequestVault: boolean,
+  entities: Record<string, MaterialiserEntitySnapshot>,
+): {
+  existingSummaries: ExistingEntitySummary[];
+  parentCandidates: OneShotParentCandidate[];
+} {
+  if (!active || !sameRequestVault) {
+    return { existingSummaries: [], parentCandidates: [] };
+  }
+  const existingSummaries = toExistingEntitySummaries(entities);
+  return {
+    existingSummaries,
+    parentCandidates: buildOneShotParentCandidates(existingSummaries),
+  };
+}
 
 export const CONTEXTUAL_THEME_STYLE = [
   "--color-chrome-bg: var(--color-theme-bg)",
   "--color-chrome-surface: var(--color-theme-surface)",
   "--color-chrome-border: var(--color-theme-border)",
   "--color-chrome-text: var(--color-theme-text)",
-  "--color-chrome-muted: var(--color-theme-muted)",
+  "--color-chrome-muted: color-mix(in srgb, var(--color-theme-text) 85%, var(--color-theme-surface))",
   "--color-chrome-accent: var(--color-theme-primary)",
   "--color-chrome-on-accent: var(--color-theme-on-primary)",
 ].join("; ");

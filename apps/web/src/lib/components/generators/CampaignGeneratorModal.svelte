@@ -15,14 +15,14 @@
     CONTEXTUAL_THEME_STYLE,
     formatOneShotSaveError,
     getModalStageTitle,
+    isOneShotReviewStage,
     launchGeneratedAdventure,
     launchGeneratedRumour,
+    resolveOneShotReviewData,
     shouldShieldGeneratorSpoilers,
     toBusinessExistingTitles,
     toBusinessSource,
   } from "./campaign-generator-helpers.js";
-  import { toExistingEntitySummaries } from "#lib/services/adventure/adventure-graph-materialiser-gateway.js";
-  import { buildOneShotParentCandidates } from "#lib/services/generators/one-shot-materialise-save.js";
   import { IncompleteMaterialisationRollbackError } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
   import {
     filterByMaterialisedAdventureLabel,
@@ -76,14 +76,11 @@
 
   const workflow = $derived(modalUIStore.generatorWorkflow);
   const singleQuestHook = $derived(findSingleQuestHook(vault.entities));
+  const categoryLabels = $derived(
+    categories.list.map((c) => ({ id: c.id, label: c.label })),
+  );
   const languageChoices = $derived(
-    detectVaultLanguages(
-      vault.entities,
-      categories.list.map((category) => ({
-        id: category.id,
-        label: category.label,
-      })),
-    ),
+    detectVaultLanguages(vault.entities, categoryLabels),
   );
   const suggestedLanguageId = $derived.by(() => {
     const sourceId = workflow.sourceEntityId;
@@ -161,11 +158,15 @@
     !generation.requestVaultId ||
       vault.activeVaultId === generation.requestVaultId,
   );
-  const oneShotExistingSummaries = $derived(
-    sameRequestVault ? toExistingEntitySummaries(vault.entities) : [],
+  const isOneShotReviewActive = $derived(
+    isOneShotReviewStage(workflow.open, generation.stage, generation.draft),
   );
-  const oneShotParentCandidates = $derived(
-    buildOneShotParentCandidates(oneShotExistingSummaries),
+  const oneShotReviewData = $derived(
+    resolveOneShotReviewData(
+      isOneShotReviewActive,
+      sameRequestVault,
+      vault.entities,
+    ),
   );
   let spoilerRevealed = $state(false);
   const oneShotSpoilerShielded = $derived(
@@ -406,10 +407,7 @@
         onsubmit={onGenerate}
         aiPolicy={svc.aiPolicy}
         {themeId}
-        categoryLabels={categories.list.map((c) => ({
-          id: c.id,
-          label: c.label,
-        }))}
+        {categoryLabels}
         languages={languageChoices}
         {suggestedLanguageId}
       />
@@ -435,9 +433,9 @@
       <CampaignGeneratorReview
         bind:this={reviewRef}
         {businessExistingTitles}
-        {oneShotExistingSummaries}
+        oneShotExistingSummaries={oneShotReviewData.existingSummaries}
         oneShotPackageId={generation.oneShotPackageId}
-        {oneShotParentCandidates}
+        oneShotParentCandidates={oneShotReviewData.parentCandidates}
         requestVaultId={generation.requestVaultId}
         {businessSource}
         {magicSystemSource}

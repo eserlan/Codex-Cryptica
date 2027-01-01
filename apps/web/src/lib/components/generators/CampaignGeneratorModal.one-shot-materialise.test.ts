@@ -433,4 +433,51 @@ describe("CampaignGeneratorModal one-shot materialisation integration", () => {
       saveSpy.mockRestore();
     }
   });
+
+  it("defers oneShotExistingSummaries and oneShotParentCandidates until one-shot review stage", async () => {
+    const gatewayMod =
+      await import("#lib/services/adventure/adventure-graph-materialiser-gateway.js");
+    const saveMod =
+      await import("#lib/services/generators/one-shot-materialise-save.js");
+    const summariesSpy = vi.spyOn(gatewayMod, "toExistingEntitySummaries");
+    const parentsSpy = vi.spyOn(saveMod, "buildOneShotParentCandidates");
+    try {
+      vaultMock.entities = {
+        "arc-1": {
+          id: "arc-1",
+          title: "Harbour Arc",
+          type: "note",
+          content: "",
+          lore: "",
+          labels: [],
+          aliases: [],
+          status: "active",
+          visibility: "visible",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      };
+
+      render(CampaignGeneratorModal);
+      expect(summariesSpy).not.toHaveBeenCalled();
+      expect(parentsSpy).not.toHaveBeenCalled();
+
+      await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await screen.findByTestId("one-shot-preview-summary");
+
+      expect(summariesSpy).toHaveBeenCalled();
+      expect(parentsSpy).toHaveBeenCalled();
+
+      // Leaving review (Cancel -> configure) or closing stops computing summaries
+      summariesSpy.mockClear();
+      parentsSpy.mockClear();
+      await fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+      await screen.findByRole("button", { name: "Generate" });
+      expect(summariesSpy).not.toHaveBeenCalled();
+      expect(parentsSpy).not.toHaveBeenCalled();
+    } finally {
+      summariesSpy.mockRestore();
+      parentsSpy.mockRestore();
+    }
+  });
 });
