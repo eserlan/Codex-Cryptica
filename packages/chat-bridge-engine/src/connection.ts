@@ -50,6 +50,7 @@ const OFF: BridgeState = {
 // These change nothing, so refusing one that was already running is the truth.
 const READS = new Set([
   "get_entity",
+  "get_entity_field",
   "search_entities",
   "list_labels",
   "list_entity_images",

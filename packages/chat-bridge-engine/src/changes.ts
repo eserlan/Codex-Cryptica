@@ -20,9 +20,10 @@ import {
   type Snapshot,
 } from "./edits";
 import {
+  isFieldProofAuthorizedFor,
   isFieldTruncatedInMask,
   isNoteFieldTruncated,
-  splitRevisionTruncationMask,
+  splitRevisionProofSuffix,
 } from "./entity-revision";
 import { connectionsOf, toSharedNote, type VaultEntry } from "./entries";
 import {
@@ -339,7 +340,10 @@ function checkTruncatedEditField(
     undefined,
     "field_truncated",
   );
-  const { mask } = splitRevisionTruncationMask(edit.revision);
+  const { mask, fieldRead } = splitRevisionProofSuffix(edit.revision);
+  if (mask === null && isFieldProofAuthorizedFor(fieldRead, edit.field)) {
+    return null;
+  }
   if (isFieldTruncatedInMask(mask, edit.field)) return refusal;
   const entry = view.byId.get(edit.id);
   const text = view.texts.get(edit.id);

@@ -11,8 +11,9 @@ import {
 import type { CreateRecord } from "./creations";
 import type { CommitNote } from "./edits";
 import {
+  deriveFieldReadRevisionSha,
   deriveTruncatedRevisionSha,
-  splitRevisionTruncationMask,
+  splitRevisionProofSuffix,
 } from "./entity-revision";
 import { effectiveGrantScope } from "./grants";
 import type { CommitAliases } from "./alias-edits";
@@ -302,10 +303,17 @@ export async function verifyScopedRevision(options: {
     expectedContentSha256,
     allowLegacyV1 = false,
   } = options;
-  const { base, mask } = splitRevisionTruncationMask(presented);
-  const expectedSha = mask
-    ? await deriveTruncatedRevisionSha(expectedContentSha256, mask)
-    : expectedContentSha256.toLowerCase();
+  const { base, mask, fieldRead, isV1FieldProof, invalidCombination } =
+    splitRevisionProofSuffix(presented);
+  if (invalidCombination) return false;
+  const expectedSha = fieldRead
+    ? await deriveFieldReadRevisionSha(expectedContentSha256, fieldRead)
+    : mask
+      ? await deriveTruncatedRevisionSha(expectedContentSha256, mask)
+      : expectedContentSha256.toLowerCase();
+  if (isV1FieldProof) {
+    return allowLegacyV1 && base.toLowerCase() === expectedSha;
+  }
   const v2Match = SCOPED_REVISION_RE.exec(base);
   if (v2Match) {
     const [, presentedTag, presentedSha] = v2Match;
@@ -316,7 +324,7 @@ export async function verifyScopedRevision(options: {
       presentedSha.toLowerCase() === expectedSha
     );
   }
-  if (allowLegacyV1 && isV1RevisionFormat(base)) {
+  if (allowLegacyV1 && !fieldRead && isV1RevisionFormat(base)) {
     return base.toLowerCase() === expectedSha;
   }
   return false;
