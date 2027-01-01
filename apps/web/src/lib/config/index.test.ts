@@ -11,7 +11,7 @@ describe("isStagingLocation", () => {
     ).toBe(true);
   });
 
-  it("is true if pathname contains staging", () => {
+  it("is true if pathname starts with /staging", () => {
     expect(
       isStagingLocation({
         hostname: "codex-cryptica.com",
@@ -20,7 +20,7 @@ describe("isStagingLocation", () => {
     ).toBe(true);
   });
 
-  it("is false if neither hostname nor pathname contains staging", () => {
+  it("is false if neither hostname nor pathname indicates staging", () => {
     expect(
       isStagingLocation({ hostname: "codex-cryptica.com", pathname: "/app/" }),
     ).toBe(false);
@@ -104,5 +104,43 @@ describe("shared schema.org metadata", () => {
     expect(website?.about).toMatchObject({
       "@id": "https://codexcryptica.com/#software",
     });
+  });
+});
+
+describe("isStagingLocation leading path segment rules", () => {
+  it("matches /staging and /staging/... paths", () => {
+    expect(
+      isStagingLocation({
+        hostname: "codexcryptica.com",
+        pathname: "/staging",
+      }),
+    ).toBe(true);
+    expect(
+      isStagingLocation({
+        hostname: "codexcryptica.com",
+        pathname: "/staging/app",
+      }),
+    ).toBe(true);
+  });
+
+  it("does not match non-leading or partial /staging substrings", () => {
+    expect(
+      isStagingLocation({
+        hostname: "codexcryptica.com",
+        pathname: "/vault/staging",
+      }),
+    ).toBe(false);
+    expect(
+      isStagingLocation({
+        hostname: "codexcryptica.com",
+        pathname: "/answers/staging-guide",
+      }),
+    ).toBe(false);
+    expect(
+      isStagingLocation({
+        hostname: "codexcryptica.com",
+        pathname: "/staging-notes",
+      }),
+    ).toBe(false);
   });
 });

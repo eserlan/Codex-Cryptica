@@ -4,6 +4,7 @@
   import ChatBridgeConnections from "./ChatBridgeConnections.svelte";
   import type { VaultAvailability } from "./ChatBridgeGrantRow.svelte";
   import ChatBridgeLive from "./ChatBridgeLive.svelte";
+  import ChatBridgePending from "./ChatBridgePending.svelte";
   import ChatBridgeStart from "./ChatBridgeStart.svelte";
   import {
     chatBridgeGrantsStore,
@@ -55,7 +56,8 @@
       | "disconnectConnection"
       | "resetCorruptRegistry"
     >;
-    vault?: Pick<typeof defaultVault, "vaultName" | "isGuest">;
+    vault?: Pick<typeof defaultVault, "vaultName" | "isGuest"> &
+      Partial<Pick<typeof defaultVault, "activeVaultId">>;
     policy?: { aiDisabled: boolean; aiDisabledSyncError?: string | null };
     clipboard?: Pick<Clipboard, "writeText">;
     flags?: Pick<typeof featureFlags, "isEnabled">;
@@ -93,6 +95,7 @@
           ?.name ?? null)
       : null,
   );
+  // fallow-ignore-next-line complexity -- Pre-existing multi-vault derived; shifted by ChatBridgePending import.
   const selectedVaultByConnection = $derived.by(() => {
     if (!multiVaultEnabled || selectedVaultId === undefined) return undefined;
     const activeConnectionId = connection.grant?.connectionId;
@@ -254,6 +257,7 @@
         }}
       />
     {/if}
+    <ChatBridgePending {vault} {bridge} />
   </section>
 {:else if !vault.isGuest}
   {#if showSyncError}
@@ -267,4 +271,5 @@
   {/if}
   <!-- Changes made before AI was turned off still belong to the user. -->
   <ChatBridgeChanges {clipboard} />
+  <ChatBridgePending {vault} {bridge} />
 {/if}

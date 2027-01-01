@@ -6,7 +6,11 @@ import {
   CHAT_BRIDGE_RECEIPTS_PREFIX,
 } from "#lib/config/chat-bridge.js";
 import { entityDb } from "#lib/utils/entity-db.js";
-import { updateQueueWithReceipt } from "./chat-bridge-receipts";
+import {
+  listPendingSummary,
+  listRecentReceipts,
+  updateQueueWithReceipt,
+} from "./chat-bridge-receipts";
 
 const makeChange = (
   requestId: string,
@@ -292,5 +296,102 @@ describe("chat-bridge-receipts", () => {
       at: 9300,
     });
     expect(receiptsRow?.value[1].grantId).toBeUndefined();
+  });
+
+  it("summarises waiting and held counts across vaults without exposing titles or bodies", async () => {
+    const waitingA = makeChange("req-a1", "Closed Vault Secret", "Lore A");
+    const heldA = {
+      ...makeChange("req-a2", "Held Vault Secret", "Lore A2"),
+      problem: "ended" as const,
+    };
+    const waitingB = makeChange("req-b1", "Vault B Secret", "Lore B");
+    await entityDb.appSettings.bulkPut([
+      {
+        key: CHAT_BRIDGE_CHANGES_PREFIX + "vault-b",
+        value: [waitingB],
+        updatedAt: 1,
+      },
+      {
+        key: CHAT_BRIDGE_CHANGES_PREFIX + "vault-a",
+        value: [waitingA, heldA],
+        updatedAt: 1,
+      },
+      {
+        key: CHAT_BRIDGE_CHANGES_PREFIX + "vault-corrupt",
+        value: "not-an-array",
+        updatedAt: 1,
+      },
+      {
+        key: "unrelated-setting",
+        value: { secret: "should-not-appear" },
+        updatedAt: 1,
+      },
+    ]);
+
+    const summary = await listPendingSummary(entityDb.appSettings);
+    expect(summary).toEqual([
+      { vaultId: "vault-a", waiting: 1, held: 1 },
+      { vaultId: "vault-b", waiting: 1, held: 0 },
+    ]);
+    expect(JSON.stringify(summary)).not.toMatch(
+      /Closed Vault Secret|Held Vault Secret|Vault B Secret|Lore A|Lore B|should-not-appear/,
+    );
+  });
+
+  it("lists recent non-expired receipts newest-first without grantIds or vault text", async () => {
+    const now = 100_000_000_000;
+    const hash = "a".repeat(64);
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_RECEIPTS_PREFIX + "v1",
+      value: [
+        {
+          requestId: "old-expired",
+          payloadHash: hash,
+          kind: "edit",
+          outcome: "applied",
+          at: now - 31 * 86_400_000,
+          grantId: "g-secret",
+        },
+        {
+          requestId: "req-older",
+          payloadHash: hash,
+          kind: "entry",
+          outcome: "conflicted",
+          at: now - 10_000,
+          grantId: "g-secret",
+        },
+        {
+          requestId: "req-newest",
+          payloadHash: hash,
+          kind: "labels",
+          outcome: "applied",
+          at: now - 1_000,
+          grantId: "g-secret",
+        },
+      ],
+      updatedAt: now,
+    });
+
+    const recent = await listRecentReceipts(entityDb.appSettings, "v1", 5, now);
+    expect(recent).toEqual([
+      {
+        requestId: "req-newest",
+        payloadHash: hash,
+        kind: "labels",
+        outcome: "applied",
+        at: now - 1_000,
+      },
+      {
+        requestId: "req-older",
+        payloadHash: hash,
+        kind: "entry",
+        outcome: "conflicted",
+        at: now - 10_000,
+      },
+    ]);
+    expect(JSON.stringify(recent)).not.toContain("g-secret");
+    expect(await listRecentReceipts(entityDb.appSettings, "", 5, now)).toEqual(
+      [],
+    );
   });
 });
