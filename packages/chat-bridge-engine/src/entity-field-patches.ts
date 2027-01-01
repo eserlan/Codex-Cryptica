@@ -244,7 +244,7 @@ export function applyFieldPatches(
       };
     }
 
-    working = working.split(op.find).join(op.replace);
+    working = working.replaceAll(op.find, () => op.replace);
     totalReplacements += matchCount;
   }
 
