@@ -174,6 +174,7 @@ export class CampaignGeneratorAIGenerationService extends CampaignGeneratorLangu
       ...(mergedRequest.vaultContext?.existingTitles ?? []),
     ]);
 
+    const requestedAI = Boolean(mergedRequest.useAI);
     const aiDraft = await this.generateAIDraftIfAvailable(
       generator,
       mergedRequest,
@@ -181,8 +182,17 @@ export class CampaignGeneratorAIGenerationService extends CampaignGeneratorLangu
       signal,
     );
     signal?.throwIfAborted();
-    return (
-      aiDraft ?? this.generateLocalDraft(generator, mergedRequest, bannedNames)
+    if (aiDraft) return aiDraft;
+    const localDraft = this.generateLocalDraft(
+      generator,
+      mergedRequest,
+      bannedNames,
     );
+    return requestedAI && localDraft.oneShotMeta
+      ? {
+          ...localDraft,
+          oneShotMeta: { ...localDraft.oneShotMeta, aiFallback: true },
+        }
+      : localDraft;
   }
 }

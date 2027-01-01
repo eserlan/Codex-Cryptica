@@ -2284,7 +2284,10 @@ describe("one-shot registry definition", () => {
     expect(output.oneShot?.genre).toBe("Sci-Fi / Space Opera");
     expect(output.oneShot?.durationMinutes).toBe(120);
     expect(output.oneShot?.partySize).toBe(5);
-    expect(output.oneShotMeta?.aiFallback).toBe(true);
+    expect(output.oneShotMeta?.aiFallback).toBe(false);
+    expect(
+      def.generate(run("one-shot", { useAI: true })).oneShotMeta?.aiFallback,
+    ).toBe(true);
 
     const draft = def.mapOutputToDraft(output, request);
     expect(draft.entityType).toBe("note");

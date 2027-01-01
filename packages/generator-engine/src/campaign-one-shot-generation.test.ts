@@ -765,4 +765,50 @@ describe("campaign one-shot generation", () => {
     expect(visibleBlocks.core).not.toContain("must NOT be revealed");
     expect(visibleBlocks.compact).not.toContain("(GM-only)");
   });
+
+  it("does not mark aiFallback when AI generation is disabled, and marks it when AI is unavailable or fails", async () => {
+    const collectStreamDraft = async (
+      service: CampaignGeneratorService,
+      request: GeneratorRunRequest,
+    ) => {
+      let draft;
+      for await (const event of service.generateDraftStream(request)) {
+        if (event.type === "draft") draft = event.draft;
+      }
+      return draft;
+    };
+
+    const disabledService = new CampaignGeneratorService({
+      aiPolicy: { isEnabled: true, isAvailable: true },
+    });
+    const offReq = oneShotRequest({ useAI: false });
+    const offDraft = await disabledService.generateDraft(offReq);
+    expect(offDraft.oneShotMeta?.aiFallback).toBe(false);
+    const offStreamDraft = await collectStreamDraft(disabledService, offReq);
+    expect(offStreamDraft?.oneShotMeta?.aiFallback).toBe(false);
+
+    const unavailableService = new CampaignGeneratorService({
+      aiPolicy: { isEnabled: false, isAvailable: false },
+    });
+    const onReq = oneShotRequest({ useAI: true });
+    const unavailableDraft = await unavailableService.generateDraft(onReq);
+    expect(unavailableDraft.oneShotMeta?.aiFallback).toBe(true);
+    const unavailableStreamDraft = await collectStreamDraft(
+      unavailableService,
+      onReq,
+    );
+    expect(unavailableStreamDraft?.oneShotMeta?.aiFallback).toBe(true);
+
+    const failingGateway: AIGeneratorGateway = {
+      complete: vi.fn().mockRejectedValue(new Error("AI timeout")),
+    };
+    const failingService = new CampaignGeneratorService({
+      aiPolicy: { isEnabled: true, isAvailable: true },
+      aiGateway: failingGateway,
+    });
+    const failedDraft = await failingService.generateDraft(onReq);
+    expect(failedDraft.oneShotMeta?.aiFallback).toBe(true);
+    const failedStreamDraft = await collectStreamDraft(failingService, onReq);
+    expect(failedStreamDraft?.oneShotMeta?.aiFallback).toBe(true);
+  });
 });
