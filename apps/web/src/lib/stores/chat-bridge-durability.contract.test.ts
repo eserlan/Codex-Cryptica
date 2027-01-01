@@ -5,6 +5,7 @@ import {
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_GRANTS_KEY,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
@@ -630,5 +631,307 @@ describe("changes answered with stored are never lost (#6746)", () => {
     await page.save();
     expect([page.problems, await waiting()]).toEqual([[], []]);
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("replays 20 label ops after manual recovery with fresh revisions without overwriting newer edits", async () => {
+    await pair(openGrants(), KEY);
+    const { page, entities, notes } = openPage();
+    const batchIds = IDS.slice(0, STORED);
+    const recoveredIds = batchIds.slice(0, 12);
+    const pendingIds = batchIds.slice(12, 17);
+    const furtherEditedIds = batchIds.slice(17, 20);
+
+    for (const id of batchIds) {
+      entities[id].image = `vault/img/${id}.webp`;
+      entities[id].visibility = "hidden";
+      entities[id].lore = `GM secret ${id}`;
+      entities[id].content = `Desc ${id}`;
+    }
+    for (const id of recoveredIds) {
+      entities[id].labels = ["dwarf", "hidden", "canon-era", "smith"];
+      entities[id].content = `Manually repaired ${id}`;
+    }
+    for (const entry of Object.values(entities)) {
+      await cacheService.set(`a:${entry.id}.md`, 1, entry);
+    }
+
+    // Client reads fresh revisions for all 20 entries and queues the 20 label ops.
+    for (const id of batchIds) {
+      const [{ revision }] = await inBackground(
+        [],
+        [{ name: "get_entity", value: id }],
+      );
+      const [stored] = await inBackground([
+        {
+          name: "update_entity_labels",
+          value: JSON.stringify({
+            id,
+            revision,
+            requestId: `late-replay-${id}`,
+            add: ["smith"],
+          }),
+        },
+      ]);
+      expect(stored).toMatchObject({ status: "stored", id });
+    }
+
+    // User further edits the last 3 entries before the page applies the queue.
+    for (const id of furtherEditedIds) {
+      entities[id].labels = ["dwarf", "hidden", "guild"];
+      entities[id].content = `Newer local edit ${id}`;
+      entities[id].lore = `Newer secret ${id}`;
+      entities[id].image = `vault/img/newer-${id}.webp`;
+      entities[id].visibility = "hidden";
+    }
+
+    notes.updateEntity.mockClear();
+    await page.save();
+
+    // Already-present labels were ticked off without calling updateEntity; only 5 missing ones wrote.
+    expect(notes.updateEntity).toHaveBeenCalledTimes(pendingIds.length);
+    for (const id of recoveredIds) {
+      expect(entities[id].labels).toEqual([
+        "dwarf",
+        "hidden",
+        "canon-era",
+        "smith",
+      ]);
+      expect(entities[id]).toMatchObject({
+        content: `Manually repaired ${id}`,
+        lore: `GM secret ${id}`,
+        image: `vault/img/${id}.webp`,
+        visibility: "hidden",
+      });
+    }
+    for (const id of pendingIds) {
+      expect(entities[id].labels).toEqual(["dwarf", "hidden", "smith"]);
+      expect(entities[id]).toMatchObject({
+        content: `Desc ${id}`,
+        lore: `GM secret ${id}`,
+        image: `vault/img/${id}.webp`,
+        visibility: "hidden",
+      });
+    }
+    for (const id of furtherEditedIds) {
+      expect(entities[id].labels).toEqual(["dwarf", "hidden", "guild"]);
+      expect(entities[id]).toMatchObject({
+        content: `Newer local edit ${id}`,
+        lore: `Newer secret ${id}`,
+        image: `vault/img/newer-${id}.webp`,
+        visibility: "hidden",
+      });
+    }
+    expect(page.problems.map((p) => [p.edit.id, p.problem])).toEqual(
+      furtherEditedIds.map((id) => [id, "conflict"]),
+    );
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsRow?.value).toHaveLength(STORED);
+    const outcomes = new Map<string, string>(
+      receiptsRow!.value.map((r: { requestId: string; outcome: string }) => [
+        r.requestId,
+        r.outcome,
+      ]),
+    );
+    for (const id of [...recoveredIds, ...pendingIds]) {
+      expect(outcomes.get(`late-replay-${id}`)).toBe("applied");
+    }
+    for (const id of furtherEditedIds) {
+      expect(outcomes.get(`late-replay-${id}`)).toBe("conflicted");
+    }
+  });
+
+  it("keeps [A1, B, A2] ordered during Add all when A is being edited and B is idle", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith"); // A1
+    await storeLabel(IDS[1], "smith"); // B
+    await storeLabel(IDS[0], "elder"); // A2
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+
+    const { page, entities, editing } = openPage();
+    await page.save();
+    expect(page.problems).toHaveLength(3);
+
+    editing.add(IDS[0]);
+    await page.add(page.problems);
+
+    expect(smiths(entities)).toEqual([IDS[1]]);
+    expect(
+      (await waiting()).map((c: { requestId: string; problem?: string }) => [
+        c.requestId,
+        c.problem,
+      ]),
+    ).toEqual([
+      [`smith-${IDS[0]}`, "ended"],
+      [`elder-${IDS[0]}`, "ended"],
+    ]);
+
+    editing.clear();
+    await page.add(page.problems);
+    expect(entities[IDS[0]].labels).toEqual([
+      "dwarf",
+      "hidden",
+      "smith",
+      "elder",
+    ]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("refuses discard() once updateEntity begins committing while allowing pre-mutation loadEntityContent abort", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith");
+    await storeLabel(IDS[1], "elder");
+
+    const { page, notes, entities } = openPage();
+    let releaseUpdate!: (ok: boolean) => void;
+    let updateStarted!: () => void;
+    const updateStartedPromise = new Promise<void>(
+      (resolve) => (updateStarted = resolve),
+    );
+    const firstChange = (await waiting())[0];
+    const secondChange = (await waiting())[1];
+
+    notes.updateEntity.mockImplementationOnce(async (id, patch) => {
+      updateStarted();
+      const ok = await new Promise<boolean>(
+        (resolve) => (releaseUpdate = resolve),
+      );
+      if (ok) Object.assign(entities[id], patch);
+      return ok;
+    });
+
+    // Abort second item during pre-mutation loadEntityContent still succeeds.
+    notes.loadEntityContent
+      .mockImplementationOnce(async () => {})
+      .mockImplementationOnce(async () => {
+        expect(await page.discard(secondChange)).toBe(true);
+      });
+
+    const savePromise = page.save();
+    await updateStartedPromise;
+
+    // While updateEntity is in flight (committing), discard() MUST refuse.
+    expect(await page.discard(firstChange)).toBe(false);
+    expect(
+      (await waiting()).map((c: { requestId: string }) => c.requestId),
+    ).toEqual([firstChange.requestId, secondChange.requestId]);
+
+    releaseUpdate(true);
+    await savePromise;
+
+    expect(smiths(entities)).toEqual([IDS[0]]);
+    expect(entities[IDS[1]].labels).toEqual(["dwarf", "hidden"]);
+    expect(await waiting()).toEqual([]);
+
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    const byId = Object.fromEntries(
+      receiptsRow!.value.map((r: { requestId: string; outcome: string }) => [
+        r.requestId,
+        r.outcome,
+      ]),
+    );
+    expect(byId).toEqual({
+      [firstChange.requestId]: "applied",
+      [secondChange.requestId]: "discarded",
+    });
+
+    // Also verify useTheirs() refuses discard() once updateEntity begins committing.
+    await storeLabel(IDS[0], "archer");
+    const clashPage = openPage();
+    clashPage.entities[IDS[0]].content = "Mine.";
+    await clashPage.page.save();
+    const [clash] = clashPage.page.problems;
+    let releaseClashUpdate!: (ok: boolean) => void;
+    let clashStarted!: () => void;
+    const clashStartedPromise = new Promise<void>(
+      (resolve) => (clashStarted = resolve),
+    );
+    clashPage.notes.updateEntity.mockImplementationOnce(async (id, patch) => {
+      clashStarted();
+      const ok = await new Promise<boolean>(
+        (resolve) => (releaseClashUpdate = resolve),
+      );
+      if (ok) Object.assign(clashPage.entities[id], patch);
+      return ok;
+    });
+    const useTheirsPromise = clashPage.page.useTheirs(clash);
+    await clashStartedPromise;
+    expect(await clashPage.page.discard(clash)).toBe(false);
+    releaseClashUpdate(true);
+    await useTheirsPromise;
+    expect(clashPage.entities[IDS[0]].labels).toContain("archer");
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("enforces cross-reload idempotency via durable receipts and survives corrupt receipt rows", async () => {
+    await pair(openGrants(), KEY);
+    const [{ revision }] = await inBackground(
+      [],
+      [{ name: "get_entity", value: IDS[0] }],
+    );
+    const payloadObj = {
+      id: IDS[0],
+      revision,
+      requestId: "reload-idem-1",
+      add: ["smith"],
+    };
+    const cmd = {
+      name: "update_entity_labels",
+      value: JSON.stringify(payloadObj),
+    };
+    const [stored] = await inBackground([cmd]);
+    expect(stored).toMatchObject({ status: "stored", id: IDS[0] });
+
+    // Corrupt receipt row does not break save() or drop the waiting queue.
+    await put(CHAT_BRIDGE_RECEIPTS_PREFIX + "a", "not-an-array");
+    const first = openPage();
+    await first.page.save();
+    expect(smiths(first.entities)).toEqual([IDS[0]]);
+    expect(await waiting()).toEqual([]);
+
+    // Simulate reload: fresh page & fresh service-worker push replaying same requestId.
+    openPage();
+    const [sameReplay] = await inBackground([cmd]);
+    expect(sameReplay).toEqual({ status: "saved" });
+    expect(await waiting()).toEqual([]);
+
+    // Reusing the same requestId with different payload returns conflict and preserves receipt.
+    const [mismatchReplay] = await inBackground([
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({ ...payloadObj, add: ["archer"] }),
+      },
+    ]);
+    expect(mismatchReplay).toMatchObject({ status: "conflict" });
+
+    // Discarded change leaves a durable discarded receipt recognized on replay.
+    const [{ revision: rev2 }] = await inBackground(
+      [],
+      [{ name: "get_entity", value: IDS[1] }],
+    );
+    const discardCmd = {
+      name: "update_entity_labels",
+      value: JSON.stringify({
+        id: IDS[1],
+        revision: rev2,
+        requestId: "reload-discard-1",
+        add: ["bard"],
+      }),
+    };
+    await inBackground([discardCmd]);
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+    const second = openPage();
+    await second.page.save();
+    expect(await second.page.discard(second.page.problems[0])).toBe(true);
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+
+    const [discardReplay] = await inBackground([discardCmd]);
+    expect(discardReplay).toMatchObject({
+      status: "discarded",
+      outcome: "discarded",
+    });
   });
 });

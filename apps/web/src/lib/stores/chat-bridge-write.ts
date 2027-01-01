@@ -12,6 +12,7 @@ import {
   type CommitNote,
   type MoveEditResult,
 } from "chat-bridge-engine";
+import { enterCommitting } from "./chat-bridge-change-lifecycle";
 import type { LocalEntity } from "./vault/types";
 import type { vault } from "./vault.svelte";
 
@@ -139,6 +140,7 @@ export function vaultWriter(
       if (!planned.ok) return "invalid";
       patch = { ...patch, aliases: planned.aliases };
     }
+    if (!enterCommitting(current)) return "unavailable";
     // updateEntity patches memory synchronously before awaiting the immediate save.
     return updateDurably(notes, before.id, patch);
   };
@@ -160,6 +162,7 @@ export function vaultLabelWriter(
     if (!prep.ok) return { status: prep.status };
     const liveLabels = normalizeEntityLabels(prep.live.labels);
     const nextLabels = applyLabelMutation(liveLabels, edit);
+    if (!enterCommitting(current)) return { status: "unavailable" };
     if (sameLabels(liveLabels, nextLabels)) {
       return (await isOnDisk(notes, before.id))
         ? { status: "saved", id: before.id, labels: liveLabels }
@@ -201,6 +204,7 @@ export function vaultAliasWriter(
     if (nextAliases.length > MAX_ENTITY_ALIASES) {
       return { status: "invalid" };
     }
+    if (!enterCommitting(current)) return { status: "unavailable" };
     if (sameAliases(liveAliases, nextAliases)) {
       return (await isOnDisk(notes, before.id))
         ? { status: "saved", id: before.id, aliases: liveAliases }
@@ -317,6 +321,7 @@ export function vaultMover(
       edit.expectedVaultId ?? expectedVaultId,
     );
     if (!prep.ok) return prep.result;
+    if (!enterCommitting(current)) return { status: "unavailable" };
 
     const oldParentId = normalizeParentId(prep.live.parent);
     if (oldParentId === edit.newParentId) {

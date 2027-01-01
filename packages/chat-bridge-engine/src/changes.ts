@@ -56,6 +56,13 @@ import {
 } from "./move-edits";
 import { answerIfOutdated, type AppOutdated } from "./outdated-app";
 import {
+  classifyRequestReplay,
+  findMatchingReceipt,
+  formatReplayReply,
+  hashChangePayload,
+  type ChangeReceipt,
+} from "./change-receipts";
+import {
   isEnvelopeCurrent,
   resolveRequestScope,
   verifyScopedRevision,
@@ -121,6 +128,8 @@ export interface StoredVault<Entry extends VaultEntry = VaultEntry> {
   /** Text by entry ID. */
   texts: Map<string, Texts>;
   changes: StoredChange[];
+  /** Durable outcomes for completed, conflicted, discarded, or failed changes. */
+  receipts?: ChangeReceipt[];
   /** Optional secrecy predicate matching the read path's connection projection. */
   isSecret?: (entry: Entry) => boolean;
 }
@@ -859,13 +868,15 @@ async function attemptStoreOnce(params: {
   wrap: (raw: string) => string;
 }): Promise<StoredAnswer | null | "retry"> {
   const vault = await params.store.open();
-  const known = findKnownChange(
-    vault.changes,
-    params.requestId,
-    params.targetVaultId,
-    params.targetGrantId,
-  );
-  if (known) return { text: params.wrap(repeat(known, params.command).text) };
+  const replay = await resolveKnownReplay({
+    vault,
+    command: params.command,
+    requestId: params.requestId,
+    targetVaultId: params.targetVaultId,
+    targetGrantId: params.targetGrantId,
+    now: params.now(),
+  });
+  if (replay) return { text: params.wrap(replay.text) };
   const plan = await planCommand(
     params.command,
     withChanges(vault),
@@ -966,20 +977,63 @@ const CANONICAL_PAYLOADS: Record<string, (value: string) => string | null> = {
   },
 };
 
-/** The answer to a request ID that is already waiting. */
-function repeat(known: StoredChange, { name, value }: BridgeCommand) {
+function canonicalCommandPayload({
+  name,
+  value,
+}: BridgeCommand): string | null {
   const canonicalize = CANONICAL_PAYLOADS[name];
-  const payload = canonicalize
-    ? canonicalize(value)
-    : (() => {
-        const normalized = parseCreation(name, parseJson(value));
-        return normalized ? sortedJson(normalized) : null;
-      })();
-  if (payload !== null && payload === known.payload && !known.problem)
-    return { text: stored(known) };
+  if (canonicalize) return canonicalize(value);
+  const normalized = parseCreation(name, parseJson(value));
+  return normalized ? sortedJson(normalized) : null;
+}
+
+/** Resolves a repeated request ID against the live queue and durable receipts. */
+async function resolveKnownReplay(params: {
+  vault: StoredVault;
+  command: BridgeCommand;
+  requestId: unknown;
+  targetVaultId?: string;
+  targetGrantId?: string;
+  now: number;
+}): Promise<{ text: string } | null> {
+  if (typeof params.requestId !== "string" || !params.requestId) return null;
+  const known = findKnownChange(
+    params.vault.changes,
+    params.requestId,
+    params.targetVaultId,
+    params.targetGrantId,
+  );
+  const receipt = known
+    ? undefined
+    : findMatchingReceipt(
+        params.vault.receipts,
+        params.requestId,
+        params.targetGrantId,
+        params.now,
+      );
+  if (!known && !receipt) return null;
+
+  const canonical = canonicalCommandPayload(params.command);
+  const payloadHash =
+    canonical !== null ? await hashChangePayload(canonical) : null;
+  const queuedMatch = known
+    ? {
+        payloadHash: await hashChangePayload(known.payload),
+        problem: known.problem,
+      }
+    : undefined;
+  const classified = classifyRequestReplay({
+    payloadHash,
+    queuedMatch,
+    receiptMatch: receipt,
+  });
+
+  if (classified.state === "pending" && known) return { text: stored(known) };
+  if (classified.state === "new") return null;
   return {
-    text: JSON.stringify(
-      conflict("That requestId was used before. Read the entry again."),
+    text: formatReplayReply(
+      classified.state === "pending" ? { state: "id_reused" } : classified,
+      NOTHING,
     ),
   };
 }

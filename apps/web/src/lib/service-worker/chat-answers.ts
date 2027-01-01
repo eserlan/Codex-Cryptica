@@ -3,6 +3,7 @@ import {
   buildImageTransferHandoffUrl,
   isEnvelopeCurrent,
   MAX_STORED_CHANGES,
+  pruneReceipts,
   renewConnectionExpiry,
   verifyStoredChangeGrant,
   type AddResult,
@@ -25,6 +26,7 @@ import {
   CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
   CHAT_BRIDGE_NEW_CHANGES,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
   chatClientName,
 } from "../config/chat-bridge";
 import type {
@@ -349,6 +351,15 @@ export function createChatAnswerVaultHandlers(
   const getVaultVisibility =
     options.getVaultVisibility ?? defaultGetVaultVisibility;
 
+  const closedVault = (): OpenedVault => ({
+    entries: [],
+    texts: new Map(),
+    changes: [],
+    receipts: [],
+    isSecret: () => true,
+    aiDisabled: true,
+  });
+
   async function openVault(
     { grant: { vaultId: shareVaultId } }: BackgroundShare,
     envelope?: RequestEnvelope,
@@ -357,13 +368,7 @@ export function createChatAnswerVaultHandlers(
       multiVaultEnabled && envelope?.vaultId ? envelope.vaultId : shareVaultId;
 
     if (multiVaultEnabled && !(await vaultExists(targetVaultId))) {
-      return {
-        entries: [],
-        texts: new Map(),
-        changes: [],
-        isSecret: () => true,
-        aiDisabled: true,
-      };
+      return closedVault();
     }
 
     const stored = await withEntryDb(async (db) => {
@@ -376,12 +381,13 @@ export function createChatAnswerVaultHandlers(
         transaction.objectStore(table).index("vaultId").getAll(targetVaultId);
       const settings = transaction.objectStore("appSettings");
       // Together, so that a change the page saves meanwhile is seen once.
-      const [entries, texts, share, changes, disabled, grantsRow] =
+      const [entries, texts, share, changes, receiptsRow, disabled, grantsRow] =
         await Promise.all([
           rows("graphEntities") as Promise<GraphEntityRecord[]>,
           rows("entityContent") as Promise<EntityContentRecord[]>,
           settings.get(CHAT_BRIDGE_BACKGROUND_KEY),
           settings.get(CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId),
+          settings.get(CHAT_BRIDGE_RECEIPTS_PREFIX + targetVaultId),
           settings.get(CHAT_BRIDGE_AI_DISABLED_KEY),
           settings.get(CHAT_BRIDGE_GRANTS_KEY),
         ]);
@@ -395,35 +401,32 @@ export function createChatAnswerVaultHandlers(
         envelope,
         multiVaultEnabled,
       );
-      const aiDisabled = disabled?.value !== false || !grantValid;
+      if (disabled?.value !== false || !grantValid) return null;
       return {
-        entries: aiDisabled ? [] : entries,
-        texts: aiDisabled ? [] : texts,
+        entries,
+        texts,
         share: shareValue,
-        changes: aiDisabled ? [] : changesIn(changes),
-        aiDisabled,
+        changes: changesIn(changes),
+        receipts: pruneReceipts(receiptsRow?.value),
       };
     });
 
     // Hiding too much is the safe mistake, so that is what a gap leads to.
-    const aiDisabled = stored?.aiDisabled !== false;
+    if (!stored) return closedVault();
     let visibility: "visible" | "hidden" = "hidden";
-    if (!aiDisabled) {
-      if (targetVaultId === stored?.share?.grant.vaultId) {
-        visibility = stored.share.defaultVisibility ?? "hidden";
-      } else if (multiVaultEnabled) {
-        visibility = (await getVaultVisibility(targetVaultId)) ?? "hidden";
-      }
+    if (targetVaultId === stored.share?.grant.vaultId) {
+      visibility = stored.share.defaultVisibility ?? "hidden";
+    } else if (multiVaultEnabled) {
+      visibility = (await getVaultVisibility(targetVaultId)) ?? "hidden";
     }
 
     return {
-      entries: aiDisabled ? [] : (stored?.entries ?? []),
-      texts: aiDisabled
-        ? new Map()
-        : new Map(stored?.texts.map((text) => [text.entityId, text])),
-      changes: aiDisabled ? [] : (stored?.changes ?? []),
+      entries: stored.entries,
+      texts: new Map(stored.texts.map((text) => [text.entityId, text])),
+      changes: stored.changes,
+      receipts: stored.receipts,
       isSecret: (entry) => !isPlayerSafeEntity(entry as Entity, visibility),
-      aiDisabled,
+      aiDisabled: false,
     };
   }
 

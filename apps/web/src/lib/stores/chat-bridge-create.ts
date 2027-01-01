@@ -5,6 +5,7 @@ import {
   type BridgeDependencies,
 } from "chat-bridge-engine";
 import { sanitizeId } from "../utils/markdown";
+import { enterCommitting } from "./chat-bridge-change-lifecycle";
 import { updateDurably } from "./chat-bridge-write";
 import type { vault } from "./vault.svelte";
 import { addConnection } from "./vault/entities";
@@ -34,6 +35,7 @@ async function createEntry(
   notes: Target,
   cmd: Extract<Command, { name: "create_entity" }>,
   allowed: () => boolean,
+  beginCommit: () => boolean,
   wantedId?: string,
 ): ReturnType<CreateRecord> {
   const parent = cmd.parentId;
@@ -49,7 +51,7 @@ async function createEntry(
   // Enter the store synchronously after the last grant check. The UI wrapper
   // awaits a template import which could otherwise span a vault switch.
   const vaultId = notes.activeVaultId;
-  if (!vaultId || !allowed()) return { status: "unavailable" };
+  if (!vaultId || !beginCommit()) return { status: "unavailable" };
   const id = await notes.entityStore.createEntity(
     cmd.type ?? "note",
     cmd.title,
@@ -79,15 +81,17 @@ export function vaultCreator(notes: Target, editing: (id: string) => boolean) {
       !notes.isGuest &&
       current();
     if (!allowed()) return { status: "unavailable" };
+    const beginCommit = () => allowed() && enterCommitting(current);
     if (cmd.name === "create_entity")
-      return createEntry(notes, cmd, allowed, wantedId);
-    return createLink(notes, cmd, allowed, editing);
+      return createEntry(notes, cmd, allowed, beginCommit, wantedId);
+    return createLink(notes, cmd, allowed, beginCommit, editing);
   };
 }
 async function createLink(
   notes: Target,
   cmd: Extract<Command, { name: "create_relationship" }>,
   allowed: () => boolean,
+  beginCommit: () => boolean,
   editing: (id: string) => boolean,
 ): ReturnType<CreateRecord> {
   const { sourceId: id, targetId } = cmd;
@@ -100,12 +104,13 @@ async function createLink(
   if (editing(id)) return { status: "editing" };
   if (hasLink(notes.entityStore.entities[id].connections, cmd))
     return { status: "conflict" };
-  return persistLink(notes, cmd, allowed);
+  return persistLink(notes, cmd, allowed, beginCommit);
 }
 async function persistLink(
   notes: Target,
   cmd: Extract<Command, { name: "create_relationship" }>,
   allowed: () => boolean,
+  beginCommit: () => boolean,
 ): ReturnType<CreateRecord> {
   const { sourceId: id, targetId, relation, label } = cmd;
   const source = notes.entityStore.entities[id];
@@ -118,7 +123,7 @@ async function persistLink(
     1,
     { hidden: cmd.hidden ?? false },
   );
-  if (!updatedSource) return { status: "unavailable" };
+  if (!updatedSource || !beginCommit()) return { status: "unavailable" };
   // Include verified content so the ordinary update path saves immediately.
   const status = await updateDurably(notes, id, {
     connections: updatedSource.connections,
