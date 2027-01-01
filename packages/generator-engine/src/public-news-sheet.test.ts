@@ -219,6 +219,57 @@ describe("generateNewsSheetLocal reporting (#6711)", () => {
     }
   });
 
+  const stockStories = (content: string) =>
+    (content.match(/^### /gm)?.length ?? 0) - 4;
+  const hookCount = (lore: string) =>
+    section(lore, "### Adventure Hooks", "### Entity Seeds")
+      .split("\n")
+      .filter((line) => line.startsWith("- ")).length;
+
+  it.each([
+    "Shoplifting soars in the market",
+    "A pickpocketing ring works the docks",
+    "Looting after the storm",
+    "Thieves empty the temple vault",
+    "Thievery at the guildhall",
+    "A murder during the looting",
+  ])("never runs the stock theft story beside %j (#6780)", (headlineEvent) => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const out = generateNewsSheetLocal(
+        { headlineEvent, hookDensity: "Dense (4+ hooks)" },
+        seededRng(seed * 7919),
+      );
+      expect(out.content).not.toMatch(/records room|locked case/i);
+      expect(stockStories(out.content)).toBe(2);
+      expect(hookCount(out.lore)).toBe(4);
+    }
+  });
+
+  it.each([
+    "Someone has been at the offertory box again",
+    "A celebration for the returning explorers",
+    "Industrial broadcast interrupts the operation",
+  ])(
+    "runs no stock story when the subject of %j is unclear (#6780)",
+    (headlineEvent) => {
+      const out = generateNewsSheetLocal(
+        { headlineEvent, hookDensity: "Dense (4+ hooks)" },
+        seededRng(3),
+      );
+      expect(stockStories(out.content)).toBe(0);
+      expect(hookCount(out.lore)).toBe(4);
+      expect(`${out.content}\n${out.lore}`).not.toMatch(/\n{3}/);
+    },
+  );
+
+  it.each(["The mayor was murdered", "Plague in the old town", "War declared"])(
+    "keeps a full sheet for %j, which no stock story covers",
+    (headlineEvent) => {
+      const out = generateNewsSheetLocal({ headlineEvent }, seededRng(3));
+      expect(stockStories(out.content)).toBe(2);
+    },
+  );
+
   it("lets ownership decide whose account comes first", () => {
     const options = { genre: "Fantasy", tone: sober };
     const independent = leadStory(
