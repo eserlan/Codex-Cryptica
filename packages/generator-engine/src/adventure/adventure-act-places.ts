@@ -146,6 +146,14 @@ function withoutOpeningSkip(consequence: string, opening: string): string {
   return consequence.replace(skip, "").trim();
 }
 
+/** The act labelled once; a trigger that was only its title says where the act is instead. */
+function labelledOnce(written: Json, place: string | undefined): Json {
+  const beat = withoutRepeatedActLabel(written);
+  return place && text(written.trigger) && !text(beat.trigger)
+    ? { ...beat, trigger: `At ${place}.` }
+    : beat;
+}
+
 /**
  * The acts with their place added to each trigger that names none, and no
  * word on skipping the place where the party already is (#6345).
@@ -158,7 +166,7 @@ export function withActPlaces(
   if (places.length === 0) return consequences;
   const escalationBeats = asArray(consequences.escalationBeats).map(
     (raw, i) => {
-      const beat = withoutRepeatedActLabel(asRecord(raw));
+      const beat = labelledOnce(asRecord(raw), places[i]);
       const trigger = text(beat.trigger);
       const consequence = text(beat.consequence);
       const place = places[i];

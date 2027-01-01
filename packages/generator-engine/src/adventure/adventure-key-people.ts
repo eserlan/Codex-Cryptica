@@ -74,7 +74,8 @@ export function withEarlyBargainer(situation: Json): Json {
 /**
  * The plan with at most one person to persuade waiting at the finale: when
  * three sides must agree, one is met at the start and another on the way
- * (#6350). Done once the map is settled, so that an act goes where they are.
+ * (#6350). If nobody is at the start because one must be found, whoever would
+ * wait is moved there instead. Done once the map is settled, so that an act goes where they are.
  */
 export function withBargainerOnTheWay(
   plan: AdventurePlan | undefined,
@@ -82,11 +83,13 @@ export function withBargainerOnTheWay(
 ): AdventurePlan | undefined {
   if (!plan) return undefined;
   const { climax } = plan.skeleton;
-  const waiting = plan.npcs.filter(
-    (p) => p.part === "persuade" && p.home === climax.at,
-  );
+  const sides = plan.npcs.filter((p) => p.part === "persuade");
+  const waiting = sides.filter((p) => p.home === climax.at);
   const places = planActPlaces(plan.skeleton, acts)?.slice(0, -1) ?? [];
-  const home = places.findLast((id) => id !== climax.at);
+  const startsWithNobody = !sides.some((p) => p.home === places[0]);
+  const home = startsWithNobody
+    ? places[0]
+    : places.findLast((id) => id !== climax.at);
   if (waiting.length < 2 || !home) return plan;
   const moved = new Set(waiting.slice(1));
   return {

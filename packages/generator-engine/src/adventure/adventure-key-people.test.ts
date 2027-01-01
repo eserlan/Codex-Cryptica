@@ -228,6 +228,21 @@ describe("three sides that must agree (#6350)", () => {
     },
   );
 
+  it("starts with a side when another must be found on the way", () => {
+    const situation = withEarlyBargainer({
+      ...bargain,
+      primaryObjective: "Find Tobin Achterberg and settle the water rights.",
+      keyPeople: [SELLA, JORREN, TOBIN],
+    });
+    for (let seed = 1; seed <= 20; seed++) {
+      const p = withBargainerOnTheWay(planFor(situation, seed), 3)!;
+      const homes = [SELLA, JORREN, TOBIN].map(({ name }) => homeOf(p, name));
+      expect(homes).toContain(entryNode(p.skeleton)!.id);
+      expect(homes).toContain(p.skeleton.climax.at);
+      expect(homes[2]).toBe(p.skeleton.findAt);
+    }
+  });
+
   it("moves nobody when one person waits at the finale", () => {
     const p = planFor({ ...bargain, keyPeople: [SELLA] });
     expect(withBargainerOnTheWay(p, 3)).toBe(p);

@@ -45,6 +45,7 @@ import {
   type AdventureScaleId,
   type AdventureScaleProfile,
   beatActOrderProblem,
+  withoutRepeatedActInLine,
   withoutRepeatedActLabel,
   buildActFraming,
   buildPremiseAmbitionDirectives,
@@ -821,7 +822,7 @@ function parseEscalationInputs(
   if (!Array.isArray(raw)) return [];
   return raw
     .map((b): RenderedEscalationBeat | string => {
-      if (typeof b === "string") return b.trim();
+      if (typeof b === "string") return withoutRepeatedActInLine(b.trim());
       if (!b || typeof b !== "object") return "";
       const r = withoutRepeatedActLabel(b as Record<string, unknown>);
       return {

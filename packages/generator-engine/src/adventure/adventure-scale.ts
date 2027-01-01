@@ -258,12 +258,12 @@ function withoutActLabels(value: string, act: number): string {
   return rest.trim();
 }
 
-/** The scene without the act's title, when it opens with the whole of it and more follows. */
+/** The scene without the act's title, when it opens with the whole of it; empty when it is only that. */
 function withoutActTitle(scene: string, title: string): string {
   if (!title || !scene.startsWith(title)) return scene;
   const after = scene.slice(title.length);
-  const rest = after.replace(/^\s*[:.\-–—]+\s+/, "");
-  return rest === after ? scene : rest;
+  const rest = after.replace(/^\s*[:.\-–—]+(?:\s+|$)/, "");
+  return after && rest === after ? scene : rest;
 }
 
 /**
@@ -285,10 +285,20 @@ export function withoutRepeatedActLabel<T extends Record<string, unknown>>(
     ...beat,
     phase: label && title ? label + title : phase,
     // Without a label of its own, the scene only happens to use those words.
-    ...(scene && scene !== trigger
+    ...(scene !== trigger
       ? { trigger: withoutActTitle(scene, label && title) }
       : {}),
   };
+}
+
+/** {@link withoutRepeatedActLabel} for a beat written as one line, with or without a bold label. */
+export function withoutRepeatedActInLine(line: string): string {
+  const bold = /^\*\*([^*]+?):?\*\*\s*:?\s*(.*)$/s.exec(line);
+  if (!bold) return trimmedText(withoutRepeatedActLabel({ phase: line }).phase);
+  const beat = { phase: bold[1]!, trigger: bold[2]! };
+  const { phase, trigger } = withoutRepeatedActLabel(beat);
+  if (phase === beat.phase && trigger === beat.trigger) return line;
+  return trigger ? `**${phase}**: ${trigger}` : `**${phase}**`;
 }
 
 /**

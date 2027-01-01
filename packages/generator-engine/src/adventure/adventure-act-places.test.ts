@@ -40,6 +40,20 @@ describe("actPeopleLine (#6350)", () => {
   });
 });
 
+describe("an act whose trigger is only its title (#6350)", () => {
+  it("keeps a trigger, naming the act's place", () => {
+    const beat = {
+      phase: "Act I: The Petition",
+      trigger: "Act I: The Petition.",
+      consequence: "x",
+    };
+    const fixed = withActPlaces({ escalationBeats: [beat] }, PLACES, NAMES);
+    expect(fixed.escalationBeats).toEqual([
+      { ...beat, trigger: "At Mill Yard." },
+    ]);
+  });
+});
+
 describe("acts held to their places (#6343)", () => {
   it("tells the writer where each act happens, or nothing without a plan", () => {
     expect(actPlacesLine(PLACES)).toContain(

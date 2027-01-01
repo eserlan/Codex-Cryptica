@@ -6,6 +6,7 @@ import {
   clampSentenceBoundary,
   isAssetCentricPremise,
   resolveAdventureScaleProfile,
+  withoutRepeatedActInLine,
   withoutRepeatedActLabel,
 } from "./adventure-scale";
 
@@ -211,6 +212,9 @@ describe("withoutRepeatedActLabel (#6350)", () => {
       "Act I: The Wet Petition",
       "The Wet Petition is read aloud.",
     ],
+    ["Act I: The Ford", "Act I: The Ford.", "Act I: The Ford", ""],
+    ["Act I: The Ford", "Act I: The Ford", "Act I: The Ford", ""],
+    ["Act I: The Ford", "Act I:", "Act I: The Ford", ""],
   ])("prints %s / %s once", (phase, trigger, named, scene) =>
     expect(withoutRepeatedActLabel({ phase, trigger })).toEqual({
       phase: named,
@@ -223,11 +227,30 @@ describe("withoutRepeatedActLabel (#6350)", () => {
     ["Act I", "Act II: The Ford"],
     ["Act I: Act II: The Ford", "Rain."],
     ["Flashpoint", "Act I: The Ford"],
-    ["Act I: The Ford", "Act I:"],
   ])("leaves %s / %s alone", (phase, trigger) =>
     expect(withoutRepeatedActLabel({ phase, trigger })).toEqual({
       phase,
       trigger,
     }),
+  );
+});
+
+describe("withoutRepeatedActInLine (#6350)", () => {
+  it.each([
+    ["Act I: Act I: The Ford", "Act I: The Ford"],
+    ["**Act I**: Act I: The Ford", "**Act I**: The Ford"],
+    ["**Act I:** Act I: The Ford", "**Act I**: The Ford"],
+    ["**Act I: The Ford**: Act I: The Ford.", "**Act I: The Ford**"],
+  ])("prints %s once", (line, expected) =>
+    expect(withoutRepeatedActInLine(line)).toBe(expected),
+  );
+
+  it.each([
+    "**Act I:** The Ford floods.",
+    "**Act I**: Act II: The Ford",
+    "The Ford floods.",
+    "**Act I**",
+  ])("leaves %s alone", (line) =>
+    expect(withoutRepeatedActInLine(line)).toBe(line),
   );
 });
