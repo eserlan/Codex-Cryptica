@@ -461,7 +461,7 @@ function resolveScopeGrantId(scope: ScopeContext): string | undefined {
   return scope.grant?.grantId;
 }
 
-function resolveScopeContext(
+export function resolveScopeContext(
   scope: ScopeContext | undefined,
   expectedVaultId: string | undefined,
 ):

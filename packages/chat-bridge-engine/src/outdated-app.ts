@@ -35,6 +35,7 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "create_entity",
   "create_relationship",
   "update_entity",
+  "patch_entity_field",
   "update_entity_labels",
   "update_entity_aliases",
   "move_entity",

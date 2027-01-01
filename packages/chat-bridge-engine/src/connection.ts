@@ -1,6 +1,7 @@
 import { parseRequestEnvelope, type RequestEnvelope } from "schema";
 import { Creations } from "./creations";
 import { NoteEdits } from "./edits";
+import { NoteFieldPatches } from "./entity-field-patches";
 import { Heartbeat, PING } from "./heartbeat";
 import { ImageMutations } from "./image-mutations";
 import {
@@ -140,6 +141,7 @@ interface Attempt {
   canWrite?: boolean;
   /** Set once the client may write. */
   edits?: NoteEdits;
+  fieldPatches?: NoteFieldPatches;
   labelEdits?: NoteLabelEdits;
   aliasEdits?: NoteAliasEdits;
   moves?: NoteMoves;
@@ -540,6 +542,11 @@ export class ChatBridgeConnection {
       attempt.edits,
       () => new NoteEdits(commitNote!, source),
     );
+    attempt.fieldPatches = keep(
+      canWrite,
+      attempt.fieldPatches,
+      () => new NoteFieldPatches(commitNote!, source),
+    );
     attempt.labelEdits = keep(
       canWrite && !!commitLabels,
       attempt.labelEdits,
@@ -626,6 +633,8 @@ export class ChatBridgeConnection {
       return attempt.creations.apply(name, value, current, scope);
     if (name === "update_entity" && attempt.edits)
       return attempt.edits.apply(value, current, scope);
+    if (name === "patch_entity_field" && attempt.fieldPatches)
+      return attempt.fieldPatches.apply(value, current, scope);
     if (name === "update_entity_labels" && attempt.labelEdits)
       return attempt.labelEdits.apply(value, current, scope);
     if (name === "update_entity_aliases" && attempt.aliasEdits)
@@ -1152,6 +1161,14 @@ export class ChatBridgeConnection {
         update_entity: scoped.commitNote
           ? () =>
               new NoteEdits(scoped.commitNote!, scoped.source).apply(
+                value,
+                scopedCurrent,
+                scope,
+              )
+          : undefined,
+        patch_entity_field: scoped.commitNote
+          ? () =>
+              new NoteFieldPatches(scoped.commitNote!, scoped.source).apply(
                 value,
                 scopedCurrent,
                 scope,

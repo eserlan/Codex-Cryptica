@@ -1,0 +1,383 @@
+import {
+  normalizeEntityAliases,
+  normalizeEntityLabels,
+  parseExpectedVaultId,
+} from "schema";
+import {
+  isValidBridgeKey,
+  makeEntityRevision,
+  normalizeParentId,
+  parseJsonObject,
+  Receipts,
+  resolveScopeContext,
+  revisionOf,
+  type CommitNote,
+} from "./edits";
+import { verifyScopedRevision, type ScopeContext } from "./scope";
+import type { NoteSource, SharedNote } from "./types";
+
+const MAX_PATCH_OPS = 20;
+const MAX_FIND_CHARS = 8_000;
+const MAX_REPLACE_CHARS = 16_000;
+
+const PATCH_PAYLOAD_KEYS = new Set([
+  "id",
+  "revision",
+  "requestId",
+  "field",
+  "edits",
+  "expectedVaultId",
+]);
+
+const PATCH_OP_KEYS = new Set([
+  "find",
+  "replace",
+  "replaceAll",
+  "expectedMatches",
+]);
+
+export type PatchableBodyField = "content" | "gmOnlyLore";
+
+export interface FieldPatchOp {
+  find: string;
+  replace: string;
+  replaceAll?: boolean;
+  expectedMatches?: number;
+}
+
+export interface PatchEntityFieldArgs {
+  id: string;
+  revision: string;
+  requestId: string;
+  field: PatchableBodyField;
+  edits: FieldPatchOp[];
+  expectedVaultId?: string;
+}
+
+export type PatchErrorCode =
+  | "patch_not_found"
+  | "patch_ambiguous"
+  | "patch_count_mismatch";
+
+export type ApplyFieldPatchesResult =
+  | {
+      ok: true;
+      text: string;
+      editsApplied: number;
+      replacements: number;
+    }
+  | {
+      ok: false;
+      errorCode: PatchErrorCode;
+      failedEditIndex: number;
+      matchCount: number;
+      expectedMatches?: number;
+    };
+
+function parsePatchOp(raw: unknown): FieldPatchOp | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  if (!Object.keys(record).every((k) => PATCH_OP_KEYS.has(k))) return null;
+
+  const { find, replace, replaceAll, expectedMatches } = record;
+  if (
+    typeof find !== "string" ||
+    find.length === 0 ||
+    find.length > MAX_FIND_CHARS
+  ) {
+    return null;
+  }
+  if (typeof replace !== "string" || replace.length > MAX_REPLACE_CHARS) {
+    return null;
+  }
+  if (replaceAll !== undefined && typeof replaceAll !== "boolean") return null;
+
+  const isReplaceAll = replaceAll === true;
+  if (isReplaceAll) {
+    if (
+      typeof expectedMatches !== "number" ||
+      !Number.isInteger(expectedMatches) ||
+      expectedMatches < 1
+    ) {
+      return null;
+    }
+    return { find, replace, replaceAll: true, expectedMatches };
+  }
+
+  if (expectedMatches !== undefined && expectedMatches !== 1) return null;
+  return {
+    find,
+    replace,
+    ...(replaceAll === false ? { replaceAll: false } : {}),
+    ...(expectedMatches === 1 ? { expectedMatches: 1 } : {}),
+  };
+}
+
+/** Strictly parses and validates JSON arguments for `patch_entity_field`. */
+export function parsePatchEntityFieldArgs(
+  rawValue: string,
+): PatchEntityFieldArgs | null {
+  const raw = parseJsonObject(rawValue);
+  if (!raw || !Object.keys(raw).every((k) => PATCH_PAYLOAD_KEYS.has(k))) {
+    return null;
+  }
+  const { id, revision, requestId, field, edits, expectedVaultId } = raw;
+  if (
+    !isValidBridgeKey(id) ||
+    !isValidBridgeKey(revision) ||
+    !isValidBridgeKey(requestId)
+  ) {
+    return null;
+  }
+  if (field !== "content" && field !== "gmOnlyLore") return null;
+  if (
+    expectedVaultId !== undefined &&
+    parseExpectedVaultId(expectedVaultId) === null
+  ) {
+    return null;
+  }
+  if (
+    !Array.isArray(edits) ||
+    edits.length === 0 ||
+    edits.length > MAX_PATCH_OPS
+  ) {
+    return null;
+  }
+  const parsedEdits: FieldPatchOp[] = [];
+  for (const item of edits) {
+    const op = parsePatchOp(item);
+    if (!op) return null;
+    parsedEdits.push(op);
+  }
+  return {
+    id,
+    revision,
+    requestId,
+    field,
+    edits: parsedEdits,
+    ...(expectedVaultId !== undefined
+      ? { expectedVaultId: expectedVaultId as string }
+      : {}),
+  };
+}
+
+function countNonOverlapping(text: string, needle: string): number {
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = text.indexOf(needle, pos);
+    if (idx === -1) return count;
+    count++;
+    pos = idx + needle.length;
+  }
+}
+
+/**
+ * Applies targeted exact-match patch operations atomically in memory.
+ * Rejects missing, ambiguous, or unexpected-count matches with zero partial output.
+ */
+export function applyFieldPatches(
+  initialText: string,
+  edits: readonly FieldPatchOp[],
+): ApplyFieldPatchesResult {
+  let working = initialText;
+  let totalReplacements = 0;
+
+  for (let i = 0; i < edits.length; i++) {
+    const op = edits[i];
+    const matchCount = countNonOverlapping(working, op.find);
+    if (matchCount === 0) {
+      return {
+        ok: false,
+        errorCode: "patch_not_found",
+        failedEditIndex: i,
+        matchCount: 0,
+      };
+    }
+    if (op.replaceAll === true) {
+      if (matchCount !== op.expectedMatches) {
+        return {
+          ok: false,
+          errorCode: "patch_count_mismatch",
+          failedEditIndex: i,
+          matchCount,
+          expectedMatches: op.expectedMatches,
+        };
+      }
+      working = working.split(op.find).join(op.replace);
+      totalReplacements += matchCount;
+    } else {
+      if (matchCount > 1) {
+        return {
+          ok: false,
+          errorCode: "patch_ambiguous",
+          failedEditIndex: i,
+          matchCount,
+        };
+      }
+      working = working.split(op.find).join(op.replace);
+      totalReplacements += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    text: working,
+    editsApplied: edits.length,
+    replacements: totalReplacements,
+  };
+}
+
+function canonicalPatchPayload(args: PatchEntityFieldArgs): string {
+  return JSON.stringify({
+    id: args.id,
+    revision: args.revision,
+    field: args.field,
+    edits: args.edits.map((op) => ({
+      find: op.find,
+      replace: op.replace,
+      replaceAll: op.replaceAll === true,
+      expectedMatches: op.replaceAll === true ? op.expectedMatches : 1,
+    })),
+    ...(args.expectedVaultId ? { expectedVaultId: args.expectedVaultId } : {}),
+  });
+}
+
+function patchStatus(
+  outcome: string,
+  vaultId?: string,
+  extra?: Record<string, unknown>,
+): string {
+  return JSON.stringify({
+    status: outcome,
+    ...(extra ?? {}),
+    ...(vaultId ? { vaultId } : {}),
+  });
+}
+
+/**
+ * Handles `patch_entity_field` mutations with revision verification,
+ * idempotent request receipts, and atomic all-or-nothing patch application.
+ */
+export class NoteFieldPatches {
+  private receipts = new Receipts();
+
+  constructor(
+    private commit: CommitNote,
+    private source: Pick<NoteSource, "readNote">,
+  ) {}
+
+  async apply(
+    payload: string,
+    current: () => boolean,
+    scope?: ScopeContext,
+  ): Promise<string> {
+    const isScoped = Boolean(
+      scope?.scoped || scope?.envelope?.contractVersion === 2,
+    );
+    const scopeVaultId =
+      scope?.envelope?.vaultId ?? scope?.vaultId ?? scope?.grant?.vaultId;
+    const responseVaultId = isScoped ? scopeVaultId : undefined;
+    if (!current()) return patchStatus("unavailable", responseVaultId);
+
+    const args = parsePatchEntityFieldArgs(payload);
+    if (!args) return patchStatus("invalid", responseVaultId);
+
+    const resolved = resolveScopeContext(scope, args.expectedVaultId);
+    if (!resolved.ok) return resolved.refusal;
+
+    const canonical = canonicalPatchPayload(args);
+    return (
+      this.receipts.find(args.requestId, canonical, resolved.receiptScope) ??
+      this.receipts.add(
+        args.requestId,
+        canonical,
+        this.save(
+          args,
+          current,
+          resolved.targetVaultId ?? "",
+          resolved.isScoped,
+          responseVaultId,
+        ).catch(() => patchStatus("unknown", responseVaultId)),
+        resolved.receiptScope,
+      )
+    );
+  }
+
+  private async save(
+    args: PatchEntityFieldArgs,
+    current: () => boolean,
+    targetVaultId: string,
+    isScoped: boolean,
+    responseVaultId: string | undefined,
+  ): Promise<string> {
+    const note = await this.source.readNote(args.id);
+    if (!current()) return patchStatus("unavailable", responseVaultId);
+    if (!note) return patchStatus("conflict", responseVaultId);
+
+    const expectedSha = await revisionOf(note);
+    const revOk = await verifyScopedRevision({
+      presented: args.revision,
+      vaultId: targetVaultId,
+      expectedContentSha256: expectedSha,
+      allowLegacyV1: !isScoped,
+    });
+    if (!revOk) return patchStatus("conflict", responseVaultId);
+
+    const initialText = args.field === "content" ? note.content : note.lore;
+    const patched = applyFieldPatches(initialText, args.edits);
+    if (!patched.ok) {
+      return patchStatus("invalid", responseVaultId, {
+        errorCode: patched.errorCode,
+        failedEditIndex: patched.failedEditIndex,
+        matchCount: patched.matchCount,
+        ...(patched.expectedMatches !== undefined
+          ? { expectedMatches: patched.expectedMatches }
+          : {}),
+      });
+    }
+
+    const { id, title, content, lore, labels, aliases, parentId } = note;
+    const outcome = await this.commit(
+      {
+        id,
+        title,
+        content,
+        gmOnlyLore: lore,
+        labels: normalizeEntityLabels(labels),
+        aliases: normalizeEntityAliases(aliases),
+        parentId: normalizeParentId(parentId),
+      },
+      {
+        id: args.id,
+        revision: args.revision,
+        requestId: args.requestId,
+        field: args.field,
+        body: patched.text,
+        ...(args.expectedVaultId
+          ? { expectedVaultId: args.expectedVaultId }
+          : {}),
+      },
+      current,
+    );
+
+    if (outcome !== "saved") {
+      return patchStatus(outcome, responseVaultId);
+    }
+
+    const updatedNote: SharedNote = {
+      ...note,
+      content: args.field === "content" ? patched.text : note.content,
+      lore: args.field === "gmOnlyLore" ? patched.text : note.lore,
+    };
+    const updatedRevision = await makeEntityRevision(
+      updatedNote,
+      responseVaultId,
+    );
+    return patchStatus("saved", responseVaultId, {
+      revision: updatedRevision,
+      editsApplied: patched.editsApplied,
+      replacements: patched.replacements,
+    });
+  }
+}

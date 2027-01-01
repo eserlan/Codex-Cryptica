@@ -13,6 +13,7 @@ export const CLIENT_CAPABILITIES = [
   "audit_vault",
   "analyze_graph",
   "get_entity_field",
+  "patch_entity_field",
 ] as const;
 
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
