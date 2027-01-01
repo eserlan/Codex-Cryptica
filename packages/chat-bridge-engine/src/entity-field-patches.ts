@@ -36,16 +36,16 @@ const PATCH_OP_KEYS = new Set([
   "expectedMatches",
 ]);
 
-export type PatchableBodyField = "content" | "gmOnlyLore";
+type PatchableBodyField = "content" | "gmOnlyLore";
 
-export interface FieldPatchOp {
+interface FieldPatchOp {
   find: string;
   replace: string;
   replaceAll?: boolean;
   expectedMatches?: number;
 }
 
-export interface PatchEntityFieldArgs {
+interface PatchEntityFieldArgs {
   id: string;
   revision: string;
   requestId: string;
@@ -54,12 +54,12 @@ export interface PatchEntityFieldArgs {
   expectedVaultId?: string;
 }
 
-export type PatchErrorCode =
+type PatchErrorCode =
   | "patch_not_found"
   | "patch_ambiguous"
   | "patch_count_mismatch";
 
-export type ApplyFieldPatchesResult =
+type ApplyFieldPatchesResult =
   | {
       ok: true;
       text: string;
@@ -74,36 +74,39 @@ export type ApplyFieldPatchesResult =
       expectedMatches?: number;
     };
 
-function parsePatchOp(raw: unknown): FieldPatchOp | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const record = raw as Record<string, unknown>;
-  if (!Object.keys(record).every((k) => PATCH_OP_KEYS.has(k))) return null;
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
 
-  const { find, replace, replaceAll, expectedMatches } = record;
-  if (
-    typeof find !== "string" ||
-    find.length === 0 ||
-    find.length > MAX_FIND_CHARS
-  ) {
-    return null;
-  }
-  if (typeof replace !== "string" || replace.length > MAX_REPLACE_CHARS) {
-    return null;
-  }
+function isValidFind(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= MAX_FIND_CHARS
+  );
+}
+
+function isValidReplace(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_REPLACE_CHARS;
+}
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+function parsePatchOp(raw: unknown): FieldPatchOp | null {
+  if (!isPlainRecord(raw)) return null;
+  if (!Object.keys(raw).every((k) => PATCH_OP_KEYS.has(k))) return null;
+
+  const { find, replace, replaceAll, expectedMatches } = raw;
+  if (!isValidFind(find) || !isValidReplace(replace)) return null;
   if (replaceAll !== undefined && typeof replaceAll !== "boolean") return null;
 
-  const isReplaceAll = replaceAll === true;
-  if (isReplaceAll) {
-    if (
-      typeof expectedMatches !== "number" ||
-      !Number.isInteger(expectedMatches) ||
-      expectedMatches < 1
-    ) {
-      return null;
-    }
-    return { find, replace, replaceAll: true, expectedMatches };
+  if (replaceAll === true) {
+    return isPositiveInt(expectedMatches)
+      ? { find, replace, replaceAll: true, expectedMatches }
+      : null;
   }
-
   if (expectedMatches !== undefined && expectedMatches !== 1) return null;
   return {
     find,

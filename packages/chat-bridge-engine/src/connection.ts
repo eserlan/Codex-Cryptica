@@ -626,21 +626,14 @@ export class ChatBridgeConnection {
       grant,
       now: this.now,
     };
-    if (
-      (name === "create_entity" || name === "create_relationship") &&
-      attempt.creations
-    )
-      return attempt.creations.apply(name, value, current, scope);
-    if (name === "update_entity" && attempt.edits)
-      return attempt.edits.apply(value, current, scope);
-    if (name === "patch_entity_field" && attempt.fieldPatches)
-      return attempt.fieldPatches.apply(value, current, scope);
-    if (name === "update_entity_labels" && attempt.labelEdits)
-      return attempt.labelEdits.apply(value, current, scope);
-    if (name === "update_entity_aliases" && attempt.aliasEdits)
-      return attempt.aliasEdits.apply(value, current, scope);
-    if (name === "move_entity" && attempt.moves)
-      return attempt.moves.apply(value, current, scope);
+    const writerReply = this.dispatchActiveWriter(
+      attempt,
+      name,
+      value,
+      current,
+      scope,
+    );
+    if (writerReply) return writerReply;
     const hasWriter = Boolean(
       attempt.edits ||
       attempt.labelEdits ||
@@ -658,6 +651,39 @@ export class ChatBridgeConnection {
     }).catch((err) =>
       current() ? buildHandlerErrorReply(err, diagnostics) : null,
     );
+  }
+
+  private dispatchActiveWriter(
+    attempt: Attempt,
+    name: string,
+    value: string,
+    current: () => boolean,
+    scope: ScopeContext,
+  ): Promise<string | null> | undefined {
+    if (
+      (name === "create_entity" || name === "create_relationship") &&
+      attempt.creations
+    ) {
+      return attempt.creations.apply(name, value, current, scope);
+    }
+    const writers: Record<
+      string,
+      | {
+          apply: (
+            v: string,
+            c: () => boolean,
+            s: ScopeContext,
+          ) => Promise<string | null>;
+        }
+      | undefined
+    > = {
+      update_entity: attempt.edits,
+      patch_entity_field: attempt.fieldPatches,
+      update_entity_labels: attempt.labelEdits,
+      update_entity_aliases: attempt.aliasEdits,
+      move_entity: attempt.moves,
+    };
+    return writers[name]?.apply(value, current, scope);
   }
 
   private dispatchVaultAvailability(
