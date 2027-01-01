@@ -22,7 +22,7 @@ In an entity’s detail panel, **Generate Related** opens a generator pre-loaded
 
 ### Grounded One-Shot Adventures
 
-You can also choose **One-Shot Adventure Builder** (under **Adventures & Scenarios**) from **Generate Related**. Codex grounds the adventure in the source entity, its immediate connections, and a small world sample while keeping hidden entries GM-only. Before saving, you can review the scene timings and choose whether to link the source entity and any matched existing characters, locations, or factions rather than duplicating them.
+You can also choose **One-Shot Adventure Builder** (under **Adventures & Scenarios**) from **Generate Related**. Codex grounds the adventure in the source entity and its connections while keeping hidden entries GM-only. Before saving, review scene timings, optionally pick a parent entry (defaulting to the source entity when visible) and source link, and check the spoiler-safe graph preview. Exact provenance matches reuse automatically on retry; ambiguous title matches default to **Create new** unless you select **Reuse existing**. After saving, use **Open adventure root**, **Filter by adventure label**, or **Close**.
 
 The source’s relevant lore is sent to the AI service when AI generation is enabled. With **AI Disabled**, the campaign generators use local templates instead. Generate Related is unavailable in a guest vault.
 

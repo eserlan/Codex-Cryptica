@@ -40,7 +40,7 @@ function normalizeTitle(value: string): string {
  * Returns a plain user-facing error message when blank or matching the existing
  * entry's title or any alias (case-insensitive, trimmed), or `null` if valid.
  */
-export function getMatchedCreateRenameError(
+function getMatchedCreateRenameError(
   item: OneShotMatchedEntityItem,
   rawRename: string | undefined,
 ): string | null {

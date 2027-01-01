@@ -4,11 +4,12 @@
   import { buildMagicSystemSavePlan } from "generator-engine/public-magic-system";
   import { renderBusinessContent } from "generator-engine/business-state";
   import type { BusinessDocument } from "generator-engine/business-state";
-  import { type OneShotExistingEntityRef } from "generator-engine/one-shot-save";
+  import type { ExistingEntitySummary } from "@codex/adventure-engine/materialiser";
   import type { OneShotAdventure } from "generator-engine/one-shot-types";
   import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
   import type { BusinessSaveChoices } from "#lib/services/generators/business-vault-save.js";
   import type { MagicSystemSaveChoices } from "#lib/services/generators/magic-system-vault-save.js";
+  import type { OneShotParentCandidate } from "#lib/services/generators/one-shot-materialise-types.js";
   import {
     applyOneShotDraftUpdate,
     type OneShotSaveChoices,
@@ -55,9 +56,12 @@
     onGenerateBoss?: () => void;
     /** Solo play: hide plot spoilers until the player chooses to reveal them. */
     spoilerShield?: boolean;
+    spoilerRevealed?: boolean;
     /** Existing vault titles → entity id, for matching a business's parties and people. */
     businessExistingTitles?: ReadonlyMap<string, string>;
-    oneShotExistingEntities?: readonly OneShotExistingEntityRef[];
+    oneShotExistingSummaries?: readonly ExistingEntitySummary[];
+    oneShotPackageId?: string | null;
+    oneShotParentCandidates?: readonly OneShotParentCandidate[];
     requestVaultId?: string | null;
     oneShotRefineService?: Pick<OneShotRefineService, "refinePart">;
     /** The entity the generator was opened from, if any. */
@@ -88,8 +92,11 @@
     onGeneratePlotTwist,
     onGenerateBoss,
     spoilerShield = false,
+    spoilerRevealed = $bindable(false),
     businessExistingTitles = new Map(),
-    oneShotExistingEntities = [],
+    oneShotExistingSummaries = [],
+    oneShotPackageId = null,
+    oneShotParentCandidates = undefined,
     requestVaultId = null,
     oneShotRefineService = undefined,
     businessSource = undefined,
@@ -179,7 +186,6 @@
   }
 
   const disabled = $derived(saving);
-  let spoilerRevealed = $state(false);
   const visibleProvenance = $derived(
     (draft.contextProvenance ?? []).filter(
       (item) =>
@@ -232,12 +238,14 @@
     {saving}
     useAI={businessUseAI}
     {requestVaultId}
+    packageId={oneShotPackageId}
     {spoilerShield}
     bind:spoilerRevealed
     {showPrimaryLanguage}
     primaryLanguageTitle={draft.primaryLanguageTitle}
     {visibleProvenance}
-    existingEntities={oneShotExistingEntities}
+    existingSummaries={oneShotExistingSummaries}
+    parentCandidates={oneShotParentCandidates}
     source={magicSystemSource ?? businessSource}
     refineService={oneShotRefineService}
     onUpdateAdventure={onUpdateOneShot}

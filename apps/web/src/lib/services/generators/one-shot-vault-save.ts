@@ -10,18 +10,11 @@
 import { oneShotToOutput } from "generator-engine/public-one-shot";
 import type { GeneratedDraft } from "generator-engine/campaign-generator-types";
 import type { OneShotAdventure } from "generator-engine/one-shot-types";
-import {
-  buildOneShotEntityIndex,
-  buildOneShotSavePlan,
-  type OneShotEntityDraft,
-  type OneShotExistingEntityRef,
-  type OneShotPlanItem,
-  type OneShotSavePlan,
+import type {
+  OneShotEntityDraft,
+  OneShotPlanItem,
+  OneShotSavePlan,
 } from "generator-engine/one-shot-save";
-import {
-  createVaultScopedDeleter,
-  type VaultGatewayDeleteTarget,
-} from "#lib/stores/vault/vault-scoped-delete.js";
 import {
   applyVisibilityLabels,
   assertNotAborted,
@@ -31,15 +24,10 @@ import {
 } from "./vault-save-helpers";
 import {
   applyOneShotChoices,
-  getMatchedCreateRenameError,
   type OneShotSaveChoices,
 } from "./one-shot-save-choices";
 
-export {
-  applyOneShotChoices,
-  getMatchedCreateRenameError,
-  type OneShotSaveChoices,
-};
+export { applyOneShotChoices, type OneShotSaveChoices };
 
 /** Return an updated draft whose title, summary, content and lore stay synced with an edited OneShotAdventure. */
 export function applyOneShotDraftUpdate(
@@ -55,28 +43,6 @@ export function applyOneShotDraftUpdate(
     lore: out.lore ?? "",
     oneShot: next,
   };
-}
-
-/** Build lightweight entity references for one-shot exact-match reuse planning. */
-export function toOneShotExistingEntities(
-  entities: Record<
-    string,
-    {
-      id?: string;
-      title: string;
-      type?: string;
-      aliases?: readonly string[];
-      visibility?: "visible" | "hidden";
-    }
-  >,
-): OneShotExistingEntityRef[] {
-  return Object.entries(entities).map(([id, entity]) => ({
-    id: entity.id ?? id,
-    title: entity.title,
-    type: entity.type ?? "note",
-    ...(entity.aliases?.length ? { aliases: entity.aliases } : {}),
-    ...(entity.visibility ? { visibility: entity.visibility } : {}),
-  }));
 }
 
 export function resolveOneShotSource(context: {
@@ -115,97 +81,6 @@ export type OneShotVaultGateway = MultiEntityVaultGateway<
 > & {
   activeVaultId?: string | null;
 };
-
-type LegacyOneShotVaultLike = {
-  activeVaultId?: string | null;
-  entities?: Record<
-    string,
-    {
-      id?: string;
-      title: string;
-      type?: string;
-      aliases?: readonly string[];
-      visibility?: "visible" | "hidden";
-      _path?: string | string[];
-    }
-  >;
-  createEntity: (
-    type: "note" | "character" | "location",
-    title: string,
-    data: Parameters<OneShotVaultGateway["createEntity"]>[2],
-  ) => Promise<string | { id: string }>;
-  addConnection: (
-    src: string,
-    tgt: string,
-    rel: string,
-    label?: string,
-  ) => Promise<unknown>;
-  bulkDelete: (
-    ids: string[],
-    expectedVaultId?: string,
-  ) => Promise<{ failedIds: string[]; cancelledIds: string[] }>;
-  deleteInVault?: VaultGatewayDeleteTarget["deleteInVault"];
-  getSpecificVaultHandle?: VaultGatewayDeleteTarget["getSpecificVaultHandle"];
-};
-
-function toOneShotVaultGateway(
-  vault: LegacyOneShotVaultLike,
-  getActiveVaultId: () => string | null,
-  expectedVaultId?: string | null,
-): OneShotVaultGateway {
-  const knownPaths = new Map<string, readonly string[]>();
-  const deleteInVault = createVaultScopedDeleter(
-    vault as VaultGatewayDeleteTarget,
-    getActiveVaultId,
-    knownPaths,
-  );
-  return {
-    get activeVaultId() {
-      return vault.activeVaultId;
-    },
-    createEntity: async (type, title, data) => {
-      const created = await vault.createEntity(type, title, data);
-      const id = createdEntityId(created);
-      const rawPath =
-        expectedVaultId && getActiveVaultId() === expectedVaultId
-          ? vault.entities?.[id]?._path
-          : undefined;
-      if (rawPath) {
-        knownPaths.set(id, Array.isArray(rawPath) ? rawPath : [rawPath]);
-      }
-      return created;
-    },
-    addConnection: (src, tgt, rel, label) =>
-      vault.addConnection(src, tgt, rel, label),
-    bulkDelete: (ids) =>
-      expectedVaultId
-        ? vault.bulkDelete(ids, expectedVaultId)
-        : vault.bulkDelete(ids),
-    ...(deleteInVault ? { deleteInVault } : {}),
-  };
-}
-
-export async function persistOneShotDraftToVault(
-  oneShot: OneShotAdventure,
-  vault: LegacyOneShotVaultLike,
-  choices: OneShotSaveChoices,
-  source: { entityId: string; entityType: string } | undefined,
-  getActiveVaultId: () => string | null,
-  requestVaultId: string | null | undefined,
-  persist: typeof saveOneShotToVault = saveOneShotToVault,
-): Promise<OneShotVaultSaveResult> {
-  const existingEntities = toOneShotExistingEntities(vault.entities ?? {});
-  const plan = buildOneShotSavePlan(oneShot, {
-    existingEntities,
-    entityIndex: buildOneShotEntityIndex(existingEntities),
-    source,
-  });
-  return persist(
-    plan,
-    toOneShotVaultGateway(vault, getActiveVaultId, requestVaultId),
-    choices,
-  );
-}
 
 export interface OneShotVaultSaveResult {
   noteId: string;

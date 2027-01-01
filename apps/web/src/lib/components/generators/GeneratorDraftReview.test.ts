@@ -1,14 +1,16 @@
 /** @vitest-environment jsdom */
 
+import { tick } from "svelte";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import { businessGeneratorOutput } from "generator-engine/business-output";
 import { generateBusinessLocal } from "generator-engine/business-local";
 import { generateMagicSystemLocal } from "generator-engine/public-magic-system";
 import { generateOneShotLocal } from "generator-engine/public-one-shot";
-import { buildOneShotSavePlan } from "generator-engine/one-shot-save";
+import type { ExistingEntitySummary } from "@codex/adventure-engine/materialiser";
 import type { GeneratedDraft } from "generator-engine";
 import type { OneShotAdventure } from "generator-engine/one-shot-types";
+import { buildOneShotMaterialisePlan } from "#lib/services/generators/one-shot-materialise-save.js";
 import GeneratorDraftReview from "./GeneratorDraftReview.svelte";
 import OneShotDraftReview from "./OneShotDraftReview.svelte";
 
@@ -693,7 +695,7 @@ describe("GeneratorDraftReview one-shot drafts", () => {
     const saveButton = screen.getByRole("button", {
       name: /^Save$/i,
     }) as HTMLButtonElement;
-    expect(saveButton.disabled).toBe(false);
+    await waitFor(() => expect(saveButton.disabled).toBe(false));
 
     await fireEvent.click(
       screen.getByRole("button", { name: `Regenerate scene ${scene.title}` }),
@@ -728,23 +730,27 @@ describe("GeneratorDraftReview one-shot drafts", () => {
     );
   });
 
-  it("debounces buildOneShotSavePlan on edits when existingEntities exceeds 200 (Finding 7)", async () => {
+  it("debounces buildOneShotMaterialisePlan on edits when existingSummaries exceeds 200 (Finding 7)", async () => {
     vi.useFakeTimers();
     try {
       const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
-      const existingEntities = Array.from({ length: 205 }, (_, i) => ({
-        id: `e-${i}`,
-        title: `Vault Entry ${i}`,
-        type: "note",
-      }));
-      const planSpy = vi.fn(buildOneShotSavePlan);
+      const existingSummaries: ExistingEntitySummary[] = Array.from(
+        { length: 205 },
+        (_, i) => ({
+          id: `e-${i}`,
+          title: `Vault Entry ${i}`,
+          type: "note",
+        }),
+      );
+      const planSpy = vi.fn(buildOneShotMaterialisePlan);
       let current = adventure;
 
       const { rerender } = render(OneShotDraftReview, {
         props: {
           adventure: current,
           saving: false,
-          existingEntities,
+          packageId: "one-shot-debounce",
+          existingSummaries,
           planBuilder: planSpy,
           onUpdateAdventure: (next: OneShotAdventure) => {
             current = next;
@@ -754,6 +760,7 @@ describe("GeneratorDraftReview one-shot drafts", () => {
         },
       });
 
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
       expect(planSpy).toHaveBeenCalledTimes(1);
 
       for (const nextTitle of ["First Key", "First Keys", "First Keystone"]) {
@@ -763,7 +770,8 @@ describe("GeneratorDraftReview one-shot drafts", () => {
         await rerender({
           adventure: current,
           saving: false,
-          existingEntities,
+          packageId: "one-shot-debounce",
+          existingSummaries,
           planBuilder: planSpy,
           onUpdateAdventure: (next: OneShotAdventure) => {
             current = next;
@@ -775,19 +783,15 @@ describe("GeneratorDraftReview one-shot drafts", () => {
 
       expect(planSpy).toHaveBeenCalledTimes(1);
 
-      vi.advanceTimersByTime(200);
+      await vi.advanceTimersByTimeAsync(200);
       expect(planSpy).toHaveBeenCalledTimes(2);
       expect(planSpy.mock.calls[1]?.[0].title).toBe("First Keystone");
-      expect(planSpy.mock.calls[0]?.[1].entityIndex).toBeDefined();
-      expect(planSpy.mock.calls[1]?.[1].entityIndex).toBe(
-        planSpy.mock.calls[0]?.[1].entityIndex,
-      );
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("resets stale collision noteTitle to freshPlan.note.title when editing a colliding title during debounce and saving before it fires", async () => {
+  it("resets stale collision noteTitle to edited title when editing a colliding title during debounce and saving before it fires", async () => {
     vi.useFakeTimers();
     try {
       const base = generateOneShotLocal({ durationHours: 3 }).oneShot!;
@@ -795,12 +799,15 @@ describe("GeneratorDraftReview one-shot drafts", () => {
         ...base,
         title: "Vault Entry 0",
       };
-      const existingEntities = Array.from({ length: 205 }, (_, i) => ({
-        id: `e-${i}`,
-        title: `Vault Entry ${i}`,
-        type: "note",
-      }));
-      const planSpy = vi.fn(buildOneShotSavePlan);
+      const existingSummaries: ExistingEntitySummary[] = Array.from(
+        { length: 205 },
+        (_, i) => ({
+          id: `e-${i}`,
+          title: `Vault Entry ${i}`,
+          type: "note",
+        }),
+      );
+      const planSpy = vi.fn(buildOneShotMaterialisePlan);
       const onSave = vi.fn();
       let current = collidingAdventure;
 
@@ -808,7 +815,8 @@ describe("GeneratorDraftReview one-shot drafts", () => {
         props: {
           adventure: current,
           saving: false,
-          existingEntities,
+          packageId: "one-shot-collision",
+          existingSummaries,
           planBuilder: planSpy,
           onUpdateAdventure: (next: OneShotAdventure) => {
             current = next;
@@ -818,6 +826,8 @@ describe("GeneratorDraftReview one-shot drafts", () => {
         },
       });
 
+      await planSpy.mock.results[0]?.value;
+      await tick();
       expect(screen.getByTestId("note-collision-warning")).toBeTruthy();
       await fireEvent.input(screen.getByLabelText("Rename Vault Entry 0"), {
         target: { value: "Stale Collision Rename" },
@@ -829,7 +839,8 @@ describe("GeneratorDraftReview one-shot drafts", () => {
       await rerender({
         adventure: current,
         saving: false,
-        existingEntities,
+        packageId: "one-shot-collision",
+        existingSummaries,
         planBuilder: planSpy,
         onUpdateAdventure: (next: OneShotAdventure) => {
           current = next;
@@ -841,8 +852,11 @@ describe("GeneratorDraftReview one-shot drafts", () => {
       // Debounce has not fired yet; click Save immediately.
       expect(planSpy).toHaveBeenCalledTimes(1);
       await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+      await planSpy.mock.results[1]?.value;
+      await Promise.resolve();
+      await Promise.resolve();
+      await tick();
 
-      expect(planSpy).toHaveBeenCalledTimes(2);
       expect(onSave).toHaveBeenCalledOnce();
       expect(onSave.mock.calls[0][0].noteTitle).toBe("Fresh Unique Title");
     } finally {
@@ -850,10 +864,9 @@ describe("GeneratorDraftReview one-shot drafts", () => {
     }
   });
 
-  it("hides OneShotSaveStep NPC, location, and mention rows under spoilerShield until revealed", async () => {
+  it("hides OneShotSaveStep NPC, location, and reuse rows under spoilerShield until revealed", async () => {
     const out = generateOneShotLocal({ durationHours: 3 });
     const oneShot = out.oneShot!;
-    oneShot.briefing.hook = `${oneShot.briefing.hook} The Velvet Ledger watches.`;
     const npcName = oneShot.npcs[0]!.name;
     const locName = oneShot.scenes[0]!.location;
     const draft = dungeonDraft({
@@ -874,8 +887,20 @@ describe("GeneratorDraftReview one-shot drafts", () => {
         categories: [{ id: "note", label: "Note" }] as never,
         saving: false,
         spoilerShield: true,
-        oneShotExistingEntities: [
-          { id: "fac-1", title: "Velvet Ledger", type: "faction" },
+        oneShotPackageId: "one-shot-shield-pkg",
+        oneShotExistingSummaries: [
+          {
+            id: "npc-1",
+            title: npcName,
+            type: "character",
+            visibility: "hidden",
+          },
+          {
+            id: "loc-1",
+            title: locName,
+            type: "location",
+            visibility: "hidden",
+          },
         ],
         onsave,
         onback: vi.fn(),
@@ -887,18 +912,20 @@ describe("GeneratorDraftReview one-shot drafts", () => {
     expect(screen.getByTestId("one-shot-save-spoiler-note")).toBeTruthy();
     expect(saveStep.textContent).not.toContain(npcName);
     expect(saveStep.textContent).not.toContain(locName);
-    expect(saveStep.textContent).not.toContain("Velvet Ledger");
 
-    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
-    expect(onsave).toHaveBeenCalledOnce();
+    const saveBtn = screen.getByRole("button", {
+      name: /^Save$/i,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+    await fireEvent.click(saveBtn);
+    await waitFor(() => expect(onsave).toHaveBeenCalledOnce());
     expect(onsave.mock.calls[0][2].oneShotChoices).toMatchObject({
       gmOnly: true,
     });
 
     await fireEvent.click(screen.getByTestId("spoiler-reveal"));
     expect(screen.queryByTestId("one-shot-save-spoiler-note")).toBeNull();
-    expect(saveStep.textContent).toContain("Velvet Ledger");
-    expect(saveStep.textContent).toContain(`Create ${npcName}`);
-    expect(saveStep.textContent).toContain(`Create ${locName}`);
+    expect(saveStep.textContent).toContain(npcName);
+    expect(saveStep.textContent).toContain(locName);
   });
 });

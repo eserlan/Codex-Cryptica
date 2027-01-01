@@ -55,8 +55,10 @@ Choose **One-Shot Adventure Builder** under **Adventures & Scenarios** to genera
 
 - **Staged progress:** With AI enabled, Codex builds the core premise, structure, finale, individual scenes, cast, and playability review step by step. You can click **Cancel** at any time without saving anything to your vault.
 - **Edit and refine before saving:** Review and edit the title, premise, hook, objective, stakes, clearly badged **GM-only central truth**, scenes (with live minute-budget checks), NPCs, clues, clock, and endings. You can also copy the **GM cheat sheet** or use **Revise** / **Regenerate** on a single scene or NPC.
-- **Entity reuse and linking:** Before saving, matched existing characters, locations, and factions default to **Link existing** (or switch to **Create new (rename)** or **Skip**), while newly proposed NPCs and locations start un-ticked so your vault stays tidy.
-- **GM-only secrecy:** The saved adventure note hides GM-only material (the central truth, finale procedure, NPC secrets, and GM cheat sheet) from player views by default, while keeping the player-safe premise in the main text.
+- **Structured adventure graph:** Saving creates a linked graph — root note, scenes, **GM Briefing & Cheat Sheet**, endings, NPCs, and locations — tagged with `adventure:<slug>`. Optionally pick a parent under **Save under (parent entry)** or keep it at the vault root.
+- **Entity reuse & retry safety:** Exact provenance matches reuse automatically (read-only) so retries never duplicate entries. Ambiguous title matches default to **Create new**, or explicitly choose **Reuse existing** without altering the existing entry.
+- **Spoiler-safe preview & GM-only secrecy:** Preview counts for new, reused, linked, and hidden entries. With spoiler shield active, hidden details stay masked until revealed; **GM Briefing & Cheat Sheet** and **Endings** always stay hidden from players.
+- **Post-save completion:** Jump straight to **Open adventure root**, **Filter by adventure label**, or **Close**.
 - **AI Disabled fallback:** With **AI Disabled** or when offline, the builder generates a complete local outline on your device and clearly notes that a local fallback was used.
 
 ### Quick Names

@@ -16,13 +16,9 @@ import {
 } from "#lib/services/generators/magic-system-vault-save.js";
 import {
   buildOneShotPersistChoices,
-  persistOneShotDraftToVault,
   resolveOneShotSource,
-  saveOneShotToVault,
-  toOneShotExistingEntities,
   type OneShotSaveChoices,
 } from "#lib/services/generators/one-shot-vault-save.js";
-export { toOneShotExistingEntities };
 import {
   materialiseOneShotToVault,
   toMaterialiserVaultGateway,
@@ -82,7 +78,6 @@ const defaultDeps = {
   revisionService,
   saveBusinessToVault,
   saveMagicSystemToVault,
-  saveOneShotToVault,
   materialiseOneShotToVault,
   savePointCrawlToVault,
   openSavedEntityInEditor,
@@ -97,12 +92,8 @@ const defaultDeps = {
 
 export type CampaignGeneratorSaverDeps = Omit<
   typeof defaultDeps,
-  | "themeStore"
-  | "autoAttachGeneratedPortrait"
-  | "saveOneShotToVault"
-  | "materialiseOneShotToVault"
+  "themeStore" | "autoAttachGeneratedPortrait" | "materialiseOneShotToVault"
 > & {
-  saveOneShotToVault?: typeof saveOneShotToVault;
   materialiseOneShotToVault?: typeof materialiseOneShotToVault;
   themeStore?: { worldThemeId?: string | null };
   autoAttachGeneratedPortrait?: (
@@ -426,7 +417,7 @@ export class CampaignGeneratorSaver {
     reviewed: GeneratedDraft,
     createRelationship: boolean,
     context: CampaignSaveContext,
-  ): Promise<OneShotMaterialiseOutcome | void> {
+  ): Promise<OneShotMaterialiseOutcome> {
     const requestVaultId = this.resolveOneShotRequestVault(context);
     const source = resolveOneShotSource(context);
     const choices = context.options?.oneShotChoices;
@@ -437,38 +428,21 @@ export class CampaignGeneratorSaver {
       requestVaultId,
       choices?.getActiveVaultId ?? (() => this.getActiveVaultId()),
     );
-    if (context.useGraphMaterialiser) {
-      const materialise =
-        this.deps.materialiseOneShotToVault ?? materialiseOneShotToVault;
-      const packageId = persistChoices.packageId ?? context.oneShotPackageId;
-      const outcome = await materialise(reviewed.oneShot!, {
-        vault: toMaterialiserVaultGateway(this.deps.vault),
-        source,
-        choices: packageId ? { ...persistChoices, packageId } : persistChoices,
-      });
-      this.completeOneShotSave(
-        outcome.rootEntityId,
-        outcome.rootTitle,
-        reviewed,
-        context,
-      );
-      return outcome;
-    }
-    const result = await persistOneShotDraftToVault(
-      reviewed.oneShot!,
-      this.deps.vault as Parameters<typeof persistOneShotDraftToVault>[1],
-      persistChoices,
+    const materialise =
+      this.deps.materialiseOneShotToVault ?? materialiseOneShotToVault;
+    const packageId = persistChoices.packageId ?? context.oneShotPackageId;
+    const outcome = await materialise(reviewed.oneShot!, {
+      vault: toMaterialiserVaultGateway(this.deps.vault),
       source,
-      () => this.getActiveVaultId(),
-      requestVaultId,
-      this.deps.saveOneShotToVault ?? saveOneShotToVault,
-    );
+      choices: packageId ? { ...persistChoices, packageId } : persistChoices,
+    });
     this.completeOneShotSave(
-      result.noteId,
-      choices?.noteTitle?.trim() || reviewed.title,
+      outcome.rootEntityId,
+      outcome.rootTitle,
       reviewed,
       context,
     );
+    return outcome;
   }
 
   async save(

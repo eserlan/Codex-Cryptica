@@ -13,6 +13,7 @@
   >;
   let {
     draft = $bindable(),
+    spoilerRevealed = $bindable(false),
     onsave,
     ...reviewProps
   }: Omit<ReviewProps, "onsave"> & {
@@ -84,6 +85,7 @@
   {...reviewProps}
   bind:this={draftReviewRef}
   bind:draft
+  bind:spoilerRevealed
   onsave={(reviewed, createRelationship, options) =>
     onsave(reviewed, createRelationship, options, exports)}
 />
