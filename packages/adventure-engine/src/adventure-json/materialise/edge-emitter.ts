@@ -1,6 +1,7 @@
 import { buildNodeKey, buildVaultConnectionDedupeKey } from "./labels-and-ids";
 import {
   MAX_MATERIALISE_EDGES,
+  type ExistingEntitySummary,
   type MaterialisationDocument,
   type MaterialisationWarning,
   type PlannedConnectionEdge,
@@ -19,6 +20,13 @@ export type VisRec = {
   visibility?: "player-visible" | "gm-only";
   fieldVisibility?: Partial<Record<string, "player-visible" | "gm-only">>;
 };
+
+/** A link between two reused entries, which is noted instead of written. */
+export interface ReusedEdgeNote {
+  text: string;
+  /** Both ends took part in an earlier save, which already noted this link. */
+  seenBefore: boolean;
+}
 
 export interface EdgeEmitter {
   isHidden: (key: string) => boolean;
@@ -68,18 +76,38 @@ export function createEdgeEmitter(
   doc: MaterialisationDocument,
   reusedByNodeKey: Map<string, ReusedEntityPlan>,
   hiddenByNodeKey: Map<string, boolean>,
+  existingById: ReadonlyMap<string, ExistingEntitySummary> = new Map(),
 ) {
   const edges: PlannedConnectionEdge[] = [];
   const warnings: MaterialisationWarning[] = [];
-  const reusedEdgeNotes: string[] = [];
+  const reusedEdgeNotes: ReusedEdgeNote[] = [];
   const seenBySource = new Map<string, Set<string>>();
   const seenNotes = new Set<string>();
   let limitExceeded = false;
 
-  const recordReusedEdgeNote = (note: string) => {
+  const linkedFrom = new Map<string, Set<string>>();
+  const isLinked = (
+    from: string,
+    to: string,
+    type: string,
+    label: string,
+  ): boolean => {
+    let keys = linkedFrom.get(from);
+    if (!keys) {
+      keys = new Set(
+        (existingById.get(from)?.connections ?? []).map((c) =>
+          buildVaultConnectionDedupeKey(c.target, c.type, c.label),
+        ),
+      );
+      linkedFrom.set(from, keys);
+    }
+    return keys.has(buildVaultConnectionDedupeKey(to, type, label));
+  };
+
+  const recordReusedEdgeNote = (note: string, seenBefore = false) => {
     if (seenNotes.has(note)) return;
     seenNotes.add(note);
-    reusedEdgeNotes.push(note);
+    reusedEdgeNotes.push({ text: note, seenBefore });
     warnings.push({
       code: "REUSED_ENTITY_EDGE_SKIPPED",
       message: `Preserved reused relationship in GM notes: ${note}.`,
@@ -142,8 +170,16 @@ export function createEdgeEmitter(
       recordReusedEdgeNote(`${sReused.title} (${type}: ${label}) -> ${tId}`);
       return;
     }
+    const s = sReused.entityId;
+    const t = tReused.entityId;
+    if (
+      isLinked(s, t, type, label) ||
+      (rev && isLinked(t, s, rev.type, rev.label))
+    )
+      return;
     recordReusedEdgeNote(
       `${sReused.title} (${type}: ${label}) -> ${tReused.title}`,
+      !sReused.needsAdventureLabel && !tReused.needsAdventureLabel,
     );
   };
 

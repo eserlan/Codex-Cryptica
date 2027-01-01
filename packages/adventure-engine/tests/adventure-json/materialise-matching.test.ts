@@ -51,6 +51,17 @@ describe("Adventure JSON Materialisation Labels & Matching", () => {
     };
     expect([alloc([match]), alloc([match], true)]).toEqual([lbl1, `${lbl1}-2`]);
 
+    // A reused world entry carries the label too, which must not look foreign.
+    const reused = { id: "e3", type: "character", title: "R", labels: [lbl1] };
+    expect(alloc([reused, match])).toBe(lbl1);
+    // Another adventure that owns the same label still keeps it to itself.
+    const other = {
+      ...match,
+      id: "e4",
+      adventureSource: { ...match.adventureSource!, packageId: "pkg-2" },
+    };
+    expect(alloc([other, match])).toBe(`${lbl1}-2`);
+
     const oneShot = makeOneShot();
     oneShot.npcs.push(mkNpc("npc-3", "Harbourmaster Fen"));
     const hash = "a".repeat(64);

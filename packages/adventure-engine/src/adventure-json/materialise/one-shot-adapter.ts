@@ -228,6 +228,7 @@ const buildSceneEncounter = (
 
 const buildSceneOneShotMeta = (os: OS, sc: OSScene, index: number) => ({
   scene: sc,
+  openingSituation: index === 0 ? os.opening.situation : undefined,
   openingFirstDecision: index === 0 ? os.opening.firstDecision : undefined,
   turn: os.turn?.sceneId === sc.id ? os.turn : undefined,
   resourceSpends: (os.resources ?? []).flatMap((r) =>
@@ -281,6 +282,10 @@ function mapSingleScene(
     encounters: [buildSceneEncounter(sc, locationId)],
     clues,
     ...visPub,
+    // Route text says what each way risks and finds, which is for the GM.
+    ...(sc.routes?.length
+      ? { fieldVisibility: { branches: "gm-only" as const } }
+      : {}),
     unknownFields: unkMap?.get(sc.id),
   };
 }

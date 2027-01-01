@@ -341,6 +341,7 @@ function finalizePlan(
     snapshotMode,
     nodeRes.result,
     baseWarnings,
+    existingIndex.byId,
   );
 }
 

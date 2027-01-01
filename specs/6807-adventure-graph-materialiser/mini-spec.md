@@ -143,7 +143,8 @@ apps/web                   -> @codex/adventure-engine, generator-engine, schema,
 **Collision-Safe Shared Adventure Label:**
 
 - Format: `adventure:<slug>` (lowercase, trimmed, control chars stripped, `<= 64` chars matching `normalizeEntityLabel`). Slug truncated to 48 chars so `-2`, `-3`, ... or an 8-char hash fallback always fits within `MAX_ENTITY_LABEL_CHARS`.
-- Reuse existing label only when `entity.adventureSource` matches the same `(packageId, packageHash)` (and `forceNewCopy !== true`). Any manual label without `adventureSource`, different `packageId`, or different `packageHash` triggers disambiguation (`-2`, `-3`, ...).
+- First save: any label already in the vault, manual ones included, triggers disambiguation (`-2`, `-3`, ...), so the label starts out unique. `forceNewCopy` always follows this rule.
+- Saving again: reuse the label recorded on entries with the same `(packageId, packageHash)`, unless another adventure's `adventureSource.adventureLabel` claims it. Entries without `adventureSource` do not block it: they carry the label because this adventure reused them or the user added it after the first save (#6810).
 - Applied to root, all created children, and all reused participating entities (deduplicating case-insensitively and preserving every existing label).
 
 **UI Conventions:** N/A — #6807 contains no UI changes. Downstream UIs (**#6808**, **#6809**) must use Svelte 5 Runes, Tailwind 4 semantic tokens, and Iconify utility classes (`class="icon-[lucide--name] h-4 w-4"`).

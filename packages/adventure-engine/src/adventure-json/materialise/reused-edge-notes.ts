@@ -1,9 +1,11 @@
+import type { ReusedEdgeNote } from "./edge-emitter";
 import { buildNodeKey, normalizeEntityLabels } from "./labels-and-ids";
 import { planConnectionEdges } from "./plan-edges";
 import type { NodePlanningResult } from "./plan-nodes";
 import type {
   AdventureMaterialisationPlan,
   AdventureMaterialisationResult,
+  ExistingEntitySummary,
   MaterialisationDocument,
   MaterialisationWarning,
   PlannedEntityNode,
@@ -12,7 +14,7 @@ import type {
 
 interface ReusedEdgeNoteContext {
   nodes: PlannedEntityNode[];
-  notes: readonly string[];
+  notes: readonly ReusedEdgeNote[];
   doc: MaterialisationDocument;
   packageHash: string;
   adventureLabel: string;
@@ -21,24 +23,17 @@ interface ReusedEdgeNoteContext {
 
 const REUSED_RELATIONSHIPS_SOURCE_ID = "reused-relationships";
 
-function applyReusedEdgeNotes(ctx: ReusedEdgeNoteContext): void {
-  const { nodes, notes, doc, packageHash, adventureLabel, reusedByNodeKey } =
-    ctx;
-  if (notes.length === 0) return;
-  const block = `### Reused Entity Relationships\n${notes.map((l) => `- ${l}`).join("\n")}`;
-  const targetNode =
-    nodes.find((n) => n.role === "gm-briefing") ??
-    nodes.find((n) => n.role === "root");
-  if (targetNode) {
-    targetNode.lore = targetNode.lore
-      ? `${targetNode.lore}\n\n${block}`
-      : block;
-    return;
-  }
+const toBlock = (notes: readonly ReusedEdgeNote[]) =>
+  `### Reused Entity Relationships\n${notes.map((n) => `- ${n.text}`).join("\n")}`;
 
+function buildRelationshipsNote(
+  ctx: ReusedEdgeNoteContext,
+  notes: readonly ReusedEdgeNote[],
+): PlannedEntityNode {
+  const { doc, packageHash, adventureLabel, reusedByNodeKey } = ctx;
   const rootNodeKey = buildNodeKey("root", "root");
   const reusedRoot = reusedByNodeKey.get(rootNodeKey);
-  nodes.push({
+  return {
     nodeKey: buildNodeKey("gm-briefing", REUSED_RELATIONSHIPS_SOURCE_ID),
     sourceId: REUSED_RELATIONSHIPS_SOURCE_ID,
     role: "gm-briefing",
@@ -48,7 +43,7 @@ function applyReusedEdgeNotes(ctx: ReusedEdgeNoteContext): void {
     parentNodeKey: rootNodeKey,
     ...(reusedRoot ? { parentEntityId: reusedRoot.entityId } : {}),
     content: "",
-    lore: block,
+    lore: toBlock(notes),
     labels: normalizeEntityLabels([adventureLabel, "hidden"]),
     aliases: [],
     visibility: "hidden",
@@ -68,7 +63,24 @@ function applyReusedEdgeNotes(ctx: ReusedEdgeNoteContext): void {
       sourceRole: "gm-briefing",
       adventureLabel,
     },
-  });
+  };
+}
+
+function applyReusedEdgeNotes(ctx: ReusedEdgeNoteContext): void {
+  const { nodes, notes } = ctx;
+  if (notes.length === 0) return;
+  const targetNode =
+    nodes.find((n) => n.role === "gm-briefing") ??
+    nodes.find((n) => n.role === "root");
+  if (targetNode) {
+    targetNode.lore = [targetNode.lore, toBlock(notes)]
+      .filter(Boolean)
+      .join("\n\n");
+    return;
+  }
+  // Saving again must not add a note for links an earlier save already noted.
+  const unseen = notes.filter((n) => !n.seenBefore);
+  if (unseen.length > 0) nodes.push(buildRelationshipsNote(ctx, unseen));
 }
 
 function assemblePlan(
@@ -114,6 +126,7 @@ export function planEdgesAndNotes(
   snapshotMode: "embedded" | "external-ref",
   nodeResult: NodePlanningResult,
   baseWarnings: MaterialisationWarning[],
+  existingById: ReadonlyMap<string, ExistingEntitySummary>,
 ): AdventureMaterialisationResult {
   const { nodes, reusedByNodeKey, hiddenByNodeKey } = nodeResult;
   const hasRole = (role: string, key: string) =>
@@ -124,6 +137,7 @@ export function planEdgesAndNotes(
     hasEndings: hasRole("ending", "ending:endings"),
     reusedByNodeKey,
     hiddenByNodeKey,
+    existingById,
   });
   if (!edgeRes.ok)
     return { ok: false, errors: edgeRes.errors, warnings: baseWarnings };

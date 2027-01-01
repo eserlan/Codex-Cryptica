@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "title": "The Lantern Debt",
+  "genre": "Classic Fantasy",
+  "system": "System-neutral",
+  "emphasis": "Investigation / mystery",
+  "structure": "Node-based investigation",
+  "tone": "Wistful and tense",
+  "durationMinutes": 180,
+  "partySize": 4,
+  "partyLevel": "Third level",
+  "antagonistId": "npc-sable",
+  "epilogueHook": "A second lantern is seen far out on the salt flats.",
+  "briefing": {
+    "premise": "The lighthouse at Cinder Point has gone dark on the eve of the winter convoy.",
+    "hook": "Harbourmaster Ilse Brandt offers forty silver to relight it before dawn.",
+    "objective": "Relight the lamp before the convoy reaches the reef.",
+    "secret": "Sable Orrin drained the lamp oil to wreck the convoy and claim the salvage.",
+    "trigger": "The night watch found the lamp room door barred from within.",
+    "stakes": "Three ships and sixty sailors will strike the reef.",
+    "prep": "Print the tide table and have six tokens ready.",
+    "environment": "Sleet, a rising tide and ice on every stair.",
+    "questions": [
+      {
+        "question": "Why not warn the ships by boat?",
+        "answer": "The ebb has stranded every boat in the harbour."
+      }
+    ]
+  },
+  "opening": {
+    "situation": "Ilse is arguing with two stranded oil merchants when the party arrives.",
+    "readAloud": "Sleet rattles the harbour office windows. Beyond them, where a light should turn, there is only black.",
+    "firstDecision": "Take the causeway now, or search the oil store first?",
+    "involvement": [
+      "One character owes Ilse a berth.",
+      "One character has kin aboard the convoy."
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene-harbour",
+      "title": "The Harbour Office",
+      "kind": "opening",
+      "essential": true,
+      "minutes": 30,
+      "purpose": "Establish the deadline and offer two ways forward.",
+      "situation": "Ilse knows the oil deliveries were signed for but never arrived.",
+      "location": "Cinder Point Harbour",
+      "npcIds": ["npc-ilse"],
+      "approaches": ["Ask about the deliveries.", "Calm the merchants."],
+      "clueIds": ["clue-ledger"],
+      "challenge": {
+        "type": "social",
+        "description": "Ilse will not share the delivery ledger with strangers.",
+        "success": "Promise to keep her shortfall quiet and she opens the ledger.",
+        "otherApproaches": ["Lift the ledger while the merchants shout."],
+        "opposition": "The merchants talk over every question.",
+        "failForward": "A merchant blurts out the missing delivery instead."
+      },
+      "outcomes": ["Ilse lends the party her storm key."],
+      "next": ["scene-store", "scene-lamp"],
+      "shorten": "Ilse hands over the ledger at once.",
+      "whereabouts": [
+        {
+          "who": "npc-ilse",
+          "kind": "npc",
+          "state": "here",
+          "where": "behind the tally desk"
+        }
+      ],
+      "exit": [
+        {
+          "who": "storm key",
+          "kind": "object",
+          "state": "here",
+          "how": "lent by the harbourmaster"
+        }
+      ],
+      "routes": [
+        {
+          "to": "scene-store",
+          "risk": "It costs an hour of tide.",
+          "find": "Proof of who took the oil."
+        },
+        {
+          "to": "scene-lamp",
+          "risk": "The causeway is icing over.",
+          "find": "A quicker climb to the lamp."
+        }
+      ]
+    },
+    {
+      "id": "scene-store",
+      "title": "The Emptied Oil Store",
+      "kind": "middle",
+      "essential": false,
+      "minutes": 45,
+      "purpose": "Reveal the salvage plot.",
+      "situation": "The casks were refilled with seawater and resealed.",
+      "location": "Cinder Point Harbour",
+      "npcIds": ["npc-tam"],
+      "approaches": ["Taste the oil.", "Question the cooper."],
+      "clueIds": ["clue-seal"],
+      "challenge": {
+        "type": "puzzle",
+        "description": "Two of the twelve casks still hold real oil.",
+        "success": "Float a cask in the slipway: oil rides higher than brine.",
+        "otherApproaches": ["Burn a rag dipped in each cask."],
+        "failForward": "Tam points out the right casks but wants protection."
+      },
+      "outcomes": ["The party carries one good cask away."],
+      "next": ["scene-lamp"],
+      "shorten": "Tam has already set the good casks aside.",
+      "skip": "Tam meets the party on the causeway with the seal."
+    },
+    {
+      "id": "scene-lamp",
+      "title": "The Dark Lamp Room",
+      "kind": "climax",
+      "essential": true,
+      "minutes": 60,
+      "purpose": "Force a choice between justice and the ships.",
+      "situation": "Sable waits above with a shuttered lantern and a flint.",
+      "location": "Cinder Point Lighthouse",
+      "npcIds": ["npc-sable", "npc-ilse"],
+      "approaches": ["Talk her down.", "Rush the stair."],
+      "clueIds": ["clue-seal"],
+      "challenge": {
+        "type": "combat",
+        "description": "Sable holds the only stair and threatens to smash the lens.",
+        "success": "Get a light to the lens before the third bell.",
+        "otherApproaches": ["Climb the outer gallery."],
+        "opposition": "Sable retreats upward and cuts the gallery rope.",
+        "failForward": "The lens cracks but still throws a narrow beam."
+      },
+      "outcomes": ["Sable flees along the gallery if the lamp is lit."],
+      "next": [],
+      "shorten": "Sable surrenders once the oil is lit."
+    }
+  ],
+  "npcs": [
+    {
+      "id": "npc-ilse",
+      "name": "Ilse Brandt",
+      "role": "Harbourmaster",
+      "motivation": "Keep her post after a year of short accounts.",
+      "knows": "Who signed for the last oil delivery.",
+      "reaction": "Brisk until the shortfall is mentioned.",
+      "cues": "Taps a brass tide gauge when worried."
+    },
+    {
+      "id": "npc-tam",
+      "name": "Tam Wicker",
+      "role": "Cooper",
+      "motivation": "Get his forged seals back.",
+      "knows": "Sable paid him to reseal the casks.",
+      "reaction": "Confesses if offered protection.",
+      "cues": "Smells of pitch and never sits."
+    },
+    {
+      "id": "npc-sable",
+      "name": "Sable Orrin",
+      "role": "Salvage captain",
+      "motivation": "Clear her family's wreck debt in one night.",
+      "knows": "The exact hour the convoy rounds the point.",
+      "reaction": "Courteous, then cold.",
+      "cues": "Turns a dead lantern over in her hands.",
+      "backstory": "Her mother's ship struck this reef with the lamp unlit.",
+      "tactics": "Fights from above and bargains with the lens.",
+      "stopIf": "Shown that her brother sails with the convoy.",
+      "limits": "She will not harm a harbour child."
+    }
+  ],
+  "clues": [
+    {
+      "id": "clue-ledger",
+      "label": "Delivery ledger",
+      "text": "Twelve casks were signed for with a salvage captain's mark.",
+      "essential": true,
+      "routes": [
+        {
+          "sceneId": "scene-harbour",
+          "method": "Compare signatures in the tally book."
+        }
+      ],
+      "supports": ["theory-sabotage"],
+      "contradicts": ["theory-neglect"]
+    },
+    {
+      "id": "clue-seal",
+      "label": "Forged seal",
+      "text": "The cask seals were pressed from a copied die.",
+      "essential": true,
+      "routes": [
+        {
+          "sceneId": "scene-store",
+          "method": "Hold two seals against the light."
+        },
+        {
+          "sceneId": "scene-lamp",
+          "method": "Find the copied die in Sable's coat."
+        }
+      ],
+      "supports": ["theory-sabotage"]
+    }
+  ],
+  "endings": [
+    {
+      "id": "ending-lit",
+      "title": "The Light Returns",
+      "condition": "The lamp is burning before the third bell.",
+      "consequence": "The convoy turns in time and Ilse keeps her post.",
+      "requires": { "decision-light": true }
+    },
+    {
+      "id": "ending-wreck",
+      "title": "The Reef Takes Its Due",
+      "condition": "The lamp stays dark past the third bell.",
+      "consequence": "Two ships founder and Sable's crew row out to claim them.",
+      "requires": { "decision-light": false }
+    }
+  ],
+  "turn": {
+    "sceneId": "scene-store",
+    "trigger": "The party tests the casks.",
+    "change": "The failure was deliberate, not neglect.",
+    "after": "They must weigh catching the culprit against the tide."
+  },
+  "threads": [
+    {
+      "about": "storm key",
+      "kind": "object",
+      "setup": "Ilse's key sticks in wet weather.",
+      "payoff": "The gallery door opens only with a warmed key.",
+      "sceneIds": ["scene-harbour", "scene-lamp"]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "decision-light",
+      "question": "Does the party light the lamp before stopping Sable?",
+      "introducedIn": "scene-store",
+      "fromTurn": true
+    },
+    {
+      "id": "decision-mercy",
+      "question": "Does the party let Sable go once the lamp is lit?",
+      "when": { "decision-light": true }
+    }
+  ],
+  "resources": [
+    {
+      "id": "resource-tide",
+      "name": "Tide",
+      "start": 6,
+      "unit": "half an hour of dry causeway",
+      "spends": [
+        {
+          "sceneId": "scene-store",
+          "what": "Searching every cask by hand",
+          "amount": 2
+        }
+      ],
+      "whenEmpty": "The causeway floods and the party must swim."
+    }
+  ],
+  "theories": [
+    {
+      "id": "theory-sabotage",
+      "name": "Sabotage",
+      "summary": "Someone swapped the oil to cause a wreck.",
+      "isTrue": true
+    },
+    {
+      "id": "theory-neglect",
+      "name": "Neglect",
+      "summary": "The keeper drank the oil money.",
+      "isTrue": false,
+      "obvious": true
+    }
+  ],
+  "solution": {
+    "summary": "Carry good oil to the lamp and light it.",
+    "requirements": [
+      {
+        "kind": "item",
+        "what": "Good oil",
+        "detail": "One unspoiled cask from the store.",
+        "sceneIds": ["scene-store"]
+      }
+    ],
+    "steps": ["Reach the lamp room.", "Fill the reservoir."],
+    "alternatives": ["Light a driftwood pyre on the gallery."],
+    "mistakes": ["Pouring in brine fouls the wick."]
+  },
+  "clock": {
+    "name": "Convoy Approaches",
+    "advances": "At the end of each essential scene.",
+    "schedule": ["scene-end"],
+    "startsAt": 1,
+    "ticks": [
+      {
+        "trigger": "First bell",
+        "effect": "Sails are seen on the horizon."
+      },
+      {
+        "trigger": "Second bell",
+        "effect": "The lead ship signals for a light."
+      }
+    ],
+    "slow": "A bonfire on the quay buys one scene.",
+    "pushes": "Ringing the harbour bell brings the ships on faster.",
+    "deadline": "On the third bell the lead ship strikes.",
+    "counts": "bells"
+  },
+  "timeBudget": {
+    "bufferMinutes": 45,
+    "runningLate": ["Skip the oil store and let Tam bring the seal."]
+  }
+}

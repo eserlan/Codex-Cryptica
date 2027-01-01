@@ -1,12 +1,23 @@
 import { isRecordFieldGmOnly } from "../reference-contract";
 import type { SourceReference, Visibility } from "../schema";
+import { escapeEntryText, formatInlineCode } from "./labels-and-ids";
 import {
-  escapeEntryText,
-  formatFencedCodeBlock,
-  formatInlineCode,
-} from "./labels-and-ids";
+  formatCluesSection,
+  formatEvidence,
+  formatGmRecords,
+  formatUnresolved,
+  mdCertainty,
+  type NameOf,
+} from "./format-records";
+import {
+  formatSourceRefLine,
+  mdJoin,
+  mdKv,
+  mdSec,
+  mdUnknown,
+  optLine,
+} from "./markdown-primitives";
 import type {
-  MaterialisedClue,
   MaterialisedEncounter,
   MaterialisedGmBriefing,
   MaterialisedScene,
@@ -14,7 +25,6 @@ import type {
 
 const esc = escapeEntryText;
 const ic = formatInlineCode;
-const fcb = formatFencedCodeBlock;
 
 export type VisRec = {
   visibility?: Visibility;
@@ -26,61 +36,28 @@ export type WorldMeta = VisRec & {
   labels: string[];
   sourceRef?: SourceReference;
   unknownFields?: Record<string, unknown>;
+  epistemicStatus?: string;
 };
 
 export const isFieldGmOnly = (rec: VisRec, field: string) =>
   isRecordFieldGmOnly(rec, field);
 
-export const optLine = (cond: unknown, fn: () => string) => (cond ? fn() : "");
-
-export const mdKv = (label: string, val: string | undefined) =>
-  val ? `**${label}:** ${esc(val)}` : "";
-
-export const mdJoin = (parts: readonly string[]) =>
-  parts.filter(Boolean).join("\n\n");
-
-export const mdSec = (h: string, lines: readonly string[]) =>
-  lines.length ? `### ${h}\n${lines.join("\n")}` : "";
-
-export const mdUnknown = (u: Record<string, unknown> | undefined) =>
-  u && Object.keys(u).length
-    ? `### Preserved Unknown Fields\n${fcb(JSON.stringify(u, null, 2), "json")}`
-    : "";
-
-export function formatSourceRefLine(ref: SourceReference | undefined): string {
-  if (!ref) return "";
-  const p =
-    ref.page === undefined
-      ? ""
-      : ref.pageEnd && ref.pageEnd !== ref.page
-        ? `pp. ${ref.page}-${ref.pageEnd}`
-        : `p. ${ref.page}`;
-  return mdKv(
-    "Source ref",
-    [ref.section, ref.chapter, p, ref.anchor, ref.textQuote]
-      .filter(Boolean)
-      .join(" · ") || undefined,
-  );
-}
-
-function formatCluesSection(clues: readonly MaterialisedClue[]): string {
-  return mdSec(
-    "Clues (GM only)",
-    clues.map(
-      (c) =>
-        `- **${esc(c.label ?? c.id)}**${c.reveals ? ` (reveals: ${esc(c.reveals)})` : ""}: ${esc(c.text)}`,
-    ),
-  );
-}
-
 function formatEncountersSection(
   encs: readonly MaterialisedEncounter[],
+  nameOf: NameOf,
+  sceneLocationId?: string,
 ): string {
   return encs
     .map((e) =>
       mdJoin([
         `#### ${esc(e.title ?? e.id)}`,
         e.description ? esc(e.description) : "",
+        mdKv(
+          "Location",
+          e.locationId && e.locationId !== sceneLocationId
+            ? nameOf(e.locationId)
+            : undefined,
+        ),
         mdKv("Conditions", e.conditions?.join("; ")),
         mdKv("Opposition", e.opposition),
         mdKv("Success", e.success),
@@ -88,9 +65,11 @@ function formatEncountersSection(
         mdSec(
           "Alternative solutions",
           e.alternativeSolutions.map(
-            (a) => `- **${esc(a.method)}:** ${esc(a.description)}`,
+            (a) =>
+              `- **${esc(a.method)}:** ${esc(a.description)}${a.socialBypassOfCombat ? " (avoids the fight)" : ""}`,
           ),
         ),
+        mdCertainty(e),
         formatSourceRefLine(e.sourceRef),
         mdUnknown(e.unknownFields),
       ]),
@@ -107,12 +86,18 @@ function fmtTurn(os: OneShotBrief): string {
   return `### Midpoint Turn\n- ${esc(sc)}: ${esc(t.trigger)} -> ${esc(t.change)} (${esc(t.after)})`;
 }
 
-function fmtSolution(sol: OneShotBrief["solution"]): string {
+const inScenes = (ids: readonly string[], nameOf: NameOf) =>
+  ids.length ? ` _(${ids.map((id) => esc(nameOf(id))).join("; ")})_` : "";
+
+function fmtSolution(sol: OneShotBrief["solution"], nameOf: NameOf): string {
   if (!sol) return "";
   return mdJoin([
     `### Solution\n${esc(sol.summary)}`,
     sol.requirements
-      .map((r) => `- **${esc(r.what)}:** ${esc(r.detail)}`)
+      .map(
+        (r) =>
+          `- **${esc(r.what)}:** ${esc(r.detail)}${inScenes(r.sceneIds, nameOf)}`,
+      )
       .join("\n"),
     mdKv("Steps", sol.steps.join(" | ")),
     mdKv("Alternatives", sol.alternatives.join("; ")),
@@ -125,9 +110,12 @@ function fmtClock(clk: OneShotBrief["clock"]): string {
   return mdJoin([
     `### Clock: ${esc(clk.name)}`,
     mdKv("Advances", clk.advances),
+    mdKv("Counts", clk.counts),
+    mdKv("Starts at step", clk.startsAt?.toString()),
     clk.ticks
       .map((t, i) => `${i + 1}. **${esc(t.trigger)}:** ${esc(t.effect)}`)
       .join("\n"),
+    mdKv("Speeds up", clk.pushes),
     mdKv("Slow", clk.slow),
     mdKv("Deadline", clk.deadline),
   ]);
@@ -139,9 +127,20 @@ const listSec = <T>(
   fn: (x: T) => string,
 ) => mdSec(h, (arr ?? []).map(fn));
 
-function formatOneShotBriefingText(os: OneShotBrief): string {
+function fmtDecision(d: NonNullable<OneShotBrief["decisions"]>[number]) {
+  const when = Object.entries(d.when ?? {})
+    .map(([id, yes]) => `${ic(id)} is ${yes ? "yes" : "no"}`)
+    .join(" and ");
+  return `- **${ic(d.id)}:** ${esc(d.question)}${when ? ` (only if ${when})` : ""}`;
+}
+
+function formatOneShotBriefingText(os: OneShotBrief, nameOf: NameOf): string {
   const { briefing: br, opening: op } = os;
   return mdJoin([
+    mdKv(
+      "Party",
+      [`${os.partySize} players`, os.partyLevel].filter(Boolean).join(", "),
+    ),
     mdKv("Objective", br.objective),
     mdKv("Central truth", br.secret),
     mdKv("Trigger", br.trigger),
@@ -160,49 +159,40 @@ function formatOneShotBriefingText(os: OneShotBrief): string {
     listSec(
       "Threads",
       os.threads,
-      (t) => `- ${esc(t.setup)} -> ${esc(t.payoff)}`,
+      (t) =>
+        `- ${esc(t.setup)} -> ${esc(t.payoff)}${inScenes(t.sceneIds, nameOf)}`,
     ),
-    listSec(
-      "Decisions",
-      os.decisions,
-      (d) => `- **${ic(d.id)}:** ${esc(d.question)}`,
-    ),
+    listSec("Decisions", os.decisions, fmtDecision),
     listSec(
       "Resources",
       os.resources,
-      (r) => `- **${esc(r.name)}** (${r.start}): ${esc(r.whenEmpty)}`,
+      (r) =>
+        `- **${esc(r.name)}** (${r.start}${r.unit ? `; each is ${esc(r.unit)}` : ""}): ${esc(r.whenEmpty)}`,
     ),
     listSec(
       "Theories",
       os.theories,
-      (t) => `- **${esc(t.name)}** (${t.isTrue}): ${esc(t.summary)}`,
+      (t) =>
+        `- **${esc(t.name)}** (${t.isTrue}${t.obvious ? "; the obvious guess" : ""}): ${esc(t.summary)}`,
     ),
-    fmtSolution(os.solution),
+    formatEvidence(os.clues, nameOf),
+    fmtSolution(os.solution, nameOf),
     fmtClock(os.clock),
     `### Time Budget\nTotal: ${os.durationMinutes} min (buffer ${os.timeBudget.bufferMinutes} min)\n${os.timeBudget.runningLate.map((l) => `- ${esc(l)}`).join("\n")}`,
   ]);
 }
 
-export function buildBriefingLoreText(b: MaterialisedGmBriefing): string {
+export function buildBriefingLoreText(
+  b: MaterialisedGmBriefing,
+  nameOf: NameOf,
+): string {
   return mdJoin([
-    b.oneShot ? formatOneShotBriefingText(b.oneShot) : "",
-    mdSec(
-      "Secrets",
-      b.secrets.map((s) => `- **${ic(s.id)}:** ${esc(s.text)}`),
-    ),
-    mdSec(
-      "Rumours",
-      b.rumours.map((r) => `- **${ic(r.id)}** (${r.truth}): ${esc(r.text)}`),
-    ),
-    formatCluesSection(b.unattachedClues),
+    b.oneShot ? formatOneShotBriefingText(b.oneShot, nameOf) : "",
+    formatGmRecords(b, nameOf),
     b.unattachedEncounters.length
-      ? `### Unattached Encounters\n${formatEncountersSection(b.unattachedEncounters)}`
+      ? `### Unattached Encounters\n${formatEncountersSection(b.unattachedEncounters, nameOf)}`
       : "",
-    mdSec(
-      "Unresolved",
-      b.unresolved.map((u) => `- **${ic(u.code)}:** ${esc(u.message)}`),
-    ),
-    mdUnknown(b.unknownFields),
+    formatUnresolved(b, nameOf),
   ]);
 }
 
@@ -211,6 +201,7 @@ function buildOneShotSceneLore(
 ): string {
   const {
     scene: s,
+    openingSituation,
     openingFirstDecision,
     turn,
     resourceSpends,
@@ -227,7 +218,7 @@ function buildOneShotSceneLore(
     optLine(
       resourceSpends?.length,
       () =>
-        `Spends: ${resourceSpends!.map((sp) => `${esc(sp.resourceName)} -${sp.amount}`).join(", ")}`,
+        `Spends: ${resourceSpends!.map((sp) => `${esc(sp.resourceName)} -${sp.amount}${sp.what ? ` (${esc(sp.what)})` : ""}`).join(", ")}`,
     ),
     optLine(
       decisionsIntroduced?.length,
@@ -236,7 +227,15 @@ function buildOneShotSceneLore(
     ),
   ].filter(Boolean);
   return mdJoin([
+    mdKv(
+      "Running time",
+      `${s.minutes} min, ${s.essential ? "essential" : "optional"}`,
+    ),
     mdKv("Purpose", s.purpose),
+    mdKv(
+      "Opening situation",
+      openingSituation === s.situation ? undefined : openingSituation,
+    ),
     mdKv("Situation (GM)", s.situation),
     mdKv("First decision", openingFirstDecision),
     mdKv("Approaches", s.approaches.join("; ")),
@@ -247,6 +246,10 @@ function buildOneShotSceneLore(
     mdSec(
       "Mechanics",
       mech.map((l) => `- ${l}`),
+    ),
+    mdSec(
+      "Outcomes",
+      s.outcomes.map((o) => `- ${esc(o)}`),
     ),
   ]);
 }
@@ -259,7 +262,18 @@ function readAloudQuote(sc: MaterialisedScene): string {
   return raw ? `> ${esc(raw).replace(/\n/g, "\n> ")}` : "";
 }
 
-export function buildSceneText(sc: MaterialisedScene): {
+function formatBranch(b: MaterialisedScene["branches"][number]): string {
+  const notes = [
+    b.condition ? `If: ${esc(b.condition)}` : "",
+    b.optional ? "optional" : "",
+  ].filter(Boolean);
+  return `- -> ${ic(b.targetSceneId)}: ${esc(b.description)}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+}
+
+export function buildSceneText(
+  sc: MaterialisedScene,
+  nameOf: NameOf,
+): {
   content: string;
   lore: string;
 } {
@@ -290,19 +304,18 @@ export function buildSceneText(sc: MaterialisedScene): {
     ),
   );
   lore.push(
-    optLine(sc.oneShot, () => buildOneShotSceneLore(sc.oneShot!)),
+    sc.oneShot
+      ? buildOneShotSceneLore(sc.oneShot)
+      : mdKv("Optional scene", sc.optional ? "Yes" : undefined),
     mdKv("Conditions", sc.conditions?.join("; ")),
-    mdSec(
-      "Branches",
-      sc.branches.map(
-        (b) => `- -> ${ic(b.targetSceneId)}: ${esc(b.description)}`,
-      ),
-    ),
-    formatCluesSection(sc.clues),
+    mdSec("Branches", sc.branches.map(formatBranch)),
+    formatCluesSection(sc.clues, sc.sourceId),
     optLine(
       sc.encounters.length,
-      () => `### Encounters (GM)\n${formatEncountersSection(sc.encounters)}`,
+      () =>
+        `### Encounters (GM)\n${formatEncountersSection(sc.encounters, nameOf, sc.locationId)}`,
     ),
+    mdCertainty(sc),
     formatSourceRefLine(sc.sourceRef),
     mdUnknown(sc.unknownFields),
   );
@@ -316,7 +329,11 @@ function splitHiddenMeta(rec: WorldMeta, wholeHidden: boolean, lore: string[]) {
     lore.push(`**Aliases (GM only):** ${rec.aliases.map(esc).join(", ")}`);
   if (hideL && rec.labels.length)
     lore.push(`**Labels (GM only):** ${rec.labels.map(esc).join(", ")}`);
-  lore.push(formatSourceRefLine(rec.sourceRef), mdUnknown(rec.unknownFields));
+  lore.push(
+    mdCertainty(rec),
+    formatSourceRefLine(rec.sourceRef),
+    mdUnknown(rec.unknownFields),
+  );
   return {
     aliases: hideA ? [] : [...rec.aliases],
     extraLabels: hideL ? [] : [...rec.labels],
