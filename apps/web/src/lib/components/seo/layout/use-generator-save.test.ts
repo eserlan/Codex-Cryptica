@@ -279,4 +279,90 @@ describe("useGeneratorSave", () => {
     save.clearSavingState();
     expect(save.isSaving).toBe(false);
   });
+
+  it("reports structured item_count and is_hub_batch=true for oneShot and adventureScenario outputs", async () => {
+    saveOutput.mockResolvedValue("?utm_source=generator-one-shot");
+    const setError = vi.fn();
+
+    const oneShotSave = useGeneratorSave({
+      getGeneratorType: () => "one-shot-adventure-generator",
+      getGeneratedData: () =>
+        ({
+          type: "note",
+          title: "One Shot",
+          content: "",
+          lore: "",
+          labels: [],
+          status: "draft",
+          oneShot: {
+            scenes: [
+              { location: "Docks" },
+              { location: "Tavern" },
+              { location: "Docks" },
+            ],
+            npcs: [{ id: "n1" }, { id: "n2" }],
+            endings: [{ id: "e1" }],
+          },
+        }) as never,
+      getDocumentLayout: () => ({ content: "", lore: "" }) as never,
+      exportDiagramImage: async () => undefined,
+      setError,
+      navigate,
+    });
+    await oneShotSave.handleSaveToCodex();
+    expect(track).toHaveBeenCalledWith("save_to_codex", {
+      generator_type: "one-shot-adventure-generator",
+      placement: "draft_actions",
+      variant: "inline_save",
+      is_hub_batch: true,
+      item_count: 10,
+    });
+
+    track.mockClear();
+    const scenarioSave = useGeneratorSave({
+      getGeneratorType: () => "adventure-generator",
+      getGeneratedData: () =>
+        ({
+          type: "note",
+          title: "Scenario",
+          content: "",
+          lore: "",
+          labels: [],
+          status: "draft",
+          adventureScenario: {
+            graph: {
+              nodes: [{ id: "s1" }, { id: "s2" }, { id: "s3" }],
+              edges: [],
+            },
+          },
+        }) as never,
+      getDocumentLayout: () => ({ content: "", lore: "" }) as never,
+      exportDiagramImage: async () => undefined,
+      setError,
+      navigate,
+    });
+    await scenarioSave.handleSaveToCodex();
+    expect(track).toHaveBeenCalledWith("save_to_codex", {
+      generator_type: "adventure-generator",
+      placement: "draft_actions",
+      variant: "inline_save",
+      is_hub_batch: true,
+      item_count: 4,
+    });
+  });
+
+  it("surfaces a clear user-facing error when PendingAdventurePayloadTooLargeError is thrown", async () => {
+    const oversizedErr = new Error("Payload exceeds limit");
+    oversizedErr.name = "PendingAdventurePayloadTooLargeError";
+    saveOutput.mockRejectedValue(oversizedErr);
+    const { save, setError } = setup();
+
+    await save.handleSaveToCodex();
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(save.isSaving).toBe(false);
+    expect(save.saveError).toContain("over 1 MiB");
+    expect(save.saveError).toContain("Copy the Markdown below instead");
+    expect(setError).toHaveBeenCalledWith(save.saveError);
+  });
 });

@@ -22,6 +22,7 @@ import {
   writePendingStorage,
 } from "#lib/services/seo/storage-errors.js";
 import type { getGeneratorDocumentLayout } from "#lib/components/seo/generator-document-layout.js";
+import { countStructuredAdventureItems } from "#lib/components/seo/structured-adventure-count.js";
 
 type DocumentLayout = ReturnType<typeof getGeneratorDocumentLayout>;
 
@@ -55,8 +56,32 @@ function countSavedItems(
   selectedNodeIds: string[] | undefined,
 ): number {
   if (data.magicSystem) return 3;
+  const adventureCount = countStructuredAdventureItems(data);
+  if (adventureCount !== null) return adventureCount;
   if (!data.pointCrawl) return 1;
   return (selectedNodeIds?.length ?? data.pointCrawl.nodes.length) + 1;
+}
+
+function isBatchSaveOutput(data: GeneratorOutput): boolean {
+  return Boolean(
+    data.pointCrawl ||
+    data.magicSystem ||
+    data.oneShot ||
+    data.adventureScenario,
+  );
+}
+
+function formatSingleSaveError(error: unknown): string {
+  if (error instanceof InvalidGeneratorOutputError) {
+    return error.message;
+  }
+  if (
+    error instanceof Error &&
+    error.name === "PendingAdventurePayloadTooLargeError"
+  ) {
+    return "This adventure is too large for browser handoff (over 1 MiB). Copy the Markdown below instead.";
+  }
+  return formatStagingStorageError(classifyStorageError(error));
 }
 
 /** Hands generated drafts to the Codex app through localStorage. */
@@ -144,7 +169,7 @@ export function useGeneratorSave(deps: {
     trackSaveIntent(
       generatorType,
       cta,
-      Boolean(generatedData.pointCrawl || generatedData.magicSystem),
+      isBatchSaveOutput(generatedData),
       itemCount,
     );
 
@@ -160,10 +185,7 @@ export function useGeneratorSave(deps: {
       continueToCodex(redirectQuery);
     } catch (error) {
       isSaving = false;
-      const message =
-        error instanceof InvalidGeneratorOutputError
-          ? error.message
-          : formatStagingStorageError(classifyStorageError(error));
+      const message = formatSingleSaveError(error);
       saveError = message;
       deps.setError(message);
     }

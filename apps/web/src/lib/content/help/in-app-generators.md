@@ -75,6 +75,7 @@ When you save a result from a public generator into your vault, the imported ent
 
 - **NPCs & characters**: link the character to a faction or place via the Connections tab, create a new linked entry, or open Solo Adventure setup (when **AI Disabled** is turned on, **View on the graph** replaces the adventure option).
 - **Point crawls**: explore the imported locations on the graph, add a connected location, or open the entries in the Table view.
+- **Adventures & one-shots**: saving from a public adventure or one-shot generator opens a confirmation modal inside your vault so you can choose the target vault, parent entry, and entity reuse before materialising the structured adventure graph.
 - **Star systems**: add a planet or station, connect a faction, or explore the system on the graph.
 - **Other generators**: add a connection, view the entry on the graph, or run **Generate related** (replaced by **Create another entry** when **AI Disabled** is turned on).
 
