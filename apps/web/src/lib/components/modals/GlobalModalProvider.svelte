@@ -21,14 +21,28 @@
   const loadModal = async (
     loader: () => Promise<{ default: any }>,
     name: string,
+    onFailed?: () => void,
   ) => {
     try {
       const module = await loader();
       return module.default;
     } catch (err) {
       console.error(`[GlobalModalProvider] Failed to load ${name}:`, err);
+      onFailed?.();
       return null;
     }
+  };
+
+  // Closing matters as much as the message: left open, the dialog would never
+  // load again and would keep the page behind it inert.
+  const handleImagePromptFailed = () => {
+    modalUIStore.closeImagePromptReview();
+    notificationStore.notify(
+      "Couldn't open the image prompt. Check your connection and try again. If Codex Cryptica was just updated, reload the page.",
+      "error",
+      false,
+      { label: "Reload", run: () => window.location.reload() },
+    );
   };
 
   let oracleWindowPromise = $state<Promise<any> | null>(null);
@@ -315,7 +329,7 @@
     {/if}
 
     {#if modalUIStore.imagePromptReview.open}
-      {#await loadModal(() => import("./ImagePromptReviewModal.svelte"), "ImagePromptReviewModal") then ImagePromptReviewModal}
+      {#await loadModal(() => import("./ImagePromptReviewModal.svelte"), "ImagePromptReviewModal", handleImagePromptFailed) then ImagePromptReviewModal}
         {#if ImagePromptReviewModal}
           <ImagePromptReviewModal />
         {/if}

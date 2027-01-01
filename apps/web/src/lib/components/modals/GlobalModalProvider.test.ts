@@ -71,6 +71,7 @@ vi.mock("#lib/stores/ui/onboarding.svelte.js", () => ({
 
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: {
+    notify: vi.fn(),
     confirmationDialog: {
       open: false,
     },
@@ -111,6 +112,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     showCanvasSelector: false,
     showMobileCreateSheet: false,
     showZenMode: false,
+    closeImagePromptReview: vi.fn(),
     closeMergeDialog: vi.fn(),
     closeBulkLabelDialog: vi.fn(),
     closeRelatedEntityDialog: vi.fn(),
@@ -119,6 +121,18 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
     closeSilhouettePicker: vi.fn(),
   },
 }));
+
+const imagePromptModal = vi.hoisted(() => ({ fails: false }));
+vi.mock("./ImagePromptReviewModal.svelte", async () => {
+  const mod = await import("./__tests__/ModalStub.svelte");
+  return {
+    get default() {
+      if (imagePromptModal.fails)
+        throw new TypeError("Failed to fetch dynamically imported module");
+      return mod.default;
+    },
+  };
+});
 
 vi.mock("./SilhouettePickerModal.svelte", async () => ({
   default: (await import("./__tests__/ModalStub.svelte")).default,
@@ -150,7 +164,8 @@ vi.mock(
 
 import GlobalModalProvider from "./GlobalModalProvider.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
-import { fireEvent } from "@testing-library/svelte";
+import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import { fireEvent, waitFor } from "@testing-library/svelte";
 
 describe("GlobalModalProvider", () => {
   afterEach(() => {
@@ -167,6 +182,39 @@ describe("GlobalModalProvider", () => {
     modalUIStore.showCanvasSelector = false;
     modalUIStore.showMobileCreateSheet = false;
     modalUIStore.showZenMode = false;
+    modalUIStore.imagePromptReview.open = false;
+    imagePromptModal.fails = false;
+    vi.mocked(notificationStore.notify).mockClear();
+    vi.mocked(modalUIStore.closeImagePromptReview).mockClear();
+  });
+
+  it("opens the image prompt review without a message when it loads", async () => {
+    modalUIStore.imagePromptReview.open = true;
+    render(GlobalModalProvider);
+    expect(await screen.findByTestId("modal-stub")).toBeTruthy();
+    expect(notificationStore.notify).not.toHaveBeenCalled();
+    expect(modalUIStore.closeImagePromptReview).not.toHaveBeenCalled();
+  });
+
+  it("says so and closes, ready for another try, when the image prompt review can't load", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    imagePromptModal.fails = true;
+    modalUIStore.imagePromptReview.open = true;
+    try {
+      render(GlobalModalProvider);
+      await waitFor(() =>
+        expect(notificationStore.notify).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("Couldn't open the image prompt"),
+          "error",
+          false,
+          expect.objectContaining({ label: "Reload" }),
+        ),
+      );
+      expect(modalUIStore.closeImagePromptReview).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("modal-stub")).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("renders OracleWindow when oracleShell.isOpen is true and shows retry UI on failure", async () => {

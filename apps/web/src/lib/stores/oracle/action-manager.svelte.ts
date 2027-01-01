@@ -148,6 +148,8 @@ export class OracleActionManager {
           result.metadata?.aspectRatio,
           buildReviewMeta(result.metadata),
         );
+      } else {
+        throw new Error("Couldn't write an image prompt for this entry.");
       }
     } catch (err) {
       this.notifyImageGenerationFailure(err);

@@ -197,14 +197,15 @@
 <div
   class="h-[var(--app-viewport-height)] bg-chrome-bg text-chrome-text flex flex-col font-body app-layout"
 >
+  <!-- Outside the inert wrapper: a message about an open dialog must still be announced and dismissable -->
+  <NotificationToast />
+
   <!-- Background content — inert when any modal is open so keyboard/AT cannot reach it -->
   <div
     class="contents"
     inert={browserState.isBackgroundInert || undefined}
     aria-hidden={browserState.isBackgroundInert || undefined}
   >
-    <NotificationToast />
-
     {#if !isPopup && !isZenPopout}
       <DeferredLayoutHosts includeOnboarding={!isPopup} />
     {/if}

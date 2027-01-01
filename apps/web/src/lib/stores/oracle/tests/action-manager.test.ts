@@ -169,6 +169,19 @@ describe("OracleActionManager", () => {
     expect(modalUIStore.imagePromptReview.open).toBe(false);
   });
 
+  it("should say so when no entity prompt comes back", async () => {
+    mockExecutor.prepareEntityPrompt.mockResolvedValue(null);
+
+    await manager.drawEntity("entity-1");
+
+    expect(mockStore.notificationStore.notify).toHaveBeenCalledWith(
+      "❌ Couldn't write an image prompt for this entry.",
+      "error",
+    );
+    expect(modalUIStore.imagePromptReview.open).toBe(false);
+    expect(mockStore.ui.visualizingEntityId).toBeNull();
+  });
+
   it("should prepare a message image prompt through the shared execution context", async () => {
     const context = { uiStore: { activeThemeId: "cyberpunk" } };
     mockStore.getExecutionContext.mockReturnValue(context);
