@@ -30,9 +30,11 @@ export {
 } from "./changes";
 export {
   CHANGE_RECEIPT_TTL_MS,
+  changeIdentityKey,
   classifyRequestReplay,
   findMatchingReceipt,
   hashChangePayload,
+  matchesChangeIdentity,
   MAX_CHANGE_RECEIPTS,
   pruneReceipts,
   upsertReceipt,

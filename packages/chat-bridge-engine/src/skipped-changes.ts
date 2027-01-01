@@ -1,3 +1,4 @@
+import { changeIdentityKey } from "./change-receipts";
 import { normalTitle, type StoredChange } from "./changes";
 
 const id = (value: string | null | undefined) => (value ? [`id:${value}`] : []);
@@ -40,18 +41,20 @@ export function touchedKeys(change: StoredChange): string[] {
 
 /** The changes that cannot be saved in this run, and so what depends on them. */
 export class SkippedChanges {
-  private readonly requestIds = new Set<string>();
+  private readonly changeKeys = new Set<string>();
   private readonly keys = new Set<string>();
 
   get size(): number {
-    return this.requestIds.size;
+    return this.changeKeys.size;
   }
   add(change: StoredChange): void {
-    this.requestIds.add(change.requestId);
+    this.changeKeys.add(changeIdentityKey(change.requestId, change.grantId));
     for (const key of touchedKeys(change)) this.keys.add(key);
   }
-  has({ requestId }: StoredChange): boolean {
-    return this.requestIds.has(requestId);
+  has(change: StoredChange): boolean {
+    return this.changeKeys.has(
+      changeIdentityKey(change.requestId, change.grantId),
+    );
   }
   /** Whether this may build on one that was skipped. */
   blocks(change: StoredChange): boolean {

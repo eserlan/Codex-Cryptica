@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   CHANGE_RECEIPT_TTL_MS,
+  changeIdentityKey,
   classifyRequestReplay,
   findMatchingReceipt,
   hashChangePayload,
+  matchesChangeIdentity,
   MAX_CHANGE_RECEIPTS,
   pruneReceipts,
   upsertReceipt,
@@ -412,5 +414,107 @@ describe("change-receipts", () => {
       status: "failed",
       outcome: "failed",
     });
+  });
+
+  it("builds collision-free identity keys and matches grantId without collapsing legacy undefined", () => {
+    expect(changeIdentityKey("r1")).toBe("\0legacy\0r1");
+    expect(changeIdentityKey("r1", undefined)).toBe("\0legacy\0r1");
+    expect(changeIdentityKey("r1", "g-a")).toBe("g:g-a\0r1");
+    expect(changeIdentityKey("r1", "legacy")).toBe("g:legacy\0r1");
+    expect(changeIdentityKey("r1", "")).toBe("g:\0r1");
+
+    const keys = new Set([
+      changeIdentityKey("r1"),
+      changeIdentityKey("r1", ""),
+      changeIdentityKey("r1", "legacy"),
+      changeIdentityKey("r1", "g-a"),
+      changeIdentityKey("r1", "g-b"),
+    ]);
+    expect(keys.size).toBe(5);
+
+    expect(matchesChangeIdentity({ requestId: "r1" }, "r1")).toBe(true);
+    expect(matchesChangeIdentity({ requestId: "r1" }, "r1", "g-a")).toBe(false);
+    expect(
+      matchesChangeIdentity({ requestId: "r1", grantId: "g-a" }, "r1"),
+    ).toBe(false);
+    expect(
+      matchesChangeIdentity({ requestId: "r1", grantId: "g-a" }, "r1", "g-a"),
+    ).toBe(true);
+    expect(
+      matchesChangeIdentity({ requestId: "r1", grantId: "g-a" }, "r1", "g-b"),
+    ).toBe(false);
+  });
+
+  it("isolates queued storeChange items across g-a, g-b, and legacy undefined with identical requestId", async () => {
+    const queue: StoredChange[] = [];
+    const add = vi.fn(async (change: StoredChange) => {
+      queue.push(change);
+      return "added" as const;
+    });
+    const store = {
+      open: async (): Promise<StoredVault> => ({
+        entries: [],
+        texts: new Map(),
+        changes: [...queue],
+        receipts: [],
+      }),
+      add,
+    };
+
+    // Legacy (no grantId) queues shared requestId first.
+    const legacyRes = await storeChange(
+      {
+        name: "create_entity",
+        value: JSON.stringify({
+          requestId: "shared-id",
+          title: "Legacy Entry",
+        }),
+      },
+      store,
+      { now: () => NOW },
+    );
+    expect(JSON.parse(legacyRes!.text)).toMatchObject({ status: "stored" });
+
+    // Grant g-a can still enqueue its own change with the same requestId.
+    const grantARes = await storeChange(
+      {
+        name: "create_entity",
+        value: JSON.stringify({
+          requestId: "shared-id",
+          title: "Grant A Entry",
+          expectedVaultId: "v1",
+        }),
+      },
+      store,
+      {
+        now: () => NOW,
+        grant: { vaultId: "v1", grantId: "g-a", expiresAt: NOW + 60_000 },
+      },
+    );
+    expect(JSON.parse(grantARes!.text)).toMatchObject({ status: "stored" });
+
+    // Grant g-b can also enqueue with the same requestId.
+    const grantBRes = await storeChange(
+      {
+        name: "create_entity",
+        value: JSON.stringify({
+          requestId: "shared-id",
+          title: "Grant B Entry",
+          expectedVaultId: "v1",
+        }),
+      },
+      store,
+      {
+        now: () => NOW,
+        grant: { vaultId: "v1", grantId: "g-b", expiresAt: NOW + 60_000 },
+      },
+    );
+    expect(JSON.parse(grantBRes!.text)).toMatchObject({ status: "stored" });
+
+    expect(queue.map((c) => [c.requestId, c.grantId])).toEqual([
+      ["shared-id", undefined],
+      ["shared-id", "g-a"],
+      ["shared-id", "g-b"],
+    ]);
   });
 });

@@ -98,9 +98,28 @@ function sanitizeReceipt(raw: unknown): ChangeReceipt | null {
   return receipt;
 }
 
+/** Collision-free identity key for a queued change or receipt within a vault. */
+export function changeIdentityKey(requestId: string, grantId?: string): string {
+  return grantId === undefined
+    ? `\0legacy\0${requestId}`
+    : `g:${grantId}\0${requestId}`;
+}
+
+/** Matches a queued change or receipt by `(requestId, grantId?)` without collapsing legacy `undefined` into a scoped grant. */
+export function matchesChangeIdentity(
+  item: { requestId: string; grantId?: string },
+  requestId: string,
+  grantId?: string,
+): boolean {
+  return (
+    item.requestId === requestId &&
+    (item.grantId ?? undefined) === (grantId ?? undefined)
+  );
+}
+
 const receiptScopeKey = (
   receipt: Pick<ChangeReceipt, "requestId" | "grantId">,
-) => `${receipt.grantId ?? ""}\0${receipt.requestId}`;
+) => changeIdentityKey(receipt.requestId, receipt.grantId);
 
 /**
  * Validates, deduplicates, prunes expired entries (> 30 days), and enforces the
@@ -149,10 +168,8 @@ export function findMatchingReceipt(
 ): ChangeReceipt | undefined {
   if (!requestId) return undefined;
   const receipts = pruneReceipts(raw, now);
-  return receipts.find(
-    (item) =>
-      item.requestId === requestId &&
-      (item.grantId ?? undefined) === (grantId ?? undefined),
+  return receipts.find((item) =>
+    matchesChangeIdentity(item, requestId, grantId),
   );
 }
 

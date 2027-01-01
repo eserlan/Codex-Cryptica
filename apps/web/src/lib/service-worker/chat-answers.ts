@@ -2,6 +2,7 @@ import {
   answerInBackground,
   buildImageTransferHandoffUrl,
   isEnvelopeCurrent,
+  matchesChangeIdentity,
   MAX_STORED_CHANGES,
   pruneReceipts,
   renewConnectionExpiry,
@@ -329,7 +330,8 @@ const changesIn = (row: AppSettingRecord | undefined): StoredChange[] =>
   row?.value ?? [];
 
 const sameChanges = (a: StoredChange[], b: StoredChange[]) =>
-  a.length === b.length && a.every((c, i) => c.requestId === b[i].requestId);
+  a.length === b.length &&
+  a.every((c, i) => matchesChangeIdentity(b[i], c.requestId, c.grantId));
 
 export type BackgroundVaultHandlersOptions = Pick<
   ChatAnswerDependencies,

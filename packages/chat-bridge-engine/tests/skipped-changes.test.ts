@@ -98,4 +98,21 @@ describe("SkippedChanges", () => {
   it("knows no key for the vault root", () => {
     expect(touchedKeys(move("king", null, null))).toEqual(["id:king", "moves"]);
   });
+
+  it("tracks identical requestIds independently across grants and legacy undefined", () => {
+    const skipped = new SkippedChanges();
+    const changeA: StoredChange = { ...edit("king"), grantId: "g-a" };
+    const changeB: StoredChange = { ...edit("king"), grantId: "g-b" };
+    const changeLegacy: StoredChange = edit("king");
+
+    skipped.add(changeA);
+    expect(skipped.has(changeA)).toBe(true);
+    expect(skipped.has(changeB)).toBe(false);
+    expect(skipped.has(changeLegacy)).toBe(false);
+
+    skipped.add(changeLegacy);
+    expect(skipped.size).toBe(2);
+    expect(skipped.has(changeLegacy)).toBe(true);
+    expect(skipped.has(changeB)).toBe(false);
+  });
 });

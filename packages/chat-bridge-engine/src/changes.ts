@@ -60,6 +60,7 @@ import {
   findMatchingReceipt,
   formatReplayReply,
   hashChangePayload,
+  matchesChangeIdentity,
   type ChangeReceipt,
 } from "./change-receipts";
 import {
@@ -731,12 +732,10 @@ function findKnownChange(
   targetVaultId?: string,
   targetGrantId?: string,
 ): StoredChange | undefined {
+  if (typeof requestId !== "string" || !requestId) return undefined;
   return changes.find((change) => {
-    if (change.requestId !== requestId) return false;
+    if (!matchesChangeIdentity(change, requestId, targetGrantId)) return false;
     if (targetVaultId && change.vaultId && change.vaultId !== targetVaultId) {
-      return false;
-    }
-    if (targetGrantId && change.grantId && change.grantId !== targetGrantId) {
       return false;
     }
     return true;

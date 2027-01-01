@@ -2,6 +2,8 @@ import { normalizeEntityAliases, normalizeEntityLabels } from "schema";
 import {
   applyAliasMutation,
   applyLabelMutation,
+  changeIdentityKey,
+  matchesChangeIdentity,
   normalizeParentId,
   normalTitle,
   SkippedChanges,
@@ -181,7 +183,7 @@ export class ChatBridgeChanges {
   problems = $state.raw<StoredChange[]>([]);
   /** How many changes of the open vault are still to be saved by themselves. */
   waiting = $state(0);
-  /** The request IDs of those in the list that are being added right now. */
+  /** Identity keys (`changeIdentityKey(requestId, grantId)`) of those in the list that are being added right now. */
   saving = $state.raw<ReadonlySet<string>>(new Set());
   private readonly deps: ChatBridgeChangesDependencies;
   private stopListening: (() => void) | null = null;
@@ -193,6 +195,10 @@ export class ChatBridgeChanges {
 
   constructor(deps: Partial<ChatBridgeChangesDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+  }
+
+  isSaving(change: Pick<StoredChange, "requestId" | "grantId">): boolean {
+    return this.saving.has(changeIdentityKey(change.requestId, change.grantId));
   }
 
   /** Safe to call twice. */
@@ -274,7 +280,7 @@ export class ChatBridgeChanges {
       return;
     const { id } = change.edit;
     await this.deps.notes.loadEntityContent(id);
-    const current = this.guard(vaultId, change.requestId);
+    const current = this.guard(vaultId, change.requestId, change.grantId);
     if (current()) await this.applyLoaded(change, vaultId, current);
   }
 
@@ -287,14 +293,27 @@ export class ChatBridgeChanges {
     const live = notes.entities[change.edit.id];
     if (!live) {
       if (change.kind === "move") {
-        await this.setProblem(vaultId, change.requestId, "missing", change);
+        await this.setProblem(
+          vaultId,
+          change.requestId,
+          "missing",
+          change,
+          change.grantId,
+        );
       }
       notify(COULD_NOT_ADD, "error");
       return;
     }
     const result = await this.applyTheirs(change, live, current);
     if (result.status === "saved") {
-      await this.remove(vaultId, change.requestId, "applied", change);
+      await this.remove(
+        vaultId,
+        change.requestId,
+        "applied",
+        change,
+        false,
+        change.grantId,
+      );
       return;
     }
     if (!current()) return;
@@ -304,9 +323,16 @@ export class ChatBridgeChanges {
         change.requestId,
         this.moveProblemFor(result.reason),
         change,
+        change.grantId,
       );
     } else if (change.kind === "edit" && result.status === "invalid") {
-      await this.setProblem(vaultId, change.requestId, "invalid", change);
+      await this.setProblem(
+        vaultId,
+        change.requestId,
+        "invalid",
+        change,
+        change.grantId,
+      );
       notify(
         `Could not rename ${change.title} and keep its previous name as an alias. Remove an alias first, then try again.`,
         "error",
@@ -360,7 +386,11 @@ export class ChatBridgeChanges {
     if (!vaultId || this.isAdding) return;
     this.isAdding = true;
     const { alone, notify } = this.deps;
-    const wanted = new Set(changes.map(({ requestId }) => requestId));
+    const wanted = new Set(
+      changes.map((change) =>
+        changeIdentityKey(change.requestId, change.grantId),
+      ),
+    );
     let started = false;
     try {
       await alone(async () => {
@@ -387,13 +417,13 @@ export class ChatBridgeChanges {
       (await this.load(vaultId)).find(
         (change) =>
           change.problem &&
-          wanted.has(change.requestId) &&
+          wanted.has(changeIdentityKey(change.requestId, change.grantId)) &&
           !isForOtherVault(change, vaultId),
       );
     // Read again each time, as the user can discard one meanwhile.
     for (let change = await next(); change; change = await next()) {
       if (this.openVault() !== vaultId) break;
-      wanted.delete(change.requestId);
+      wanted.delete(changeIdentityKey(change.requestId, change.grantId));
       await this.process(change, vaultId, tally);
     }
     this.report(tally, false);
@@ -407,7 +437,7 @@ export class ChatBridgeChanges {
     vaultId: string,
     { saved, clashed, skipped }: Tally,
   ): Promise<void> {
-    const { requestId } = change;
+    const { requestId, grantId } = change;
     // One that may build on a skipped change has to wait as well.
     if (skipped.blocks(change)) {
       skipped.add(change);
@@ -416,7 +446,14 @@ export class ChatBridgeChanges {
     const outcome = await this.whileSaving(change, async () => {
       const next = await this.saveChange(change, vaultId);
       if (next === "done") {
-        await this.remove(vaultId, requestId, "applied", change);
+        await this.remove(
+          vaultId,
+          requestId,
+          "applied",
+          change,
+          false,
+          grantId,
+        );
       }
       return next;
     });
@@ -424,24 +461,25 @@ export class ChatBridgeChanges {
       saved.push(change);
       return;
     }
-    if (this.lifecycle.isDiscarded(requestId)) return;
+    if (this.lifecycle.isDiscarded(requestId, grantId)) return;
     if (outcome === "later") return skipped.add(change);
     clashed.push(change);
-    await this.setProblem(vaultId, requestId, outcome, change);
+    await this.setProblem(vaultId, requestId, outcome, change, grantId);
   }
 
   /** Marks it in the list, as a write that has begun cannot be stopped. */
   private async whileSaving<T>(
-    { requestId }: StoredChange,
+    { requestId, grantId }: StoredChange,
     task: () => Promise<T>,
   ): Promise<T> {
-    this.lifecycle.begin(requestId);
-    this.saving = new Set([...this.saving, requestId]);
+    const key = changeIdentityKey(requestId, grantId);
+    this.lifecycle.begin(requestId, grantId);
+    this.saving = new Set([...this.saving, key]);
     try {
       return await task();
     } finally {
-      this.lifecycle.finish(requestId);
-      this.saving = new Set([...this.saving].filter((id) => id !== requestId));
+      this.lifecycle.finish(requestId, grantId);
+      this.saving = new Set([...this.saving].filter((id) => id !== key));
     }
   }
 
@@ -452,9 +490,19 @@ export class ChatBridgeChanges {
 
   async discard(change: StoredChange): Promise<boolean> {
     const vaultId = this.openVault();
-    if (!vaultId || !this.lifecycle.markDiscarded(change.requestId))
+    if (
+      !vaultId ||
+      !this.lifecycle.markDiscarded(change.requestId, change.grantId)
+    )
       return false;
-    return this.remove(vaultId, change.requestId, "discarded", change, true);
+    return this.remove(
+      vaultId,
+      change.requestId,
+      "discarded",
+      change,
+      true,
+      change.grantId,
+    );
   }
 
   private run(task: () => Promise<void>): Promise<void> {
@@ -462,10 +510,15 @@ export class ChatBridgeChanges {
   }
 
   /** False once the vault is closed or the user has discarded the change. */
-  private guard(vaultId: string, requestId: string): () => boolean {
+  private guard(
+    vaultId: string,
+    requestId: string,
+    grantId?: string,
+  ): () => boolean {
     return this.lifecycle.createGuard(
       requestId,
       () => this.openVault() === vaultId,
+      grantId,
     );
   }
 
@@ -512,11 +565,24 @@ export class ChatBridgeChanges {
   ): Promise<void> {
     // An image request has no content, and ends with its connection.
     if (change.kind === "image-transfer") {
-      await this.remove(vaultId, change.requestId);
+      await this.remove(
+        vaultId,
+        change.requestId,
+        undefined,
+        change,
+        false,
+        change.grantId,
+      );
       return;
     }
     held.push(change);
-    await this.setProblem(vaultId, change.requestId, reason, change);
+    await this.setProblem(
+      vaultId,
+      change.requestId,
+      reason,
+      change,
+      change.grantId,
+    );
   }
 
   private reportHeld(held: StoredChange[]): void {
@@ -552,7 +618,7 @@ export class ChatBridgeChanges {
   }
 
   private saveChange(change: StoredChange, vaultId: string): Promise<Outcome> {
-    const current = this.guard(vaultId, change.requestId);
+    const current = this.guard(vaultId, change.requestId, change.grantId);
     if (change.kind === "edit") return this.saveEdit(change, current);
     if (change.kind === "labels") return this.saveLabels(change, current);
     if (change.kind === "aliases") return this.saveAliases(change, current);
@@ -728,15 +794,19 @@ export class ChatBridgeChanges {
     requestId: string,
     problem: Outcome | HeldReason,
     change?: StoredChange,
+    grantId = change?.grantId,
   ): Promise<void> {
     await this.update(
       vaultId,
       requestId,
       (changes) =>
-        changes.map((c) => (c.requestId === requestId ? { ...c, problem } : c)),
+        changes.map((c) =>
+          matchesChangeIdentity(c, requestId, grantId) ? { ...c, problem } : c,
+        ),
       this.receiptOutcomeFor(problem),
       change,
       true,
+      grantId,
     );
   }
 
@@ -746,14 +816,17 @@ export class ChatBridgeChanges {
     outcome?: ChangeReceiptOutcome,
     change?: StoredChange,
     requirePresent = false,
+    grantId = change?.grantId,
   ): Promise<boolean> {
     return this.update(
       vaultId,
       requestId,
-      (changes) => changes.filter((c) => c.requestId !== requestId),
+      (changes) =>
+        changes.filter((c) => !matchesChangeIdentity(c, requestId, grantId)),
       outcome,
       change,
       requirePresent,
+      grantId,
     );
   }
 
@@ -765,11 +838,13 @@ export class ChatBridgeChanges {
     outcome?: ChangeReceiptOutcome,
     change?: StoredChange,
     requirePresent = false,
+    grantId = change?.grantId,
   ): Promise<boolean> {
     const { removed } = await updateQueueWithReceipt({
       settings: this.deps.settings,
       vaultId,
       requestId,
+      grantId,
       outcome,
       change,
       editQueue: edit,

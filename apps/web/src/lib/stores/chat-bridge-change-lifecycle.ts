@@ -1,3 +1,5 @@
+import { changeIdentityKey } from "chat-bridge-engine";
+
 export type RequestPhase = "loading" | "committing";
 
 const commitTransitions = new WeakMap<() => boolean, () => boolean>();
@@ -34,38 +36,44 @@ export class RequestLifecycle {
     }
   }
 
-  begin(requestId: string): void {
-    this.phases.set(requestId, "loading");
+  begin(requestId: string, grantId?: string): void {
+    this.phases.set(changeIdentityKey(requestId, grantId), "loading");
   }
 
-  finish(requestId: string): void {
-    this.phases.delete(requestId);
+  finish(requestId: string, grantId?: string): void {
+    this.phases.delete(changeIdentityKey(requestId, grantId));
     if (this.runs === 0 && this.phases.size === 0) {
       this.discarded.clear();
     }
   }
 
-  phaseOf(requestId: string): RequestPhase | undefined {
-    return this.phases.get(requestId);
+  phaseOf(requestId: string, grantId?: string): RequestPhase | undefined {
+    return this.phases.get(changeIdentityKey(requestId, grantId));
   }
 
-  isDiscarded(requestId: string): boolean {
-    return this.discarded.has(requestId);
+  isDiscarded(requestId: string, grantId?: string): boolean {
+    return this.discarded.has(changeIdentityKey(requestId, grantId));
   }
 
-  markDiscarded(requestId: string): boolean {
-    if (this.phases.get(requestId) === "committing") return false;
-    if (this.runs > 0 || this.phases.has(requestId)) {
-      this.discarded.add(requestId);
+  markDiscarded(requestId: string, grantId?: string): boolean {
+    const key = changeIdentityKey(requestId, grantId);
+    if (this.phases.get(key) === "committing") return false;
+    if (this.runs > 0 || this.phases.has(key)) {
+      this.discarded.add(key);
     }
     return true;
   }
 
-  createGuard(requestId: string, isVaultOpen: () => boolean): () => boolean {
-    const guard = () => isVaultOpen() && !this.discarded.has(requestId);
+  createGuard(
+    requestId: string,
+    isVaultOpen: () => boolean,
+    grantId?: string,
+  ): () => boolean {
+    const key = changeIdentityKey(requestId, grantId);
+    const guard = () => isVaultOpen() && !this.discarded.has(key);
     commitTransitions.set(guard, () => {
       if (!guard()) return false;
-      this.phases.set(requestId, "committing");
+      this.phases.set(key, "committing");
       return true;
     });
     return guard;

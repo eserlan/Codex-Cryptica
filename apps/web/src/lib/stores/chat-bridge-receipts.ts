@@ -1,5 +1,6 @@
 import {
   hashChangePayload,
+  matchesChangeIdentity,
   upsertReceipt,
   type ChangeReceipt,
   type ChangeReceiptOutcome,
@@ -15,6 +16,7 @@ export interface QueueReceiptUpdateOptions {
   settings: typeof entityDb.appSettings;
   vaultId: string;
   requestId: string;
+  grantId?: string;
   outcome?: ChangeReceiptOutcome;
   change?: StoredChange;
   editQueue: (changes: StoredChange[]) => StoredChange[];
@@ -40,6 +42,7 @@ export async function updateQueueWithReceipt({
   settings,
   vaultId,
   requestId,
+  grantId,
   outcome,
   change,
   editQueue,
@@ -48,6 +51,7 @@ export async function updateQueueWithReceipt({
 }: QueueReceiptUpdateOptions): Promise<QueueReceiptUpdateResult> {
   const changesKey = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
   const receiptsKey = CHAT_BRIDGE_RECEIPTS_PREFIX + vaultId;
+  const targetGrantId = grantId ?? change?.grantId;
 
   let sourceChange = change;
   if (outcome && !sourceChange) {
@@ -55,7 +59,9 @@ export async function updateQueueWithReceipt({
     const existing: StoredChange[] = Array.isArray(existingRow?.value)
       ? existingRow.value
       : [];
-    sourceChange = existing.find((item) => item.requestId === requestId);
+    sourceChange = existing.find((item) =>
+      matchesChangeIdentity(item, requestId, targetGrantId),
+    );
   }
 
   const payloadHash =
@@ -71,10 +77,15 @@ export async function updateQueueWithReceipt({
     const current: StoredChange[] = Array.isArray(changesRow?.value)
       ? changesRow.value
       : [];
-    const matched = current.some((item) => item.requestId === requestId);
+    const matched = current.some((item) =>
+      matchesChangeIdentity(item, requestId, targetGrantId),
+    );
     const nextChanges = editQueue(current);
     const removed =
-      matched && !nextChanges.some((item) => item.requestId === requestId);
+      matched &&
+      !nextChanges.some((item) =>
+        matchesChangeIdentity(item, requestId, targetGrantId),
+      );
     const timestamp = now();
 
     if (nextChanges.length === 0) {
@@ -94,13 +105,14 @@ export async function updateQueueWithReceipt({
       return { matched, removed };
     }
 
+    const effectiveGrantId = sourceChange.grantId ?? targetGrantId;
     const receipt: ChangeReceipt = {
       requestId,
       payloadHash,
       kind: sourceChange.kind,
       outcome,
       at: timestamp,
-      ...(sourceChange.grantId ? { grantId: sourceChange.grantId } : {}),
+      ...(effectiveGrantId ? { grantId: effectiveGrantId } : {}),
     };
     await settings.put({
       key: receiptsKey,

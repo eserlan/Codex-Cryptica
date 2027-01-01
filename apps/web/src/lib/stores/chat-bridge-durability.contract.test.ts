@@ -10,6 +10,11 @@ import {
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
 import { entityDb } from "../utils/entity-db";
+import {
+  changeIdentityKey,
+  revisionOfScoped,
+  type StoredChange,
+} from "chat-bridge-engine";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
 import { ChatBridgeGrantsStore } from "./chat-bridge-grants.svelte";
@@ -511,7 +516,10 @@ describe("changes answered with stored are never lost (#6746)", () => {
         return true;
       });
       await page.add(page.problems);
-      expect(seen).toEqual([[`smith-${IDS[0]}`], [`smith-${IDS[1]}`]]);
+      expect(seen).toEqual([
+        [changeIdentityKey(`smith-${IDS[0]}`)],
+        [changeIdentityKey(`smith-${IDS[1]}`)],
+      ]);
       expect(page.saving.size).toBe(0);
     });
 
@@ -976,7 +984,10 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await txStartedPromise;
 
       expect(smiths(entities)).toEqual([IDS[0]]);
-      expect(page.saving.has(change.requestId)).toBe(true);
+      expect(page.isSaving(change)).toBe(true);
+      expect(
+        page.saving.has(changeIdentityKey(change.requestId, change.grantId)),
+      ).toBe(true);
       expect(await page.discard(change)).toBe(false);
 
       releaseTx();
@@ -1033,7 +1044,12 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await clashTxStartedPromise;
 
       expect(clashPage.entities[IDS[0]].labels).toContain("archer");
-      expect(clashPage.page.saving.has(clash.requestId)).toBe(true);
+      expect(clashPage.page.isSaving(clash)).toBe(true);
+      expect(
+        clashPage.page.saving.has(
+          changeIdentityKey(clash.requestId, clash.grantId),
+        ),
+      ).toBe(true);
       expect(await clashPage.page.discard(clash)).toBe(false);
 
       releaseClashTx();
@@ -1051,5 +1067,310 @@ describe("changes answered with stored are never lost (#6746)", () => {
       { requestId: change.requestId, outcome: "applied" },
       { requestId: clash.requestId, outcome: "applied" },
     ]);
+  });
+
+  it("isolates same-requestId queue rows and receipts across grants (g-a, g-b, legacy) through save, conflict/fail, and discard", async () => {
+    const now = Date.now();
+    const keyB = "conn-2.secret";
+    await put(CHAT_BRIDGE_GRANTS_KEY, {
+      schemaVersion: 1,
+      migratedFromLegacy: false,
+      syncVersion: 1,
+      connections: {
+        "conn-1": {
+          connectionId: "conn-1",
+          sessionKey: KEY,
+          clientId: "client-1",
+          clientName: "ChatGPT",
+          oauthScopeCeiling: "read_write",
+          createdAt: now - 1000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+        "conn-2": {
+          connectionId: "conn-2",
+          sessionKey: keyB,
+          clientId: "client-2",
+          clientName: "Claude",
+          oauthScopeCeiling: "read_write",
+          createdAt: now - 1000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+      },
+      grants: {
+        "g-a": {
+          grantId: "g-a",
+          connectionId: "conn-1",
+          vaultId: "a",
+          scope: "read_write",
+          createdAt: now - 1000,
+          updatedAt: now - 1000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+        },
+        "g-b": {
+          grantId: "g-b",
+          connectionId: "conn-2",
+          vaultId: "a",
+          scope: "read_write",
+          createdAt: now - 1000,
+          updatedAt: now - 1000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+        },
+      },
+    });
+
+    const envFor = (grantId: "g-a" | "g-b") => ({
+      contractVersion: 2 as const,
+      requestId: `relay-${grantId}`,
+      connectionId: grantId === "g-a" ? "conn-1" : "conn-2",
+      clientId: grantId === "g-a" ? "client-1" : "client-2",
+      grantId,
+      vaultId: "a",
+      scope: "read_write" as const,
+      grantVersion: 1,
+      admittedAt: now - 500,
+      expiresAt: now + 60_000,
+    });
+
+    const pushAs = async (
+      grantId: "g-a" | "g-b" | "legacy",
+      changes: { name: string; value: string; envelope?: unknown }[],
+    ) => {
+      await put(CHAT_BRIDGE_BACKGROUND_KEY, {
+        ...share(true),
+        key: grantId === "g-b" ? keyB : KEY,
+      });
+      return inBackground(changes);
+    };
+
+    const revFor = async (id: string) => {
+      const [{ revision }] = await inBackground(
+        [],
+        [{ name: "get_entity", value: id }],
+      );
+      return revision as string;
+    };
+
+    const scopedRevFor = async (id: string, entries: Record<string, Entry>) => {
+      const e = entries[id];
+      return revisionOfScoped("a", {
+        id: e.id,
+        title: e.title,
+        content: e.content ?? "",
+        lore: e.lore ?? "",
+        labels: e.labels ?? [],
+        aliases: e.aliases ?? [],
+        parentId: null,
+      });
+    };
+
+    // 1. Save + conflict isolation: g-a succeeds, g-b conflicts with the same requestId.
+    const { page, entities, notes } = openPage();
+    const rev0 = await scopedRevFor(IDS[0], entities);
+    const rev1 = await scopedRevFor(IDS[1], entities);
+    const [ans1A] = await pushAs("g-a", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[0],
+          revision: rev0,
+          requestId: "shared-1",
+          expectedVaultId: "a",
+          add: ["smith"],
+        }),
+        envelope: envFor("g-a"),
+      },
+    ]);
+    const [ans1B] = await pushAs("g-b", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[1],
+          revision: rev1,
+          requestId: "shared-1",
+          expectedVaultId: "a",
+          add: ["archer"],
+        }),
+        envelope: envFor("g-b"),
+      },
+    ]);
+    expect(ans1A).toMatchObject({ status: "stored" });
+    expect(ans1B).toMatchObject({ status: "stored" });
+
+    entities[IDS[1]].content = "Local conflict edit.";
+    await page.save();
+
+    expect(entities[IDS[0]].labels).toContain("smith");
+    expect(entities[IDS[1]].labels).not.toContain("archer");
+    expect(await waiting()).toMatchObject([
+      { requestId: "shared-1", grantId: "g-b", problem: "conflict" },
+    ]);
+    const receiptsAfterStep1 = (
+      await entityDb.appSettings.get(CHAT_BRIDGE_RECEIPTS_PREFIX + "a")
+    )?.value;
+    expect(receiptsAfterStep1).toMatchObject([
+      { requestId: "shared-1", grantId: "g-a", outcome: "applied" },
+      { requestId: "shared-1", grantId: "g-b", outcome: "conflicted" },
+    ]);
+
+    // Resolving g-b via useTheirs clears only g-b and updates only g-b's receipt.
+    await page.useTheirs(page.problems[0]);
+    expect(entities[IDS[1]].labels).toContain("archer");
+    expect(await waiting()).toEqual([]);
+
+    // 2. Failure + legacy isolation: g-a fails (missing entity), g-b & legacy succeed with same requestId.
+    const rev2 = await scopedRevFor(IDS[2], entities);
+    const rev3 = await scopedRevFor(IDS[3], entities);
+    const rev4 = await revFor(IDS[4]);
+    await pushAs("g-a", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[2],
+          revision: rev2,
+          requestId: "shared-2",
+          expectedVaultId: "a",
+          add: ["bard"],
+        }),
+        envelope: envFor("g-a"),
+      },
+    ]);
+    await pushAs("g-b", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[3],
+          revision: rev3,
+          requestId: "shared-2",
+          expectedVaultId: "a",
+          add: ["cleric"],
+        }),
+        envelope: envFor("g-b"),
+      },
+    ]);
+    await pushAs("legacy", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[4],
+          revision: rev4,
+          requestId: "shared-2",
+          add: ["rogue"],
+        }),
+      },
+    ]);
+    delete entities[IDS[2]];
+    await page.save();
+
+    expect(entities[IDS[3]].labels).toContain("cleric");
+    expect(entities[IDS[4]].labels).toContain("rogue");
+    expect(await waiting()).toMatchObject([
+      { requestId: "shared-2", grantId: "g-a", problem: "missing" },
+    ]);
+    const receiptsAfterStep2 = (
+      await entityDb.appSettings.get(CHAT_BRIDGE_RECEIPTS_PREFIX + "a")
+    )?.value;
+    expect(receiptsAfterStep2).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          requestId: "shared-2",
+          grantId: "g-a",
+          outcome: "failed",
+        }),
+        expect.objectContaining({
+          requestId: "shared-2",
+          grantId: "g-b",
+          outcome: "applied",
+        }),
+        expect.objectContaining({
+          requestId: "shared-2",
+          outcome: "applied",
+        }),
+      ]),
+    );
+    const legacyReceipt2 = receiptsAfterStep2.find(
+      (r: { requestId: string; grantId?: string }) =>
+        r.requestId === "shared-2" && r.grantId === undefined,
+    );
+    expect(legacyReceipt2?.outcome).toBe("applied");
+
+    // 3. Held + saving + discard isolation: both g-a and g-b share requestId "shared-3".
+    const rev5 = await scopedRevFor(IDS[5], entities);
+    const rev6 = await scopedRevFor(IDS[6], entities);
+    const cmd3A = {
+      name: "update_entity_labels",
+      value: JSON.stringify({
+        id: IDS[5],
+        revision: rev5,
+        requestId: "shared-3",
+        expectedVaultId: "a",
+        add: ["mage"],
+      }),
+      envelope: envFor("g-a"),
+    };
+    const cmd3B = {
+      name: "update_entity_labels",
+      value: JSON.stringify({
+        id: IDS[6],
+        revision: rev6,
+        requestId: "shared-3",
+        expectedVaultId: "a",
+        add: ["monk"],
+      }),
+      envelope: envFor("g-b"),
+    };
+    await pushAs("g-a", [cmd3A]);
+    await pushAs("g-b", [cmd3B]);
+
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+    await page.save();
+    const heldB = page.problems.find(
+      (c: StoredChange) => c.requestId === "shared-3" && c.grantId === "g-b",
+    )!;
+    const heldA = page.problems.find(
+      (c: StoredChange) => c.requestId === "shared-3" && c.grantId === "g-a",
+    )!;
+    expect(heldA).toBeDefined();
+    expect(heldB).toBeDefined();
+
+    // Discard g-a only -> g-b remains in queue and problems untouched.
+    expect(await page.discard(heldA)).toBe(true);
+    expect(await waiting()).toMatchObject([
+      { requestId: "shared-2", grantId: "g-a", problem: "missing" },
+      { requestId: "shared-3", grantId: "g-b", problem: "ended" },
+    ]);
+
+    // Add g-b only -> isSaving only marks g-b, never g-a; g-b applies and leaves independent receipt.
+    let sawSavingA = false;
+    let sawSavingB = false;
+    notes.updateEntity.mockImplementationOnce(async (id, patch) => {
+      sawSavingA = page.isSaving(heldA);
+      sawSavingB = page.isSaving(heldB);
+      Object.assign(entities[id], patch);
+      return true;
+    });
+    await page.add([heldB]);
+    expect([sawSavingA, sawSavingB]).toEqual([false, true]);
+    expect(page.saving.size).toBe(0);
+    expect(entities[IDS[6]].labels).toContain("monk");
+    expect(entities[IDS[5]].labels).not.toContain("mage");
+
+    // Replaying cmd3A vs cmd3B via service worker returns their independent outcomes.
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+    const [replay3A] = await pushAs("g-a", [cmd3A]);
+    const [replay3B] = await pushAs("g-b", [cmd3B]);
+    expect(replay3A).toMatchObject({
+      status: "discarded",
+      outcome: "discarded",
+      vaultId: "a",
+    });
+    expect(replay3B).toEqual({ status: "saved", vaultId: "a" });
   });
 });
