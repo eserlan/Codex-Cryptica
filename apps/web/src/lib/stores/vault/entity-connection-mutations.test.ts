@@ -1,7 +1,11 @@
 import { mutationTestContext } from "./entity-mutation-test-helpers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EntityConnectionMutations } from "./entity-connection-mutations";
-import { recoverVisibilityJournal } from "./connection-visibility-journal";
+import {
+  MAX_VISIBILITY_JOURNAL_ENTRIES,
+  recoverVisibilityJournal,
+  type VisibilityJournalEntry,
+} from "./connection-visibility-journal";
 import { vaultEventBus } from "./events.svelte";
 import { sessionModeStore } from "../ui/session-mode.svelte";
 
@@ -565,5 +569,63 @@ describe("EntityConnectionMutations", () => {
     expect(recovery.remainingCount).toBe(0);
     expect(context.entities.hero.connections[0].hidden).toBeUndefined();
     expect(context.entities.place.connections[0].hidden).toBeUndefined();
+  });
+
+  it("rejects multi-owner visibility batches without writing owners when journal capacity is exhausted", async () => {
+    const { context, persistence } = mutationTestContext();
+    context.entities.hero.connections = [
+      { target: "place", type: "located_at", label: "", strength: 1 },
+    ];
+    context.entities.place.connections = [
+      { target: "hero", type: "located_at", label: "", strength: 1 },
+    ];
+
+    const entries: VisibilityJournalEntry[] = Array.from(
+      { length: MAX_VISIBILITY_JOURNAL_ENTRIES },
+      (_, i) => ({
+        id: `existing-${i}`,
+        failClosedTargets: [
+          {
+            sourceId: `s-${i}`,
+            targetId: `t-${i}`,
+            type: "ally",
+            hidden: true,
+            label: "",
+          },
+        ],
+      }),
+    );
+    const journal = {
+      read: vi.fn(async () => entries.map((e) => ({ ...e }))),
+      write: vi.fn(async (_vaultId: string, next: VisibilityJournalEntry[]) => {
+        entries.length = 0;
+        entries.push(...next);
+      }),
+    };
+    (persistence as any).visibilityJournal = journal;
+
+    const ok = await new EntityConnectionMutations(
+      context,
+    ).setConnectionsHidden([
+      {
+        sourceId: "hero",
+        targetId: "place",
+        type: "located_at",
+        label: "",
+        hidden: true,
+      },
+      {
+        sourceId: "place",
+        targetId: "hero",
+        type: "located_at",
+        label: "",
+        hidden: true,
+      },
+    ]);
+
+    expect(ok).toBe(false);
+    expect(persistence.persistImmediately).not.toHaveBeenCalled();
+    expect(journal.write).not.toHaveBeenCalled();
+    expect(entries).toHaveLength(MAX_VISIBILITY_JOURNAL_ENTRIES);
   });
 });

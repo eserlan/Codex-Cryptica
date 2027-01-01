@@ -11,6 +11,17 @@ import {
 } from "./io";
 import type { LocalEntity } from "./types";
 
+export const MAX_VISIBILITY_JOURNAL_ENTRIES = 256;
+export const MAX_VISIBILITY_JOURNAL_TARGETS = 1024;
+export const MAX_VISIBILITY_JOURNAL_BYTES = 64 * 1024;
+
+export class VisibilityJournalCapacityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VisibilityJournalCapacityError";
+  }
+}
+
 const VisibilityJournalTargetSchema = z.object({
   sourceId: z.string(),
   targetId: z.string(),
@@ -24,7 +35,17 @@ const VisibilityJournalEntrySchema = z.object({
   failClosedTargets: z.array(VisibilityJournalTargetSchema),
 });
 
-const VisibilityJournalSchema = z.array(VisibilityJournalEntrySchema);
+const VisibilityJournalV2Schema = z.object({
+  version: z.literal(2),
+  entries: z.array(VisibilityJournalEntrySchema),
+});
+
+const VisibilityJournalLegacySchema = z.array(VisibilityJournalEntrySchema);
+
+const VisibilityJournalSchema = z.union([
+  VisibilityJournalV2Schema,
+  VisibilityJournalLegacySchema,
+]);
 
 export interface VisibilityJournalEntry {
   id: string;
@@ -71,7 +92,7 @@ export function createOpfsVisibilityJournalAdapter(
         );
         throw new Error("Invalid connection visibility journal");
       }
-      return parsed.data;
+      return Array.isArray(parsed.data) ? parsed.data : parsed.data.entries;
     },
     async write(vaultId, entries) {
       const handle = await getVaultHandle(vaultId);
@@ -83,6 +104,84 @@ export function createOpfsVisibilityJournalAdapter(
   };
 }
 
+function canonicalTargetKey(target: ConnectionVisibilityTarget): string {
+  if (target.label === undefined) {
+    return `w\0${target.sourceId}\0${target.targetId}\0${target.type}`;
+  }
+  return `e\0${target.sourceId}\0${target.targetId}\0${target.type}\0${normalizeLabel(target.label)}`;
+}
+
+function deduplicateTargets(targets: readonly ConnectionVisibilityTarget[]): {
+  targets: ConnectionVisibilityTarget[];
+  keys: Set<string>;
+} {
+  const byKey = new Map<string, ConnectionVisibilityTarget>();
+  for (const target of targets) {
+    byKey.set(canonicalTargetKey(target), target);
+  }
+  return {
+    targets: [...byKey.values()],
+    keys: new Set(byKey.keys()),
+  };
+}
+
+function coalesceVisibilityJournalEntries(
+  existing: readonly VisibilityJournalEntry[],
+  incoming: VisibilityJournalEntry,
+): VisibilityJournalEntry[] {
+  const { targets: dedupedTargets, keys: incomingKeys } = deduplicateTargets(
+    incoming.failClosedTargets,
+  );
+  const next: VisibilityJournalEntry[] = [];
+
+  for (const entry of existing) {
+    if (entry.id === incoming.id) continue;
+    if (entry.failClosedTargets.length === 0 || incomingKeys.size === 0) {
+      next.push(entry);
+      continue;
+    }
+    const remainingTargets = entry.failClosedTargets.filter(
+      (target) => !incomingKeys.has(canonicalTargetKey(target)),
+    );
+    if (remainingTargets.length === 0) continue;
+    next.push(
+      remainingTargets.length === entry.failClosedTargets.length
+        ? entry
+        : { ...entry, failClosedTargets: remainingTargets },
+    );
+  }
+
+  next.push({ id: incoming.id, failClosedTargets: dedupedTargets });
+  return next;
+}
+
+function assertVisibilityJournalWithinCapacity(
+  entries: readonly VisibilityJournalEntry[],
+): void {
+  if (entries.length > MAX_VISIBILITY_JOURNAL_ENTRIES) {
+    throw new VisibilityJournalCapacityError(
+      `Connection visibility journal entry limit (${MAX_VISIBILITY_JOURNAL_ENTRIES}) exceeded`,
+    );
+  }
+  let targetCount = 0;
+  for (const entry of entries) {
+    targetCount += entry.failClosedTargets.length;
+  }
+  if (targetCount > MAX_VISIBILITY_JOURNAL_TARGETS) {
+    throw new VisibilityJournalCapacityError(
+      `Connection visibility journal target limit (${MAX_VISIBILITY_JOURNAL_TARGETS}) exceeded`,
+    );
+  }
+  const encodedBytes = new TextEncoder().encode(
+    JSON.stringify({ version: 2, entries }),
+  ).byteLength;
+  if (encodedBytes > MAX_VISIBILITY_JOURNAL_BYTES) {
+    throw new VisibilityJournalCapacityError(
+      `Connection visibility journal size limit (${MAX_VISIBILITY_JOURNAL_BYTES} bytes) exceeded`,
+    );
+  }
+}
+
 export function appendVisibilityJournalEntry(
   adapter: ConnectionVisibilityJournalAdapter,
   vaultId: string,
@@ -90,7 +189,9 @@ export function appendVisibilityJournalEntry(
 ): Promise<void> {
   return serializeForVault(vaultId, async () => {
     const entries = await adapter.read(vaultId);
-    await adapter.write(vaultId, [...entries, entry]);
+    const next = coalesceVisibilityJournalEntries(entries, entry);
+    assertVisibilityJournalWithinCapacity(next);
+    await adapter.write(vaultId, next);
   });
 }
 
