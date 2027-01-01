@@ -461,6 +461,22 @@ describe("ChatHistoryService", () => {
       expect(mockDB.appSettings.put).not.toHaveBeenCalled();
     });
 
+    it("ignores streamed updates for messages that are not in history", async () => {
+      const manual = createManualScheduler();
+      const svc = new ChatHistoryService(
+        undefined,
+        undefined,
+        manual.scheduler,
+      );
+      await svc.init(mockDB, "vault-1");
+
+      await svc.updateMessage("missing", { content: "ignored" }, false);
+
+      expect(svc.streamingMessageId).toBeNull();
+      expect(svc.messages).toEqual([]);
+      expect(manual.scheduler.schedule).not.toHaveBeenCalled();
+    });
+
     it("shallow-clones messages in addMessage so external raw mutation does not mask streamed updates", async () => {
       const manual = createManualScheduler();
       let now = 500;

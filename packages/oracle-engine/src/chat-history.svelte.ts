@@ -230,7 +230,15 @@ export class ChatHistoryService {
     persist = true,
   ) {
     if (!persist) {
-      if (!this.messages.some((m) => m.id === id)) return;
+      // A message accepted as the active stream remains in the history until
+      // the stream is cancelled or the history is replaced. Avoid rescanning
+      // the full history for every chunk in that stream.
+      if (
+        this.streamingMessageId !== id &&
+        !this.messages.some((m) => m.id === id)
+      ) {
+        return;
+      }
       this.streamingMessageId = id;
       this.streamCoalescer.enqueue(id, updates);
       return;
