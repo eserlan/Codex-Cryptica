@@ -516,8 +516,11 @@ describe.each(["route", "import component"])(
         }),
       );
       expect(screen.getByTestId("one-shot-save-completion")).toBeTruthy();
+      // Theme and welcome prompts wait on this until the summary is closed.
+      expect(onboardingStore.publicImportHandoff).toBe("pending");
 
       await fireEvent.click(screen.getByRole("button", { name: /^Close$/i }));
+      expect(onboardingStore.publicImportHandoff).toBeNull();
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 

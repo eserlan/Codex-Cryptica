@@ -115,14 +115,18 @@
     pendingAdventureDeferred = false;
     adventureSaveError = null;
     adventureModalLoadToken += 1;
+    if (!adventureCompletionView) releaseFirstRunPrompts();
+  }
+
+  function releaseFirstRunPrompts() {
     if (onboardingStore.publicImportHandoff === "pending") {
       onboardingStore.publicImportHandoff = null;
     }
   }
 
   function clearPendingImportUI() {
-    clearPreCompletionState();
     adventureCompletionView = null;
+    clearPreCompletionState();
   }
 
   async function restoreReturnFocus() {
@@ -334,6 +338,8 @@
       pendingAdventureConfirmation = null;
       deferredAdventurePackageId = null;
       adventureCompletionView = { confirmation, outcome: res.outcome };
+      // The theme and welcome prompts wait until the saved screen is closed.
+      onboardingStore.publicImportHandoff = "pending";
       notificationStore.notify(
         `Saved "${res.outcome.rootTitle}" (${res.outcome.createdCount} entries) to ${res.vaultName}`,
         "success",
@@ -441,13 +447,17 @@
     void seoImportService
       .checkAndHandlePendingImport()
       .then(handleImportResult);
-    return subscribeCrossTabPendingImportClear(() => {
+    const unsubscribe = subscribeCrossTabPendingImportClear(() => {
       const hadOverlay = isPickerOpen || Boolean(noticeState);
       clearPreCompletionState();
       if (hadOverlay && !isPickerOpen && !noticeState) {
         void restoreReturnFocus();
       }
     });
+    return () => {
+      unsubscribe();
+      if (adventureCompletionView) releaseFirstRunPrompts();
+    };
   });
 </script>
 
@@ -483,6 +493,7 @@
     onDiscard={discardImport}
     onCloseCompleted={() => {
       adventureCompletionView = null;
+      releaseFirstRunPrompts();
       void restoreReturnFocus();
     }}
   />

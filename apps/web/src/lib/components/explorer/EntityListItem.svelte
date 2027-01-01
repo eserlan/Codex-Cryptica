@@ -64,7 +64,7 @@
 </script>
 
 <div
-  class="[content-visibility:auto] [contain-intrinsic-size:0_56px] group relative flex flex-wrap items-center rounded-xl border transition-all {!isMatching
+  class="@container [content-visibility:auto] [contain-intrinsic-size:0_56px] group relative flex flex-wrap items-center rounded-xl border transition-all {!isMatching
     ? 'opacity-50'
     : ''} {entity.id === focusedEntityId
     ? 'border-theme-primary bg-theme-primary/10 ring-2 ring-theme-accent/20'
@@ -184,7 +184,7 @@
     {/if}
     <div class="flex-1 min-w-0 flex flex-col gap-0.5">
       <div
-        class="truncate font-header text-xs font-bold uppercase tracking-widest text-theme-text transition-colors group-hover:text-theme-primary"
+        class="line-clamp-2 break-words font-header text-xs font-bold uppercase tracking-widest text-theme-text transition-colors group-hover:text-theme-primary"
       >
         {entity.title}{#if entity.labels?.some((l: string) => l.toLowerCase() === "past")}<sup
             aria-hidden="true">*</sup
@@ -204,8 +204,10 @@
   </button>
 
   {#if entity.labels && entity.labels.length > 0}
+    <!-- Beside the name only in a wide row; the sidebar is too narrow for both -->
     <div
-      class="w-full md:w-auto order-last md:order-none pl-9 pr-2 md:px-2 pb-2 md:pb-0 flex gap-1.5 flex-nowrap justify-start md:justify-end max-w-full md:max-w-[45%] shrink-0"
+      data-testid="entity-list-item-labels"
+      class="w-full @md:w-auto order-last @md:order-none pl-9 pr-2 @md:px-2 pb-2 @md:pb-0 flex gap-1.5 flex-nowrap justify-start @md:justify-end max-w-full @md:max-w-[45%] shrink-0"
     >
       {#each entity.labels.slice(0, 2) as label, index (`${entity.id}-label-${index}`)}
         {@const isLabelActive = isLabelFilterActive(labelFilters, label)}
