@@ -77,13 +77,18 @@ function collectLabelOwnership(
   packageId: string,
   packageHash: string,
   forceNewCopy: boolean,
-): { foreignLabels: Set<string>; matchingLabels: string[] } {
+) {
   const foreignLabels = new Set<string>();
+  const claimedLabels = new Set<string>();
   const matchingLabels: string[] = [];
   for (const entity of existingEntities) {
     if (!isEntityOwnedByPackage(entity, packageId, packageHash, forceNewCopy)) {
       for (const lbl of normalizeEntityLabels(entity.labels))
         foreignLabels.add(lbl);
+      const claimed = normalizeEntityLabel(
+        entity.adventureSource?.adventureLabel,
+      );
+      if (claimed) claimedLabels.add(claimed);
       continue;
     }
     const preferred = normalizeEntityLabel(
@@ -92,7 +97,7 @@ function collectLabelOwnership(
     if (preferred?.startsWith(ADVENTURE_LABEL_PREFIX))
       matchingLabels.push(preferred);
   }
-  return { foreignLabels, matchingLabels };
+  return { foreignLabels, claimedLabels, matchingLabels };
 }
 
 function formatSuffixedLabel(slug: string, suffix: string): string {
@@ -131,14 +136,18 @@ export function allocateAdventureLabel(
   options: AllocateAdventureLabelOptions,
 ): string {
   const forceNewCopy = options.forceNewCopy === true;
-  const { foreignLabels, matchingLabels } = collectLabelOwnership(
-    options.existingEntities,
-    options.packageId,
-    options.packageHash,
-    forceNewCopy,
-  );
+  const { foreignLabels, claimedLabels, matchingLabels } =
+    collectLabelOwnership(
+      options.existingEntities,
+      options.packageId,
+      options.packageHash,
+      forceNewCopy,
+    );
   if (!forceNewCopy) {
-    const reusable = matchingLabels.find((lbl) => !foreignLabels.has(lbl));
+    // The first save picked a label nothing else had. Entries without a source
+    // record got it since then, by being reused or by hand, so only another
+    // adventure's own label blocks using it again.
+    const reusable = matchingLabels.find((lbl) => !claimedLabels.has(lbl));
     if (reusable) return reusable;
   }
   const slug = slugifyAdventurePart(

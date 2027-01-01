@@ -6,16 +6,15 @@ import {
 import {
   buildBriefingLoreText,
   buildSceneText,
-  formatSourceRefLine,
   isFieldGmOnly,
-  mdJoin,
-  mdKv,
-  mdSec,
-  mdUnknown,
-  optLine,
   splitWorldRecordText,
   type WorldMeta,
 } from "./format-markdown";
+import {
+  buildNameLookup,
+  formatTargetParty,
+  mdCertainty,
+} from "./format-records";
 import {
   buildNodeKey,
   escapeEntryText,
@@ -23,6 +22,14 @@ import {
   formatInlineCode,
   normalizeEntityLabels,
 } from "./labels-and-ids";
+import {
+  formatSourceRefLine,
+  mdJoin,
+  mdKv,
+  mdSec,
+  mdUnknown,
+  optLine,
+} from "./markdown-primitives";
 import type {
   EntityMatchDecision,
   MaterialisationDocument,
@@ -152,6 +159,13 @@ function buildRootText(ctx: NodePlanningContext, h: Map<string, boolean>) {
     ]),
     lore: mdJoin([
       `Package: ${ic(doc.packageId)} v${doc.packageVersion} (${doc.sourceFormat})\nHash: ${ic(ctx.packageHash)}`,
+      formatTargetParty(doc.system?.targetParty),
+      mdKv(
+        "Published",
+        [doc.source.publisher, doc.source.publishedDate, doc.source.url]
+          .filter(Boolean)
+          .join(" · "),
+      ),
       optLine(
         doc.scenes.length,
         () =>
@@ -201,7 +215,7 @@ function buildRootAndMetaSpecs(ctx: NodePlanningContext): NodeSpec[] {
         "gm-briefing",
         "gm-briefing",
         `${doc.title} — GM Briefing & Cheat Sheet`,
-        buildBriefingLoreText(doc.gmBriefing),
+        buildBriefingLoreText(doc.gmBriefing, buildNameLookup(doc)),
       ),
     );
   }
@@ -217,6 +231,7 @@ function buildRootAndMetaSpecs(ctx: NodePlanningContext): NodeSpec[] {
             e.requires,
             () => `**Requires:** ${ic(JSON.stringify(e.requires))}`,
           ),
+          mdCertainty(e),
           formatSourceRefLine(e.sourceRef),
           mdUnknown(e.unknownFields),
         ]),
@@ -278,7 +293,7 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
         "Connections",
         l.connections.map(
           (c) =>
-            `- -> ${ic(c.targetLocationId)}${c.description ? `: ${esc(c.description)}` : ""}`,
+            `- -> ${ic(c.targetLocationId)}${c.description ? `: ${esc(c.description)}` : ""}${c.travelConditions?.length ? ` (${esc(c.travelConditions.join("; "))})` : ""}`,
         ),
       );
       const pKey = l.parentLocationId
@@ -304,7 +319,7 @@ function buildWorldSpecs(ctx: NodePlanningContext): NodeSpec[] {
         ROOT_KEY,
         "summary,description,role:Role",
         actorGm,
-        [],
+        [mdKv("Antagonist", a.isAntagonist ? "Yes" : undefined)],
         [["summary", a.cues, "Cues"]],
         {
           actorIds: [a.sourceId],
@@ -425,6 +440,7 @@ export function planEntityNodes(
       ],
     };
   }
+  const nameOf = buildNameLookup(ctx.doc);
   const sceneSpecs = ctx.doc.scenes.map<NodeSpec>((s, idx) => ({
     nodeKey: bnk("scene", s.sourceId),
     sourceId: s.sourceId,
@@ -442,7 +458,7 @@ export function planEntityNodes(
     order: s.order,
     actorIds: s.actorIds,
     encounterIds: s.encounters.map((e) => e.id),
-    buildText: () => buildSceneText(s),
+    buildText: () => buildSceneText(s, nameOf),
   }));
   const specs = [
     ...buildRootAndMetaSpecs(ctx),
