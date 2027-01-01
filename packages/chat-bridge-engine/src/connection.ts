@@ -1,6 +1,6 @@
 import { parseRequestEnvelope, type RequestEnvelope } from "schema";
 import { Creations } from "./creations";
-import { NoteEdits } from "./edits";
+import { NoteEdits, Receipts } from "./edits";
 import { NoteFieldPatches } from "./entity-field-patches";
 import { Heartbeat, PING } from "./heartbeat";
 import { ImageMutations } from "./image-mutations";
@@ -174,6 +174,7 @@ function parseMessage(data: unknown): RelayMessage | null {
 export class ChatBridgeConnection {
   private current: BridgeState = OFF;
   private attempt: Attempt | null = null;
+  private scopedPatchReceipts = new Receipts();
   private starts = 0;
   private readonly send: NonNullable<BridgeDependencies["fetch"]>;
   private readonly createSocket: NonNullable<
@@ -1194,11 +1195,11 @@ export class ChatBridgeConnection {
           : undefined,
         patch_entity_field: scoped.commitNote
           ? () =>
-              new NoteFieldPatches(scoped.commitNote!, scoped.source).apply(
-                value,
-                scopedCurrent,
-                scope,
-              )
+              new NoteFieldPatches(
+                scoped.commitNote!,
+                scoped.source,
+                this.scopedPatchReceipts,
+              ).apply(value, scopedCurrent, scope)
           : undefined,
         update_entity_labels: scoped.commitLabels
           ? () =>

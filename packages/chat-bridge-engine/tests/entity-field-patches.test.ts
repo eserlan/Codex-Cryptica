@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CLIENT_CAPABILITIES } from "../src/capabilities";
-import { makeEntityRevision, revisionOf } from "../src/edits";
+import {
+  buildWorkerMetaFields,
+  CLIENT_CAPABILITIES,
+} from "../src/capabilities";
+import { makeEntityRevision, Receipts, revisionOf } from "../src/edits";
 import {
   applyFieldPatches,
   NoteFieldPatches,
@@ -27,8 +30,11 @@ function makeBellNote(overrides: Partial<SharedNote> = {}): SharedNote {
 }
 
 describe("patch_entity_field registration", () => {
-  it("registers patch_entity_field in capabilities and outdated-app guard", () => {
+  it("registers patch_entity_field in foreground capabilities and omits it from worker metadata", () => {
     expect(CLIENT_CAPABILITIES).toContain("patch_entity_field");
+    expect(buildWorkerMetaFields().capabilities).not.toContain(
+      "patch_entity_field",
+    );
     expect(answerIfOutdated("patch_entity_field")).toBeNull();
   });
 });
@@ -264,47 +270,63 @@ describe("NoteFieldPatches", () => {
     expect(commits).toHaveLength(1);
   });
 
-  it("enforces scoped v2 revision and attaches vaultId", async () => {
-    const liveNote = makeBellNote();
-    const patches = new NoteFieldPatches(async () => "saved", {
-      readNote: async (id) => (id === liveNote.id ? liveNote : null),
-    });
+  it("enforces scoped v2 revision, attaches vaultId, and replays retries across scoped dispatches", async () => {
+    let liveNote = makeBellNote();
+    let commits = 0;
+    const sharedReceipts = new Receipts();
+    const makeScopedInstance = () =>
+      new NoteFieldPatches(
+        async (_before, edit) => {
+          commits++;
+          liveNote = { ...liveNote, content: edit.body };
+          return "saved";
+        },
+        { readNote: async (id) => (id === liveNote.id ? liveNote : null) },
+        sharedReceipts,
+      );
 
     const scopedRev = await makeEntityRevision(liveNote, "vault-1");
-    const res = JSON.parse(
-      await patches.apply(
-        JSON.stringify({
-          id: liveNote.id,
-          revision: scopedRev,
-          requestId: "req-scoped-1",
-          field: "content",
-          expectedVaultId: "vault-1",
-          edits: [{ find: "bronze bell", replace: "iron lantern" }],
-        }),
-        () => true,
-        {
-          scoped: true,
-          vaultId: "vault-1",
-          grantId: "g-1",
-          envelope: {
-            contractVersion: 2,
-            requestId: "req-scoped-1",
-            connectionId: "conn-1",
-            clientId: "client-1",
-            grantId: "g-1",
-            vaultId: "vault-1",
-            scope: "read_write",
-            grantVersion: 1,
-            admittedAt: Date.now() - 1000,
-            expiresAt: Date.now() + 60_000,
-          },
-        },
-      ),
+    const payload = JSON.stringify({
+      id: liveNote.id,
+      revision: scopedRev,
+      requestId: "req-scoped-1",
+      field: "content",
+      expectedVaultId: "vault-1",
+      edits: [{ find: "bronze bell", replace: "iron lantern" }],
+    });
+    const scope = {
+      scoped: true,
+      vaultId: "vault-1",
+      grantId: "g-1",
+      envelope: {
+        contractVersion: 2 as const,
+        requestId: "req-scoped-1",
+        connectionId: "conn-1",
+        clientId: "client-1",
+        grantId: "g-1",
+        vaultId: "vault-1",
+        scope: "read_write" as const,
+        grantVersion: 1,
+        admittedAt: Date.now() - 1000,
+        expiresAt: Date.now() + 60_000,
+      },
+    };
+
+    const firstRes = JSON.parse(
+      await makeScopedInstance().apply(payload, () => true, scope),
     );
-    expect(res.status).toBe("saved");
-    expect(res.vaultId).toBe("vault-1");
-    expect(res.revision).toMatch(/^v2:/);
-    expect(res.editsApplied).toBe(1);
-    expect(res.replacements).toBe(1);
+    expect(firstRes.status).toBe("saved");
+    expect(firstRes.vaultId).toBe("vault-1");
+    expect(firstRes.revision).toMatch(/^v2:/);
+    expect(firstRes.editsApplied).toBe(1);
+    expect(firstRes.replacements).toBe(1);
+    expect(commits).toBe(1);
+
+    // Retry on a fresh scoped instance sharing scopedPatchReceipts replays saved receipt
+    const retryRes = JSON.parse(
+      await makeScopedInstance().apply(payload, () => true, scope),
+    );
+    expect(retryRes).toEqual(firstRes);
+    expect(commits).toBe(1);
   });
 });

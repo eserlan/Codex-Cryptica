@@ -263,11 +263,10 @@ function patchStatus(
  * idempotent request receipts, and atomic all-or-nothing patch application.
  */
 export class NoteFieldPatches {
-  private receipts = new Receipts();
-
   constructor(
     private commit: CommitNote,
     private source: Pick<NoteSource, "readNote">,
+    private receipts = new Receipts(),
   ) {}
 
   async apply(

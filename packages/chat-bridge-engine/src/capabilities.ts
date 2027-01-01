@@ -70,13 +70,18 @@ export function buildClientConnectQuery(clientVersion?: string | null): string {
   return params.toString();
 }
 
+/** Capabilities supported by the background service worker responder. */
+const WORKER_CAPABILITIES = CLIENT_CAPABILITIES.filter(
+  (cap) => cap !== "patch_entity_field",
+);
+
 /** Builds optional form fields (`protocolVersion`, `clientVersion`, `capabilities`) for `/take` and `/answer`. */
 export function buildWorkerMetaFields(
   clientVersion?: string | null,
 ): Record<string, string> {
   const fields: Record<string, string> = {
     protocolVersion: String(CHAT_BRIDGE_PROTOCOL_VERSION),
-    capabilities: CLIENT_CAPABILITIES.join(","),
+    capabilities: WORKER_CAPABILITIES.join(","),
   };
   const safeVersion = sanitizeClientVersion(clientVersion);
   if (safeVersion) fields.clientVersion = safeVersion;
