@@ -10,6 +10,7 @@ import {
   writePendingAdventureChoices,
   getPendingAdventureTitle,
 } from "./pending-adventure-handoff.js";
+import { MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS } from "./pending-adventure-json-scan.js";
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -401,5 +402,79 @@ describe("pending-adventure-handoff (#6809a)", () => {
     expect(() =>
       clearPendingAdventureChoices(pkgId, failingStorage),
     ).not.toThrow();
+  });
+
+  it("enforces MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS consistently across creation, parsing, and choices helpers", () => {
+    const { map, storage } = createMemoryStorage();
+    const maxId = "a".repeat(MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS);
+    const overlongId = "a".repeat(MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS + 1);
+
+    // 128-char trimmed packageId succeeds everywhere
+    const validEnvelope = createPendingAdventureEnvelope({
+      packageId: `  ${maxId}  `,
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "one-shot",
+      data: { title: "Boundary OK" },
+    });
+    expect(validEnvelope.packageId).toBe(maxId);
+    expect(
+      parsePendingAdventureEnvelope(JSON.stringify(validEnvelope)),
+    ).toEqual({ status: "ok", envelope: validEnvelope });
+    expect(
+      writePendingAdventureChoices(
+        `  ${maxId}  `,
+        { noteTitle: "Limit OK" },
+        storage,
+      ),
+    ).toBe(true);
+    expect(map.has(`__codex_pending_adventure_choices:${maxId}`)).toBe(true);
+    expect(readPendingAdventureChoices(maxId, storage)).toEqual({
+      noteTitle: "Limit OK",
+    });
+    clearPendingAdventureChoices(`  ${maxId}  `, storage);
+    expect(map.size).toBe(0);
+
+    // 129-char and blank packageIds are rejected everywhere with no keys written/read/cleared
+    for (const invalidId of [overlongId, "   ", ""]) {
+      expect(() =>
+        createPendingAdventureEnvelope({
+          packageId: invalidId,
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: { title: "Invalid ID" },
+        }),
+      ).toThrow();
+
+      const parsed = parsePendingAdventureEnvelope(
+        JSON.stringify({
+          kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+          version: 1,
+          packageId: invalidId,
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: { title: "Invalid ID" },
+        }),
+      );
+      expect(parsed.status).toBe("invalid");
+      if (parsed.status === "invalid") {
+        expect(parsed.packageId).toBeUndefined();
+      }
+
+      expect(
+        writePendingAdventureChoices(
+          invalidId,
+          { noteTitle: "Should not write" },
+          storage,
+        ),
+      ).toBe(false);
+      expect(map.size).toBe(0);
+    }
+
+    // Even if a >128-char key existed in storage, read/clear refuse to touch it
+    const poisonedKey = `__codex_pending_adventure_choices:${overlongId}`;
+    map.set(poisonedKey, JSON.stringify({ noteTitle: "Orphan" }));
+    expect(readPendingAdventureChoices(overlongId, storage)).toBeNull();
+    clearPendingAdventureChoices(overlongId, storage);
+    expect(map.has(poisonedKey)).toBe(true);
   });
 });

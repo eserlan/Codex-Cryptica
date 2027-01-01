@@ -1,4 +1,4 @@
-const MAX_RECOVERED_PACKAGE_ID_CHARS = 128;
+export const MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS = 128;
 
 type TopLevelEnvelopeMeta = {
   isAdventure: boolean;
@@ -8,7 +8,7 @@ type TopLevelEnvelopeMeta = {
 export function normalizePackageId(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
-  return trimmed && trimmed.length <= MAX_RECOVERED_PACKAGE_ID_CHARS
+  return trimmed && trimmed.length <= MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS
     ? trimmed
     : undefined;
 }

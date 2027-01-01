@@ -11,6 +11,7 @@ import type { StorageLike } from "#lib/utils/runtime-deps.js";
 import { ImportDraftSchema, type ImportDraft } from "./import-draft.js";
 import { strictLocalStorage } from "./storage-errors.js";
 import {
+  MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS,
   normalizePackageId,
   scanTopLevelEnvelopeMeta,
 } from "./pending-adventure-json-scan.js";
@@ -33,7 +34,11 @@ export type PendingAdventureKind =
 const PendingAdventureEnvelopeSchema = z.object({
   kind: z.literal(PENDING_ADVENTURE_ENVELOPE_KIND),
   version: z.literal(1),
-  packageId: z.string().trim().min(1),
+  packageId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS),
   sourceGeneratorType: z.string().trim().min(1),
   adventureKind: z.enum([
     "one-shot",
@@ -164,10 +169,11 @@ export function createPendingAdventureEnvelope(input: {
     if (unsafeFallback) throw new Error(unsafeFallback);
   }
 
+  const packageId = normalizePackageId(input.packageId);
   const envelope = PendingAdventureEnvelopeSchema.parse({
     kind: PENDING_ADVENTURE_ENVELOPE_KIND,
     version: 1,
-    packageId: input.packageId,
+    packageId: packageId ?? input.packageId,
     sourceGeneratorType: input.sourceGeneratorType,
     adventureKind: input.adventureKind,
     data: input.data,
@@ -291,17 +297,19 @@ export function getPendingAdventureTitle(
   return "Generated Adventure";
 }
 
-function choicesStorageKey(packageId: string): string {
-  return `${PENDING_ADVENTURE_CHOICES_PREFIX}${packageId.trim()}`;
+function choicesStorageKey(packageId: string): string | null {
+  const normalized = normalizePackageId(packageId);
+  return normalized ? `${PENDING_ADVENTURE_CHOICES_PREFIX}${normalized}` : null;
 }
 
 export function readPendingAdventureChoices(
   packageId: string,
   storage: StorageLike = strictLocalStorage,
 ): PendingAdventureChoices | null {
-  if (!packageId.trim()) return null;
+  const key = choicesStorageKey(packageId);
+  if (!key) return null;
   try {
-    const raw = storage.getItem(choicesStorageKey(packageId));
+    const raw = storage.getItem(key);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isPlainRecord(parsed) || findUnsafePendingAdventureKey(parsed)) {
@@ -319,15 +327,13 @@ export function writePendingAdventureChoices(
   choices: PendingAdventureChoices,
   storage: StorageLike = strictLocalStorage,
 ): boolean {
-  if (!packageId.trim()) return false;
+  const key = choicesStorageKey(packageId);
+  if (!key) return false;
   if (findUnsafePendingAdventureKey(choices)) return false;
   const validated = PendingAdventureChoicesSchema.safeParse(choices);
   if (!validated.success) return false;
   try {
-    storage.setItem(
-      choicesStorageKey(packageId),
-      JSON.stringify(validated.data),
-    );
+    storage.setItem(key, JSON.stringify(validated.data));
     return true;
   } catch {
     return false;
@@ -338,9 +344,10 @@ export function clearPendingAdventureChoices(
   packageId: string,
   storage: StorageLike = strictLocalStorage,
 ): void {
-  if (!packageId.trim()) return;
+  const key = choicesStorageKey(packageId);
+  if (!key) return;
   try {
-    storage.removeItem(choicesStorageKey(packageId));
+    storage.removeItem(key);
   } catch {
     // Best-effort cleanup; expired/orphaned choices stay inert.
   }

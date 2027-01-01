@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SeoImportService } from "./import-handler";
+import { writePendingAdventureChoices } from "./pending-adventure-handoff";
+import { MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS } from "./pending-adventure-json-scan";
 
 describe("SeoImportService", () => {
   let mockVaultStore: any;
@@ -1393,6 +1395,28 @@ describe("SeoImportService", () => {
         message: expect.any(String),
       });
       expect(localStorage.getItem(PENDING)).toBeNull();
+    });
+
+    it("discards an envelope with a 129-char packageId as invalid and leaves no orphaned choices in localStorage", async () => {
+      const overlongId = "a".repeat(MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS + 1);
+      const choicesKey = `__codex_pending_adventure_choices:${overlongId}`;
+
+      expect(
+        writePendingAdventureChoices(overlongId, { noteTitle: "Orphan" }),
+      ).toBe(false);
+      expect(localStorage.getItem(choicesKey)).toBeNull();
+
+      localStorage.setItem(PENDING, JSON.stringify(sampleEnvelope(overlongId)));
+
+      const res = await service.checkAndHandlePendingImport();
+
+      expect(res).toMatchObject({
+        status: "invalid",
+        message: expect.any(String),
+      });
+      expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(choicesKey)).toBeNull();
     });
 
     it("clears per-package choices when discardPendingImport removes a staged adventure envelope", () => {
