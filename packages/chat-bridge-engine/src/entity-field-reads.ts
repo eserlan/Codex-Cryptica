@@ -79,11 +79,7 @@ function isValidLimit(value: unknown): value is number {
 }
 
 function isValidOffset(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0
-  );
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
 function isValidCursorArg(cursor: unknown): cursor is string {
