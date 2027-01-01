@@ -94,6 +94,7 @@
         message: `${countText} still waiting to be saved for this vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
         confirmLabel: "Continue and leave them waiting",
         cancelLabel: "Cancel",
+        isDangerous: false,
       });
       if (!proceed) return;
     }
