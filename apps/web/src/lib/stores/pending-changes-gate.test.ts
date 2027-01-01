@@ -89,8 +89,13 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
       },
     };
 
+    expect(formatPendingChangesExport([])).toEqual({
+      text: "",
+      hasGmOnly: false,
+    });
+
     const publicExport = formatPendingChangesExport([safeChange]);
-    expect(publicExport.hasGmOnly).toBe(false);
+    expect(publicExport.hasGmOnly).toBe(true);
     expect(publicExport.text).toContain("Updated town description.");
 
     const gmExport = formatPendingChangesExport([safeChange, gmChange]);
@@ -133,7 +138,7 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
       },
     };
     const linkExport = formatPendingChangesExport([linkChange]);
-    expect(linkExport.hasGmOnly).toBe(false);
+    expect(linkExport.hasGmOnly).toBe(true);
     expect(linkExport.text).toContain("e1 -> e2 [allied_with (in secret)]");
 
     const hiddenLinkExport = formatPendingChangesExport([

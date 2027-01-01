@@ -126,15 +126,15 @@ function describeChangeBody(change: StoredChange): BodyDescription {
 
 /**
  * Formats waiting/held changes into a plain-text backup copy without secrets,
- * keys, or tokens, and flags whether any change contains GM-only lore.
+ * keys, or tokens. Conservatively marks any non-empty export as `hasGmOnly: true`
+ * because stored changes for existing entries or relationships do not persist
+ * target-entry secrecy, so every local copy should be kept away from players.
  */
 export function formatPendingChangesExport(
   changes: readonly StoredChange[],
 ): PendingChangesExport {
-  let hasGmOnly = false;
   const sections = changes.map((change, index) => {
-    const { body, gmOnly } = describeChangeBody(change);
-    if (gmOnly) hasGmOnly = true;
+    const { body } = describeChangeBody(change);
     const header = [
       `=== Change ${index + 1} (${change.kind}) ===`,
       change.title ? `Entry: ${change.title}` : null,
@@ -146,6 +146,6 @@ export function formatPendingChangesExport(
   });
   return {
     text: sections.join("\n\n---\n\n") + (sections.length > 0 ? "\n" : ""),
-    hasGmOnly,
+    hasGmOnly: sections.length > 0,
   };
 }
