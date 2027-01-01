@@ -25,11 +25,7 @@
   import { postImportContextStore } from "#lib/stores/ui/post-import-context.svelte.js";
   import PendingImportNotice from "#lib/components/PendingImportNotice.svelte";
   import PendingImportVaultPicker from "#lib/components/PendingImportVaultPicker.svelte";
-  import {
-    runClaimedAdventureImport,
-    runClaimedFallbackNoteSave,
-    type PendingAdventureConfirmation,
-  } from "./pending-adventure-import-runner.js";
+  import type { PendingAdventureConfirmation } from "./pending-adventure-import-runner.js";
 
   let {
     onPickerOpenChange,
@@ -300,6 +296,8 @@
       MaterialiserEntitySnapshot
     >;
     try {
+      const { runClaimedAdventureImport } =
+        await import("./pending-adventure-import-runner.js");
       const res = await runClaimedAdventureImport(
         confirmation,
         choices,
@@ -334,6 +332,8 @@
     isImportingAdventure = true;
     adventureSaveError = null;
     try {
+      const { runClaimedFallbackNoteSave } =
+        await import("./pending-adventure-import-runner.js");
       const res = await runClaimedFallbackNoteSave(
         confirmation,
         draft,
