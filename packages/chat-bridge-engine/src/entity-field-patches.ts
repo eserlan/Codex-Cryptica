@@ -13,12 +13,19 @@ import {
   revisionOf,
   type CommitNote,
 } from "./edits";
+import {
+  isFieldProofAuthorizedFor,
+  isFieldTruncatedInMask,
+  isNoteFieldTruncated,
+  splitRevisionProofSuffix,
+} from "./entity-revision";
 import { verifyScopedRevision, type ScopeContext } from "./scope";
 import type { NoteSource, SharedNote } from "./types";
 
 const MAX_PATCH_OPS = 20;
 const MAX_FIND_CHARS = 8_000;
 const MAX_REPLACE_CHARS = 16_000;
+export const MAX_PATCHED_FIELD_CHARS = 512_000;
 
 const PATCH_PAYLOAD_KEYS = new Set([
   "id",
@@ -57,7 +64,8 @@ interface PatchEntityFieldArgs {
 type PatchErrorCode =
   | "patch_not_found"
   | "patch_ambiguous"
-  | "patch_count_mismatch";
+  | "patch_count_mismatch"
+  | "patch_too_large";
 
 type ApplyFieldPatchesResult =
   | {
@@ -207,20 +215,28 @@ export function applyFieldPatches(
           expectedMatches: op.expectedMatches,
         };
       }
-      working = working.split(op.find).join(op.replace);
-      totalReplacements += matchCount;
-    } else {
-      if (matchCount > 1) {
-        return {
-          ok: false,
-          errorCode: "patch_ambiguous",
-          failedEditIndex: i,
-          matchCount,
-        };
-      }
-      working = working.split(op.find).join(op.replace);
-      totalReplacements += 1;
+    } else if (matchCount > 1) {
+      return {
+        ok: false,
+        errorCode: "patch_ambiguous",
+        failedEditIndex: i,
+        matchCount,
+      };
     }
+
+    const projectedLength =
+      working.length + matchCount * (op.replace.length - op.find.length);
+    if (projectedLength > MAX_PATCHED_FIELD_CHARS) {
+      return {
+        ok: false,
+        errorCode: "patch_too_large",
+        failedEditIndex: i,
+        matchCount,
+      };
+    }
+
+    working = working.split(op.find).join(op.replace);
+    totalReplacements += matchCount;
   }
 
   return {
@@ -265,7 +281,8 @@ function patchStatus(
 export class NoteFieldPatches {
   constructor(
     private commit: CommitNote,
-    private source: Pick<NoteSource, "readNote">,
+    private source: Pick<NoteSource, "readNote"> &
+      Partial<Pick<NoteSource, "connectionsOf">>,
     private receipts = new Receipts(),
   ) {}
 
@@ -326,6 +343,12 @@ export class NoteFieldPatches {
     });
     if (!revOk) return patchStatus("conflict", responseVaultId);
 
+    if (this.isPatchBlockedByTruncation(args, note, targetVaultId, isScoped)) {
+      return patchStatus("invalid", responseVaultId, {
+        errorCode: "field_truncated",
+      });
+    }
+
     const initialText = args.field === "content" ? note.content : note.lore;
     const patched = applyFieldPatches(initialText, args.edits);
     if (!patched.ok) {
@@ -372,8 +395,9 @@ export class NoteFieldPatches {
       content: args.field === "content" ? patched.text : note.content,
       lore: args.field === "gmOnlyLore" ? patched.text : note.lore,
     };
+    const savedNote = (await this.source.readNote(args.id)) ?? updatedNote;
     const updatedRevision = await makeEntityRevision(
-      updatedNote,
+      savedNote,
       responseVaultId,
     );
     return patchStatus("saved", responseVaultId, {
@@ -381,5 +405,32 @@ export class NoteFieldPatches {
       editsApplied: patched.editsApplied,
       replacements: patched.replacements,
     });
+  }
+
+  private isPatchBlockedByTruncation(
+    args: PatchEntityFieldArgs,
+    note: SharedNote,
+    targetVaultId: string,
+    isScoped: boolean,
+  ): boolean {
+    const { mask, fieldRead } = splitRevisionProofSuffix(args.revision);
+    if (mask === null && isFieldProofAuthorizedFor(fieldRead, args.field)) {
+      return false;
+    }
+    if (
+      fieldRead !== null &&
+      !isFieldProofAuthorizedFor(fieldRead, args.field)
+    ) {
+      return true;
+    }
+    return (
+      isFieldTruncatedInMask(mask, args.field) ||
+      isNoteFieldTruncated(
+        note,
+        args.field,
+        this.source.connectionsOf?.(args.id) ?? [],
+        isScoped ? targetVaultId : undefined,
+      )
+    );
   }
 }

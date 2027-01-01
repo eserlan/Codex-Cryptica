@@ -3,9 +3,15 @@ import {
   buildWorkerMetaFields,
   CLIENT_CAPABILITIES,
 } from "../src/capabilities";
-import { makeEntityRevision, Receipts, revisionOf } from "../src/edits";
+import {
+  makeEntityFieldReadRevision,
+  makeEntityRevision,
+  Receipts,
+  revisionOf,
+} from "../src/edits";
 import {
   applyFieldPatches,
+  MAX_PATCHED_FIELD_CHARS,
   NoteFieldPatches,
   parsePatchEntityFieldArgs,
 } from "../src/entity-field-patches";
@@ -184,6 +190,25 @@ describe("applyFieldPatches", () => {
       matchCount: 0,
     });
   });
+
+  it("enforces MAX_PATCHED_FIELD_CHARS at cap and cap + 1 before allocating", () => {
+    const base = "x".repeat(MAX_PATCHED_FIELD_CHARS - 5);
+    const atCap = applyFieldPatches(`${base}abcde`, [
+      { find: "abcde", replace: "12345" },
+    ]);
+    expect(atCap.ok).toBe(true);
+    if (atCap.ok) expect(atCap.text.length).toBe(MAX_PATCHED_FIELD_CHARS);
+
+    const overCap = applyFieldPatches(`${base}abcde`, [
+      { find: "abcde", replace: "123456" },
+    ]);
+    expect(overCap).toEqual({
+      ok: false,
+      errorCode: "patch_too_large",
+      failedEditIndex: 0,
+      matchCount: 1,
+    });
+  });
 });
 
 describe("NoteFieldPatches", () => {
@@ -203,7 +228,65 @@ describe("NoteFieldPatches", () => {
       { readNote: async (id) => (id === liveNote.id ? liveNote : null) },
     );
 
-    const rev0 = await makeEntityRevision(liveNote);
+    // Truncated gmOnlyLore requires a matching gmOnlyLore field-read proof;
+    // a plain truncated revision or a content proof is rejected.
+    const plainRev = await makeEntityRevision(liveNote);
+    const blockedRes = JSON.parse(
+      await patches.apply(
+        JSON.stringify({
+          id: liveNote.id,
+          revision: plainRev,
+          requestId: "req-bell-blocked",
+          field: "gmOnlyLore",
+          edits: [
+            {
+              find: "The silver bell tolls thrice.",
+              replace: "The iron lantern flickers thrice.",
+              replaceAll: true,
+              expectedMatches: 900,
+            },
+          ],
+        }),
+        () => true,
+      ),
+    );
+    expect(blockedRes.status).toBe("invalid");
+    expect(blockedRes.errorCode).toBe("field_truncated");
+    expect(commits).toHaveLength(0);
+
+    const wrongFieldProof = await makeEntityFieldReadRevision(
+      liveNote,
+      undefined,
+      "content",
+    );
+    const wrongFieldRes = JSON.parse(
+      await patches.apply(
+        JSON.stringify({
+          id: liveNote.id,
+          revision: wrongFieldProof,
+          requestId: "req-bell-wrong-field",
+          field: "gmOnlyLore",
+          edits: [
+            {
+              find: "The silver bell tolls thrice.",
+              replace: "The iron lantern flickers thrice.",
+              replaceAll: true,
+              expectedMatches: 900,
+            },
+          ],
+        }),
+        () => true,
+      ),
+    );
+    expect(wrongFieldRes.status).toBe("invalid");
+    expect(wrongFieldRes.errorCode).toBe("field_truncated");
+    expect(commits).toHaveLength(0);
+
+    const rev0 = await makeEntityFieldReadRevision(
+      liveNote,
+      undefined,
+      "gmOnlyLore",
+    );
     const payload = JSON.stringify({
       id: liveNote.id,
       revision: rev0,
@@ -328,5 +411,36 @@ describe("NoteFieldPatches", () => {
     );
     expect(retryRes).toEqual(firstRes);
     expect(commits).toBe(1);
+  });
+
+  it("hashes the post-commit note state so auto-labels applied during save are reflected in revision", async () => {
+    let liveNote = makeBellNote({ lore: "Short lore." });
+    const patches = new NoteFieldPatches(
+      async (_before, edit) => {
+        liveNote = {
+          ...liveNote,
+          content: edit.body,
+          labels: [...(liveNote.labels ?? []), "past"],
+        };
+        return "saved";
+      },
+      { readNote: async (id) => (id === liveNote.id ? liveNote : null) },
+    );
+
+    const rev0 = await makeEntityRevision(liveNote);
+    const res = JSON.parse(
+      await patches.apply(
+        JSON.stringify({
+          id: liveNote.id,
+          revision: rev0,
+          requestId: "req-autolabel-1",
+          field: "content",
+          edits: [{ find: "bronze bell", replace: "iron lantern" }],
+        }),
+        () => true,
+      ),
+    );
+    expect(res.status).toBe("saved");
+    expect(res.revision).toBe(await makeEntityRevision(liveNote));
   });
 });
