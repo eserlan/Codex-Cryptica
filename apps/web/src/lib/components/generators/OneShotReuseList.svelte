@@ -2,7 +2,18 @@
   import type {
     EntityMatchCandidate,
     EntityMatchDecision,
+    SourceRole,
   } from "@codex/adventure-engine/materialiser";
+  import { buildEntityOptionLabels } from "./one-shot-option-labels.js";
+
+  // Reusing a note for the root, a scene, the briefing or the endings would
+  // drop its generated text, so only world entries can be reused by title.
+  const REUSABLE_ROLES: ReadonlySet<SourceRole> = new Set([
+    "actor",
+    "location",
+    "faction",
+    "item",
+  ]);
 
   let {
     matchDecisions,
@@ -61,9 +72,10 @@
     matchDecisions
       .filter(
         (d) =>
-          d.status === "ambiguous-title" ||
-          d.status === "ambiguous-duplicate" ||
-          d.status === "reuse-confirmed",
+          REUSABLE_ROLES.has(d.role) &&
+          (d.status === "ambiguous-title" ||
+            d.status === "ambiguous-duplicate" ||
+            d.status === "reuse-confirmed"),
       )
       .map((d) => {
         const candidates = sortedCandidatesFor(d);
@@ -73,6 +85,9 @@
           title: d.title,
           entityType: d.entityType,
           candidates,
+          optionLabels: buildEntityOptionLabels(
+            candidates.map((c) => ({ ...c, id: c.entityId })),
+          ),
           selectedId,
           helperNote: helperNoteFor(selectedId, candidates.length),
         };
@@ -133,7 +148,7 @@
             <option value="">Create new</option>
             {#each row.candidates as candidate (candidate.entityId)}
               <option value={candidate.entityId}>
-                Reuse existing: {candidate.title} ({candidate.type})
+                Reuse existing: {row.optionLabels.get(candidate.entityId)}
               </option>
             {/each}
           </select>

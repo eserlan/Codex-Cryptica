@@ -38,6 +38,7 @@ export function resolveOneShotReviewData(
   active: boolean,
   sameRequestVault: boolean,
   entities: Record<string, MaterialiserEntitySnapshot>,
+  leftoverEntityIds: readonly string[] = [],
 ): {
   existingSummaries: ExistingEntitySummary[];
   parentCandidates: OneShotParentCandidate[];
@@ -45,7 +46,11 @@ export function resolveOneShotReviewData(
   if (!active || !sameRequestVault) {
     return { existingSummaries: [], parentCandidates: [] };
   }
-  const existingSummaries = toExistingEntitySummaries(entities);
+  // Entries left by a failed save are deleted before the next one.
+  const leftovers = new Set(leftoverEntityIds);
+  const existingSummaries = toExistingEntitySummaries(entities).filter(
+    (e) => !leftovers.has(e.id),
+  );
   return {
     existingSummaries,
     parentCandidates: buildOneShotParentCandidates(existingSummaries),

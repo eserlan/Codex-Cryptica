@@ -4,15 +4,12 @@
  */
 
 import type { MaterialisationWarning } from "@codex/adventure-engine/materialiser";
-import {
-  applyEntityLabelFilter,
-  isLabelFilterActive,
-} from "#lib/components/labels/label-filter-action.js";
 import { openSavedEntityInEditor } from "#lib/services/generators/generator-save-handoff.js";
 import {
   explorerUIStore,
   type ExplorerUIStore,
 } from "#lib/stores/ui/explorer-ui.svelte.js";
+import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import {
   layoutUIStore,
   type LayoutUIStore,
@@ -23,12 +20,14 @@ export interface OpenMaterialisedRootDeps {
   openSavedEntityInEditor?: typeof openSavedEntityInEditor;
   layoutUIStore?: Pick<LayoutUIStore, "mainViewMode" | "isMobile">;
   vault?: { selectedEntityId: string | null };
+  /** True on routes that render no entity panel, such as /adventure. */
+  useEntityModal?: boolean;
+  openEntityModal?: (id: string) => void;
 }
 
 export interface FilterByAdventureLabelDeps {
-  explorerUIStore?: Pick<ExplorerUIStore, "labelFilters" | "toggleLabelFilter">;
+  explorerUIStore?: Pick<ExplorerUIStore, "showOnlyLabel">;
   layoutUIStore?: Pick<LayoutUIStore, "leftSidebarOpen" | "activeSidebarTool">;
-  applyLabelFilter?: typeof applyEntityLabelFilter;
 }
 
 /**
@@ -44,46 +43,37 @@ export function openMaterialisedAdventureRoot(
   const layout = deps.layoutUIStore ?? layoutUIStore;
   const vaultStore = deps.vault ?? vault;
   openSaved(rootEntityId, rootTitle, {
-    isFocusMode: layout.mainViewMode === "focus" || layout.isMobile,
+    isFocusMode:
+      !deps.useEntityModal &&
+      (layout.mainViewMode === "focus" || layout.isMobile),
     selectEntity: (id) => {
+      if (deps.useEntityModal) {
+        const openModal =
+          deps.openEntityModal ?? ((e) => modalUIStore.openZenMode(e));
+        openModal(id);
+        return;
+      }
       vaultStore.selectedEntityId = id;
     },
   });
 }
 
 /**
- * Ensure the Explorer sidebar is open and filtered strictly to `adventureLabel`,
- * avoiding both the single-label toggle-off trap and the sidebar tool toggle-off trap.
+ * Open the Explorer sidebar filtered strictly to `adventureLabel`, clearing any
+ * search or type filter that would hide part of the saved graph.
  */
 export function filterByMaterialisedAdventureLabel(
   adventureLabel: string,
   deps: FilterByAdventureLabelDeps = {},
-): { applied: boolean; active: boolean; label: string } {
+): void {
   const label = adventureLabel.trim();
-  if (!label) return { applied: false, active: false, label: "" };
+  if (!label) return;
 
   const explorer = deps.explorerUIStore ?? explorerUIStore;
   const layout = deps.layoutUIStore ?? layoutUIStore;
-  const applyFilter = deps.applyLabelFilter ?? applyEntityLabelFilter;
-
-  const alreadySoleActive =
-    isLabelFilterActive(explorer.labelFilters, label) &&
-    explorer.labelFilters.size === 1;
-  let applied = alreadySoleActive;
-  if (!alreadySoleActive) {
-    applied = applyFilter(label, undefined, explorer).applied;
-  }
-
-  if (applied) {
-    layout.leftSidebarOpen = true;
-    layout.activeSidebarTool = "explorer";
-  }
-
-  return {
-    applied,
-    active: isLabelFilterActive(explorer.labelFilters, label),
-    label,
-  };
+  explorer.showOnlyLabel(label);
+  layout.leftSidebarOpen = true;
+  layout.activeSidebarTool = "explorer";
 }
 
 /**

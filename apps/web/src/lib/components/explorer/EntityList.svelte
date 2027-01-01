@@ -65,6 +65,14 @@
 
   let searchQuery = $state("");
   let typeFilters = $state<Set<string>>(new Set());
+  let seenFilterResets = explorerUIStore.listFilterResets;
+  $effect(() => {
+    const resets = explorerUIStore.listFilterResets;
+    if (resets === seenFilterResets) return;
+    seenFilterResets = resets;
+    searchQuery = "";
+    typeFilters = new Set();
+  });
   const contentSearch = new EntityContentSearch(() => searchService);
   contentSearch.connect(
     () => searchQuery,

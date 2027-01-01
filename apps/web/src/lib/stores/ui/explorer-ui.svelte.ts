@@ -20,6 +20,8 @@ export class ExplorerUIStore {
   explorerCollapsedLabelGroups = $state<ExplorerCollapsedLabelGroups>({});
   explorerCollapsedEntityIds = $state<Record<string, string[]>>({});
   labelFilters = $state<Set<string>>(new Set());
+  /** Bumped when an open Explorer list must drop its own text and type filters. */
+  listFilterResets = $state(0);
 
   constructor(persistence: UIPersistence = new DefaultPersistence()) {
     this.persistence = persistence;
@@ -125,6 +127,12 @@ export class ExplorerUIStore {
     const next = new Set(this.labelFilters);
     next.delete(label);
     this.labelFilters = next;
+  }
+
+  /** Show every entry with `label`, clearing all other Explorer filters. */
+  showOnlyLabel(label: string) {
+    this.labelFilters = new Set([label]);
+    this.listFilterResets += 1;
   }
 
   clearLabelFilters() {

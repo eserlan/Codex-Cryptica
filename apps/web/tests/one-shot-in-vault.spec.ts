@@ -114,6 +114,16 @@ test.describe("One-Shot Adventure Builder in campaign vaults (#6808)", () => {
       "adventure:smoked-one-shot-at-grey-quay",
     );
 
+    // Focus starts on the heading and Shift+Tab stays inside the dialog.
+    await expect(page.locator("#one-shot-completion-heading")).toBeFocused();
+    const dialog = page.getByRole("dialog", { name: /adventure saved/i });
+    await page.keyboard.press("Shift+Tab");
+    await expect(
+      dialog.getByRole("button", { name: "Close", exact: true }).first(),
+    ).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(dialog.locator(":focus")).toHaveCount(1);
+
     const graphSnapshot = await page.evaluate(
       ({ title, srcId }) => {
         const entities = Object.values((window as any).vault.entities) as any[];
@@ -157,6 +167,9 @@ test.describe("One-Shot Adventure Builder in campaign vaults (#6808)", () => {
           sceneCount: scenes.length,
           endingCount: endings.length,
           npcCount: npcs.length,
+          allNewEntriesHidden: entities
+            .filter((e) => e.adventureSource)
+            .every((e) => e.visibility === "hidden"),
         };
       },
       { title: customTitle, srcId: sourceId },
@@ -184,6 +197,7 @@ test.describe("One-Shot Adventure Builder in campaign vaults (#6808)", () => {
     expect(graphSnapshot.sceneCount).toBeGreaterThan(0);
     expect(graphSnapshot.endingCount).toBeGreaterThan(0);
     expect(graphSnapshot.npcCount).toBeGreaterThan(0);
+    expect(graphSnapshot.allNewEntriesHidden).toBe(true);
 
     await page
       .getByRole("button", { name: /Filter by adventure label/i })

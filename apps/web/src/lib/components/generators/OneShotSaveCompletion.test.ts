@@ -63,94 +63,44 @@ describe("one-shot-completion-actions", () => {
     expect(openSavedEntityInEditor.mock.calls[1]![2].isFocusMode).toBe(true);
   });
 
-  it("activates the adventure label filter and opens Explorer without triggering toggle-off traps", () => {
-    const makeExplorer = (initial: string[]) => {
-      const store = {
-        labelFilters: new Set(initial),
-        toggleLabelFilter: vi.fn((label: string, isMulti = false) => {
-          if (isMulti) {
-            const next = new Set(store.labelFilters);
-            if (next.has(label)) next.delete(label);
-            else next.add(label);
-            store.labelFilters = next;
-          } else if (
-            store.labelFilters.has(label) &&
-            store.labelFilters.size === 1
-          ) {
-            store.labelFilters = new Set();
-          } else {
-            store.labelFilters = new Set([label]);
-          }
-        }),
-      };
-      return store;
-    };
-
-    // Case 1: fresh label + closed sidebar with different tool
-    const explorer1 = makeExplorer([]);
-    const layout1 = {
-      leftSidebarOpen: false,
-      activeSidebarTool: "oracle" as const,
-    };
-    const res1 = filterByMaterialisedAdventureLabel(
-      "adventure:the-lantern-spire",
-      {
-        explorerUIStore: explorer1,
-        layoutUIStore: layout1,
-      },
-    );
-    expect(res1).toEqual({
-      applied: true,
-      active: true,
-      label: "adventure:the-lantern-spire",
+  it("opens the root in the entity window on routes without an entity panel", () => {
+    const openEntityModal = vi.fn();
+    const openSavedEntityInEditor = vi.fn();
+    const vault = { selectedEntityId: null as string | null };
+    openMaterialisedAdventureRoot("adv-root-1", "The Lantern Spire", {
+      openSavedEntityInEditor,
+      layoutUIStore: { mainViewMode: "focus", isMobile: true },
+      vault,
+      useEntityModal: true,
+      openEntityModal,
     });
-    expect(explorer1.labelFilters.has("adventure:the-lantern-spire")).toBe(
-      true,
-    );
-    expect(layout1.leftSidebarOpen).toBe(true);
-    expect(layout1.activeSidebarTool).toBe("explorer");
+    const handoffDeps = openSavedEntityInEditor.mock.calls[0]![2];
+    expect(handoffDeps.isFocusMode).toBe(false);
+    handoffDeps.selectEntity("adv-root-1");
+    expect(openEntityModal).toHaveBeenCalledWith("adv-root-1");
+    expect(vault.selectedEntityId).toBeNull();
+  });
 
-    // Case 2: label is ALREADY sole active filter + Explorer was selected while sidebar was closed
-    const explorer2 = makeExplorer(["adventure:the-lantern-spire"]);
-    const layout2 = {
+  it("shows only the adventure label in an open Explorer, and ignores a blank label", () => {
+    const explorer = { showOnlyLabel: vi.fn() };
+    const layout = {
       leftSidebarOpen: false,
-      activeSidebarTool: "explorer" as const,
+      activeSidebarTool: "oracle" as "oracle" | "explorer",
     };
-    const res2 = filterByMaterialisedAdventureLabel(
-      "adventure:the-lantern-spire",
-      {
-        explorerUIStore: explorer2,
-        layoutUIStore: layout2,
-      },
-    );
-    expect(res2.active).toBe(true);
-    expect(explorer2.toggleLabelFilter).not.toHaveBeenCalled();
-    expect(explorer2.labelFilters.has("adventure:the-lantern-spire")).toBe(
-      true,
-    );
-    expect(layout2.leftSidebarOpen).toBe(true);
-    expect(layout2.activeSidebarTool).toBe("explorer");
+    const deps = { explorerUIStore: explorer, layoutUIStore: layout };
 
-    // Case 3: multiple active filters including target -> narrows to sole target label
-    const explorer3 = makeExplorer(["adventure:the-lantern-spire", "other"]);
-    const layout3 = {
+    filterByMaterialisedAdventureLabel("   ", deps);
+    expect(explorer.showOnlyLabel).not.toHaveBeenCalled();
+    expect(layout.leftSidebarOpen).toBe(false);
+
+    filterByMaterialisedAdventureLabel("adventure:the-lantern-spire", deps);
+    expect(explorer.showOnlyLabel).toHaveBeenCalledWith(
+      "adventure:the-lantern-spire",
+    );
+    expect(layout).toEqual({
       leftSidebarOpen: true,
-      activeSidebarTool: "explorer" as const,
-    };
-    const res3 = filterByMaterialisedAdventureLabel(
-      "adventure:the-lantern-spire",
-      {
-        explorerUIStore: explorer3,
-        layoutUIStore: layout3,
-      },
-    );
-    expect(res3.active).toBe(true);
-    expect([...explorer3.labelFilters]).toEqual([
-      "adventure:the-lantern-spire",
-    ]);
-
-    // Case 4: blank label is ignored
-    expect(filterByMaterialisedAdventureLabel("   ").applied).toBe(false);
+      activeSidebarTool: "explorer",
+    });
   });
 });
 
@@ -170,6 +120,7 @@ describe("OneShotSaveCompletion", () => {
       },
     });
 
+    expect(document.activeElement?.id).toBe("one-shot-completion-heading");
     const summary = screen.getByTestId("one-shot-save-completion");
     expect(summary.textContent).toContain("The Lantern Spire");
     expect(

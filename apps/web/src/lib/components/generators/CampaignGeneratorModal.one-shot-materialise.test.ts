@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEntity as createVaultEntity } from "#lib/stores/vault/entities.js";
 import type { LocalEntity } from "#lib/stores/vault/types.js";
 import { IncompleteMaterialisationRollbackError } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
@@ -30,6 +30,7 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => {
         return workflow;
       },
       closeGeneratorWorkflow: vi.fn(),
+      openZenMode: vi.fn(),
       _workflow: workflow,
     },
   };
@@ -131,20 +132,8 @@ const { vaultMock, explorerMock, layoutMock } = vi.hoisted(() => {
 
   const explorerMock = {
     labelFilters: new Set<string>(),
-    toggleLabelFilter: vi.fn((label: string, isMulti = false) => {
-      if (isMulti) {
-        const next = new Set(explorerMock.labelFilters);
-        if (next.has(label)) next.delete(label);
-        else next.add(label);
-        explorerMock.labelFilters = next;
-      } else if (
-        explorerMock.labelFilters.has(label) &&
-        explorerMock.labelFilters.size === 1
-      ) {
-        explorerMock.labelFilters = new Set();
-      } else {
-        explorerMock.labelFilters = new Set([label]);
-      }
+    showOnlyLabel: vi.fn((label: string) => {
+      explorerMock.labelFilters = new Set([label]);
     }),
   };
 
@@ -233,6 +222,7 @@ vi.mock("generator-engine/campaign-generator-service", async () => {
 });
 
 import CampaignGeneratorModal from "./CampaignGeneratorModal.svelte";
+import { generatorSessionManager } from "#lib/services/generators/generator-session-manager.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
 const store = modalUIStore as typeof modalUIStore & {
@@ -245,6 +235,25 @@ const store = modalUIStore as typeof modalUIStore & {
 };
 
 describe("CampaignGeneratorModal one-shot materialisation integration", () => {
+  // The first load of the planner is slow; do it outside the tests' waits.
+  beforeAll(async () => {
+    await import("@codex/adventure-engine/materialiser");
+  });
+
+  async function generateAndSave() {
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await screen.findByTestId("one-shot-preview-summary");
+    await clickSave();
+  }
+
+  async function clickSave() {
+    const saveBtn = screen.getByRole("button", {
+      name: /^Save$/i,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(saveBtn.disabled).toBe(false));
+    await fireEvent.click(saveBtn);
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
     soloMock.isActive = false;
@@ -391,7 +400,7 @@ describe("CampaignGeneratorModal one-shot materialisation integration", () => {
 
     // Retry succeeds cleanly with zero duplicates and respects parent-arc
     vaultMock.createEntity.mockImplementation(origCreate);
-    await fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    await clickSave();
     await screen.findByTestId("one-shot-save-completion");
 
     const createdRoots = Object.values(vaultMock.entities).filter(
@@ -399,6 +408,134 @@ describe("CampaignGeneratorModal one-shot materialisation integration", () => {
     );
     expect(createdRoots).toHaveLength(1);
     expect(createdRoots[0]!.parent).toBe("parent-arc");
+  });
+
+  it("keeps the generator session when a finished save is dismissed with X, and resets it otherwise", async () => {
+    const resetSpy = vi.spyOn(generatorSessionManager, "reset");
+    try {
+      const { unmount } = render(CampaignGeneratorModal);
+      await generateAndSave();
+      await screen.findByTestId("one-shot-save-completion");
+      resetSpy.mockClear();
+      await fireEvent.click(
+        screen.getAllByRole("button", { name: "Close" })[0]!,
+      );
+      expect(modalUIStore.closeGeneratorWorkflow).toHaveBeenCalledOnce();
+      expect(resetSpy).not.toHaveBeenCalled();
+      unmount();
+
+      render(CampaignGeneratorModal);
+      resetSpy.mockClear();
+      await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(resetSpy).toHaveBeenCalledOnce();
+    } finally {
+      resetSpy.mockRestore();
+    }
+  });
+
+  it("opens the root in the entity window when saving from /adventure", async () => {
+    pageMock.url = new URL("http://localhost/adventure");
+    render(CampaignGeneratorModal);
+    await generateAndSave();
+    await screen.findByTestId("one-shot-save-completion");
+    const root = Object.values(vaultMock.entities).find(
+      (e) => e.kind === "adventure",
+    )!;
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Open adventure root/i }),
+    );
+    expect(modalUIStore.openZenMode).toHaveBeenCalledWith(root.id);
+    expect(vaultMock.selectedEntityId).toBeNull();
+  });
+
+  it("hides spoilers again for the next draft", async () => {
+    soloMock.isActive = true;
+    render(CampaignGeneratorModal);
+    await fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await fireEvent.click(await screen.findByTestId("spoiler-reveal"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("spoiler-reveal")).toBeNull(),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Generate" }),
+    );
+    expect(await screen.findByTestId("spoiler-reveal")).toBeTruthy();
+  });
+
+  it("rebuilds the whole graph when a retry follows an incomplete rollback", async () => {
+    const origCreate = vaultMock.createEntity.getMockImplementation()!;
+    const origDelete = vaultMock.bulkDelete.getMockImplementation()!;
+    render(CampaignGeneratorModal);
+    let calls = 0;
+    vaultMock.createEntity.mockImplementation(async (type, title, data) => {
+      calls += 1;
+      if (calls === 4) throw new Error("Transient write failure");
+      return origCreate(type, title, data);
+    });
+    vaultMock.bulkDelete.mockImplementation(
+      async (ids: string[]) => ({ failedIds: ids, cancelledIds: [] }) as never,
+    );
+    try {
+      await generateAndSave();
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("3 created entries");
+      const leftovers = Object.keys(vaultMock.entities);
+      expect(leftovers).toHaveLength(3);
+
+      // Still cannot clean up: nothing new is written and the error stays.
+      vaultMock.createEntity.mockImplementation(origCreate);
+      await clickSave();
+      await waitFor(() =>
+        expect(vaultMock.bulkDelete.mock.calls.length).toBeGreaterThan(1),
+      );
+      await screen.findByRole("alert");
+      expect(Object.keys(vaultMock.entities)).toEqual(leftovers);
+
+      vaultMock.bulkDelete.mockImplementation(origDelete);
+      await clickSave();
+      const counts = await screen.findByTestId("one-shot-completion-counts");
+      expect(counts.textContent).toMatch(/Reused\s*0/);
+      const saved = Object.values(vaultMock.entities);
+      const root = saved.filter((e) => e.kind === "adventure");
+      expect(root).toHaveLength(1);
+      expect(root[0]!.connections?.length).toBeGreaterThan(0);
+    } finally {
+      vaultMock.createEntity.mockImplementation(origCreate);
+      vaultMock.bulkDelete.mockImplementation(origDelete);
+    }
+  });
+
+  it("shows the rollback warning when the vault is switched during a failing save", async () => {
+    const { campaignGeneratorSaver } =
+      await import("./campaign-generator-save.js");
+    let fail!: (err: unknown) => void;
+    const saveSpy = vi
+      .spyOn(campaignGeneratorSaver, "save")
+      .mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (fail = reject)),
+      );
+    const { vault } = await import("#lib/stores/vault.svelte.js");
+    try {
+      render(CampaignGeneratorModal);
+      await generateAndSave();
+      await waitFor(() => expect(saveSpy).toHaveBeenCalledOnce());
+      (vault as { activeVaultId: string | null }).activeVaultId = "vault-2";
+      await waitFor(() =>
+        expect(screen.queryByTestId("one-shot-review-panel")).toBeNull(),
+      );
+      fail(
+        new IncompleteMaterialisationRollbackError({
+          message: "rollback",
+          expectedVaultId: "vault-1",
+          remainingCreatedIds: ["c-1"],
+          unrevertedLabelEntityIds: [],
+        }),
+      );
+      expect(await screen.findByText(/1 created entry/)).toBeTruthy();
+    } finally {
+      saveSpy.mockRestore();
+    }
   });
 
   it("displays spoiler-safe role=alert message on IncompleteMaterialisationRollbackError", async () => {

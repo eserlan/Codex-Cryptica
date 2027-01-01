@@ -241,6 +241,21 @@ describe("isPlayerSafeEntity & sanitizePlayerSafeEntity", () => {
     ).toBe(false);
   });
 
+  it("strips adventure labels but keeps every other label", () => {
+    const entity = {
+      ...base,
+      labels: [
+        "ally",
+        "adventure:the-secret-heist",
+        "Adventure:Two",
+        "venture",
+      ],
+    } as Entity;
+    const sanitized = sanitizePlayerSafeEntity(entity, new Set(), new Set());
+    expect(sanitized.labels).toEqual(["ally", "venture"]);
+    expect(entity.labels).toContain("adventure:the-secret-heist");
+  });
+
   it("strips private fields, biome links, and dangling entity links", () => {
     const sanitized = sanitizePlayerSafeEntity(
       {

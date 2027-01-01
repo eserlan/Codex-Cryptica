@@ -23,6 +23,7 @@ import {
   materialiseOneShotToVault,
   toMaterialiserVaultGateway,
 } from "#lib/services/generators/one-shot-materialise-save.js";
+import { IncompleteMaterialisationRollbackError } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
 import type { OneShotMaterialiseOutcome } from "#lib/services/generators/one-shot-materialise-types.js";
 import { savePointCrawlToVault } from "#lib/services/generators/point-crawl-vault-save.js";
 import { openSavedEntityInEditor } from "#lib/services/generators/generator-save-handoff.js";
@@ -62,6 +63,8 @@ export interface CampaignSaveContext {
   };
   requestVaultId?: string | null;
   oneShotPackageId?: string | null;
+  /** Entries left behind by an earlier failed save of the same draft. */
+  leftoverEntityIds?: readonly string[];
   useGraphMaterialiser?: boolean;
   deferNavigation?: boolean;
   options?: CampaignSaveOptions;
@@ -400,6 +403,29 @@ export class CampaignGeneratorSaver {
     return requestVaultId;
   }
 
+  /**
+   * Finish an earlier rollback before saving again. Saving over leftovers would
+   * treat them as already saved and skip their missing connections.
+   */
+  private async removeLeftovers(
+    leftoverEntityIds: readonly string[] = [],
+    requestVaultId: string | null | undefined,
+  ) {
+    const { vault } = this.deps;
+    const ids = leftoverEntityIds.filter((id) => vault.entities[id]);
+    if (ids.length === 0) return;
+    const res = await vault.bulkDelete(ids, requestVaultId ?? undefined);
+    const remaining = [...res.failedIds, ...res.cancelledIds];
+    if (remaining.length > 0) {
+      throw new IncompleteMaterialisationRollbackError({
+        message: "Could not remove entries left by an earlier failed save.",
+        expectedVaultId: requestVaultId ?? null,
+        remainingCreatedIds: remaining,
+        unrevertedLabelEntityIds: [],
+      });
+    }
+  }
+
   private completeOneShotSave(
     primaryId: string,
     title: string,
@@ -419,6 +445,7 @@ export class CampaignGeneratorSaver {
     context: CampaignSaveContext,
   ): Promise<OneShotMaterialiseOutcome> {
     const requestVaultId = this.resolveOneShotRequestVault(context);
+    await this.removeLeftovers(context.leftoverEntityIds, requestVaultId);
     const source = resolveOneShotSource(context);
     const choices = context.options?.oneShotChoices;
     const persistChoices = buildOneShotPersistChoices(

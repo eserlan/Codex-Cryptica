@@ -2,7 +2,7 @@
 
 import { tick } from "svelte";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { businessGeneratorOutput } from "generator-engine/business-output";
 import { generateBusinessLocal } from "generator-engine/business-local";
 import { generateMagicSystemLocal } from "generator-engine/public-magic-system";
@@ -643,6 +643,11 @@ describe("GeneratorDraftReview magic-system drafts", () => {
 });
 
 describe("GeneratorDraftReview one-shot drafts", () => {
+  // The first load of the planner is slow; do it outside the tests' waits.
+  beforeAll(async () => {
+    await import("@codex/adventure-engine/materialiser");
+  });
+
   it("disables Save while refinement is pending and prevents late refinement from overwriting draft once saving starts (Finding 1)", async () => {
     const out = generateOneShotLocal({ durationHours: 3 });
     const oneShot = out.oneShot!;
