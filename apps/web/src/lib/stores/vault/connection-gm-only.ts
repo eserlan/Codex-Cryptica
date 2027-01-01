@@ -10,6 +10,11 @@ export interface ConnectionGmOnlyVault {
  * Marks one saved link as GM-only, or lets players see it. Returns false when
  * no such link exists or the save fails. Clearing drops the flag instead of
  * storing `false`, so the note reads as it did before.
+ *
+ * Copies with the same target, type and label are one link to a reader, so they
+ * change together: a copy left public would undo "GM only", and showing one
+ * tells players nothing the others add. A link that differs in any of the three
+ * is never touched.
  */
 export async function setConnectionGmOnly(
   vault: ConnectionGmOnlyVault,

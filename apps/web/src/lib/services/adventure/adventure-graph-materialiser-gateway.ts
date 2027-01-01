@@ -173,7 +173,14 @@ export function createDefaultVaultGateway(
       vault.createEntity(type, title, initialData),
     // Saves go through the batch below. The store's single-link call has no
     // GM-only option, so a private link falls back to hidden, never to public.
-    addConnection: (sourceId, targetId, type, label, strength, options) =>
+    addConnection: (
+      sourceId,
+      targetId,
+      type,
+      label,
+      strength,
+      options?: { gmOnly?: boolean },
+    ) =>
       vault.addConnection(
         sourceId,
         targetId,
