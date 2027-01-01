@@ -127,4 +127,14 @@ describe("CloudBackupAttach", () => {
       }),
     );
   });
+
+  it("uses semantic high-contrast disabled styles instead of disabled:opacity-50", async () => {
+    await openAndFill();
+    const btn = screen.getByRole("button", { name: "Attach to this backup" });
+    expect(btn.className).not.toContain("disabled:opacity-50");
+    expect(btn.className).toContain("disabled:cursor-not-allowed");
+    expect(btn.className).toContain("disabled:border-theme-border");
+    expect(btn.className).toContain("disabled:bg-theme-surface");
+    expect(btn.className).toContain("disabled:text-theme-text");
+  });
 });

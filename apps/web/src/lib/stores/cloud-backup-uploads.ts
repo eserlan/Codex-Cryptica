@@ -108,13 +108,6 @@ function pullStop(
   if (pulled.kind === "held") {
     return { ok: false, held: true, error: "An entity is open for editing." };
   }
-  if (pulled.kind === "busy") {
-    return {
-      ok: false,
-      held: true,
-      error: "Pending chat-app changes are still being saved.",
-    };
-  }
   if (pulled.kind === "blocked") {
     return {
       ok: false,

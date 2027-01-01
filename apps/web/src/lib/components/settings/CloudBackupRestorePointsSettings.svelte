@@ -165,7 +165,7 @@
   }
 
   const buttonClass =
-    "min-h-11 border border-theme-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-colors hover:text-theme-text disabled:opacity-50";
+    "min-h-11 border border-theme-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-colors enabled:hover:text-theme-text disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface disabled:text-theme-text";
 </script>
 
 {#snippet row(point: { date: string; entityCount: number })}

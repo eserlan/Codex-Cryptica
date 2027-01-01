@@ -140,6 +140,21 @@ describe("contrast — cases PR review flagged", () => {
         '<button class="text-theme-text hover:text-theme-text focus-visible:ring-theme-text">Save</button>',
       ),
     ).not.toContain("state-contrast");
+    expect(
+      rules(
+        '<button class="bg-theme-primary text-theme-on-primary disabled:bg-theme-surface disabled:text-theme-text">Save</button>',
+      ),
+    ).not.toContain("state-contrast");
+    expect(
+      rules(
+        '<button class="bg-theme-primary text-theme-on-primary disabled:bg-theme-primary disabled:text-theme-text">Save</button>',
+      ),
+    ).toContain("state-contrast");
+    expect(
+      rules(
+        '<button class="bg-theme-primary text-theme-on-primary disabled:bg-theme-surface">Save</button>',
+      ),
+    ).toContain("state-contrast");
   });
 
   it("flags sub-minimum UI font sizes (min-text-size)", () => {

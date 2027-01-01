@@ -344,4 +344,18 @@ describe("CloudBackupRestorePointsSettings", () => {
     );
     expect(rollback.rollBack).not.toHaveBeenCalled();
   });
+
+  it("uses semantic high-contrast disabled styles without disabled:opacity-50 on both action buttons", () => {
+    show();
+    for (const name of ["Roll back to this day", "Refresh restore points"]) {
+      const btn = screen.getByRole("button", { name });
+      expect(btn.className).not.toContain("disabled:opacity-50");
+      expect(btn.className).toContain("disabled:cursor-not-allowed");
+      expect(btn.className).toContain("disabled:border-theme-border");
+      expect(btn.className).toContain("disabled:bg-theme-surface");
+      expect(btn.className).toContain("disabled:text-theme-text");
+      expect(btn.className).toContain("enabled:hover:text-theme-text");
+      expect(btn.className).not.toMatch(/(?<!enabled:)hover:text-theme-text/);
+    }
+  });
 });

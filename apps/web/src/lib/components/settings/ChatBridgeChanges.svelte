@@ -14,6 +14,7 @@
   }: {
     changes?: Pick<
       ChatBridgeChanges,
+      | "pending"
       | "problems"
       | "waiting"
       | "saving"
@@ -195,7 +196,10 @@
     }
   }
 
-  const exportPreview = $derived(formatPendingChangesExport(changes.problems));
+  const exportPreview = $derived(formatPendingChangesExport(changes.pending));
+  const hasPending = $derived(
+    changes.waiting + changes.problems.length > 0 || changes.pending.length > 0,
+  );
   const gmOnlyExportNote = $derived(
     exportPreview.hasGmOnly
       ? "Warning: a saved copy may include GM-only lore, hidden entries, or hidden relationships. Keep it away from players."
@@ -212,12 +216,45 @@
   }
 </script>
 
+{#snippet saveCopyButton()}
+  <button
+    type="button"
+    class={button}
+    disabled={!exportPreview.text}
+    onclick={saveCopy}
+  >
+    Save a copy
+  </button>
+{/snippet}
+
+{#snippet copyStatus()}
+  <p
+    class="text-xs empty:hidden {copyError
+      ? 'text-chrome-danger'
+      : 'text-chrome-muted'}"
+    role={copyError ? "alert" : "status"}
+  >
+    {copied}
+  </p>
+{/snippet}
+
 <!-- fallow-ignore-next-line complexity -- Pre-existing problem list template; PR B adds only role=alert and committing notice. -->
 {#if waitingText}
   <p class="text-sm text-chrome-muted" role="status">
     {waitingText} Codex Cryptica keeps trying. If you are editing an entry, close
     it so that its changes can be saved.
   </p>
+{/if}
+{#if hasPending && changes.problems.length === 0}
+  <div class="space-y-2">
+    <div class="flex flex-wrap gap-2">
+      {@render saveCopyButton()}
+    </div>
+    {#if gmOnlyExportNote}
+      <p class="text-xs text-chrome-muted">{gmOnlyExportNote}</p>
+    {/if}
+    {@render copyStatus()}
+  </div>
 {/if}
 {#if changes.problems.length > 0}
   <section
@@ -240,9 +277,7 @@
           >Add all {ended.length} to vault</button
         >
       {/if}
-      <button type="button" class={button} onclick={saveCopy}>
-        Save a copy
-      </button>
+      {@render saveCopyButton()}
     </div>
     <p class="text-xs text-chrome-muted">{gmOnlyExportNote}</p>
     <ul class="space-y-4">
@@ -298,11 +333,6 @@
         </li>
       {/each}
     </ul>
-    <p
-      class="text-xs {copyError ? 'text-chrome-danger' : 'text-chrome-muted'}"
-      role={copyError ? "alert" : "status"}
-    >
-      {copied}
-    </p>
+    {@render copyStatus()}
   </section>
 {/if}

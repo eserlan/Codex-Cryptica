@@ -179,6 +179,8 @@ const couldNotAdd = (count: number): string =>
     : `Could not add ${count} changes. Close their entries if you are editing them, then try again.`;
 
 export class ChatBridgeChanges {
+  /** All waiting and held changes of the open vault. */
+  pending = $state.raw<StoredChange[]>([]);
   /** Changes of the open vault that need the user. */
   problems = $state.raw<StoredChange[]>([]);
   /** How many changes of the open vault are still to be saved by themselves. */
@@ -791,6 +793,7 @@ export class ChatBridgeChanges {
 
   private async show(vaultId: string): Promise<void> {
     const changes = await this.load(vaultId);
+    this.pending = changes;
     this.problems = changes.filter((c) => c.problem);
     this.waiting = changes.length - this.problems.length;
   }

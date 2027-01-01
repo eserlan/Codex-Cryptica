@@ -271,6 +271,8 @@ describe("changes answered with stored are never lost (#6746)", () => {
     expect(smiths(entities)).toEqual([IDS[1]]);
     expect(page.waiting).toBe(2);
     expect(page.problems).toEqual([]);
+    expect(page.pending).toHaveLength(2);
+    expect(page.pending.every((c) => !c.problem)).toBe(true);
 
     editing.clear();
     notes.updateEntity.mockClear();
@@ -282,7 +284,7 @@ describe("changes answered with stored are never lost (#6746)", () => {
       "elder",
     ]);
     expect(notes.updateEntity).toHaveBeenCalledTimes(2);
-    expect([page.waiting, await waiting()]).toEqual([0, []]);
+    expect([page.waiting, page.pending, await waiting()]).toEqual([0, [], []]);
   });
 
   it("tries again when another tab was saving", async () => {

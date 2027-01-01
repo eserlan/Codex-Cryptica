@@ -296,7 +296,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
   });
 
-  it("defers the pull without reading or overwriting local state when flushPendingChanges throws", async () => {
+  it("logs a warning without secrets and continues through 3-way merge when flushPendingChanges throws", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const h = await setupHarness({
       id: "king",
@@ -311,13 +311,18 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     });
 
     const outcome = await h.pulls.pullForPush();
-    expect(outcome).toEqual({ kind: "busy" });
-    expect(h.order).toEqual(["flush:throw"]);
-    expect(h.entities.king.title).toBe("King");
+    expect(outcome).toEqual({ kind: "done" });
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes failed to flush before pull; continuing with 3-way merge",
+    );
+    expect(h.order).toEqual(["flush:throw", "readLocal:Old.", "apply"]);
+    expect(h.entities.king.title).toBe("High King");
+    expect(h.entities.king.content).toBe("Old.");
     warn.mockRestore();
   });
 
-  it("defers the pull when the cross-tab lock is busy so stale local state is never merged", async () => {
+  it("logs a warning and continues through 3-way merge when the cross-tab lock is busy, keeping pending changes intact", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const h = await setupHarness(
       {
         id: "king",
@@ -332,16 +337,26 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
 
     const outcome = await h.pulls.pullForPush();
-    expect(outcome).toEqual({ kind: "busy" });
-    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
-    expect(h.entities.king.title).toBe("King");
+    expect(outcome).toEqual({ kind: "done" });
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+    );
+    expect(h.order).toEqual([
+      "flush:start",
+      "flush:done:Old.:drained=false",
+      "readLocal:Old.",
+      "apply",
+    ]);
+    expect(h.entities.king.title).toBe("High King");
     expect(h.entities.king.content).toBe("Old.");
     expect((await entityDb.appSettings.get(CHANGES_KEY))?.value).toHaveLength(
       1,
     );
+    warn.mockRestore();
   });
 
-  it("defers the pull when settle() times out during a slow write, then merges cleanly once drained", async () => {
+  it("logs a warning and continues through 3-way merge when settle() times out during a slow write, protecting the pending edit", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     let finishWrite = () => {};
     let holdWrite = true;
     const h = await setupHarness(
@@ -380,24 +395,27 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
       vi.useRealTimers();
     }
 
-    expect(outcome).toEqual({ kind: "busy" });
-    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
-    expect(h.entities.king.title).toBe("King");
-
-    finishWrite();
-    await h.changes.save();
-    h.order.length = 0;
-
-    const retryOutcome = await h.pulls.pullForPush();
-    expect(retryOutcome).toEqual({ kind: "done" });
+    expect(outcome).toEqual({ kind: "done" });
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+    );
     expect(h.order).toEqual([
       "flush:start",
-      "flush:done:From chat.:drained=true",
-      "readLocal:From chat.",
+      "flush:done:Old.:drained=false",
+      "readLocal:Old.",
       "apply",
     ]);
     expect(h.entities.king.title).toBe("High King");
-    expect(h.entities.king.content).toBe("From chat.");
+    expect(h.entities.king.content).toBe("Old.");
+
+    finishWrite();
+    await h.changes.save();
+    // Revision check holds the late chat edit as a conflict rather than overwriting the merged entry.
+    expect(h.entities.king.title).toBe("High King");
+    expect(h.entities.king.content).toBe("Old.");
+    expect(h.changes.problems).toHaveLength(1);
+    expect(h.changes.problems[0]?.problem).toBe("conflict");
+    warn.mockRestore();
   });
 
   it("leaves held chat-bridge changes intact in storage and still completes the pull", async () => {

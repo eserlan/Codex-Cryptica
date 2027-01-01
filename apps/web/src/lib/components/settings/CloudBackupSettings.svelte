@@ -391,7 +391,7 @@
         type="button"
         onclick={runRestore}
         disabled={busy || !restoreKey.trim()}
-        class="self-start bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-on-primary disabled:opacity-50"
+        class="self-start border border-transparent bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-on-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface disabled:text-theme-text"
       >
         Load from cloud
       </button>

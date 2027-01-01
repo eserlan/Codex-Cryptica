@@ -205,7 +205,8 @@ export interface CloudBackupDeps {
   activeVaultId: () => string | null;
   /**
    * Optional hook to save waiting chat-bridge changes before a cloud pull.
-   * Returning `false` or `{ drained: false }` defers the pull until the next tick.
+   * If it throws or reports `false` / `{ drained: false }`, the pull logs a
+   * warning and continues through the normal 3-way merge path.
    */
   flushPendingChanges?: () => Promise<boolean | { drained: boolean }>;
   /**

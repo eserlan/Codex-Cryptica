@@ -293,15 +293,15 @@ describe("pull, merge and retry", () => {
     expect((await h.dirty.snapshot("v-1")).length).toBe(1);
   });
 
-  it("defers rebase without a failure when flushPendingChanges reports drained: false", async () => {
-    let drained = false;
+  it("logs a warning and still rebases when flushPendingChanges reports drained: false", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const h = await setup(
       {
-        delta: [DIVERGED, DIVERGED],
-        changes: [feed(2, [e("b", "Remote B")])],
+        delta: [DIVERGED],
+        changes: [NO_CHANGES, feed(2, [e("b", "Remote B")])],
       },
       {},
-      { flushPendingChanges: async () => ({ drained }) },
+      { flushPendingChanges: async () => ({ drained: false }) },
     );
     await h.start();
     h.local.set("a", e("a", "A", { content: "mine" }));
@@ -310,18 +310,15 @@ describe("pull, merge and retry", () => {
     await h.store.recordLocalChange("v-1", { kind: "entity", ids: ["a"] });
     await vi.advanceTimersByTimeAsync(200);
 
-    expect(h.count("delta")).toBe(1);
-    expect(h.count("changes")).toBe(0);
-    expect(h.store.autoState).toBe("pending");
-    expect((await h.dirty.snapshot("v-1")).length).toBe(1);
-
-    drained = true;
-    await h.store.flushAutoSync();
-    expect(h.count("delta")).toBe(3);
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+    );
+    expect(h.count("delta")).toBe(2);
     expect(h.count("changes")).toBe(1);
     expect(h.local.get("b")?.title).toBe("Remote B");
     expect(h.store.autoState).toBe("saved");
     expect(await h.dirty.snapshot("v-1")).toEqual([]);
+    warn.mockRestore();
   });
 
   it("loads the bundle on resync and keeps a local-only entity", async () => {

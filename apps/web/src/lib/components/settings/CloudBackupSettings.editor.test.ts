@@ -363,4 +363,14 @@ describe("restore pending-changes preflight and vault drift guard", () => {
       "error",
     );
   });
+
+  it("uses semantic high-contrast disabled styles instead of disabled:opacity-50 on Load from cloud", async () => {
+    await openRestoreAndFill();
+    const btn = screen.getByRole("button", { name: "Load from cloud" });
+    expect(btn.className).not.toContain("disabled:opacity-50");
+    expect(btn.className).toContain("disabled:cursor-not-allowed");
+    expect(btn.className).toContain("disabled:border-theme-border");
+    expect(btn.className).toContain("disabled:bg-theme-surface");
+    expect(btn.className).toContain("disabled:text-theme-text");
+  });
 });
