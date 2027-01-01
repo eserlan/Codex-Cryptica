@@ -1,0 +1,334 @@
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createMemoryStorage,
+  type MergeEntity,
+} from "@codex/cloud-backup-sync";
+import type { StoredChange } from "chat-bridge-engine";
+import { normalizeParentId, revisionOf } from "chat-bridge-engine";
+
+const onlineState = vi.hoisted(() => ({ current: true }));
+vi.mock("#lib/stores/online.svelte.js", () => ({
+  onlineStatus: onlineState,
+}));
+
+import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
+import { entityDb } from "#lib/utils/entity-db.js";
+import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
+import { vaultWriter } from "./chat-bridge-write";
+import { CloudBackupBaseStore, memoryBaseStorage } from "./cloud-backup-base";
+import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
+import { CloudBackupPulls } from "./cloud-backup-pulls";
+import type {
+  CloudBackupDeps,
+  CloudBackupViewState,
+} from "./cloud-backup-types";
+import { createEntity } from "./vault/entities";
+
+type Entry = ReturnType<typeof createEntity>;
+
+const VAULT_ID = "v-1";
+const CHANGES_KEY = CHAT_BRIDGE_CHANGES_PREFIX + VAULT_ID;
+const MANIFEST = {
+  schemaVersion: 1,
+  backupId: "b-1",
+  vaultTitle: "Saltmere",
+  sizeBytes: 256,
+  createdAt: "2026-11-01T00:00:00.000Z",
+  lastPushedAt: "t2",
+  revision: 2,
+};
+
+async function makePendingContentEdit(
+  entity: Entry,
+  newBody: string,
+  overrides: Partial<StoredChange> = {},
+): Promise<StoredChange> {
+  const snapshot = {
+    id: entity.id,
+    title: entity.title,
+    type: entity.type,
+    content: entity.content ?? "",
+    gmOnlyLore: entity.lore ?? "",
+    labels: entity.labels ?? [],
+    aliases: entity.aliases ?? [],
+    parentId: normalizeParentId(entity.parent),
+  };
+  const revision = await revisionOf(snapshot);
+  const edit = {
+    id: entity.id,
+    revision,
+    requestId: "r-edit-1",
+    field: "content" as const,
+    body: newBody,
+  };
+  return {
+    kind: "edit",
+    requestId: edit.requestId,
+    payload: JSON.stringify(edit),
+    title: entity.title,
+    client: "chatgpt",
+    vaultId: VAULT_ID,
+    before: snapshot,
+    edit,
+    ...overrides,
+  } as StoredChange;
+}
+
+async function setupHarness(remoteEntity: MergeEntity) {
+  const order: string[] = [];
+  const king = createEntity(
+    "King",
+    "character",
+    { content: "Old.", lore: "Secret." },
+    {},
+  );
+  king.id = "king";
+  const entities: Record<string, Entry> = { king };
+
+  const notes = {
+    entities,
+    activeVaultId: VAULT_ID as string | null,
+    isInitialized: true,
+    isGuest: false,
+    status: "idle" as "idle" | "loading" | "saving" | "error",
+    loadEntityContent: vi.fn(async () => {}),
+    isContentVerified: () => true,
+    confirmSaved: vi.fn(async () => true),
+    updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
+      Object.assign(entities[id], patch);
+      return true;
+    }),
+  };
+
+  const changes = new ChatBridgeChanges({
+    notes,
+    write: vaultWriter(notes, () => false),
+    settings: entityDb.appSettings,
+    alone: async (run) => run(),
+    listen: () => () => {},
+    notify: vi.fn(),
+  });
+
+  const storage = createMemoryStorage();
+  await storage.write(VAULT_ID, {
+    vaultId: VAULT_ID,
+    backupId: "b-1",
+    ownerCode: "code-1",
+    enabled: true,
+    status: "idle",
+    lastPushedAt: "t0",
+    consentedAt: "2026-11-01T00:00:00.000Z",
+    revision: 1,
+  });
+
+  const base = new CloudBackupBaseStore(memoryBaseStorage());
+  await base.recordSent(
+    VAULT_ID,
+    [
+      {
+        id: "king",
+        title: "King",
+        type: "character",
+        content: "Old.",
+        lore: "Secret.",
+      },
+    ],
+    [],
+  );
+
+  const state: Pick<
+    CloudBackupViewState,
+    "status" | "autoState" | "lastPushedAt" | "mergeNotice" | "syncStopped"
+  > = {
+    status: "idle",
+    autoState: "idle",
+    lastPushedAt: "t0",
+    mergeNotice: null,
+    syncStopped: false,
+  };
+
+  let flushImpl: () => Promise<void> = async () => {
+    order.push("flush:start");
+    await changes.settle();
+    order.push(`flush:done:${entities.king.content}`);
+  };
+
+  const deps: CloudBackupDeps = {
+    runtime: {
+      baseUrl: "https://worker.test",
+      storage,
+      fetch: (async (url: string) => {
+        const tail = url.split("?")[0].split("/").pop();
+        const body =
+          tail === "status"
+            ? { lastPushedAt: "t2" }
+            : tail === "changes"
+              ? {
+                  status: "changes",
+                  revision: 2,
+                  entities: [{ entity: remoteEntity }],
+                  tombstones: [],
+                }
+              : { manifest: MANIFEST };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => body,
+          arrayBuffer: async () => new ArrayBuffer(0),
+        };
+      }) as never,
+    },
+    buildPayload: async () => ({
+      vaultTitle: "Saltmere",
+      bundle: { entities: [] },
+    }),
+    activeVaultId: () => VAULT_ID,
+    base,
+    flushPendingChanges: () => flushImpl(),
+    remote: {
+      readLocal: async (_vaultId, ids) => {
+        order.push(`readLocal:${entities.king.content}`);
+        return Object.fromEntries(
+          (ids ?? Object.keys(entities))
+            .filter((id) => entities[id])
+            .map((id) => [
+              id,
+              structuredClone(entities[id]) as unknown as MergeEntity,
+            ]),
+        );
+      },
+      apply: async (_vaultId, { updates, creates, deletes }) => {
+        order.push("apply");
+        for (const entity of [...updates, ...creates]) {
+          entities[entity.id] = entity as unknown as Entry;
+        }
+        for (const id of deletes) delete entities[id];
+      },
+      ensureAssets: async () => ({}),
+      readLocalWhole: async () => ({}),
+      applyWhole: async () => ({ hashes: {}, failed: [] }),
+      isWholeOpen: () => false,
+      isEditing: () => false,
+      onEditingReleased: () => () => {},
+      newId: () => "copy-1",
+      newWholeId: () => "00000000-0000-4000-8000-000000000001",
+    },
+  };
+
+  const uploads = {
+    pushing: false,
+    media: new CloudBackupMediaCache({ get: () => null, set: () => {} }),
+  };
+  const pulls = new CloudBackupPulls(
+    state,
+    () => deps,
+    uploads,
+    () => {},
+  );
+
+  return {
+    order,
+    entities,
+    state,
+    pulls,
+    setFlush: (fn: () => Promise<void>) => {
+      flushImpl = fn;
+    },
+  };
+}
+
+beforeEach(async () => {
+  onlineState.current = true;
+  await entityDb.appSettings.delete(CHANGES_KEY);
+});
+
+describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
+  it("flushes pending chat-bridge edits before reading local state for non-conflicting 3-way merge", async () => {
+    const h = await setupHarness({
+      id: "king",
+      title: "High King",
+      type: "character",
+      content: "Old.",
+      lore: "Secret.",
+    });
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.order).toEqual([
+      "flush:start",
+      "flush:done:From chat.",
+      "readLocal:From chat.",
+      "apply",
+    ]);
+    expect(h.entities.king.title).toBe("High King");
+    expect(h.entities.king.content).toBe("From chat.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+  });
+
+  it("preserves a flushed chat-bridge edit as a conflict copy when the cloud also edited the same field", async () => {
+    const h = await setupHarness({
+      id: "king",
+      title: "King",
+      type: "character",
+      content: "From cloud.",
+      lore: "Secret.",
+    });
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.entities.king.content).toBe("From cloud.");
+    expect(h.entities["copy-1"]?.content).toBe("From chat.");
+    expect(h.state.mergeNotice?.copies).toHaveLength(1);
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+  });
+
+  it("continues the pull best-effort when flushPendingChanges throws", async () => {
+    const h = await setupHarness({
+      id: "king",
+      title: "High King",
+      type: "character",
+      content: "Old.",
+      lore: "Secret.",
+    });
+    h.setFlush(async () => {
+      h.order.push("flush:throw");
+      throw new Error("queue unavailable");
+    });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.order[0]).toBe("flush:throw");
+    expect(h.entities.king.title).toBe("High King");
+  });
+
+  it("leaves held chat-bridge changes intact in storage when flush cannot apply them", async () => {
+    const h = await setupHarness({
+      id: "king",
+      title: "High King",
+      type: "character",
+      content: "Old.",
+      lore: "Secret.",
+    });
+    const held = await makePendingContentEdit(h.entities.king, "Held edit.", {
+      problem: "conflict",
+    });
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [held] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.order).toEqual([
+      "flush:start",
+      "flush:done:Old.",
+      "readLocal:Old.",
+      "apply",
+    ]);
+    expect(h.entities.king.title).toBe("High King");
+    const remaining = await entityDb.appSettings.get(CHANGES_KEY);
+    expect(remaining?.value).toHaveLength(1);
+  });
+});

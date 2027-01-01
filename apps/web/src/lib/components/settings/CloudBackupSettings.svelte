@@ -38,6 +38,7 @@
   let busy = $state(false);
   let isSaving = $state(false);
   let codeVisible = $state(false);
+  let restoreError = $state<string | null>(null);
 
   const status = $derived(cloudBackupStore.status);
   const isOn = $derived(status !== "off");
@@ -248,6 +249,7 @@
 
   async function runRestore() {
     if (busy) return;
+    restoreError = null;
     const parsed = parseRecoveryKey(restoreKey);
     if (!parsed) {
       notificationStore.notify(
@@ -256,6 +258,17 @@
       );
       return;
     }
+    const targetVaultId = vault.activeVaultId ?? "";
+    const targetVaultName = vaultRegistry.availableVaults.find(
+      (candidate) => candidate.id === targetVaultId,
+    )?.name;
+    const targetLabel = targetVaultName
+      ? `"${targetVaultName}"`
+      : `vault "${targetVaultId}"`;
+    const reportRestoreError = (message: string) => {
+      restoreError = message;
+      notificationStore.notify(message, "error");
+    };
     busy = true;
     // Lands in a new vault, so whatever is open is never silently replaced
     // (FR-006a). Nothing is created until the download has succeeded.
@@ -263,8 +276,20 @@
       ReturnType<typeof cloudBackupStore.restoreIntoNewVault>
     >;
     try {
-      if (vault.activeVaultId) {
-        const gate = await checkPendingChangesBeforeAction(vault.activeVaultId);
+      if (targetVaultId) {
+        let gate: Awaited<ReturnType<typeof checkPendingChangesBeforeAction>>;
+        try {
+          gate = await checkPendingChangesBeforeAction(targetVaultId);
+        } catch (error) {
+          console.error(
+            "[CloudBackup] Pending-changes preflight failed",
+            error,
+          );
+          reportRestoreError(
+            "Could not check for waiting chat-app changes. Try again before restoring a backup.",
+          );
+          return;
+        }
         if (gate.needsConfirmation) {
           const countText =
             gate.remaining === 1
@@ -272,11 +297,17 @@
               : `${gate.remaining} chat-app changes are`;
           const confirmed = await notificationStore.confirm({
             title: "Waiting Chat-App Changes",
-            message: `${countText} still waiting to be saved in the current vault. Review them in Settings → AI first, or continue and leave them waiting.`,
+            message: `${countText} still waiting to be saved in ${targetLabel}. Review them in Settings → AI first, or continue and leave them waiting.`,
             confirmLabel: "Continue and leave them waiting",
             cancelLabel: "Cancel",
           });
           if (!confirmed) return;
+        }
+        if ((vault.activeVaultId ?? "") !== targetVaultId) {
+          reportRestoreError(
+            `The active vault changed from ${targetLabel}. Restoring the backup was cancelled.`,
+          );
+          return;
         }
       }
       restored = await cloudBackupStore.restoreIntoNewVault(
@@ -341,6 +372,12 @@
         Or paste a recovery key from another device — the "Copy recovery key"
         button in its Settings. The vault is loaded into a new vault, so nothing
         you have open is replaced.
+      </p>
+      <p
+        class="border border-theme-danger/40 bg-theme-danger/10 px-3 py-2 text-xs text-theme-text empty:hidden"
+        role="alert"
+      >
+        {restoreError ?? ""}
       </p>
       <label class="flex flex-col gap-1 text-xs text-theme-text">
         Recovery key
@@ -642,12 +679,19 @@
   {#if isOn && cloudBackupStore.role === "owner" && cloudBackupStore.sharing && cloudBackupStore.ownerCode}
     <CloudBackupRestorePointsSettings
       {vaultId}
+      vaultName={currentVaultName}
+      activeVaultId={() => vault.activeVaultId ?? null}
+      onError={(message) => notificationStore.notify(message, "error")}
       confirm={(options) => notificationStore.confirm(options)}
     />
   {/if}
 
   {#if !isOn}
-    <CloudBackupAttach {vaultId} vaultName={currentVaultName} />
+    <CloudBackupAttach
+      {vaultId}
+      vaultName={currentVaultName}
+      activeVaultId={() => vault.activeVaultId ?? null}
+    />
   {/if}
 
   <button

@@ -149,6 +149,41 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
     ]);
     expect(hiddenLinkExport.hasGmOnly).toBe(true);
     expect(hiddenLinkExport.text).toContain("[HIDDEN FROM PLAYERS]");
+
+    const fullEntry: StoredChange = {
+      kind: "entry",
+      requestId: "r5",
+      payload: "{}",
+      id: "e-new",
+      client: "chatgpt",
+      vaultId: "vault-a",
+      title: "Old Ferry",
+      command: {
+        name: "create_entity",
+        title: "Old Ferry",
+        content: "A quiet river crossing.",
+        gmOnlyLore: "Smugglers hide under the pier.",
+        parentId: "loc-millbridge",
+        labels: ["landmark", "river"],
+        aliases: ["The Pale Ferry", "East Crossing"],
+        hidden: false,
+        requestId: "r5",
+      },
+    };
+    const fullEntryExport = formatPendingChangesExport([fullEntry]);
+    expect(fullEntryExport.hasGmOnly).toBe(true);
+    expect(fullEntryExport.text).toContain("New note: Old Ferry");
+    expect(fullEntryExport.text).not.toContain("New undefined");
+    expect(fullEntryExport.text).toContain("Visibility: visible");
+    expect(fullEntryExport.text).toContain("Parent ID: loc-millbridge");
+    expect(fullEntryExport.text).toContain("Labels: landmark, river");
+    expect(fullEntryExport.text).toContain(
+      "Aliases: The Pale Ferry, East Crossing",
+    );
+    expect(fullEntryExport.text).toContain("A quiet river crossing.");
+    expect(fullEntryExport.text).toContain(
+      "[GM-ONLY LORE]\nSmugglers hide under the pier.",
+    );
   });
 
   it("vaultDeleted removes only the deleted vault's waiting changes and receipts even without an active share", async () => {

@@ -42,6 +42,31 @@ export async function checkPendingChangesBeforeAction(
   return { remaining, needsConfirmation: remaining > 0 };
 }
 
+/** Captures a target vault identity and guards async flows against mid-flow switches. */
+export function createVaultActionGuard(opts: {
+  vaultId: string;
+  vaultName?: string;
+  getPropVaultId: () => string;
+  getActiveVaultId?: () => string | null;
+  onError: (message: string) => void;
+}) {
+  const label = opts.vaultName
+    ? `"${opts.vaultName}"`
+    : `vault "${opts.vaultId}"`;
+  const hasChanged = () =>
+    opts.getPropVaultId() !== opts.vaultId ||
+    (opts.getActiveVaultId !== undefined &&
+      opts.getActiveVaultId() !== opts.vaultId);
+  const abortIfChanged = (action: string): boolean => {
+    if (!hasChanged()) return false;
+    opts.onError(
+      `The active vault changed from ${label}. ${action} was cancelled.`,
+    );
+    return true;
+  };
+  return { label, abortIfChanged };
+}
+
 export interface PendingChangesExport {
   text: string;
   hasGmOnly: boolean;
@@ -62,13 +87,35 @@ function formatListDelta(
   };
 }
 
+const listLine = (label: string, items?: readonly string[]) =>
+  items?.length ? `${label}: ${items.join(", ")}` : "";
+
+const visibilityLine = (hidden?: boolean) =>
+  hidden === true
+    ? "[HIDDEN FROM PLAYERS]"
+    : hidden === false
+      ? "Visibility: visible"
+      : "";
+
 function formatEntryBody(
   change: Extract<StoredChange, { kind: "entry" }>,
 ): BodyDescription {
-  const { type, title, content, gmOnlyLore, hidden } = change.command;
+  const {
+    type,
+    title,
+    content,
+    gmOnlyLore,
+    hidden,
+    parentId,
+    labels,
+    aliases,
+  } = change.command;
   const parts = [
-    `New ${type}: ${title}`,
-    hidden === true ? "[HIDDEN FROM PLAYERS]" : "",
+    `New ${type || "note"}: ${title}`,
+    visibilityLine(hidden),
+    parentId ? `Parent ID: ${parentId}` : "",
+    listLine("Labels", labels),
+    listLine("Aliases", aliases),
     content ?? "",
     gmOnlyLore ? `[GM-ONLY LORE]\n${gmOnlyLore}` : "",
   ].filter(Boolean);

@@ -5,14 +5,23 @@
    * the trash.
    */
   import { cloudBackupStore } from "#lib/stores/cloud-backup.svelte.js";
-  import { checkPendingChangesBeforeAction } from "#lib/stores/pending-changes-gate.js";
+  import {
+    checkPendingChangesBeforeAction,
+    createVaultActionGuard,
+  } from "#lib/stores/pending-changes-gate.js";
   import { trashEvictionNotice } from "#lib/stores/cloud-backup-types.js";
 
   let {
     vaultId,
+    vaultName,
+    activeVaultId,
+    onError,
     confirm,
   }: {
     vaultId: string;
+    vaultName?: string;
+    activeVaultId?: () => string | null;
+    onError?: (message: string) => void;
     confirm: (options: {
       title: string;
       message: string;
@@ -83,12 +92,36 @@
   });
 
   let checking = $state(false);
+  let actionError = $state<string | null>(null);
 
   async function start(date: string) {
-    if (checking || rollback.busyDate !== null) return;
+    if (!vaultId || checking || rollback.busyDate !== null) return;
+    const targetVaultId = vaultId;
+    const reportError = (message: string) => {
+      actionError = message;
+      onError?.(message);
+    };
+    const guard = createVaultActionGuard({
+      vaultId: targetVaultId,
+      vaultName,
+      getPropVaultId: () => vaultId,
+      getActiveVaultId: activeVaultId,
+      onError: reportError,
+    });
+
+    actionError = null;
     checking = true;
     try {
-      const gate = await checkPendingChangesBeforeAction(vaultId);
+      let gate: Awaited<ReturnType<typeof checkPendingChangesBeforeAction>>;
+      try {
+        gate = await checkPendingChangesBeforeAction(targetVaultId);
+      } catch (error) {
+        console.error("[CloudBackup] Pending-changes preflight failed", error);
+        reportError(
+          "Could not check for waiting chat-app changes. Rollback was cancelled; try again.",
+        );
+        return;
+      }
       if (gate.needsConfirmation) {
         const countText =
           gate.remaining === 1
@@ -96,19 +129,21 @@
             : `${gate.remaining} chat-app changes are`;
         const proceed = await confirm({
           title: "Waiting Chat-App Changes",
-          message: `${countText} still waiting to be saved for this vault. Review them in Settings → AI first, or continue and leave them waiting.`,
+          message: `${countText} still waiting to be saved for ${guard.label}. Review them in Settings → AI first, or continue and leave them waiting.`,
           confirmLabel: "Continue and leave them waiting",
           cancelLabel: "Cancel",
           isDangerous: false,
         });
         if (!proceed) return;
       }
-      const counts = await rollback.preview(vaultId, date);
-      if (!counts) return;
+      if (guard.abortIfChanged("Rollback")) return;
+      const counts = await rollback.preview(targetVaultId, date);
+      if (guard.abortIfChanged("Rollback") || !counts) return;
       const evictionWarning = counts.trashEvicted
         ? ` This will push the shared trash past its 50 MB limit and remove restorable content early from ${plural(counts.trashEvicted.evictedCount, "older trash item", "older trash items")}.`
         : "";
       const message =
+        `Roll back ${guard.label} to ${dayLabel(date)}. ` +
         `${plural(counts.changed, "item", "items")} will change, ` +
         `${counts.returning} will come back from the trash and ` +
         `${counts.trashed} will go to the trash. ` +
@@ -122,7 +157,8 @@
         cancelLabel: "Cancel",
         isDangerous: true,
       });
-      if (accepted) await rollback.rollBack(vaultId, date, counts.revision);
+      if (!accepted || guard.abortIfChanged("Rollback")) return;
+      await rollback.rollBack(targetVaultId, date, counts.revision);
     } finally {
       checking = false;
     }
@@ -188,7 +224,7 @@
       {/if}
     </div>
     <p class="mt-2 text-theme-danger empty:hidden" role="alert">
-      {errorText ?? listError ?? ""}
+      {actionError ?? errorText ?? listError ?? ""}
     </p>
 
     {#if empty}
