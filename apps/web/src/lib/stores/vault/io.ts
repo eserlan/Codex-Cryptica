@@ -35,7 +35,7 @@ export async function saveVisibilityJournalToDisk(
   }
   await writeOpfsFile(
     [".codex", "connection-visibility-journal.json"],
-    JSON.stringify(entries),
+    JSON.stringify({ version: 2, entries }),
     vaultHandle,
     activeVaultId,
   );

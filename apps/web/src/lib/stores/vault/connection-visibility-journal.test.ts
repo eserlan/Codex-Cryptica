@@ -3,9 +3,13 @@ import {
   appendVisibilityJournalEntry,
   applyFailClosedTargets,
   createOpfsVisibilityJournalAdapter,
+  MAX_VISIBILITY_JOURNAL_BYTES,
+  MAX_VISIBILITY_JOURNAL_ENTRIES,
+  MAX_VISIBILITY_JOURNAL_TARGETS,
   recoverVisibilityJournal,
   removeVisibilityJournalEntry,
   retireVisibilityJournalEntries,
+  VisibilityJournalCapacityError,
   type ConnectionVisibilityJournalAdapter,
   type VisibilityJournalEntry,
 } from "./connection-visibility-journal";
@@ -516,5 +520,194 @@ describe("connection-visibility-journal", () => {
       "entry-1",
       "entry-2",
     ]);
+  });
+
+  it("coalesces repeated failed batches on the same canonical link targets instead of growing linearly", async () => {
+    const adapter = makeMemoryJournalAdapter();
+
+    for (let i = 0; i < 20; i++) {
+      await appendVisibilityJournalEntry(adapter, "vault-1", {
+        id: `attempt-${i}`,
+        failClosedTargets: [
+          {
+            sourceId: "tobin",
+            targetId: "odile",
+            type: "parent_of",
+            hidden: true,
+            label: i % 2 === 0 ? "Mother" : "  mother  ",
+          },
+          {
+            sourceId: "tobin",
+            targetId: "odile",
+            type: "parent_of",
+            hidden: true,
+            label: "MOTHER",
+          },
+          {
+            sourceId: "odile",
+            targetId: "tobin",
+            type: "child_of",
+            hidden: true,
+            label: "Daughter",
+          },
+        ],
+      });
+    }
+
+    const entries = adapter.getEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].id).toBe("attempt-19");
+    expect(entries[0].failClosedTargets).toHaveLength(2);
+  });
+
+  it("enforces entry, target, and byte-size capacity limits fail-closed without mutating existing journal entries", async () => {
+    const entryAdapter = makeMemoryJournalAdapter();
+    for (let i = 0; i < MAX_VISIBILITY_JOURNAL_ENTRIES; i++) {
+      await appendVisibilityJournalEntry(entryAdapter, "vault-1", {
+        id: `e-${i}`,
+        failClosedTargets: [
+          {
+            sourceId: `s-${i}`,
+            targetId: `t-${i}`,
+            type: "ally",
+            hidden: true,
+            label: "",
+          },
+        ],
+      });
+    }
+
+    await expect(
+      appendVisibilityJournalEntry(entryAdapter, "vault-1", {
+        id: "overflow-entry",
+        failClosedTargets: [
+          {
+            sourceId: "s-overflow",
+            targetId: "t-overflow",
+            type: "ally",
+            hidden: true,
+            label: "",
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(VisibilityJournalCapacityError);
+    expect(entryAdapter.getEntries()).toHaveLength(
+      MAX_VISIBILITY_JOURNAL_ENTRIES,
+    );
+
+    const targetAdapter = makeMemoryJournalAdapter();
+    const tooManyTargets = Array.from(
+      { length: MAX_VISIBILITY_JOURNAL_TARGETS + 1 },
+      (_, i) => ({
+        sourceId: `s-${i}`,
+        targetId: `t-${i}`,
+        type: "ally",
+        hidden: true,
+        label: "",
+      }),
+    );
+    await expect(
+      appendVisibilityJournalEntry(targetAdapter, "vault-1", {
+        id: "too-many-targets",
+        failClosedTargets: tooManyTargets,
+      }),
+    ).rejects.toBeInstanceOf(VisibilityJournalCapacityError);
+    expect(targetAdapter.getEntries()).toHaveLength(0);
+
+    const byteAdapter = makeMemoryJournalAdapter();
+    await expect(
+      appendVisibilityJournalEntry(byteAdapter, "vault-1", {
+        id: "oversized-bytes",
+        failClosedTargets: [
+          {
+            sourceId: "s-big",
+            targetId: "t-big",
+            type: "ally",
+            hidden: true,
+            label: "x".repeat(MAX_VISIBILITY_JOURNAL_BYTES),
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(VisibilityJournalCapacityError);
+    expect(byteAdapter.getEntries()).toHaveLength(0);
+  });
+
+  it("recovers legacy v1 array-format journals on disk and writes v2 format on update", async () => {
+    const { root, files } = makeFakeOpfsRoot();
+    const codexDir = await root.getDirectoryHandle(".codex", { create: true });
+    const file = await codexDir.getFileHandle(
+      "connection-visibility-journal.json",
+      { create: true },
+    );
+    const legacyV1: VisibilityJournalEntry[] = [
+      {
+        id: "legacy-1",
+        failClosedTargets: [
+          {
+            sourceId: "tobin",
+            targetId: "odile",
+            type: "parent_of",
+            hidden: true,
+            label: "Mother",
+          },
+        ],
+      },
+      {
+        id: "legacy-2",
+        failClosedTargets: [
+          {
+            sourceId: "odile",
+            targetId: "tobin",
+            type: "child_of",
+            hidden: true,
+            label: "Daughter",
+          },
+        ],
+      },
+    ];
+    const writable = await file.createWritable();
+    await writable.write(JSON.stringify(legacyV1));
+    await writable.close();
+
+    const adapter = createOpfsVisibilityJournalAdapter(async () => root);
+    const entities: Record<string, LocalEntity> = {
+      tobin: makeEntity("tobin", [
+        { target: "odile", type: "parent_of", label: "Mother", strength: 1 },
+      ]),
+      odile: makeEntity("odile", [
+        { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
+      ]),
+    };
+
+    const partial = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities,
+      persistEntity: async (entity) => {
+        if (entity.id === "odile") throw new Error("disk busy");
+      },
+    });
+    expect(partial.recoveredCount).toBe(1);
+    expect(partial.remainingCount).toBe(1);
+    expect(entities.tobin.connections[0].hidden).toBe(true);
+    expect(entities.odile.connections[0].hidden).toBe(true);
+
+    const persistedRaw = JSON.parse(
+      files.get(".codex/connection-visibility-journal.json") ?? "null",
+    );
+    expect(persistedRaw).toEqual({
+      version: 2,
+      entries: [legacyV1[1]],
+    });
+
+    const finished = await recoverVisibilityJournal({
+      vaultId: "vault-1",
+      adapter,
+      entities,
+      persistEntity: async () => {},
+    });
+    expect(finished.recoveredCount).toBe(1);
+    expect(finished.remainingCount).toBe(0);
+    expect(files.has(".codex/connection-visibility-journal.json")).toBe(false);
   });
 });
