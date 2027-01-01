@@ -191,6 +191,14 @@ export function applyFieldPatches(
   initialText: string,
   edits: readonly FieldPatchOp[],
 ): ApplyFieldPatchesResult {
+  if (initialText.length > MAX_PATCHED_FIELD_CHARS) {
+    return {
+      ok: false,
+      errorCode: "patch_too_large",
+      failedEditIndex: 0,
+      matchCount: 0,
+    };
+  }
   let working = initialText;
   let totalReplacements = 0;
 
@@ -395,7 +403,11 @@ export class NoteFieldPatches {
       content: args.field === "content" ? patched.text : note.content,
       lore: args.field === "gmOnlyLore" ? patched.text : note.lore,
     };
-    const savedNote = (await this.source.readNote(args.id)) ?? updatedNote;
+    let savedNote = updatedNote;
+    if (current()) {
+      const reread = await this.source.readNote(args.id);
+      if (current() && reread) savedNote = reread;
+    }
     const updatedRevision = await makeEntityRevision(
       savedNote,
       responseVaultId,

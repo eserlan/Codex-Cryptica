@@ -208,6 +208,17 @@ describe("applyFieldPatches", () => {
       failedEditIndex: 0,
       matchCount: 1,
     });
+
+    const overInputCap = applyFieldPatches(
+      `${"x".repeat(MAX_PATCHED_FIELD_CHARS)}a`,
+      [{ find: "a", replace: "" }],
+    );
+    expect(overInputCap).toEqual({
+      ok: false,
+      errorCode: "patch_too_large",
+      failedEditIndex: 0,
+      matchCount: 0,
+    });
   });
 });
 
