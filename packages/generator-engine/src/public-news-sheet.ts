@@ -520,7 +520,7 @@ function selectHooks(incidents: NewsIncident[], hookDensity: string): string[] {
   if (hookDensity.startsWith("Light")) return [lead.hooks[0]];
   if (hookDensity.startsWith("Dense")) {
     const hooks = [...lead.hooks, ...briefs.map((brief) => brief.hooks[0])];
-    // A headline event can rule out every stock story; keep the promised four.
+    // A headline event can rule out the stock stories; keep the promised four.
     const short = Math.max(0, 4 - hooks.length);
     return [...hooks, ...(lead.spareHooks ?? []).slice(0, short)];
   }
@@ -575,15 +575,13 @@ export function generateNewsSheetLocal(
 ## ${leadHeadline}
 ${leadStory(lead, slant, lex.authority)}
 
-### ${followUpHeadline}
-${lead.followUp.body}
-
-${briefs
-  .map(
+${[
+  `### ${followUpHeadline}\n${lead.followUp.body}`,
+  ...briefs.map(
     (brief, i) =>
       `### ${briefHeadlines[i]}\n${brief.lead} ${brief.officialLine}`,
-  )
-  .join("\n\n")}
+  ),
+].join("\n\n")}
 
 ### Notices & Classifieds
 ${bulletList([
@@ -608,9 +606,11 @@ ${advert}`;
   }
 
 ### The Truth Behind the Stories
-- **${leadHeadline}**: ${lead.truth}
-- **${followUpHeadline}**: ${lead.followUpTruth}
-${briefs.map((brief, i) => `- **${briefHeadlines[i]}**: ${brief.truth}`).join("\n")}
+${bulletList([
+  `**${leadHeadline}**: ${lead.truth}`,
+  `**${followUpHeadline}**: ${lead.followUpTruth}`,
+  ...briefs.map((brief, i) => `**${briefHeadlines[i]}**: ${brief.truth}`),
+])}
 
 ### Adventure Hooks
 ${bulletList(selectHooks(incidents, resolved.hookDensity))}

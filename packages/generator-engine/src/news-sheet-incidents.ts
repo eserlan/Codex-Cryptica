@@ -1,4 +1,5 @@
 import type { NewsLexicon } from "./news-sheet-lexicon";
+import { topicsOf, type StockTopic } from "./news-sheet-topics";
 import { indefiniteArticle, pickRandomItems, type Rng } from "./random-utils";
 
 /**
@@ -278,29 +279,21 @@ function theft({ lex, person, count }: IncidentContext): NewsIncident {
   };
 }
 
-interface IncidentTemplate {
-  build: (context: IncidentContext) => NewsIncident;
-  /** A supplied headline event on this subject rules the template out. */
-  subject: RegExp;
-}
+const STOCK_INCIDENTS: Record<
+  StockTopic,
+  (context: IncidentContext) => NewsIncident
+> = { closure, fire, disappearance, shortage, arrest, theft };
 
-const INCIDENT_TEMPLATES: IncidentTemplate[] = [
-  {
-    build: closure,
-    subject: /bridge|quay|road|route|clos(?:ed|ure)|collaps|crack/i,
-  },
-  { build: fire, subject: /fire|blaze|burn|arson|explo/i },
-  {
-    build: disappearance,
-    subject: /missing|disappear|vanish|abduct|kidnap|never came back/i,
-  },
-  {
-    build: shortage,
-    subject: /shortage|famine|price|ration|hoard|run(?:ning)? out/i,
-  },
-  { build: arrest, subject: /arrest|forge|permit|trial|prison|jail/i },
-  { build: theft, subject: /theft|thief|stole|robb|heist|burgl/i },
-];
+/**
+ * The stock stories that cannot repeat the event. None can be trusted when its
+ * subject is unclear, as it may be one of theirs in other words.
+ */
+function stockIncidentsBeside(event: string | undefined) {
+  const topics = Object.keys(STOCK_INCIDENTS) as StockTopic[];
+  if (!event) return topics;
+  const taken = topicsOf(event);
+  return taken.size === 0 ? [] : topics.filter((topic) => !taken.has(topic));
+}
 
 const HEADLINE_MAX_WORDS = 14;
 
@@ -374,7 +367,7 @@ function suppliedIncident(
   };
 }
 
-/** The lead incident followed by two unrelated ones for shorter stories. */
+/** The lead incident, then up to two unrelated ones for shorter stories. */
 export function rollIssueIncidents(
   lex: NewsLexicon,
   people: readonly string[],
@@ -388,11 +381,10 @@ export function rollIssueIncidents(
     count: (min, max) => min + Math.floor(rng() * (max - min + 1)),
   };
   const event = headlineEvent?.replace(/\s+/g, " ").trim();
-  const templates = INCIDENT_TEMPLATES.filter(
-    ({ subject }) => !event || !subject.test(event),
-  );
-  const incidents = pickRandomItems(templates, event ? 2 : 3, rng).map(
-    ({ build }) => build(context),
-  );
+  const incidents = pickRandomItems(
+    stockIncidentsBeside(event),
+    event ? 2 : 3,
+    rng,
+  ).map((topic) => STOCK_INCIDENTS[topic](context));
   return event ? [suppliedIncident(event, context), ...incidents] : incidents;
 }
