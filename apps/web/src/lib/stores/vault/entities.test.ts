@@ -885,6 +885,25 @@ describe("Vault Entities Operations", () => {
         expect(labels(remove(old))).toEqual(["Guards", "Owes money to"]);
       });
 
+      it("keeps labels apart that differ only in capitals", () => {
+        const connections = ["Guards", "guards"].map((label) => ({
+          target: "e2",
+          type: "related_to",
+          label,
+        }));
+        const pair = { e1: { ...e1, connections } };
+        const link = ["e1", "e2", "related_to"] as const;
+        expect(
+          labels(
+            updateConnection(pair, ...link, "related_to", "New", "guards")
+              .updatedSource,
+          ),
+        ).toEqual(["Guards", "New"]);
+        expect(
+          labels(removeConnection(pair, ...link, "guards").updatedSource),
+        ).toEqual(["Guards"]);
+      });
+
       it("changes nothing when no link has the label", () => {
         expect(rename("Gone")).toBeNull();
         expect(remove("Gone")).toBeNull();

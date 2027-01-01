@@ -460,7 +460,7 @@ function isSameLink(
     c.target === targetId &&
     c.type === type &&
     (label === undefined ||
-      normalizeLabel(c.label || c.type) === normalizeLabel(label || type))
+      (c.label?.trim() || c.type) === (label.trim() || type))
   );
 }
 
