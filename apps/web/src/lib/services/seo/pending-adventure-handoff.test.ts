@@ -100,6 +100,7 @@ describe("pending-adventure-handoff (#6809a)", () => {
     expect(parsePendingAdventureEnvelope(rawTooBig)).toMatchObject({
       status: "invalid",
       message: expect.stringContaining("1 MiB"),
+      packageId: "pkg-big",
     });
 
     // Multi-byte UTF-8 under 1 MiB character length but over 1 MiB bytes
@@ -116,6 +117,7 @@ describe("pending-adventure-handoff (#6809a)", () => {
     expect(parsePendingAdventureEnvelope(rawMultiByte)).toMatchObject({
       status: "invalid",
       message: expect.stringContaining("1 MiB"),
+      packageId: "pkg-utf8",
     });
   });
 
@@ -124,6 +126,7 @@ describe("pending-adventure-handoff (#6809a)", () => {
       type: "location",
       title: "Big Star System",
       content: "Orbital map",
+      packageId: "pkg-legacy-ignored",
       mapImageDataUrl:
         "data:image/png;base64," +
         "A".repeat(MAX_PENDING_ADVENTURE_BYTES + 5000),
@@ -170,6 +173,20 @@ describe("pending-adventure-handoff (#6809a)", () => {
     expect(parsePendingAdventureEnvelope(hugeEnvelopeKindLast)).toMatchObject({
       status: "invalid",
       message: expect.stringContaining("1 MiB"),
+      packageId: "pkg-late-kind",
+    });
+
+    const hugeEnvelopePackageLast = JSON.stringify({
+      kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+      version: 1,
+      data: { blob: "x".repeat(MAX_PENDING_ADVENTURE_BYTES) },
+      packageId: "  pkg-late-id  ",
+    });
+    expect(
+      parsePendingAdventureEnvelope(hugeEnvelopePackageLast),
+    ).toMatchObject({
+      status: "invalid",
+      packageId: "pkg-late-id",
     });
 
     expect(
@@ -209,36 +226,60 @@ describe("pending-adventure-handoff (#6809a)", () => {
       expect(parsePendingAdventureEnvelope(rawPoison)).toMatchObject({
         status: "invalid",
         message: expect.stringContaining(unsafeKey),
+        packageId: "pkg-poison",
       });
     }
   });
 
-  it("rejects schema mismatches and excessive nesting cleanly", () => {
+  it("rejects schema mismatches and excessive nesting cleanly while recovering bounded packageId", () => {
     expect(
       parsePendingAdventureEnvelope(
         JSON.stringify({
           kind: PENDING_ADVENTURE_ENVELOPE_KIND,
           version: 2,
-          packageId: "pkg-1",
+          packageId: " pkg-v2 ",
           sourceGeneratorType: "adventure-generator",
           adventureKind: "one-shot",
           data: {},
         }),
       ),
-    ).toMatchObject({ status: "invalid" });
+    ).toMatchObject({ status: "invalid", packageId: "pkg-v2" });
 
     expect(
       parsePendingAdventureEnvelope(
-        JSON.stringify({
-          kind: PENDING_ADVENTURE_ENVELOPE_KIND,
-          version: 1,
-          packageId: "   ",
-          sourceGeneratorType: "adventure-generator",
-          adventureKind: "one-shot",
-          data: {},
-        }),
+        `{"kind":"${PENDING_ADVENTURE_ENVELOPE_KIND}","version":1,"packageId":"pkg-corrupt","data":{broken`,
       ),
-    ).toMatchObject({ status: "invalid" });
+    ).toMatchObject({ status: "invalid", packageId: "pkg-corrupt" });
+
+    const overlong = parsePendingAdventureEnvelope(
+      JSON.stringify({
+        kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+        version: 2,
+        packageId: "a".repeat(129),
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "one-shot",
+        data: {},
+      }),
+    );
+    expect(overlong.status).toBe("invalid");
+    if (overlong.status === "invalid") {
+      expect(overlong.packageId).toBeUndefined();
+    }
+
+    const blankId = parsePendingAdventureEnvelope(
+      JSON.stringify({
+        kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+        version: 1,
+        packageId: "   ",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "one-shot",
+        data: {},
+      }),
+    );
+    expect(blankId.status).toBe("invalid");
+    if (blankId.status === "invalid") {
+      expect(blankId.packageId).toBeUndefined();
+    }
 
     let deep: Record<string, unknown> = { title: "Leaf" };
     for (let i = 0; i < 70; i += 1) {
@@ -258,6 +299,7 @@ describe("pending-adventure-handoff (#6809a)", () => {
     ).toMatchObject({
       status: "invalid",
       message: expect.stringContaining("depth"),
+      packageId: "pkg-deep",
     });
   });
 

@@ -1328,7 +1328,54 @@ describe("SeoImportService", () => {
       expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
     });
 
-    it("discards invalid or oversized adventure envelopes and returns invalid with a message", async () => {
+    it("discards invalid or oversized adventure envelopes, clears their choices, and returns invalid with a message", async () => {
+      const badVerChoicesKey =
+        "__codex_pending_adventure_choices:adv-bad-version";
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          kind: "codex-pending-adventure",
+          version: 99,
+          packageId: "adv-bad-version",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: {},
+        }),
+      );
+      localStorage.setItem(
+        badVerChoicesKey,
+        JSON.stringify({ noteTitle: "Stale" }),
+      );
+
+      const invalidRes = await service.checkAndHandlePendingImport();
+      expect(invalidRes).toMatchObject({
+        status: "invalid",
+        message: expect.any(String),
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(badVerChoicesKey)).toBeNull();
+
+      const oversizedChoicesKey =
+        "__codex_pending_adventure_choices:adv-oversized";
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          ...sampleEnvelope("adv-oversized"),
+          data: { title: "Huge", blob: "x".repeat(1024 * 1024 + 50) },
+        }),
+      );
+      localStorage.setItem(
+        oversizedChoicesKey,
+        JSON.stringify({ noteTitle: "Huge" }),
+      );
+      const oversizedRes = await service.checkAndHandlePendingImport();
+      expect(oversizedRes).toMatchObject({
+        status: "invalid",
+        message: expect.stringContaining("1 MiB"),
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(oversizedChoicesKey)).toBeNull();
+
       localStorage.setItem(
         PENDING,
         JSON.stringify({
@@ -1340,25 +1387,10 @@ describe("SeoImportService", () => {
           data: {},
         }),
       );
-
-      const invalidRes = await service.checkAndHandlePendingImport();
-      expect(invalidRes).toMatchObject({
+      const blankIdRes = await service.checkAndHandlePendingImport();
+      expect(blankIdRes).toMatchObject({
         status: "invalid",
         message: expect.any(String),
-      });
-      expect(localStorage.getItem(PENDING)).toBeNull();
-
-      localStorage.setItem(
-        PENDING,
-        JSON.stringify({
-          ...sampleEnvelope("adv-oversized"),
-          data: { title: "Huge", blob: "x".repeat(1024 * 1024 + 50) },
-        }),
-      );
-      const oversizedRes = await service.checkAndHandlePendingImport();
-      expect(oversizedRes).toMatchObject({
-        status: "invalid",
-        message: expect.stringContaining("1 MiB"),
       });
       expect(localStorage.getItem(PENDING)).toBeNull();
     });

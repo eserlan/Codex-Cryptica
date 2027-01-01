@@ -145,4 +145,64 @@ describe("import handoff", () => {
     expect(claims.clear).not.toHaveBeenCalled();
     expect(claims.broadcastOutcome).not.toHaveBeenCalled();
   });
+
+  it("clears adventure choices when discarding invalid-version or oversized envelopes", () => {
+    const { handoff, data } = setup();
+    const invalidVersionKey = "__codex_pending_adventure_choices:pkg-bad-ver";
+    data.set(
+      "__codex_pending_import",
+      JSON.stringify({
+        kind: "codex-pending-adventure",
+        version: 99,
+        packageId: "pkg-bad-ver",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "one-shot",
+        data: {},
+      }),
+    );
+    data.set(invalidVersionKey, JSON.stringify({ noteTitle: "Old" }));
+
+    expect(handoff.discardPendingImport()).toEqual({ ok: true });
+    expect(data.has("__codex_pending_import")).toBe(false);
+    expect(data.has(invalidVersionKey)).toBe(false);
+
+    const oversizedKey = "__codex_pending_adventure_choices:pkg-oversized";
+    data.set(
+      "__codex_pending_import",
+      JSON.stringify({
+        kind: "codex-pending-adventure",
+        version: 1,
+        packageId: "pkg-oversized",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "one-shot",
+        data: { blob: "x".repeat(1024 * 1024 + 50) },
+      }),
+    );
+    data.set(oversizedKey, JSON.stringify({ noteTitle: "Huge" }));
+
+    expect(handoff.discardPendingImport()).toEqual({ ok: true });
+    expect(data.has("__codex_pending_import")).toBe(false);
+    expect(data.has(oversizedKey)).toBe(false);
+  });
+
+  it("does not clear adventure choices when discarding non-envelope payloads", () => {
+    const { handoff, data } = setup();
+    const unrelatedChoicesKey = "__codex_pending_adventure_choices:pkg-keep";
+    data.set(
+      "__codex_pending_import",
+      JSON.stringify({
+        type: "note",
+        title: "Plain Draft",
+        content: "body",
+        packageId: "pkg-keep",
+      }),
+    );
+    data.set(unrelatedChoicesKey, JSON.stringify({ noteTitle: "Keep" }));
+
+    expect(handoff.discardPendingImport()).toEqual({ ok: true });
+    expect(data.has("__codex_pending_import")).toBe(false);
+    expect(data.get(unrelatedChoicesKey)).toBe(
+      JSON.stringify({ noteTitle: "Keep" }),
+    );
+  });
 });

@@ -55,7 +55,8 @@ export class ImportHandoff {
       const raw = this.storage.getItem(PENDING_IMPORT_KEY);
       if (!raw) return null;
       const parsed = parsePendingAdventureEnvelope(raw);
-      return parsed.status === "ok" ? parsed.envelope.packageId : null;
+      if (parsed.status === "ok") return parsed.envelope.packageId;
+      return parsed.status === "invalid" ? (parsed.packageId ?? null) : null;
     } catch {
       return null;
     }
