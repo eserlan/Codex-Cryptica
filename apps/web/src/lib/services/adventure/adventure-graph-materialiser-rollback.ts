@@ -26,6 +26,7 @@ export interface LabelAttachContext {
   expectedVaultId: string | null;
   getActiveVaultId: () => string | null;
   signal?: AbortSignal;
+  beforeWrite?: () => void;
   addedLabels: AddedLabelRecord[];
 }
 
@@ -33,6 +34,7 @@ export function assertSameVaultAndSignal(ctx: {
   expectedVaultId: string | null;
   getActiveVaultId: () => string | null;
   signal?: AbortSignal;
+  beforeWrite?: () => void;
 }): void {
   if (ctx.getActiveVaultId() !== ctx.expectedVaultId) {
     throw new Error(
@@ -45,6 +47,7 @@ export function assertSameVaultAndSignal(ctx: {
       new DOMException("Adventure materialisation aborted.", "AbortError")
     );
   }
+  ctx.beforeWrite?.();
 }
 
 export function findMissingLabels(
@@ -132,8 +135,21 @@ async function attachLabelsConditionally(
     entityId,
     vaultId: ctx.expectedVaultId,
     vaultHandle,
-    canCommit: () =>
-      ctx.getActiveVaultId() === ctx.expectedVaultId && !ctx.signal?.aborted,
+    canCommit: () => {
+      if (
+        ctx.getActiveVaultId() !== ctx.expectedVaultId ||
+        ctx.signal?.aborted
+      ) {
+        return false;
+      }
+      if (!ctx.beforeWrite) return true;
+      try {
+        ctx.beforeWrite();
+        return true;
+      } catch {
+        return false;
+      }
+    },
     prepare: (live) => {
       const missing = findMissingLabels(live.labels, labelsToAdd);
       if (missing.length === 0) return { ok: false, reason: "already-present" };
@@ -166,19 +182,12 @@ function recordAppliedFallbackLabels(
   }
 }
 
-async function attachViaFallbackUpdate(
+async function runFallbackLabelUpdate(
   ctx: LabelAttachContext,
   entityId: string,
-  missing: readonly string[],
-): Promise<string[]> {
-  assertSameVaultAndSignal(ctx);
-  const live = ctx.gateway.entities?.[entityId];
-  if (!live) {
-    throw new Error(`Reused entity "${entityId}" no longer exists in vault.`);
-  }
-  const freshExisting = live.labels ?? [];
-  const freshMissing = findMissingLabels(freshExisting, missing);
-  if (freshMissing.length === 0) return [];
+  freshExisting: readonly string[],
+  freshMissing: string[],
+): Promise<void> {
   if (!ctx.gateway.updateEntity) {
     throw new Error(
       `Cannot attach adventure label to reused entity "${entityId}": gateway lacks updateEntity.`,
@@ -201,6 +210,22 @@ async function attachViaFallbackUpdate(
       `Failed to attach adventure label to reused entity "${entityId}".`,
     );
   }
+}
+
+async function attachViaFallbackUpdate(
+  ctx: LabelAttachContext,
+  entityId: string,
+  missing: readonly string[],
+): Promise<string[]> {
+  assertSameVaultAndSignal(ctx);
+  const live = ctx.gateway.entities?.[entityId];
+  if (!live) {
+    throw new Error(`Reused entity "${entityId}" no longer exists in vault.`);
+  }
+  const freshExisting = live.labels ?? [];
+  const freshMissing = findMissingLabels(freshExisting, missing);
+  if (freshMissing.length === 0) return [];
+  await runFallbackLabelUpdate(ctx, entityId, freshExisting, freshMissing);
   if (ctx.gateway.flushPendingSaves) {
     await ctx.gateway.flushPendingSaves();
     assertSameVaultAndSignal(ctx);

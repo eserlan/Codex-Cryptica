@@ -4,12 +4,20 @@ import type { Entity } from "schema";
 import type { GeneratorOutput } from "#lib/services/seo/generator-engine.js";
 import {
   businessGeneratorOutput as businessGeneratorOutputFor,
+  generateAdventureLocal,
   generateBusinessLocal,
   generateMagicSystemLocal,
+  generateOneShotLocal,
   generatePointCrawlNetworkLocal,
   pointCrawlToOutput,
 } from "generator-engine";
 import { SeoImportService } from "#lib/services/seo/import-handler.js";
+import {
+  MAX_PENDING_ADVENTURE_BYTES,
+  PENDING_ADVENTURE_ENVELOPE_KIND,
+  PendingAdventurePayloadTooLargeError,
+} from "#lib/services/seo/pending-adventure-handoff.js";
+import { materialisePendingAdventure } from "#lib/services/seo/pending-adventure-materialise.js";
 import type { SessionEntity } from "generator-engine";
 import {
   saveGeneratorOutput,
@@ -806,6 +814,251 @@ describe("generator save flows", () => {
     );
     expect(serializedGuest).not.toContain(
       generated.magicSystem!.resource.gmSecret,
+    );
+  });
+
+  it("stages structured codex-pending-adventure envelopes for oneShot and adventureScenario without Markdown substitution", async () => {
+    const oneShotOut = generateOneShotLocal({
+      durationHours: 3,
+    }) as unknown as GeneratorOutput;
+    const scenarioOut = generateAdventureLocal({
+      prepMode: "horizon",
+      scale: "Short Arc (2-3 Sessions)",
+      genre: "Classic Fantasy",
+    }) as unknown as GeneratorOutput;
+
+    const oneShotDeps = {
+      ...dependencies(),
+      generateId: vi.fn().mockReturnValue("pinned-one-shot-1"),
+    };
+    const oneShotQuery = await saveGeneratorOutput(
+      oneShotOut,
+      { content: "Rendered HTML/Markdown", lore: "Rendered GM" },
+      "one-shot-adventure-generator",
+      oneShotDeps,
+    );
+
+    expect(oneShotQuery).toBe(
+      "?utm_source=generator-one-shot&utm_medium=save-to-vault&utm_campaign=seo-funnel",
+    );
+    const stagedOneShot = JSON.parse(oneShotDeps.store.mock.calls[0][1]);
+    expect(stagedOneShot).toEqual({
+      kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+      version: 1,
+      packageId: "pinned-one-shot-1",
+      sourceGeneratorType: "one-shot-adventure-generator",
+      adventureKind: "one-shot",
+      data: oneShotOut.oneShot,
+    });
+    expect(stagedOneShot.fallbackDraft).toBeUndefined();
+    expect(oneShotDeps.track).toHaveBeenCalledWith({
+      generatorType: "one-shot-adventure-generator",
+      isHubBatch: true,
+      itemCount: expect.any(Number),
+      relatedEntityCount: 0,
+    });
+
+    const scenarioDeps = {
+      ...dependencies(),
+      generateId: vi.fn().mockReturnValue("pinned-scenario-1"),
+    };
+    const scenarioQuery = await saveGeneratorOutput(
+      scenarioOut,
+      { content: "Rendered Scenario", lore: "Rendered GM" },
+      "adventure-generator",
+      scenarioDeps,
+    );
+
+    expect(scenarioQuery).toBe(
+      "?utm_source=generator-adventure&utm_medium=save-to-vault&utm_campaign=seo-funnel",
+    );
+    const stagedScenario = JSON.parse(scenarioDeps.store.mock.calls[0][1]);
+    expect(stagedScenario).toEqual({
+      kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+      version: 1,
+      packageId: "pinned-scenario-1",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "adventure-scenario",
+      data: scenarioOut.adventureScenario,
+    });
+    expect(stagedScenario.fallbackDraft).toBeUndefined();
+    expect(scenarioDeps.track).toHaveBeenCalledWith({
+      generatorType: "adventure-generator",
+      isHubBatch: true,
+      itemCount: expect.any(Number),
+      relatedEntityCount: 0,
+    });
+  });
+
+  it("keeps legacy Markdown ImportDraft fallback for adventure outputs without adventureScenario or oneShot", async () => {
+    const legacyAdventure = slugDrafts["adventure-generator"]!;
+    expect(legacyAdventure.adventureScenario).toBeUndefined();
+    expect(legacyAdventure.oneShot).toBeUndefined();
+
+    const deps = dependencies();
+    const query = await saveGeneratorOutput(
+      legacyAdventure,
+      getGeneratorDocumentLayout(legacyAdventure),
+      "adventure-generator",
+      deps,
+    );
+
+    expect(query).toContain("utm_source=generator-note");
+    const staged = JSON.parse(deps.store.mock.calls[0][1]);
+    expect(staged.kind).toBe("adventure");
+    expect(staged.type).toBe("note");
+    expect(staged.title).toBe(legacyAdventure.title);
+  });
+
+  it("rejects oversized structured adventures pre-write with PendingAdventurePayloadTooLargeError and fires trackFailure", async () => {
+    const base = generateOneShotLocal({ durationHours: 3 });
+    const oversized: GeneratorOutput = {
+      ...(base as unknown as GeneratorOutput),
+      oneShot: {
+        ...base.oneShot!,
+        epilogueHook: "X".repeat(MAX_PENDING_ADVENTURE_BYTES + 1024),
+      },
+    };
+    const deps = dependencies();
+
+    await expect(
+      saveGeneratorOutput(
+        oversized,
+        { content: "", lore: "" },
+        "one-shot-adventure-generator",
+        deps,
+      ),
+    ).rejects.toBeInstanceOf(PendingAdventurePayloadTooLargeError);
+
+    expect(deps.store).not.toHaveBeenCalled();
+    expect(deps.track).not.toHaveBeenCalled();
+    expect(deps.trackFailure).toHaveBeenCalledWith({
+      generatorType: "one-shot-adventure-generator",
+      isHubBatch: true,
+      itemCount: expect.any(Number),
+    });
+  });
+
+  it("stages oneShot through SeoImportService confirmation and materialises with GuestExporter secrecy", async () => {
+    const generated = generateOneShotLocal({
+      durationHours: 3,
+    }) as unknown as GeneratorOutput;
+    const memStorage = new Map<string, string>();
+    const storageApi = {
+      getItem: (k: string) => memStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        memStorage.set(k, v);
+      },
+      removeItem: (k: string) => {
+        memStorage.delete(k);
+      },
+    };
+    const query = await saveGeneratorOutput(
+      generated,
+      { content: "", lore: "" },
+      "one-shot-adventure-generator",
+      {
+        store: (k, v) => storageApi.setItem(k, v),
+        track: vi.fn(),
+        countRelatedEntities: () => 0,
+        generateId: () => "e2e-one-shot-pkg",
+      },
+    );
+
+    const entities: Record<string, Entity & { connections: any[] }> = {};
+    let seq = 0;
+    const vaultStore = {
+      isInitialized: true,
+      activeVaultId: "v-adv",
+      entities,
+      get allEntities() {
+        return Object.values(entities);
+      },
+      selectedEntityId: null as string | null,
+      init: vi.fn().mockResolvedValue(undefined),
+      switchVault: vi.fn().mockResolvedValue(undefined),
+      createEntity: vi.fn(
+        async (type: Entity["type"], title: string, data: any) => {
+          const id = `adv-${++seq}`;
+          entities[id] = {
+            id,
+            type,
+            kind: data.kind,
+            title,
+            content: data.content ?? "",
+            lore: data.lore ?? "",
+            labels: data.labels ?? [],
+            aliases: data.aliases ?? [],
+            status: data.status ?? "active",
+            visibility: data.visibility ?? "visible",
+            connections: [],
+            ...(data.adventureSource
+              ? { adventureSource: data.adventureSource }
+              : {}),
+          } as Entity & { connections: any[] };
+          return id;
+        },
+      ),
+      updateEntity: vi.fn(async (id: string, patch: any) => {
+        Object.assign(entities[id], patch);
+      }),
+      addConnection: vi.fn(
+        async (src: string, target: string, type: string, label?: string) => {
+          entities[src].connections.push({
+            target,
+            type,
+            ...(label ? { label } : {}),
+          });
+        },
+      ),
+      bulkDelete: vi
+        .fn()
+        .mockResolvedValue({ failedIds: [], cancelledIds: [] }),
+    };
+    const registryStore = {
+      vaultName: "Adventure Vault",
+      availableVaults: [{ id: "v-adv", name: "Adventure Vault" }],
+      init: vi.fn().mockResolvedValue(undefined),
+      createVault: vi.fn(),
+      setActiveVault: vi.fn(),
+    };
+    const importService = new SeoImportService(
+      vaultStore as never,
+      registryStore as never,
+      storageApi,
+      undefined,
+      { location: { search: query }, history: { replaceState: vi.fn() } },
+    );
+
+    const prep = await importService.checkAndHandlePendingImport();
+    expect(prep.status).toBe("needs_adventure_confirmation");
+    expect(vaultStore.createEntity).not.toHaveBeenCalled();
+    if (prep.status !== "needs_adventure_confirmation") return;
+
+    const exec = await importService.executeClaimedPendingAdventure(
+      prep.fingerprint,
+      prep.envelope.packageId,
+      () =>
+        materialisePendingAdventure(prep.envelope, {
+          vault: vaultStore as never,
+          choices: { gmOnly: true, requestVaultId: "v-adv" },
+        }),
+    );
+    expect(exec.status).toBe("ok");
+    if (exec.status !== "ok") return;
+    expect(exec.value.createdCount).toBeGreaterThan(5);
+    expect(storageApi.getItem("__codex_pending_import")).toBeNull();
+
+    const guestBundle = GuestExporter.export({
+      entities: Object.values(entities),
+      defaultVisibility: "visible",
+      activeTheme: { primaryColor: "#000000" },
+      publishId: "pub-e2e",
+      vaultTitle: "Adventure Vault",
+      publisherVersion: "test",
+    });
+    expect(JSON.stringify(guestBundle)).not.toContain(
+      generated.oneShot!.briefing.secret,
     );
   });
 });

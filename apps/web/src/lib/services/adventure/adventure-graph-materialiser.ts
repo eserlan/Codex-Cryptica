@@ -37,6 +37,7 @@ interface ApplyExecutionContext {
   expectedVaultId: string | null;
   getActiveVaultId: () => string | null;
   signal?: AbortSignal;
+  beforeWrite?: () => void;
   createdEntityIds: string[];
   knownPaths: Map<string, string[]>;
   addedLabels: AddedLabelRecord[];
@@ -339,14 +340,10 @@ export class AdventureGraphMaterialiser {
       : import("@codex/adventure-engine/materialiser");
   }
 
-  private async resolveVaultScope(
+  private resolveExpectedVaultId(
     options: ApplyMaterialisationOptions,
-  ): Promise<{
-    gateway: AdventureMaterialiserVaultGateway;
-    expectedVaultId: string | null;
-    getActiveVaultId: () => string | null;
-  }> {
-    const syncGateway = options.vault ?? this.deps.vault;
+    syncGateway: AdventureMaterialiserVaultGateway | undefined,
+  ): string | null {
     const preAwaitVaultId =
       options.requestVaultId ??
       options.getActiveVaultId?.() ??
@@ -356,12 +353,23 @@ export class AdventureGraphMaterialiser {
         "requestVaultId is required when resolving the vault gateway asynchronously",
       );
     }
+    return preAwaitVaultId ?? null;
+  }
+
+  private async resolveVaultScope(
+    options: ApplyMaterialisationOptions,
+  ): Promise<{
+    gateway: AdventureMaterialiserVaultGateway;
+    expectedVaultId: string | null;
+    getActiveVaultId: () => string | null;
+  }> {
+    const syncGateway = options.vault ?? this.deps.vault;
+    const expectedVaultId = this.resolveExpectedVaultId(options, syncGateway);
     const gateway = await this.resolveGateway(options.vault);
     const getActiveVaultId = () =>
       (options.getActiveVaultId
         ? options.getActiveVaultId()
         : gateway.activeVaultId) ?? null;
-    const expectedVaultId = preAwaitVaultId ?? null;
     if (
       gateway.activeVaultId !== undefined &&
       (gateway.activeVaultId ?? null) !== expectedVaultId
@@ -374,6 +382,7 @@ export class AdventureGraphMaterialiser {
       expectedVaultId,
       getActiveVaultId,
       signal: options.signal,
+      beforeWrite: options.beforeWrite,
     });
     return { gateway, expectedVaultId, getActiveVaultId };
   }
@@ -401,6 +410,7 @@ export class AdventureGraphMaterialiser {
       expectedVaultId,
       getActiveVaultId,
       signal: options.signal,
+      beforeWrite: options.beforeWrite,
       createdEntityIds: [],
       knownPaths: new Map<string, string[]>(),
       addedLabels: [],
@@ -415,6 +425,7 @@ export class AdventureGraphMaterialiser {
         reusedPlanIds,
       );
       await attachLabelsToReusedEntities(ctx, pendingLabels);
+      assertSameVaultAndSignal(ctx);
       const rootEntityId = nodeKeyToEntityId.get(plan.rootNodeKey);
       if (!rootEntityId) {
         throw new Error(

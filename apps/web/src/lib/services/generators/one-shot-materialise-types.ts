@@ -5,7 +5,10 @@ import type {
   MaterialisationWarning,
 } from "@codex/adventure-engine/materialiser";
 import type { AdventureGraphMaterialiser } from "#lib/services/adventure/adventure-graph-materialiser.js";
-import type { AdventureMaterialiserVaultGateway } from "#lib/services/adventure/adventure-graph-materialiser-types.js";
+import type {
+  AddedLabelRecord,
+  AdventureMaterialiserVaultGateway,
+} from "#lib/services/adventure/adventure-graph-materialiser-types.js";
 import type { OneShotSaveChoices } from "./one-shot-save-choices";
 
 export interface OneShotMaterialiseChoices {
@@ -47,6 +50,7 @@ export interface OneShotMaterialiseOutcome {
   warnings: MaterialisationWarning[];
   reusedEntityIds: string[];
   createdEntityIds: string[];
+  addedLabels?: ReadonlyArray<AddedLabelRecord>;
 }
 
 export type OneShotMaterialiseErrorCode =

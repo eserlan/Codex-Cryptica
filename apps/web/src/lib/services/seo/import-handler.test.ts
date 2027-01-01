@@ -1,6 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { generateOneShotLocal } from "generator-engine/public-one-shot";
+import {
+  runClaimedAdventureImport,
+  runClaimedFallbackNoteSave,
+} from "../../../routes/(app)/pending-adventure-import-runner";
 import { SeoImportService } from "./import-handler";
-import { writePendingAdventureChoices } from "./pending-adventure-handoff";
+import {
+  createPendingAdventureEnvelope,
+  writePendingAdventureChoices,
+} from "./pending-adventure-handoff";
 import { MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS } from "./pending-adventure-json-scan";
 
 describe("SeoImportService", () => {
@@ -719,7 +727,11 @@ describe("SeoImportService", () => {
 
       const first = await service.checkAndHandlePendingImport();
 
-      expect(first).toEqual({ status: "failed", message: "disk full" });
+      expect(first).toEqual({
+        status: "failed",
+        message: "disk full",
+        fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+      });
       expect(localStorage.getItem(PENDING)).not.toBeNull();
       expect(localStorage.getItem(PROGRESS)).not.toBeNull();
 
@@ -1176,6 +1188,7 @@ describe("SeoImportService", () => {
           },
         ],
         draftSummary: { count: 1, rootTitle: "Captain Rhea" },
+        fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
       });
       expect(mockVaultStore.switchVault).not.toHaveBeenCalled();
       expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
@@ -1313,6 +1326,8 @@ describe("SeoImportService", () => {
           { id: "v2", name: "Beta", entityCount: 5, lastOpenedAt: 20 },
         ],
         draftSummary: { count: 1, rootTitle: "The Millrace Ultimatum" },
+        fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+        packageId: "adv-pick-1",
       });
       expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
       expect(localStorage.getItem(PENDING)).not.toBeNull();
@@ -1506,7 +1521,7 @@ describe("SeoImportService", () => {
       expect(localStorage.getItem(CLAIM)).toBeNull();
     });
 
-    it("preserves a newer payload B and B's choices if PENDING_IMPORT_KEY is overwritten while A is materialising", async () => {
+    it("cancels A, rolls back writes, and preserves a newer payload B and B's choices if PENDING_IMPORT_KEY is overwritten while A is materialising", async () => {
       const envelopeA = sampleEnvelope("adv-pkg-a");
       const envelopeB = sampleEnvelope("adv-pkg-b");
       const rawA = JSON.stringify(envelopeA);
@@ -1523,10 +1538,12 @@ describe("SeoImportService", () => {
       expect(prepA.status).toBe("needs_adventure_confirmation");
       if (prepA.status !== "needs_adventure_confirmation") return;
 
+      const rollbackSpy = vi.fn().mockResolvedValue(undefined);
       const resA = await service.executeClaimedPendingAdventure(
         prepA.fingerprint,
         envelopeA.packageId,
-        async () => {
+        async (_assertOwned, _signal, registerRollback) => {
+          registerRollback(rollbackSpy);
           localStorage.setItem(PENDING, rawB);
           localStorage.setItem(
             choicesKeyB,
@@ -1536,17 +1553,175 @@ describe("SeoImportService", () => {
         },
       );
 
-      expect(resA).toEqual({
-        status: "ok",
-        value: { rootEntityId: "root-a" },
-        vaultName: "Vault 1",
-        isFirstRunVault: true,
+      expect(resA).toMatchObject({
+        status: "cancelled",
+        message: expect.any(String),
       });
+      expect(rollbackSpy).toHaveBeenCalledWith({ rootEntityId: "root-a" });
       expect(localStorage.getItem(PENDING)).toBe(rawB);
       expect(localStorage.getItem(choicesKeyB)).toBe(
         JSON.stringify({ noteTitle: "Title B" }),
       );
       expect(localStorage.getItem(choicesKeyA)).toBeNull();
+    });
+
+    it("aborts and rolls back all vault entities when another tab discards or replaces the staged adventure mid-materialisation", async () => {
+      const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const envelope = createPendingAdventureEnvelope({
+        packageId: "adv-discard-mid-1",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventure as unknown as Record<string, unknown>,
+      });
+      const raw = JSON.stringify(envelope);
+
+      const makeStatefulVault = (onCreateCount: (count: number) => void) => {
+        const entities: Record<string, any> = {};
+        let seq = 0;
+        return {
+          isInitialized: true,
+          activeVaultId: "v1",
+          entities,
+          get allEntities() {
+            return Object.values(this.entities);
+          },
+          selectedEntityId: null as string | null,
+          init: vi.fn().mockResolvedValue(undefined),
+          switchVault: vi.fn().mockResolvedValue(undefined),
+          createEntity: vi.fn(
+            async (type: string, title: string, data: any) => {
+              const id = `ent-${++seq}`;
+              entities[id] = {
+                id,
+                type,
+                title,
+                labels: data?.labels ?? [],
+                connections: [],
+                ...data,
+              };
+              onCreateCount(seq);
+              return id;
+            },
+          ),
+          updateEntity: vi.fn(async (id: string, patch: any) => {
+            if (!entities[id]) return false;
+            Object.assign(entities[id], patch);
+            return true;
+          }),
+          addConnection: vi.fn().mockResolvedValue(true),
+          bulkDelete: vi.fn(async (ids: string[]) => {
+            for (const id of ids) delete entities[id];
+            return { failedIds: [], cancelledIds: [] };
+          }),
+          deleteInVault: vi.fn(async (_vaultId: string, ids: string[]) => {
+            for (const id of ids) delete entities[id];
+            return { failedIds: [], cancelledIds: [] };
+          }),
+        };
+      };
+
+      // Case 1: Tab B discards mid-materialisation -> Tab A aborts, rolls back (0 entities), never reports ok
+      localStorage.setItem(PENDING, raw);
+      const storageApi = {
+        getItem: (k: string) => localStorage.getItem(k),
+        setItem: (k: string, v: string) => localStorage.setItem(k, v),
+        removeItem: (k: string) => localStorage.removeItem(k),
+      };
+      const tabB = new SeoImportService(
+        mockVaultStore,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-b" },
+      );
+      const vaultDiscard = makeStatefulVault((count) => {
+        if (count === 2) {
+          expect(tabB.discardPendingImport()).toEqual({ ok: true });
+        }
+      });
+      const tabA = new SeoImportService(
+        vaultDiscard as never,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-a" },
+      );
+
+      const prepDiscard = await tabA.checkAndHandlePendingImport();
+      expect(prepDiscard.status).toBe("needs_adventure_confirmation");
+      if (prepDiscard.status !== "needs_adventure_confirmation") return;
+
+      const outcomeDiscard = await runClaimedAdventureImport(
+        prepDiscard,
+        { noteTitle: adventure.title, gmOnly: true, confirmedReuse: {} },
+        {
+          vaultStore: vaultDiscard as never,
+          executeClaimed: (fp, pkgId, run) =>
+            tabA.executeClaimedPendingAdventure(fp, pkgId, run),
+        },
+      );
+
+      expect(outcomeDiscard.status).toBe("error");
+      expect(Object.keys(vaultDiscard.entities)).toHaveLength(0);
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+
+      // Case 2: Tab B replaces PENDING_IMPORT_KEY with payload B mid-materialisation -> Tab A aborts, rolls back (0 entities), preserves B
+      const envelopeB = sampleEnvelope("adv-replace-b");
+      const rawB = JSON.stringify(envelopeB);
+      localStorage.setItem(PENDING, raw);
+      const vaultReplace = makeStatefulVault((count) => {
+        if (count === 2) {
+          localStorage.setItem(PENDING, rawB);
+        }
+      });
+      const tabAReplace = new SeoImportService(
+        vaultReplace as never,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-a-replace" },
+      );
+      const prepReplace = await tabAReplace.checkAndHandlePendingImport();
+      expect(prepReplace.status).toBe("needs_adventure_confirmation");
+      if (prepReplace.status !== "needs_adventure_confirmation") return;
+
+      const outcomeReplace = await runClaimedAdventureImport(
+        prepReplace,
+        { noteTitle: adventure.title, gmOnly: true, confirmedReuse: {} },
+        {
+          vaultStore: vaultReplace as never,
+          executeClaimed: (fp, pkgId, run) =>
+            tabAReplace.executeClaimedPendingAdventure(fp, pkgId, run),
+        },
+      );
+
+      expect(outcomeReplace.status).toBe("error");
+      expect(Object.keys(vaultReplace.entities)).toHaveLength(0);
+      expect(localStorage.getItem(PENDING)).toBe(rawB);
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+
+      // Case 3: Discarding before executeClaimedPendingAdventure starts refuses to run or write
+      localStorage.setItem(PENDING, raw);
+      const prepPreDiscard = await tabA.checkAndHandlePendingImport();
+      expect(prepPreDiscard.status).toBe("needs_adventure_confirmation");
+      if (prepPreDiscard.status !== "needs_adventure_confirmation") return;
+      tabB.discardPendingImport();
+
+      const preDiscardSpy = vi.fn();
+      const preDiscardRes = await tabA.executeClaimedPendingAdventure(
+        prepPreDiscard.fingerprint,
+        envelope.packageId,
+        preDiscardSpy,
+      );
+      expect(preDiscardRes.status).toBe("cancelled");
+      expect(preDiscardSpy).not.toHaveBeenCalled();
     });
 
     it("continues to auto-import legacy Markdown ImportDraft payloads unchanged", async () => {
@@ -1567,6 +1742,390 @@ describe("SeoImportService", () => {
         rootTitle: "Legacy Flat Adventure",
       });
       expect(mockVaultStore.createEntity).toHaveBeenCalledOnce();
+    });
+
+    it("guards discardPendingImport by captured fingerprint and refuses unknown fingerprints", async () => {
+      const envelopeA = sampleEnvelope("adv-cond-a");
+      const envelopeB = sampleEnvelope("adv-cond-b");
+      const rawA = JSON.stringify(envelopeA);
+      const rawB = JSON.stringify(envelopeB);
+      const choicesB = "__codex_pending_adventure_choices:adv-cond-b";
+
+      localStorage.setItem(PENDING, rawA);
+      const prepA = await service.checkAndHandlePendingImport();
+      expect(prepA.status).toBe("needs_adventure_confirmation");
+      if (prepA.status !== "needs_adventure_confirmation") return;
+
+      // Tab B replaces PENDING_IMPORT_KEY with B and writes B's choices
+      localStorage.setItem(PENDING, rawB);
+      localStorage.setItem(choicesB, JSON.stringify({ noteTitle: "Keep B" }));
+
+      const staleDiscard = service.discardPendingImport({
+        fingerprint: prepA.fingerprint,
+        choicesPackageId: envelopeA.packageId,
+      });
+      expect(staleDiscard).toMatchObject({ ok: false, stale: true });
+      expect(localStorage.getItem(PENDING)).toBe(rawB);
+      expect(localStorage.getItem(choicesB)).toBe(
+        JSON.stringify({ noteTitle: "Keep B" }),
+      );
+
+      // Unknown fingerprint must return stale instead of deleting storage unconditionally
+      const unknownDiscard = service.discardPendingImport({
+        fingerprint: "f".repeat(64),
+        choicesPackageId: "adv-cond-b",
+      });
+      expect(unknownDiscard).toMatchObject({ ok: false, stale: true });
+      expect(localStorage.getItem(PENDING)).toBe(rawB);
+      expect(localStorage.getItem(choicesB)).toBe(
+        JSON.stringify({ noteTitle: "Keep B" }),
+      );
+    });
+
+    it("completes legacy importDrafts cleanly when PENDING_IMPORT_KEY is replaced before consume", async () => {
+      const draftA = {
+        type: "note",
+        title: "Legacy A",
+        content: "Body A",
+        labels: ["origin-a"],
+      };
+      const envelopeB = sampleEnvelope("adv-newer-b");
+      const rawB = JSON.stringify(envelopeB);
+      const choicesB = "__codex_pending_adventure_choices:adv-newer-b";
+      localStorage.setItem(PENDING, JSON.stringify(draftA));
+
+      mockVaultStore.createEntity = vi
+        .fn()
+        .mockImplementation(
+          async (type: string, title: string, data: { labels: string[] }) => {
+            const id = "legacy-a-1";
+            mockVaultStore.entities[id] = {
+              id,
+              type,
+              title,
+              labels: [...data.labels],
+              connections: [],
+            };
+            // Tab B overwrites PENDING_IMPORT_KEY and stages B's choices after A finishes creating
+            localStorage.setItem(PENDING, rawB);
+            localStorage.setItem(
+              choicesB,
+              JSON.stringify({ noteTitle: "Newer B" }),
+            );
+            return id;
+          },
+        );
+      mockVaultStore.updateEntity = vi
+        .fn()
+        .mockImplementation(async (id: string, patch: { labels: string[] }) => {
+          mockVaultStore.entities[id].labels = patch.labels;
+          return true;
+        });
+
+      const res = await service.checkAndHandlePendingImport();
+
+      expect(res).toMatchObject({
+        status: "imported",
+        rootId: "legacy-a-1",
+        count: 1,
+        rootTitle: "Legacy A",
+      });
+      expect(mockVaultStore.selectedEntityId).toBe("legacy-a-1");
+      // Recovery markers on A and A's progress record are cleaned up
+      expect(mockVaultStore.entities["legacy-a-1"].labels).toEqual([
+        "origin-a",
+      ]);
+      expect(
+        localStorage.getItem("__codex_pending_import_progress"),
+      ).toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+      // Newer payload B and B's choices remain completely intact
+      expect(localStorage.getItem(PENDING)).toBe(rawB);
+      expect(localStorage.getItem(choicesB)).toBe(
+        JSON.stringify({ noteTitle: "Newer B" }),
+      );
+    });
+
+    it("rolls back fallback note and defers selectedEntityId on non-stale consume failure so retry creates no duplicate", async () => {
+      const envelope = createPendingAdventureEnvelope({
+        packageId: "adv-fallback-rollback",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: { title: "Fallback Adventure" },
+        fallbackDraft: {
+          type: "note",
+          kind: "adventure",
+          title: "Fallback Adventure",
+          content: "Single note content",
+          labels: ["fallback"],
+          status: "active",
+        },
+      });
+      const raw = JSON.stringify(envelope);
+      const storageMap = new Map<string, string>([[PENDING, raw]]);
+      let failPendingRemove = true;
+      const flakyStorage = {
+        getItem: (k: string) => storageMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storageMap.set(k, v);
+        },
+        removeItem: (k: string) => {
+          if (failPendingRemove && k === PENDING) {
+            throw new DOMException("blocked", "SecurityError");
+          }
+          storageMap.delete(k);
+        },
+      };
+      const entities: Record<string, any> = {};
+      let seq = 0;
+      const fallbackVault = {
+        isInitialized: true,
+        activeVaultId: "v1",
+        entities,
+        get allEntities() {
+          return Object.values(entities);
+        },
+        selectedEntityId: null as string | null,
+        init: vi.fn().mockResolvedValue(undefined),
+        switchVault: vi.fn().mockResolvedValue(undefined),
+        createEntity: vi.fn(async (type: string, title: string, data: any) => {
+          const id = `fb-${++seq}`;
+          entities[id] = { id, type, title, ...data };
+          return id;
+        }),
+        deleteInVault: vi.fn(async (_vaultId: string, ids: string[]) => {
+          for (const id of ids) delete entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        }),
+        bulkDelete: vi.fn(async (ids: string[]) => {
+          for (const id of ids) delete entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        }),
+      };
+      const fallbackService = new SeoImportService(
+        fallbackVault as never,
+        mockRegistryStore,
+        flakyStorage,
+        undefined,
+        {},
+      );
+      const prep = await fallbackService.checkAndHandlePendingImport();
+      expect(prep.status).toBe("needs_adventure_confirmation");
+      if (prep.status !== "needs_adventure_confirmation") return;
+
+      const runnerDeps = {
+        vaultStore: fallbackVault as never,
+        executeClaimed: <T>(
+          fp: string,
+          pkgId: string,
+          run: (
+            assertOwned: () => boolean,
+            signal?: AbortSignal,
+            registerRollback?: (rollback: (value: T) => Promise<void>) => void,
+          ) => Promise<T>,
+        ) => fallbackService.executeClaimedPendingAdventure(fp, pkgId, run),
+      };
+
+      const failedOutcome = await runClaimedFallbackNoteSave(
+        prep,
+        envelope.fallbackDraft!,
+        runnerDeps,
+      );
+      expect(failedOutcome.status).toBe("error");
+      expect(Object.keys(entities)).toHaveLength(0);
+      expect(fallbackVault.selectedEntityId).toBeNull();
+      expect(storageMap.get(PENDING)).toBe(raw);
+
+      failPendingRemove = false;
+      const okOutcome = await runClaimedFallbackNoteSave(
+        prep,
+        envelope.fallbackDraft!,
+        runnerDeps,
+      );
+      expect(okOutcome).toMatchObject({
+        status: "ok",
+        entityId: "fb-2",
+        title: "Fallback Adventure",
+      });
+      expect(Object.keys(entities)).toEqual(["fb-2"]);
+      expect(fallbackVault.selectedEntityId).toBe("fb-2");
+      expect(storageMap.has(PENDING)).toBe(false);
+    });
+
+    it("preserves pre-existing adventure:<slug> label on a reused entity while stripping newly added labels on rollbackCreatedOutcome", async () => {
+      const { buildPendingAdventurePlan } =
+        await import("./pending-adventure-materialise");
+      const generated = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      expect(generated.npcs.length).toBeGreaterThanOrEqual(2);
+      const adventure = {
+        ...generated,
+        title: "The Tidewall Lanterns",
+      };
+      const envelope = createPendingAdventureEnvelope({
+        packageId: "adv-rollback-label-preserve",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventure as unknown as Record<string, unknown>,
+      });
+      const baselinePlan = await buildPendingAdventurePlan(envelope, {
+        existingEntities: [],
+        choices: { noteTitle: adventure.title, gmOnly: true },
+      });
+      expect(baselinePlan.ok).toBe(true);
+      if (!baselinePlan.ok) return;
+      const adventureLabel = baselinePlan.plan.adventureLabel;
+      expect(adventureLabel).toBe("adventure:the-tidewall-lanterns");
+
+      const raw = JSON.stringify(envelope);
+      localStorage.setItem(PENDING, raw);
+
+      const npcAlreadyLabelled = adventure.npcs[0]!;
+      const npcNeedsLabel = adventure.npcs[1]!;
+      const entities: Record<string, any> = {
+        "reused-prelabelled": {
+          id: "reused-prelabelled",
+          type: "character",
+          title: npcAlreadyLabelled.name,
+          labels: ["ally", adventureLabel],
+          connections: [],
+          adventureSource: {
+            packageId: envelope.packageId,
+            packageVersion: "1.0.0",
+            packageHash: baselinePlan.plan.packageHash,
+            sourceFormat: "one-shot/v1",
+            sourceRole: "npc",
+            sourceId: npcAlreadyLabelled.id,
+            adventureLabel,
+          },
+        },
+        "reused-newly-labelled": {
+          id: "reused-newly-labelled",
+          type: "character",
+          title: npcNeedsLabel.name,
+          labels: ["scout"],
+          connections: [],
+        },
+      };
+      let seq = 0;
+      const statefulVault = {
+        isInitialized: true,
+        activeVaultId: "v1",
+        entities,
+        get allEntities() {
+          return Object.values(this.entities);
+        },
+        selectedEntityId: null as string | null,
+        init: vi.fn().mockResolvedValue(undefined),
+        switchVault: vi.fn().mockResolvedValue(undefined),
+        createEntity: vi.fn(async (type: string, title: string, data: any) => {
+          const id = `created-${++seq}`;
+          entities[id] = {
+            id,
+            type,
+            title,
+            labels: data?.labels ?? [],
+            connections: [],
+            ...data,
+          };
+          return id;
+        }),
+        updateEntity: vi.fn(async (id: string, patch: any) => {
+          if (!entities[id]) return false;
+          entities[id] = { ...entities[id], ...patch };
+          return true;
+        }),
+        addConnection: vi.fn().mockResolvedValue(true),
+        bulkDelete: vi.fn(async (ids: string[]) => {
+          for (const id of ids) delete entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        }),
+        deleteInVault: vi.fn(async (_vaultId: string, ids: string[]) => {
+          for (const id of ids) delete entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        }),
+      };
+
+      const storageApi = {
+        getItem: (k: string) => localStorage.getItem(k),
+        setItem: (k: string, v: string) => localStorage.setItem(k, v),
+        removeItem: (k: string) => localStorage.removeItem(k),
+      };
+      const tabA = new SeoImportService(
+        statefulVault as never,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-a-label" },
+      );
+      const tabB = new SeoImportService(
+        mockVaultStore,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-b-label" },
+      );
+
+      const prep = await tabA.checkAndHandlePendingImport();
+      expect(prep.status).toBe("needs_adventure_confirmation");
+      if (prep.status !== "needs_adventure_confirmation") return;
+
+      let capturedOutcomeAddedLabels: unknown;
+      const outcomeRes = await runClaimedAdventureImport(
+        prep,
+        {
+          noteTitle: adventure.title,
+          gmOnly: true,
+          confirmedReuse: {
+            [npcAlreadyLabelled.id]: "reused-prelabelled",
+            [npcNeedsLabel.id]: "reused-newly-labelled",
+          },
+        },
+        {
+          vaultStore: statefulVault as never,
+          executeClaimed: (fp, pkgId, run) =>
+            tabA.executeClaimedPendingAdventure(
+              fp,
+              pkgId,
+              async (assertOwned, signal, registerRollback) => {
+                const outcome = await run(
+                  assertOwned,
+                  signal,
+                  registerRollback,
+                );
+                capturedOutcomeAddedLabels = (
+                  outcome as { addedLabels?: unknown }
+                ).addedLabels;
+                // Confirm the newly added label reached the second reused entity before cancellation
+                expect(entities["reused-newly-labelled"].labels).toEqual([
+                  "scout",
+                  adventureLabel,
+                ]);
+                // Cancel after materialisePendingAdventure resolved so finalizeClaimedExecution
+                // triggers rollbackCreatedOutcome(outcome) directly
+                expect(tabB.discardPendingImport()).toEqual({ ok: true });
+                return outcome;
+              },
+            ),
+        },
+      );
+
+      expect(outcomeRes.status).toBe("error");
+      expect(capturedOutcomeAddedLabels).toEqual([
+        { entityId: "reused-newly-labelled", labels: [adventureLabel] },
+      ]);
+      expect(Object.keys(entities).sort()).toEqual([
+        "reused-newly-labelled",
+        "reused-prelabelled",
+      ]);
+      expect(entities["reused-prelabelled"].labels).toEqual([
+        "ally",
+        adventureLabel,
+      ]);
+      expect(entities["reused-newly-labelled"].labels).toEqual(["scout"]);
     });
   });
 });

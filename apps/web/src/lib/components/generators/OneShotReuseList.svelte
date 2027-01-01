@@ -5,6 +5,10 @@
     SourceRole,
   } from "@codex/adventure-engine/materialiser";
   import { buildEntityOptionLabels } from "./one-shot-option-labels.js";
+  import OneShotReuseProvenance from "./OneShotReuseProvenance.svelte";
+  import OneShotReuseRow from "./OneShotReuseRow.svelte";
+
+  const REUSE_PAGE_SIZE = 20;
 
   // Reusing a note for the root, a scene, the briefing or the endings would
   // drop its generated text, so only world entries can be reused by title.
@@ -28,6 +32,9 @@
     busy?: boolean;
     onSelectReuse: (sourceId: string, entityId: string | null) => void;
   } = $props();
+
+  let searchQuery = $state("");
+  let visibleLimit = $state(REUSE_PAGE_SIZE);
 
   const provenanceRows = $derived(
     matchDecisions
@@ -60,12 +67,13 @@
     return confirmedReuse[decision.sourceId] ?? "";
   }
 
-  function helperNoteFor(selectedId: string, candidateCount: number): string {
-    if (selectedId) {
-      return "Reuses the selected vault entry without modifying its content.";
-    }
-    const suffix = candidateCount > 1 ? "es" : "";
-    return `Creates a new entry alongside the existing vault match${suffix}.`;
+  function helperNoteFor(
+    selectedId: string,
+    totalCandidateCount: number,
+  ): string {
+    return selectedId
+      ? "Reuses the selected vault entry without modifying its content."
+      : `Creates a new entry alongside the existing vault match${totalCandidateCount > 1 ? "es" : ""}.`;
   }
 
   const interactiveRows = $derived(
@@ -93,32 +101,67 @@
         };
       }),
   );
+
+  const normalizedQuery = $derived(searchQuery.trim().toLowerCase());
+  const filteredRows = $derived(
+    normalizedQuery
+      ? interactiveRows.filter((row) =>
+          row.title.toLowerCase().includes(normalizedQuery),
+        )
+      : interactiveRows,
+  );
+  const selectedRows = $derived(
+    interactiveRows.filter((row) => row.selectedId !== ""),
+  );
+  const displayedRows = $derived.by(() => {
+    const selectedIds = new Set(selectedRows.map((row) => row.sourceId));
+    const unselectedBudget = Math.max(0, visibleLimit - selectedRows.length);
+    let unselectedUsed = 0;
+    const visible: typeof interactiveRows = [];
+    const seenIds = new Set<string>();
+
+    for (const row of filteredRows) {
+      if (selectedIds.has(row.sourceId)) {
+        visible.push(row);
+        seenIds.add(row.sourceId);
+      } else if (unselectedUsed < unselectedBudget) {
+        visible.push(row);
+        seenIds.add(row.sourceId);
+        unselectedUsed += 1;
+      }
+    }
+
+    if (normalizedQuery) {
+      for (const row of selectedRows) {
+        if (!seenIds.has(row.sourceId)) {
+          visible.push(row);
+        }
+      }
+    }
+    return visible;
+  });
+  const displayedIds = $derived(
+    new Set(displayedRows.map((row) => row.sourceId)),
+  );
+  const filteredShownCount = $derived(
+    filteredRows.filter((row) => displayedIds.has(row.sourceId)).length,
+  );
+  const hasMoreRows = $derived(
+    filteredRows.some((row) => !displayedIds.has(row.sourceId)),
+  );
+  const showFilter = $derived(interactiveRows.length > REUSE_PAGE_SIZE);
+  const showEmptyFilter = $derived(
+    normalizedQuery !== "" && filteredRows.length === 0,
+  );
+  const showPagination = $derived(
+    interactiveRows.length > REUSE_PAGE_SIZE || hasMoreRows,
+  );
+  const paginationLabel = $derived(
+    `Showing ${filteredShownCount} of ${filteredRows.length}${normalizedQuery ? ` (${interactiveRows.length} total)` : ""}`,
+  );
 </script>
 
-{#if provenanceRows.length > 0}
-  <fieldset class="flex flex-col gap-2" data-testid="one-shot-reuse-provenance">
-    <legend class="text-helper font-bold text-chrome-muted">
-      Matched from previous save
-    </legend>
-    {#each provenanceRows as row (row.sourceId)}
-      <div
-        class="flex flex-wrap items-center justify-between gap-2 rounded border border-chrome-border/60 bg-chrome-surface/60 px-3 py-2"
-      >
-        <span class="text-xs text-chrome-text">
-          <strong>{row.title}</strong>
-          <span class="text-chrome-muted">({row.entityType})</span>
-        </span>
-        <span
-          class="inline-flex items-center gap-1 rounded border border-chrome-muted bg-chrome-bg px-2 py-0.5 text-helper font-semibold text-chrome-text"
-        >
-          <span aria-hidden="true" class="icon-[lucide--link-2] h-3.5 w-3.5"
-          ></span>
-          Reusing existing
-        </span>
-      </div>
-    {/each}
-  </fieldset>
-{/if}
+<OneShotReuseProvenance rows={provenanceRows} />
 
 {#if interactiveRows.length > 0}
   <fieldset
@@ -128,33 +171,59 @@
     <legend class="text-helper font-bold text-chrome-muted">
       Possible existing vault matches
     </legend>
-    {#each interactiveRows as row (row.sourceId)}
-      <div
-        class="flex flex-col gap-1.5 rounded border border-chrome-border/60 bg-chrome-surface/60 p-2.5"
+    {#if showFilter}
+      <input
+        type="search"
+        value={searchQuery}
+        disabled={busy}
+        placeholder="Filter matching entries..."
+        aria-label="Filter matching entries"
+        data-testid="one-shot-reuse-filter"
+        oninput={(e) => {
+          searchQuery = e.currentTarget.value;
+          visibleLimit = REUSE_PAGE_SIZE;
+        }}
+        class="w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted"
+      />
+    {/if}
+    {#if showEmptyFilter}
+      <p
+        class="text-helper text-chrome-muted"
+        data-testid="one-shot-reuse-empty"
       >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs text-chrome-text">
-            <strong>{row.title}</strong>
-            <span class="text-chrome-muted">({row.entityType})</span>
-          </span>
-          <select
-            aria-label={`Match action for ${row.title}`}
-            value={row.selectedId}
-            disabled={busy}
-            onchange={(e) =>
-              onSelectReuse(row.sourceId, e.currentTarget.value || null)}
-            class="rounded border border-chrome-muted bg-chrome-bg px-2.5 py-1 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:opacity-50"
-          >
-            <option value="">Create new</option>
-            {#each row.candidates as candidate (candidate.entityId)}
-              <option value={candidate.entityId}>
-                Reuse existing: {row.optionLabels.get(candidate.entityId)}
-              </option>
-            {/each}
-          </select>
-        </div>
-        <p class="text-helper text-chrome-muted">{row.helperNote}</p>
-      </div>
+        No matching entries.
+      </p>
+    {/if}
+    {#each displayedRows as row (row.sourceId)}
+      <OneShotReuseRow
+        sourceId={row.sourceId}
+        title={row.title}
+        entityType={row.entityType}
+        candidates={row.candidates}
+        optionLabels={row.optionLabels}
+        selectedId={row.selectedId}
+        helperNote={row.helperNote}
+        {busy}
+        {onSelectReuse}
+      />
     {/each}
+    {#if showPagination}
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 text-helper text-chrome-muted"
+        data-testid="one-shot-reuse-pagination"
+      >
+        <span>{paginationLabel}</span>
+        {#if hasMoreRows}
+          <button
+            type="button"
+            disabled={busy}
+            onclick={() => (visibleLimit += REUSE_PAGE_SIZE)}
+            class="font-semibold text-chrome-accent underline enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:text-chrome-muted disabled:no-underline"
+          >
+            Show more
+          </button>
+        {/if}
+      </div>
+    {/if}
   </fieldset>
 {/if}

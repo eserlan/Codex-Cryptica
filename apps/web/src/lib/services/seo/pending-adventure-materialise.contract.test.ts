@@ -142,6 +142,13 @@ describe("pending-adventure-materialise cross-layer contract (#6809a)", () => {
     expect(publicOutcome.edgesCreated).toBe(inAppOutcome.edgesCreated);
     expect(publicOutcome.edgesSkipped).toBe(inAppOutcome.edgesSkipped);
     expect(publicOutcome.hiddenCount).toBe(inAppOutcome.hiddenCount);
+    expect(publicOutcome.addedLabels).toEqual(inAppOutcome.addedLabels);
+    expect(publicOutcome.addedLabels).toEqual([
+      {
+        entityId: leftFixtures.existingNpc.id,
+        labels: [publicOutcome.adventureLabel],
+      },
+    ]);
 
     expect(normalizeGraphSnapshot(vaultPublic.getEntities())).toEqual(
       normalizeGraphSnapshot(vaultInApp.getEntities()),

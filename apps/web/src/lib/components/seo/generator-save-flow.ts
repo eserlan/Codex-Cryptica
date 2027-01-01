@@ -13,6 +13,8 @@ import {
   type GeneratorSaveLayout,
 } from "./generator-save";
 
+import { countStructuredAdventureItems } from "./structured-adventure-count.js";
+
 export interface GeneratorSaveFlowDependencies {
   store: (key: string, value: string) => void;
   track: (details: {
@@ -24,9 +26,62 @@ export interface GeneratorSaveFlowDependencies {
   countRelatedEntities: (content: string, references?: string[]) => number;
   /** Defaults to `trackSaveHandoffFailed`. */
   trackFailure?: (details: SaveHandoffFailedInput) => void;
+  /** Optional deterministic ID generator for pinned pending adventure packages. */
+  generateId?: () => string;
 }
 
 const PENDING_IMPORT_KEY = "__codex_pending_import";
+
+function defaultGeneratePackageId(): string {
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.randomUUID === "function"
+  ) {
+    return globalThis.crypto.randomUUID();
+  }
+  return `pkg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+async function stagePendingAdventure(
+  adventureKind: "one-shot" | "adventure-scenario",
+  structuredData: Record<string, unknown>,
+  utmSlug: string,
+  itemCount: number,
+  generatorType: string,
+  dependencies: GeneratorSaveFlowDependencies,
+): Promise<string> {
+  const failure: SaveHandoffFailedInput = {
+    generatorType,
+    isHubBatch: true,
+    itemCount,
+  };
+  try {
+    const { createPendingAdventureEnvelope } =
+      await import("#lib/services/seo/pending-adventure-handoff.js");
+    const packageId = (dependencies.generateId ?? defaultGeneratePackageId)();
+    const envelope = createPendingAdventureEnvelope({
+      packageId,
+      sourceGeneratorType: generatorType || utmSlug,
+      adventureKind,
+      data: structuredData,
+    });
+    dependencies.store(PENDING_IMPORT_KEY, JSON.stringify(envelope));
+  } catch (error) {
+    try {
+      (dependencies.trackFailure ?? trackSaveHandoffFailed)(failure);
+    } catch {
+      // Analytics must never mask the staging or size error.
+    }
+    throw error;
+  }
+  dependencies.track({
+    generatorType,
+    isHubBatch: true,
+    itemCount,
+    relatedEntityCount: 0,
+  });
+  return `?utm_source=generator-${utmSlug}&utm_medium=save-to-vault&utm_campaign=seo-funnel`;
+}
 
 function attachSourceGeneratorType(
   value: unknown,
@@ -183,6 +238,28 @@ export async function saveGeneratorOutput(
     return commitBatchSave(
       drafts,
       "generator-point-crawl",
+      generatorType,
+      dependencies,
+    );
+  }
+
+  if (data.oneShot) {
+    return stagePendingAdventure(
+      "one-shot",
+      data.oneShot as unknown as Record<string, unknown>,
+      "one-shot",
+      countStructuredAdventureItems(data) ?? 1,
+      generatorType,
+      dependencies,
+    );
+  }
+
+  if (data.adventureScenario) {
+    return stagePendingAdventure(
+      "adventure-scenario",
+      data.adventureScenario as unknown as Record<string, unknown>,
+      "adventure",
+      countStructuredAdventureItems(data) ?? 1,
       generatorType,
       dependencies,
     );

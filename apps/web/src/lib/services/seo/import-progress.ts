@@ -81,4 +81,15 @@ export class ImportProgressJournal {
       });
     }
   }
+
+  /** Removes the stored progress record only when it still belongs to `fingerprint`. */
+  clearProgressIfMatches(fingerprint: string): void {
+    try {
+      if (this.readProgress()?.fingerprint === fingerprint) {
+        this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
+      }
+    } catch {
+      // Best-effort cleanup of auxiliary progress record.
+    }
+  }
 }

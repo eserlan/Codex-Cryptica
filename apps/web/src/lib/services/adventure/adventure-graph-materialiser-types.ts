@@ -96,6 +96,7 @@ export interface ApplyMaterialisationOptions {
   requestVaultId?: string | null;
   getActiveVaultId?: () => string | null;
   signal?: AbortSignal;
+  beforeWrite?: () => void;
   revertLabelInVault?: RevertLabelInVaultFn;
 }
 

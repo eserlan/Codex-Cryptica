@@ -12,13 +12,17 @@ import {
 import { PENDING_IMPORT_PROGRESS_KEY } from "./import-progress.js";
 import type {
   CheckPendingImportOptions,
-  PendingImportResult,
+  DiscardPendingImportOptions,
   DiscardPendingImportResult,
+  PendingImportResult,
 } from "./import-types.js";
 import {
   clearPendingAdventureChoices,
   parsePendingAdventureEnvelope,
 } from "./pending-adventure-handoff.js";
+
+export const STALE_PENDING_IMPORT_MESSAGE =
+  "This staged adventure was discarded or replaced in another tab.";
 
 export function importFailure(error: unknown, fallback?: string) {
   const failureKind = classifyStorageError(error);
@@ -34,11 +38,14 @@ export function importFailure(error: unknown, fallback?: string) {
 export function toFailedResult(
   failureKind: BrowserStorageFailureKind,
   message: string,
+  identity?: { fingerprint?: string; packageId?: string },
 ): PendingImportResult {
   return {
     status: "failed",
     ...(failureKind !== "unknown" ? { failureKind } : {}),
     message,
+    ...(identity?.fingerprint ? { fingerprint: identity.fingerprint } : {}),
+    ...(identity?.packageId ? { packageId: identity.packageId } : {}),
   };
 }
 
@@ -92,6 +99,15 @@ export class ImportHandoff {
     }
   }
 
+  private shouldClearChoices(
+    packageId: string | null,
+    removedPending: boolean,
+  ): boolean {
+    if (!packageId) return false;
+    if (removedPending) return true;
+    return this.readPendingAdventurePackageId() !== packageId;
+  }
+
   private cleanupConsumedKeys(
     packageId: string | null,
     removedPending: boolean,
@@ -101,8 +117,8 @@ export class ImportHandoff {
       if (removedPending) {
         this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
       }
-      if (packageId) {
-        clearPendingAdventureChoices(packageId, this.storage);
+      if (this.shouldClearChoices(packageId, removedPending)) {
+        clearPendingAdventureChoices(packageId!, this.storage);
       }
       if (removedPending) {
         this.claims.clear();
@@ -114,13 +130,19 @@ export class ImportHandoff {
     }
   }
 
-  private resolveChoicesPackageId(options: {
-    choicesPackageId?: string;
-    expectedRawPayload?: string | null;
-  }): string | null {
+  private resolveChoicesPackageId(
+    options: {
+      choicesPackageId?: string;
+      expectedRawPayload?: string | null;
+    },
+    matchesExpected: boolean,
+  ): string | null {
     const explicit = options.choicesPackageId?.trim() || null;
-    if (options.expectedRawPayload !== undefined) return explicit;
-    return explicit || this.readPendingAdventurePackageId();
+    if (explicit) return explicit;
+    if (options.expectedRawPayload !== undefined && !matchesExpected) {
+      return null;
+    }
+    return this.readPendingAdventurePackageId();
   }
 
   private applyConsumedCleanup(
@@ -153,18 +175,40 @@ export class ImportHandoff {
     if (!matchCheck.ok) return matchCheck.result;
 
     const shouldRemovePending = matchCheck.matches;
-    const packageId = this.resolveChoicesPackageId(options);
+    const packageId = this.resolveChoicesPackageId(
+      options,
+      shouldRemovePending,
+    );
     if (shouldRemovePending) {
       const removeFailure = this.removePendingImportKey();
       if (removeFailure) return removeFailure;
     }
     this.applyConsumedCleanup(options, packageId, shouldRemovePending);
+    if (!shouldRemovePending) {
+      return {
+        ok: false,
+        failureKind: "unknown",
+        stale: true,
+        message: STALE_PENDING_IMPORT_MESSAGE,
+      };
+    }
     return { ok: true };
   }
 
   /** Removes the pending draft, its progress record, and any active claim. */
-  discardPendingImport(): DiscardPendingImportResult {
-    return this.consumePendingImport({ broadcast: "discarded" });
+  discardPendingImport(
+    options?: DiscardPendingImportOptions,
+  ): DiscardPendingImportResult {
+    return this.consumePendingImport({
+      broadcast: "discarded",
+      ...(options?.expectedRawPayload !== undefined
+        ? { expectedRawPayload: options.expectedRawPayload }
+        : {}),
+      ...(options?.fingerprint ? { fingerprint: options.fingerprint } : {}),
+      ...(options?.choicesPackageId
+        ? { choicesPackageId: options.choicesPackageId }
+        : {}),
+    });
   }
 
   hasHandoffQuery(): boolean {
