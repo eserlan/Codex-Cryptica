@@ -47,7 +47,7 @@
             : `${gate.remaining} chat-app changes are`;
         const confirmed = await notificationStore.confirm({
           title: "Waiting Chat-App Changes",
-          message: `${countText} still waiting to be saved for this vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
+          message: `${countText} still waiting to be saved for this vault. Review them in Settings → AI first, or continue and leave them waiting.`,
           confirmLabel: "Continue and leave them waiting",
           cancelLabel: "Cancel",
         });

@@ -65,13 +65,28 @@ function formatListDelta(
 function formatEntryBody(
   change: Extract<StoredChange, { kind: "entry" }>,
 ): BodyDescription {
-  const { type, title, content, gmOnlyLore } = change.command;
+  const { type, title, content, gmOnlyLore, hidden } = change.command;
   const parts = [
     `New ${type}: ${title}`,
+    hidden === true ? "[HIDDEN FROM PLAYERS]" : "",
     content ?? "",
     gmOnlyLore ? `[GM-ONLY LORE]\n${gmOnlyLore}` : "",
   ].filter(Boolean);
-  return { body: parts.join("\n\n"), gmOnly: Boolean(gmOnlyLore) };
+  return {
+    body: parts.join("\n\n"),
+    gmOnly: Boolean(gmOnlyLore) || hidden === true,
+  };
+}
+
+function formatLinkBody(
+  change: Extract<StoredChange, { kind: "link" }>,
+): BodyDescription {
+  const { sourceId, targetId, relation, label } = change.command;
+  const detail = label ? `${relation} (${label})` : relation;
+  return {
+    body: `Relationship: ${change.title}\n${sourceId} -> ${targetId} [${detail}]`,
+    gmOnly: false,
+  };
 }
 
 const CHANGE_BODY_FORMATTERS: {
@@ -90,7 +105,7 @@ const CHANGE_BODY_FORMATTERS: {
     gmOnly: false,
   }),
   entry: formatEntryBody,
-  link: (c) => ({ body: `Relationship: ${c.title}`, gmOnly: false }),
+  link: formatLinkBody,
   "image-transfer": (c) => ({
     body: `Image request: ${c.title}`,
     gmOnly: false,

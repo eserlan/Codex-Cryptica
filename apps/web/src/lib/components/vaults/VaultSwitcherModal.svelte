@@ -138,13 +138,10 @@
             gate.remaining === 1
               ? "1 chat-app change is"
               : `${gate.remaining} chat-app changes are`;
-          const confirmed = await notificationStore.confirm({
-            title: "Waiting Chat-App Changes",
-            message: `${countText} still waiting to be saved in the current vault. You can review them in Settings → Chat app. Switch vaults and leave them waiting?`,
-            confirmLabel: "Continue and leave them waiting",
-            cancelLabel: "Cancel",
-          });
-          if (!confirmed) return;
+          notificationStore.notify(
+            `${countText} still waiting in the previous vault. Review them in Settings → AI when you return.`,
+            "info",
+          );
         }
       }
       await vault.switchVault(id);

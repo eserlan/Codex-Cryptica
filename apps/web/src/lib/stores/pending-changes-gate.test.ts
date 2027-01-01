@@ -97,6 +97,44 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
     expect(gmExport.hasGmOnly).toBe(true);
     expect(gmExport.text).toContain("The mayor is a doppelganger.");
     expect(gmExport.text).toContain("Status: conflict");
+
+    const hiddenEntry: StoredChange = {
+      kind: "entry",
+      requestId: "r3",
+      client: "chatgpt",
+      vaultId: "vault-a",
+      title: "Secret Cult",
+      storedAt: 3,
+      command: {
+        type: "faction",
+        title: "Secret Cult",
+        content: "Hidden cabal.",
+        hidden: true,
+        requestId: "r3",
+      },
+    };
+    const hiddenExport = formatPendingChangesExport([hiddenEntry]);
+    expect(hiddenExport.hasGmOnly).toBe(true);
+    expect(hiddenExport.text).toContain("[HIDDEN FROM PLAYERS]");
+
+    const linkChange: StoredChange = {
+      kind: "link",
+      requestId: "r4",
+      client: "chatgpt",
+      vaultId: "vault-a",
+      title: "Millbridge -> Secret Cult",
+      storedAt: 4,
+      command: {
+        sourceId: "e1",
+        targetId: "e2",
+        relation: "allied_with",
+        label: "in secret",
+        requestId: "r4",
+      },
+    };
+    const linkExport = formatPendingChangesExport([linkChange]);
+    expect(linkExport.hasGmOnly).toBe(false);
+    expect(linkExport.text).toContain("e1 -> e2 [allied_with (in secret)]");
   });
 
   it("vaultDeleted removes only the deleted vault's waiting changes even without an active share", async () => {

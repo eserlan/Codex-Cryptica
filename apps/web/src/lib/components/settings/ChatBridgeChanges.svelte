@@ -173,7 +173,7 @@
   const exportPreview = $derived(formatPendingChangesExport(changes.problems));
   const gmOnlyExportNote = $derived(
     exportPreview.hasGmOnly
-      ? "Warning: these waiting changes include GM-only lore. Keep any saved copy away from players."
+      ? "Warning: these waiting changes include GM-only lore or hidden entry content. Keep any saved copy away from players."
       : "",
   );
 
