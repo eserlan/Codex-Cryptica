@@ -39,22 +39,29 @@
   ];
 
   const handleSave = async () => {
-    await vault.updateConnection(
-      sourceId,
-      connection.target,
-      connection.type,
-      type,
-      label,
-    );
-    if (gmOnly !== (connection.gmOnly === true)) {
-      const saved = await setConnectionGmOnly(
+    // Saving can refresh `connection`, which resets the fields above.
+    const before = { ...connection };
+    const next = { type, label, gmOnly };
+
+    // First, while the old label still tells this link from others like it, so
+    // that showing one to players never shows another.
+    if (next.gmOnly !== (before.gmOnly === true)) {
+      saveFailed = !(await setConnectionGmOnly(
         vault,
         sourceId,
-        { target: connection.target, type, label },
-        gmOnly,
-      );
-      saveFailed = !saved;
+        before,
+        next.gmOnly,
+      ));
       if (saveFailed) return;
+    }
+    if (next.type !== before.type || next.label !== (before.label ?? "")) {
+      await vault.updateConnection(
+        sourceId,
+        before.target,
+        before.type,
+        next.type,
+        next.label,
+      );
     }
     onSave();
   };

@@ -50,6 +50,32 @@ describe("ConnectionEditor GM-only option", () => {
     });
   });
 
+  it("never shows players a second link of the same type to the same entry", async () => {
+    const other = { ...link, label: "requires: the seal" };
+    vault.entities = { a: { connections: [link, other] } };
+    const onSave = open();
+    await fireEvent.click(screen.getByRole("checkbox", { name: /GM only/ }));
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "opens onto" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "SAVE" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const { gmOnly: _gmOnly, ...shared } = link;
+    expect(vault.updateEntity).toHaveBeenCalledWith("a", {
+      connections: [shared, other],
+    });
+    expect(vault.updateConnection).toHaveBeenCalledWith(
+      "a",
+      "b",
+      "related_to",
+      "related_to",
+      "opens onto",
+    );
+    expect(vault.updateEntity.mock.invocationCallOrder[0]).toBeLessThan(
+      vault.updateConnection.mock.invocationCallOrder[0]!,
+    );
+  });
+
   it("stays open and says so when the change does not save", async () => {
     vault.updateEntity.mockResolvedValueOnce(false);
     const onSave = open();
@@ -59,12 +85,17 @@ describe("ConnectionEditor GM-only option", () => {
       "Couldn't change who can see this link",
     );
     expect(onSave).not.toHaveBeenCalled();
+    expect(vault.updateConnection).not.toHaveBeenCalled();
   });
 
   it("leaves the mark alone when only the label is saved", async () => {
     const onSave = open();
+    await fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "opens onto" },
+    });
     await fireEvent.click(screen.getByRole("button", { name: "SAVE" }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(vault.updateEntity).not.toHaveBeenCalled();
+    expect(vault.updateConnection).toHaveBeenCalledOnce();
   });
 });
