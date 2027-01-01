@@ -221,7 +221,11 @@ describe("change-receipts", () => {
     ).toEqual({ state: "conflicted" });
   });
 
-  it("isolates matching receipts by grantId when scoped", async () => {
+  it("isolates matching receipts by grantId and keeps legacy unscoped receipts separate", async () => {
+    const legacy = await makeReceipt({
+      requestId: "r1",
+      outcome: "failed",
+    });
     const rA = await makeReceipt({
       requestId: "r1",
       grantId: "g-a",
@@ -232,11 +236,32 @@ describe("change-receipts", () => {
       grantId: "g-b",
       outcome: "discarded",
     });
-    const list = upsertReceipt(upsertReceipt([], rA, NOW), rB, NOW);
-    expect(findMatchingReceipt(list, "r1", "g-a", NOW)?.outcome).toBe(
+    const scopedOnly = upsertReceipt(upsertReceipt([], rA, NOW), rB, NOW);
+    expect(findMatchingReceipt(scopedOnly, "r1", "g-a", NOW)?.outcome).toBe(
       "applied",
     );
-    expect(findMatchingReceipt(list, "r1", "g-b", NOW)?.outcome).toBe(
+    expect(findMatchingReceipt(scopedOnly, "r1", "g-b", NOW)?.outcome).toBe(
+      "discarded",
+    );
+    expect(findMatchingReceipt(scopedOnly, "r1", "g-c", NOW)).toBeUndefined();
+    expect(
+      findMatchingReceipt(scopedOnly, "r1", undefined, NOW),
+    ).toBeUndefined();
+
+    const legacyOnly = upsertReceipt([], legacy, NOW);
+    expect(findMatchingReceipt(legacyOnly, "r1", undefined, NOW)?.outcome).toBe(
+      "failed",
+    );
+    expect(findMatchingReceipt(legacyOnly, "r1", "g-a", NOW)).toBeUndefined();
+
+    const mixed = upsertReceipt(scopedOnly, legacy, NOW);
+    expect(findMatchingReceipt(mixed, "r1", undefined, NOW)?.outcome).toBe(
+      "failed",
+    );
+    expect(findMatchingReceipt(mixed, "r1", "g-a", NOW)?.outcome).toBe(
+      "applied",
+    );
+    expect(findMatchingReceipt(mixed, "r1", "g-b", NOW)?.outcome).toBe(
       "discarded",
     );
   });

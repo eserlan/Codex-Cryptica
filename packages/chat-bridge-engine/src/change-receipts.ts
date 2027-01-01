@@ -149,16 +149,10 @@ export function findMatchingReceipt(
 ): ChangeReceipt | undefined {
   if (!requestId) return undefined;
   const receipts = pruneReceipts(raw, now);
-  if (grantId) {
-    const exact = receipts.find(
-      (item) => item.requestId === requestId && item.grantId === grantId,
-    );
-    if (exact) return exact;
-  }
   return receipts.find(
     (item) =>
       item.requestId === requestId &&
-      (!grantId || !item.grantId || item.grantId === grantId),
+      (item.grantId ?? undefined) === (grantId ?? undefined),
   );
 }
 

@@ -23,6 +23,11 @@ export interface QueueReceiptUpdateOptions {
   now?: () => number;
 }
 
+export interface QueueReceiptUpdateResult {
+  matched: boolean;
+  removed: boolean;
+}
+
 /**
  * Atomically updates `chat-bridge-changes:<vaultId>` and, when `outcome` is
  * given, upserts a bounded non-secret SHA-256 receipt in
@@ -40,7 +45,7 @@ export async function updateQueueWithReceipt({
   editQueue,
   requirePresent = false,
   now = () => Date.now(),
-}: QueueReceiptUpdateOptions): Promise<void> {
+}: QueueReceiptUpdateOptions): Promise<QueueReceiptUpdateResult> {
   const changesKey = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
   const receiptsKey = CHAT_BRIDGE_RECEIPTS_PREFIX + vaultId;
 
@@ -58,7 +63,7 @@ export async function updateQueueWithReceipt({
       ? await hashChangePayload(sourceChange.payload ?? "")
       : null;
 
-  await settings.db.transaction("rw", settings, async () => {
+  return settings.db.transaction("rw", settings, async () => {
     const [changesRow, receiptsRow] = await Promise.all([
       settings.get(changesKey),
       outcome ? settings.get(receiptsKey) : Promise.resolve(undefined),
@@ -66,8 +71,10 @@ export async function updateQueueWithReceipt({
     const current: StoredChange[] = Array.isArray(changesRow?.value)
       ? changesRow.value
       : [];
-    const matched = current.find((item) => item.requestId === requestId);
+    const matched = current.some((item) => item.requestId === requestId);
     const nextChanges = editQueue(current);
+    const removed =
+      matched && !nextChanges.some((item) => item.requestId === requestId);
     const timestamp = now();
 
     if (nextChanges.length === 0) {
@@ -80,8 +87,12 @@ export async function updateQueueWithReceipt({
       });
     }
 
-    if (!outcome || !sourceChange || !payloadHash) return;
-    if (requirePresent && !matched) return;
+    if (!outcome || !sourceChange || !payloadHash) {
+      return { matched, removed };
+    }
+    if (requirePresent && !matched) {
+      return { matched, removed };
+    }
 
     const receipt: ChangeReceipt = {
       requestId,
@@ -96,5 +107,6 @@ export async function updateQueueWithReceipt({
       value: upsertReceipt(receiptsRow?.value, receipt, timestamp),
       updatedAt: timestamp,
     });
+    return { matched, removed };
   });
 }

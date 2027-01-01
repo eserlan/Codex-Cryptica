@@ -614,23 +614,32 @@ describe("changes answered with stored are never lost (#6746)", () => {
     expect((await waiting())[0].problem).toBeUndefined();
   });
 
-  it("lets go of an image request, which cannot outlive its connection", async () => {
-    const [answer] = await inBackground([
-      {
-        name: "request_image_transfer",
-        value: JSON.stringify({
-          requestId: "img",
-          entityId: IDS[0],
-          intent: "add",
-        }),
-      },
-    ]);
+  it("lets go of an image request, which cannot outlive its connection, without recording a discarded receipt", async () => {
+    const imgCmd = {
+      name: "request_image_transfer",
+      value: JSON.stringify({
+        requestId: "img",
+        entityId: IDS[0],
+        intent: "add",
+      }),
+    };
+    const [answer] = await inBackground([imgCmd]);
     expect(answer.status).toBe("stored");
     await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
     const { page, notify } = openPage();
     await page.save();
     expect([page.problems, await waiting()]).toEqual([[], []]);
     expect(notify).not.toHaveBeenCalled();
+
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsRow).toBeUndefined();
+
+    // Re-enabling AI allows a same-scope replay to queue cleanly instead of reporting user-discarded.
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+    const [requeued] = await inBackground([imgCmd]);
+    expect(requeued.status).toBe("stored");
   });
 
   it("replays 20 label ops after manual recovery with fresh revisions without overwriting newer edits", async () => {
@@ -933,5 +942,114 @@ describe("changes answered with stored are never lost (#6746)", () => {
       status: "discarded",
       outcome: "discarded",
     });
+  });
+
+  it("refuses discard() while the post-write applied receipt transaction is in flight and returns false when already removed", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith");
+    const { page, entities } = openPage();
+    const [change] = await waiting();
+
+    const origTransaction = entityDb.appSettings.db.transaction.bind(
+      entityDb.appSettings.db,
+    );
+    let txStarted!: () => void;
+    const txStartedPromise = new Promise<void>(
+      (resolve) => (txStarted = resolve),
+    );
+    let releaseTx!: () => void;
+    const releaseTxPromise = new Promise<void>(
+      (resolve) => (releaseTx = resolve),
+    );
+    const txSpy = vi
+      .spyOn(entityDb.appSettings.db, "transaction")
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        txStarted();
+        await releaseTxPromise;
+        return (origTransaction as (...a: unknown[]) => Promise<unknown>)(
+          ...args,
+        );
+      });
+
+    try {
+      const savePromise = page.save();
+      await txStartedPromise;
+
+      expect(smiths(entities)).toEqual([IDS[0]]);
+      expect(page.saving.has(change.requestId)).toBe(true);
+      expect(await page.discard(change)).toBe(false);
+
+      releaseTx();
+      await savePromise;
+    } finally {
+      txSpy.mockRestore();
+    }
+
+    expect(page.saving.size).toBe(0);
+    expect(await waiting()).toEqual([]);
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsRow?.value).toMatchObject([
+      { requestId: change.requestId, outcome: "applied" },
+    ]);
+
+    // Discarding an already-removed change returns false and preserves the applied receipt.
+    expect(await page.discard(change)).toBe(false);
+    const receiptsAfter = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsAfter?.value).toMatchObject([
+      { requestId: change.requestId, outcome: "applied" },
+    ]);
+
+    // Also verify useTheirs() keeps the request committing/saving across its deferred receipt transaction.
+    await storeLabel(IDS[0], "archer");
+    const clashPage = openPage();
+    clashPage.entities[IDS[0]].content = "Mine.";
+    await clashPage.page.save();
+    const [clash] = clashPage.page.problems;
+
+    let clashTxStarted!: () => void;
+    const clashTxStartedPromise = new Promise<void>(
+      (resolve) => (clashTxStarted = resolve),
+    );
+    let releaseClashTx!: () => void;
+    const releaseClashTxPromise = new Promise<void>(
+      (resolve) => (releaseClashTx = resolve),
+    );
+    const clashTxSpy = vi
+      .spyOn(entityDb.appSettings.db, "transaction")
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        clashTxStarted();
+        await releaseClashTxPromise;
+        return (origTransaction as (...a: unknown[]) => Promise<unknown>)(
+          ...args,
+        );
+      });
+
+    try {
+      const useTheirsPromise = clashPage.page.useTheirs(clash);
+      await clashTxStartedPromise;
+
+      expect(clashPage.entities[IDS[0]].labels).toContain("archer");
+      expect(clashPage.page.saving.has(clash.requestId)).toBe(true);
+      expect(await clashPage.page.discard(clash)).toBe(false);
+
+      releaseClashTx();
+      await useTheirsPromise;
+    } finally {
+      clashTxSpy.mockRestore();
+    }
+
+    expect(clashPage.page.saving.size).toBe(0);
+    expect(await waiting()).toEqual([]);
+    const finalReceipts = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(finalReceipts?.value).toMatchObject([
+      { requestId: change.requestId, outcome: "applied" },
+      { requestId: clash.requestId, outcome: "applied" },
+    ]);
   });
 });

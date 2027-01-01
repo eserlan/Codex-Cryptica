@@ -55,7 +55,7 @@ describe("chat-bridge-receipts", () => {
       updatedAt: 1,
     });
 
-    await updateQueueWithReceipt({
+    const result = await updateQueueWithReceipt({
       settings: entityDb.appSettings,
       vaultId: "v1",
       requestId: "req-1",
@@ -64,6 +64,7 @@ describe("chat-bridge-receipts", () => {
       editQueue: (items) => items.filter((item) => item.requestId !== "req-1"),
       now: () => 5000,
     });
+    expect(result).toEqual({ matched: true, removed: true });
 
     expect(
       await entityDb.appSettings.get(CHAT_BRIDGE_CHANGES_PREFIX + "v1"),
@@ -98,7 +99,7 @@ describe("chat-bridge-receipts", () => {
       updatedAt: 1,
     });
 
-    await updateQueueWithReceipt({
+    const result = await updateQueueWithReceipt({
       settings: entityDb.appSettings,
       vaultId: "v1",
       requestId: "req-2",
@@ -110,6 +111,7 @@ describe("chat-bridge-receipts", () => {
         ),
       now: () => 6000,
     });
+    expect(result).toEqual({ matched: true, removed: false });
 
     const queueRow = await entityDb.appSettings.get(
       CHAT_BRIDGE_CHANGES_PREFIX + "v1",
@@ -132,26 +134,32 @@ describe("chat-bridge-receipts", () => {
       value: [change],
       updatedAt: 1,
     });
-    await updateQueueWithReceipt({
-      settings: entityDb.appSettings,
-      vaultId: "v1",
-      requestId: "req-3",
-      outcome: "applied",
-      change,
-      editQueue: (items) => items.filter((item) => item.requestId !== "req-3"),
-      now: () => 7000,
-    });
+    expect(
+      await updateQueueWithReceipt({
+        settings: entityDb.appSettings,
+        vaultId: "v1",
+        requestId: "req-3",
+        outcome: "applied",
+        change,
+        editQueue: (items) =>
+          items.filter((item) => item.requestId !== "req-3"),
+        now: () => 7000,
+      }),
+    ).toEqual({ matched: true, removed: true });
 
-    await updateQueueWithReceipt({
-      settings: entityDb.appSettings,
-      vaultId: "v1",
-      requestId: "req-3",
-      outcome: "discarded",
-      change,
-      editQueue: (items) => items.filter((item) => item.requestId !== "req-3"),
-      requirePresent: true,
-      now: () => 8000,
-    });
+    expect(
+      await updateQueueWithReceipt({
+        settings: entityDb.appSettings,
+        vaultId: "v1",
+        requestId: "req-3",
+        outcome: "discarded",
+        change,
+        editQueue: (items) =>
+          items.filter((item) => item.requestId !== "req-3"),
+        requirePresent: true,
+        now: () => 8000,
+      }),
+    ).toEqual({ matched: false, removed: false });
 
     const receiptsRow = await entityDb.appSettings.get(
       CHAT_BRIDGE_RECEIPTS_PREFIX + "v1",

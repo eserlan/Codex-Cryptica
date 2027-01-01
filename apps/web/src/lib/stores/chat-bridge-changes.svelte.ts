@@ -293,8 +293,10 @@ export class ChatBridgeChanges {
       return;
     }
     const result = await this.applyTheirs(change, live, current);
-    if (result.status === "saved")
-      return this.remove(vaultId, change.requestId, "applied", change);
+    if (result.status === "saved") {
+      await this.remove(vaultId, change.requestId, "applied", change);
+      return;
+    }
     if (!current()) return;
     if (change.kind === "move" && result.status === "invalid") {
       await this.setProblem(
@@ -407,12 +409,20 @@ export class ChatBridgeChanges {
   ): Promise<void> {
     const { requestId } = change;
     // One that may build on a skipped change has to wait as well.
-    const outcome = skipped.blocks(change)
-      ? "later"
-      : await this.whileSaving(change, () => this.saveChange(change, vaultId));
+    if (skipped.blocks(change)) {
+      skipped.add(change);
+      return;
+    }
+    const outcome = await this.whileSaving(change, async () => {
+      const next = await this.saveChange(change, vaultId);
+      if (next === "done") {
+        await this.remove(vaultId, requestId, "applied", change);
+      }
+      return next;
+    });
     if (outcome === "done") {
       saved.push(change);
-      return this.remove(vaultId, requestId, "applied", change);
+      return;
     }
     if (this.lifecycle.isDiscarded(requestId)) return;
     if (outcome === "later") return skipped.add(change);
@@ -444,8 +454,7 @@ export class ChatBridgeChanges {
     const vaultId = this.openVault();
     if (!vaultId || !this.lifecycle.markDiscarded(change.requestId))
       return false;
-    await this.remove(vaultId, change.requestId, "discarded", change, true);
-    return true;
+    return this.remove(vaultId, change.requestId, "discarded", change, true);
   }
 
   private run(task: () => Promise<void>): Promise<void> {
@@ -495,17 +504,19 @@ export class ChatBridgeChanges {
     this.reportHeld(held);
   }
 
-  private hold(
+  private async hold(
     change: StoredChange,
     vaultId: string,
     reason: HeldReason,
     held: StoredChange[],
   ): Promise<void> {
     // An image request has no content, and ends with its connection.
-    if (change.kind === "image-transfer")
-      return this.remove(vaultId, change.requestId, "discarded", change);
+    if (change.kind === "image-transfer") {
+      await this.remove(vaultId, change.requestId);
+      return;
+    }
     held.push(change);
-    return this.setProblem(vaultId, change.requestId, reason, change);
+    await this.setProblem(vaultId, change.requestId, reason, change);
   }
 
   private reportHeld(held: StoredChange[]): void {
@@ -712,29 +723,30 @@ export class ChatBridgeChanges {
     return "failed";
   }
 
-  private setProblem(
+  private async setProblem(
     vaultId: string,
     requestId: string,
     problem: Outcome | HeldReason,
     change?: StoredChange,
   ): Promise<void> {
-    return this.update(
+    await this.update(
       vaultId,
       requestId,
       (changes) =>
         changes.map((c) => (c.requestId === requestId ? { ...c, problem } : c)),
       this.receiptOutcomeFor(problem),
       change,
+      true,
     );
   }
 
   private remove(
     vaultId: string,
     requestId: string,
-    outcome: ChangeReceiptOutcome,
+    outcome?: ChangeReceiptOutcome,
     change?: StoredChange,
     requirePresent = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.update(
       vaultId,
       requestId,
@@ -753,8 +765,8 @@ export class ChatBridgeChanges {
     outcome?: ChangeReceiptOutcome,
     change?: StoredChange,
     requirePresent = false,
-  ): Promise<void> {
-    await updateQueueWithReceipt({
+  ): Promise<boolean> {
+    const { removed } = await updateQueueWithReceipt({
       settings: this.deps.settings,
       vaultId,
       requestId,
@@ -764,6 +776,7 @@ export class ChatBridgeChanges {
       requirePresent,
     });
     if (this.openVault() === vaultId) await this.show(vaultId);
+    return removed;
   }
 }
 
