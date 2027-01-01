@@ -115,6 +115,7 @@ export class EntityMutationService {
     oldType: string,
     newType: string,
     newLabel?: string,
+    oldLabel?: string,
   ): Promise<boolean> {
     return this.connections.updateConnection(
       sourceId,
@@ -122,6 +123,7 @@ export class EntityMutationService {
       oldType,
       newType,
       newLabel,
+      oldLabel,
     );
   }
 
@@ -151,8 +153,9 @@ export class EntityMutationService {
     sourceId: string,
     targetId: string,
     type: string,
+    label?: string,
   ): Promise<boolean> {
-    return this.connections.removeConnection(sourceId, targetId, type);
+    return this.connections.removeConnection(sourceId, targetId, type, label);
   }
 
   async addLabel(id: string, label: string): Promise<boolean> {

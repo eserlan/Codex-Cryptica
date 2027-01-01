@@ -587,6 +587,7 @@ describe("GraphContextMenuController", () => {
       source: "node-a",
       target: "node-b",
       type: "ally",
+      label: "Sworn",
     };
     controller.contextMenuOpen = true;
 
@@ -596,6 +597,7 @@ describe("GraphContextMenuController", () => {
       "node-a",
       "node-b",
       "ally",
+      "Sworn",
     );
     expect(controller.targetEdge).toBeNull();
     expect(controller.contextMenuOpen).toBe(false);

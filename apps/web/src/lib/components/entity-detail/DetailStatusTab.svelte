@@ -410,12 +410,14 @@
                           entity.id,
                           conn.targetId,
                           conn.type,
+                          conn.label ?? "",
                         );
                       } else {
                         vault.removeConnection(
                           conn.targetId,
                           entity.id,
                           conn.type,
+                          conn.label ?? "",
                         );
                       }
                     }}

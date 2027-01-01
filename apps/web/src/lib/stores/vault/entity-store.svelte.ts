@@ -399,6 +399,7 @@ export class EntityStore {
     oldType: string,
     newType: string,
     newLabel?: string,
+    oldLabel?: string,
   ): Promise<boolean> {
     return this.mutations.updateConnection(
       sourceId,
@@ -406,6 +407,7 @@ export class EntityStore {
       oldType,
       newType,
       newLabel,
+      oldLabel,
     );
   }
 
@@ -435,8 +437,9 @@ export class EntityStore {
     sourceId: string,
     targetId: string,
     type: string,
+    label?: string,
   ): Promise<boolean> {
-    return this.mutations.removeConnection(sourceId, targetId, type);
+    return this.mutations.removeConnection(sourceId, targetId, type, label);
   }
 
   async addLabel(id: string, label: string): Promise<boolean> {

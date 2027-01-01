@@ -445,6 +445,25 @@ export function addConnection(
   };
 }
 
+/**
+ * Whether a connection is the one a reader picked. Two links of one type can
+ * join the same entries, told apart only by the label shown, which is the type
+ * when there is none. Without `label`, every link of the type matches.
+ */
+function isSameLink(
+  c: Connection,
+  targetId: string,
+  type: string,
+  label: string | undefined,
+): boolean {
+  return (
+    c.target === targetId &&
+    c.type === type &&
+    (label === undefined ||
+      (c.label?.trim() || c.type) === (label.trim() || type))
+  );
+}
+
 export function updateConnection(
   entities: Record<string, LocalEntity>,
   sourceId: string,
@@ -452,6 +471,7 @@ export function updateConnection(
   oldType: string,
   newType: string,
   newLabel?: string,
+  oldLabel?: string,
 ): {
   entities: Record<string, LocalEntity>;
   updatedSource: LocalEntity | null;
@@ -459,12 +479,15 @@ export function updateConnection(
   const source = entities[sourceId];
   if (!source) return { entities, updatedSource: null };
 
+  let found = oldLabel === undefined;
   const connections = (source.connections ?? []).map((c) => {
-    if (c.target === targetId && c.type === oldType) {
+    if (isSameLink(c, targetId, oldType, oldLabel)) {
+      found = true;
       return { ...c, type: newType, label: newLabel };
     }
     return c;
   });
+  if (!found) return { entities, updatedSource: null };
 
   const updatedSource = {
     ...source,
@@ -688,6 +711,7 @@ export function removeConnection(
   sourceId: string,
   targetId: string,
   type: string,
+  label?: string,
 ): {
   entities: Record<string, LocalEntity>;
   updatedSource: LocalEntity | null;
@@ -696,8 +720,13 @@ export function removeConnection(
   if (!source) return { entities, updatedSource: null };
 
   const connections = (source.connections ?? []).filter(
-    (c) => !(c.target === targetId && c.type === type),
+    (c) => !isSameLink(c, targetId, type, label),
   );
+  if (
+    label !== undefined &&
+    connections.length === (source.connections?.length ?? 0)
+  )
+    return { entities, updatedSource: null };
 
   const updatedSource = {
     ...source,

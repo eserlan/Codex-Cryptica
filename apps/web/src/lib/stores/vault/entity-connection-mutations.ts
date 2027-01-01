@@ -61,6 +61,7 @@ export class EntityConnectionMutations {
     oldType: string,
     newType: string,
     newLabel?: string,
+    oldLabel?: string,
   ): Promise<boolean> {
     await this.ensureContentLoaded(sourceId);
     const { entities, updatedSource } = vaultEntities.updateConnection(
@@ -70,6 +71,7 @@ export class EntityConnectionMutations {
       oldType,
       newType,
       newLabel,
+      oldLabel,
     );
     if (updatedSource) {
       this.context.entities = entities;
@@ -193,6 +195,7 @@ export class EntityConnectionMutations {
     sourceId: string,
     targetId: string,
     type: string,
+    label?: string,
   ): Promise<boolean> {
     await this.ensureContentLoaded(sourceId);
     const { entities, updatedSource } = vaultEntities.removeConnection(
@@ -200,6 +203,7 @@ export class EntityConnectionMutations {
       sourceId,
       targetId,
       type,
+      label,
     );
     if (updatedSource) {
       this.context.entities = entities;

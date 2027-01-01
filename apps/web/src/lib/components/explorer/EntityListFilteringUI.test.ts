@@ -76,6 +76,20 @@ describe("EntityList Filtering", () => {
     explorerUIStore.clearLabelFilters();
   });
 
+  // jsdom has no layout: this pins the rule that the row's own width, not the
+  // window's, decides whether labels may sit beside the name (#6840).
+  it("puts labels on their own line unless the row itself is wide", () => {
+    render(EntityList);
+    const labels = screen.getAllByTestId("entity-list-item-labels")[0];
+    expect(labels.closest('[data-testid="entity-list-item"]')).toHaveProperty(
+      "className",
+      expect.stringContaining("@container"),
+    );
+    const classes = labels.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(["w-full", "order-last"]));
+    expect(classes.filter((c) => /^(sm|md|lg):/.test(c))).toEqual([]);
+  });
+
   it("clears search text and type filters when another view asks for one label", async () => {
     render(EntityList);
     const search = screen.getByPlaceholderText(

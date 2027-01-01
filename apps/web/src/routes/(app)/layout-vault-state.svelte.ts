@@ -1,5 +1,6 @@
 import { browser } from "$app/env";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { onboardingStore } from "#lib/stores/ui/onboarding.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { toEntityDetailTab } from "#lib/components/entity-detail/detail-tabs.js";
 
@@ -70,7 +71,9 @@ function restoreZenMode(state: {
   zenModeActiveTab?: unknown;
 }) {
   const id = state.zenModeEntityId;
-  if (!id || !vault.entities[id]) {
+  // An entry on top of a waiting import would hide its review and block it.
+  const importWaiting = onboardingStore.publicImportHandoff === "pending";
+  if (!id || !vault.entities[id] || importWaiting) {
     modalUIStore.closeZenMode();
     return;
   }
