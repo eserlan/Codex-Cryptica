@@ -23,6 +23,7 @@ export interface AuditableEntity {
     target: string;
     type?: string;
     hidden?: boolean;
+    gmOnly?: boolean;
   }[];
 }
 

@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 /**
  * Idempotent Vault Connection Planner for Hydrated Adventure Canvas Nodes (#6026).
  */
@@ -129,7 +130,7 @@ function getSourceConnectionState(
       conn.type,
       conn.label,
     );
-    const isHidden = conn.hidden === true;
+    const isHidden = isPrivateConnection(conn);
     const prev = stateByKey.get(key);
     // Preserve `false` (needs hiding) if any matching existing connection is still visible.
     stateByKey.set(key, prev === undefined ? isHidden : prev && isHidden);

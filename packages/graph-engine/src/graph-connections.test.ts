@@ -87,6 +87,22 @@ describe("graph connections", () => {
     );
   });
 
+  it("draws GM-only links for the GM and leaves them out of the player view", () => {
+    const entities = [
+      entity("a", [{ target: "b", type: "knows", gmOnly: true }]),
+      entity("b", []),
+    ];
+    const drawn = (forPlayers: boolean) =>
+      getGraphConnections(
+        entities,
+        new Set(),
+        undefined,
+        undefined,
+        forPlayers,
+      ).edgesByEntity.flat().length;
+    expect([drawn(false), drawn(true)]).toEqual([1, 0]);
+  });
+
   it.each([0, -1])("retains no edges or degree with budget %s", (budget) => {
     const { edgesByEntity, weights } = getGraphConnections(
       [entity("a", [{ target: "a", type: "knows" }])],

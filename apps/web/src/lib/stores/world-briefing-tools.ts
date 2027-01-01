@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import type {
   Entity,
   TextGenerationToolTurnRequest,
@@ -81,7 +82,13 @@ function countVisibleConnections(entity: Entity, vault: VaultMinimal): number {
   const peers = new Set<string>();
 
   for (const conn of entity.connections ?? []) {
-    addVisiblePeer(peers, conn.target, entity.id, conn.hidden, vault);
+    addVisiblePeer(
+      peers,
+      conn.target,
+      entity.id,
+      isPrivateConnection(conn),
+      vault,
+    );
   }
 
   const rawInbound = vault.inboundConnections?.[entity.id];
@@ -89,13 +96,13 @@ function countVisibleConnections(entity: Entity, vault: VaultMinimal): number {
 
   for (const item of rawInbound as Array<{
     sourceId?: string;
-    connection?: { hidden?: boolean };
+    connection?: { hidden?: boolean; gmOnly?: boolean };
   }>) {
     addVisiblePeer(
       peers,
       item?.sourceId,
       entity.id,
-      item?.connection?.hidden,
+      isPrivateConnection(item?.connection),
       vault,
     );
   }

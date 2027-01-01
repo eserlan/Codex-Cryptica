@@ -101,47 +101,50 @@ describe("world-briefing-tools", () => {
       });
     });
 
-    it("enforces isRetrievalEntityVisible when selecting hubs in guest scope", () => {
-      const port = makeEntity({
-        id: "loc-port",
-        title: "Port Cinder",
-        visibility: "visible",
-        connections: [
-          { target: "fac-secret", type: "related", strength: 1, hidden: true },
-          { target: "fac-guild", type: "related", strength: 1 },
-        ],
-      });
-      const guild = makeEntity({
-        id: "fac-guild",
-        title: "Lantern Guild",
-        type: "faction",
-        visibility: "visible",
-      });
-      const secretCult = makeEntity({
-        id: "fac-secret",
-        title: "Shadow Cult",
-        type: "faction",
-        visibility: "hidden",
-        labels: ["hidden"],
-      });
+    it.each([{ hidden: true }, { gmOnly: true }])(
+      "enforces isRetrievalEntityVisible when selecting hubs in guest scope (%j)",
+      (flag) => {
+        const port = makeEntity({
+          id: "loc-port",
+          title: "Port Cinder",
+          visibility: "visible",
+          connections: [
+            { target: "fac-secret", type: "related", strength: 1, ...flag },
+            { target: "fac-guild", type: "related", strength: 1 },
+          ],
+        });
+        const guild = makeEntity({
+          id: "fac-guild",
+          title: "Lantern Guild",
+          type: "faction",
+          visibility: "visible",
+        });
+        const secretCult = makeEntity({
+          id: "fac-secret",
+          title: "Shadow Cult",
+          type: "faction",
+          visibility: "hidden",
+          labels: ["hidden"],
+        });
 
-      const hubs = selectTopVaultHubs(
-        makeVaultSource([port, guild, secretCult], {
-          isGuest: true,
-          inboundConnections: {
-            "loc-port": [
-              {
-                sourceId: "fac-secret",
-                connection: { target: "loc-port", hidden: true },
-              },
-            ],
-          },
-        }) as never,
-      );
+        const hubs = selectTopVaultHubs(
+          makeVaultSource([port, guild, secretCult], {
+            isGuest: true,
+            inboundConnections: {
+              "loc-port": [
+                {
+                  sourceId: "fac-secret",
+                  connection: { target: "loc-port", ...flag },
+                },
+              ],
+            },
+          }) as never,
+        );
 
-      expect(hubs.map((h) => h.id)).toEqual(["loc-port", "fac-guild"]);
-      expect(hubs[0]?.connectionCount).toBe(1);
-    });
+        expect(hubs.map((h) => h.id)).toEqual(["loc-port", "fac-guild"]);
+        expect(hubs[0]?.connectionCount).toBe(1);
+      },
+    );
 
     it("ranks 500 entities cleanly and caps results at MAX_WORLD_BRIEFING_HUBS", () => {
       const entities: Entity[] = Array.from({ length: 500 }, (_, idx) =>

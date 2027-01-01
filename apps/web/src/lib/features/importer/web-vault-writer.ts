@@ -4,6 +4,7 @@ import {
   resolveFamilyAlias,
   type FamilyConnectionType,
 } from "@codex/family-engine";
+import { isPrivateConnection } from "schema";
 import type { Entity } from "schema";
 import type { ConnectionVisibilityTarget } from "../../stores/vault/entities";
 import type {
@@ -568,7 +569,8 @@ export class WebVaultWriter implements VaultWriter {
       connection.type,
       connection.label,
       1,
-      ...(connection.hidden ? [{ hidden: true }] : []),
+      // The store adds links as hidden or visible, so a GM-only one stays private.
+      ...(isPrivateConnection(connection) ? [{ hidden: true }] : []),
     );
 
     if (!success) {

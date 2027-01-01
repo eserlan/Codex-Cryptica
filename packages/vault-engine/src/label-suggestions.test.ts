@@ -79,29 +79,32 @@ describe("local label proposals", () => {
     },
   );
 
-  it("does not match hidden connections or metadata-only control labels", () => {
-    const entity = entry({
-      title: "Hidden important note",
-      content: "This is an important hidden note.",
-      lore: "",
-      connections: [
-        {
-          target: "secret",
-          type: "knows",
-          label: "cultist",
-          strength: 1,
-          hidden: true,
-        },
-      ],
-    });
-    expect(
-      localLabelSuggestions(
-        buildLabelEvidence(entity),
-        ["hidden", "important", "cultist", "frontpage"],
-        [],
-      ),
-    ).toEqual([]);
-  });
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "does not match hidden connections or metadata-only control labels (%j)",
+    (flag) => {
+      const entity = entry({
+        title: "Hidden important note",
+        content: "This is an important hidden note.",
+        lore: "",
+        connections: [
+          {
+            target: "secret",
+            type: "knows",
+            label: "cultist",
+            strength: 1,
+            ...flag,
+          },
+        ],
+      });
+      expect(
+        localLabelSuggestions(
+          buildLabelEvidence(entity),
+          ["hidden", "important", "cultist", "frontpage"],
+          [],
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it("deduplicates separator variants and caps results on a large vocabulary", () => {
     const evidence = buildLabelEvidence(

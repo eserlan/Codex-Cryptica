@@ -1,4 +1,5 @@
 import {
+  isPrivateConnection,
   normalizeEntityAliases,
   normalizeEntityLabels,
   type EntityImageAttachment,
@@ -39,6 +40,7 @@ export interface VaultEntry {
     type: string;
     label?: string;
     hidden?: boolean;
+    gmOnly?: boolean;
   }[];
 }
 
@@ -95,7 +97,7 @@ export function connectionsOf<Entry extends VaultEntry>(
   const add = (
     otherId: string,
     direction: SharedConnection["direction"],
-    link: { type: string; label?: string; hidden?: boolean },
+    link: { type: string; label?: string; hidden?: boolean; gmOnly?: boolean },
   ) => {
     const other = find(otherId);
     // A deleted entry can leave a link behind.
@@ -107,7 +109,7 @@ export function connectionsOf<Entry extends VaultEntry>(
       direction,
       relation: link.type,
       label: link.label,
-      hidden: !!link.hidden || isSecret(other),
+      hidden: isPrivateConnection(link) || isSecret(other),
     });
   };
   const entry = find(id);

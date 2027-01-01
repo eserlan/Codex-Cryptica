@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import { calendarEngine } from "chronology-engine";
 import type {
   DateSelection,
@@ -258,7 +259,7 @@ function buildAdjacency(byId: ReadonlyMap<string, Entity>): Adjacency {
       ...(entity.parent ? [{ target: entity.parent, hidden: false }] : []),
       ...entity.connections.map((connection) => ({
         target: connection.target,
-        hidden: connection.hidden === true,
+        hidden: isPrivateConnection(connection),
       })),
     ];
     for (const { target, hidden } of links) {

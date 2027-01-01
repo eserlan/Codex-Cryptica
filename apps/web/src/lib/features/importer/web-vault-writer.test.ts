@@ -548,6 +548,27 @@ describe("WebVaultWriter", () => {
     );
   });
 
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "never adds a private imported connection as visible (%j)",
+    async (flag) => {
+      const addConnection = vi.fn().mockResolvedValue(true);
+      const writer = new WebVaultWriter({
+        entities: { hero: { id: "hero", connections: [] } },
+        createEntity: vi.fn(),
+        updateEntity: vi.fn(),
+        addConnection,
+      });
+      await writer.appendConnection("hero", {
+        target: "town",
+        type: "knows",
+        label: "spies on",
+        strength: 1,
+        ...flag,
+      });
+      expect(addConnection.mock.calls[0]!.at(-1)).toEqual({ hidden: true });
+    },
+  );
+
   it("does not duplicate an existing imported connection", async () => {
     const addConnection = vi.fn().mockResolvedValue(true);
     const writer = new WebVaultWriter({

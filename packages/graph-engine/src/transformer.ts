@@ -13,6 +13,7 @@ export class GraphTransformer {
     entities: Entity[],
     validIds?: Set<string>,
     maxEdges = Number.POSITIVE_INFINITY,
+    omitGmOnly = false,
   ): GraphElement[] {
     const { discardSavedCoords, placedNodeIds } = getSavedGraphLayout(entities);
     const { weights, edgesByEntity } = getGraphConnections(
@@ -20,6 +21,7 @@ export class GraphTransformer {
       placedNodeIds,
       validIds,
       maxEdges,
+      omitGmOnly,
     );
     const elements: GraphElement[] = [];
     for (let i = 0; i < entities.length; i++) {

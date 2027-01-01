@@ -7,58 +7,61 @@ import {
 } from "./hidden-family-links";
 
 describe("hidden-family-links", () => {
-  it("suppresses the visible inverse family direction between characters (types and aliases)", () => {
-    const tobin = {
-      id: "tobin",
-      type: "character",
-      connections: [
-        {
-          target: "odile",
-          type: "parent_of",
-          label: "Mother",
-          strength: 1,
-          hidden: true,
-        },
-        { target: "odile", type: "knows", label: "Ferryman", strength: 1 },
-      ],
-    };
-    const odile = {
-      id: "odile",
-      type: "character",
-      connections: [
-        { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
-        {
-          target: "tobin",
-          type: "related_to",
-          label: "Daughter of Tobin",
-          strength: 1,
-        },
-        { target: "tobin", type: "knows", label: "Deckhand", strength: 1 },
-      ],
-    };
-    const map = { tobin, odile };
-    const keys = collectHiddenInverseFamilyLinks([tobin, odile]);
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "suppresses the visible inverse family direction between characters (types and aliases) (%j)",
+    (flag) => {
+      const tobin = {
+        id: "tobin",
+        type: "character",
+        connections: [
+          {
+            target: "odile",
+            type: "parent_of",
+            label: "Mother",
+            strength: 1,
+            ...flag,
+          },
+          { target: "odile", type: "knows", label: "Ferryman", strength: 1 },
+        ],
+      };
+      const odile = {
+        id: "odile",
+        type: "character",
+        connections: [
+          { target: "tobin", type: "child_of", label: "Daughter", strength: 1 },
+          {
+            target: "tobin",
+            type: "related_to",
+            label: "Daughter of Tobin",
+            strength: 1,
+          },
+          { target: "tobin", type: "knows", label: "Deckhand", strength: 1 },
+        ],
+      };
+      const map = { tobin, odile };
+      const keys = collectHiddenInverseFamilyLinks([tobin, odile]);
 
-    expect(
-      isHiddenByInverseFamilyLink(odile, odile.connections[0], tobin, keys),
-    ).toBe(true);
-    expect(
-      isHiddenByInverseFamilyLink(odile, odile.connections[1], tobin, keys),
-    ).toBe(true);
-    expect(
-      isHiddenByInverseFamilyLink(odile, odile.connections[2], tobin, keys),
-    ).toBe(false);
+      expect(
+        isHiddenByInverseFamilyLink(odile, odile.connections[0], tobin, keys),
+      ).toBe(true);
+      expect(
+        isHiddenByInverseFamilyLink(odile, odile.connections[1], tobin, keys),
+      ).toBe(true);
+      expect(
+        isHiddenByInverseFamilyLink(odile, odile.connections[2], tobin, keys),
+      ).toBe(false);
 
-    expect(hasHiddenInverseFamilyLink(odile, odile.connections[0], map)).toBe(
-      true,
-    );
-    expect(hasHiddenInverseFamilyLink(odile, odile.connections[1], map)).toBe(
-      true,
-    );
-    expect(hasHiddenInverseFamilyLink(odile, odile.connections[2], map)).toBe(
-      false,
-    );
-  });
+      expect(hasHiddenInverseFamilyLink(odile, odile.connections[0], map)).toBe(
+        true,
+      );
+      expect(hasHiddenInverseFamilyLink(odile, odile.connections[1], map)).toBe(
+        true,
+      );
+      expect(hasHiddenInverseFamilyLink(odile, odile.connections[2], map)).toBe(
+        false,
+      );
+    },
+  );
 
   it("handles symmetric family types and alias-only hidden source links", () => {
     const a = {

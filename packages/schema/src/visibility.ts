@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "./connection";
 import type { Entity } from "./entity";
 import {
   collectHiddenEntityImagePaths,
@@ -655,7 +656,7 @@ export function sanitizePlayerSafeEntity(
   if (Array.isArray(sanitized.connections)) {
     sanitized.connections = sanitized.connections.filter(
       (conn) =>
-        conn.hidden !== true &&
+        !isPrivateConnection(conn) &&
         Boolean(conn.target) &&
         !isTargetExcluded(conn.target),
     );

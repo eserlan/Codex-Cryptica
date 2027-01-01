@@ -27,6 +27,17 @@ export const ConnectionSchema = z.object({
   // Hidden connections stay in the vault and in the entity's connection list,
   // but are left out of the graph and the Connections diagram.
   hidden: z.boolean().optional(),
+  // GM-only connections are drawn for the GM like any other, but never reach
+  // players, even when the entries at both ends do.
+  gmOnly: z.boolean().optional(),
 });
 
 export type Connection = z.infer<typeof ConnectionSchema>;
+
+/**
+ * Whether players must not learn of a connection. Use this for anything
+ * player-facing; `hidden` alone only answers "is it drawn on the graph?".
+ */
+export const isPrivateConnection = (
+  connection: Pick<Connection, "hidden" | "gmOnly"> | undefined,
+): boolean => connection?.hidden === true || connection?.gmOnly === true;
