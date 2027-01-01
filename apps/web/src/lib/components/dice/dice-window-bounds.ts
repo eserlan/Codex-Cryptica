@@ -13,6 +13,7 @@ import {
   type ViewportSize,
   type WindowBounds,
 } from "#lib/utils/window-bounds.js";
+import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
 /**
  * Play Tools' own window: a caller-facing wrapper over the shared, generic
@@ -37,9 +38,7 @@ export {
 export const PLAY_TOOLS_WINDOW_STORAGE_KEY = "codex_play_tools_window_bounds";
 
 export function loadSavedBounds(
-  storage: Storage | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage: StorageLike | null = browserStorage,
   viewport: ViewportSize = getViewportSize(),
   key = PLAY_TOOLS_WINDOW_STORAGE_KEY,
 ): WindowBounds {
@@ -48,9 +47,7 @@ export function loadSavedBounds(
 
 export function saveBounds(
   bounds: WindowBounds,
-  storage: Storage | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage: StorageLike | null = browserStorage,
   key = PLAY_TOOLS_WINDOW_STORAGE_KEY,
 ): void {
   saveBoundsGeneric(key, bounds, storage);

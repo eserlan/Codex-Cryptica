@@ -12,12 +12,19 @@ import {
   WINDOW_MARGIN,
   PLAY_TOOLS_WINDOW_STORAGE_KEY,
 } from "./dice-window-bounds";
+import type { StorageLike } from "#lib/utils/runtime-deps.js";
 
 describe("dice-window-bounds", () => {
   const mockViewport = { width: 1280, height: 800 };
+  const values = new Map<string, string>();
+  const storage: StorageLike = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
 
   beforeEach(() => {
-    window.localStorage.clear();
+    values.clear();
   });
 
   describe("clampBounds", () => {
@@ -96,34 +103,31 @@ describe("dice-window-bounds", () => {
 
     it("loads and clamps valid saved bounds from localStorage", () => {
       const saved = { x: 200, y: 150, width: 450, height: 550 };
-      saveBounds(saved, window.localStorage);
+      saveBounds(saved, storage);
 
-      const loaded = loadSavedBounds(window.localStorage, mockViewport);
+      const loaded = loadSavedBounds(storage, mockViewport);
       expect(loaded).toEqual(saved);
     });
 
     it("falls back to centered default when storage contains invalid JSON or NaN", () => {
-      window.localStorage.setItem(
-        PLAY_TOOLS_WINDOW_STORAGE_KEY,
-        "invalid-json",
-      );
-      const loaded1 = loadSavedBounds(window.localStorage, mockViewport);
+      storage.setItem(PLAY_TOOLS_WINDOW_STORAGE_KEY, "invalid-json");
+      const loaded1 = loadSavedBounds(storage, mockViewport);
       expect(loaded1.width).toBe(DEFAULT_WINDOW_WIDTH);
 
-      window.localStorage.setItem(
+      storage.setItem(
         PLAY_TOOLS_WINDOW_STORAGE_KEY,
         JSON.stringify({ x: "bad", y: 100 }),
       );
-      const loaded2 = loadSavedBounds(window.localStorage, mockViewport);
+      const loaded2 = loadSavedBounds(storage, mockViewport);
       expect(loaded2.width).toBe(DEFAULT_WINDOW_WIDTH);
     });
 
     it("clamps stored bounds when loaded on a smaller viewport", () => {
       const saved = { x: 1000, y: 600, width: 500, height: 600 };
-      saveBounds(saved, window.localStorage);
+      saveBounds(saved, storage);
 
       const smallViewport = { width: 800, height: 600 };
-      const loaded = loadSavedBounds(window.localStorage, smallViewport);
+      const loaded = loadSavedBounds(storage, smallViewport);
 
       expect(loaded.x + loaded.width).toBeLessThanOrEqual(
         smallViewport.width - WINDOW_MARGIN,

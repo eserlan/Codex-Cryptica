@@ -1,4 +1,4 @@
-import type { StorageLike } from "#lib/utils/runtime-deps.js";
+import { browserStorage, type StorageLike } from "#lib/utils/runtime-deps.js";
 
 /**
  * Position/size math for a draggable and/or resizable floating window,
@@ -121,9 +121,7 @@ export function getCenteredBounds(
 
 export function loadSavedBounds(
   key: string,
-  storage: StorageLike | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage: StorageLike | null = browserStorage,
   viewport: ViewportSize = getViewportSize(),
   defaultSize?: { width: number; height: number },
 ): WindowBounds {
@@ -176,9 +174,7 @@ export function resizePointerDelta(
 export function saveBounds(
   key: string,
   bounds: WindowBounds,
-  storage: StorageLike | null = typeof window !== "undefined"
-    ? window.localStorage
-    : null,
+  storage: StorageLike | null = browserStorage,
 ): void {
   if (!storage) return;
   try {
