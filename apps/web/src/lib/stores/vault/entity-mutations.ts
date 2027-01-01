@@ -97,7 +97,7 @@ export class EntityMutationService {
     type: string,
     label?: string,
     strength: number = 1.0,
-    options?: { hidden?: boolean },
+    options?: { hidden?: boolean; gmOnly?: boolean },
   ): Promise<boolean> {
     return this.connections.addConnection(
       sourceId,

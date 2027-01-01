@@ -44,7 +44,7 @@ export interface VaultWriterStoreLike {
     type: string,
     label?: string,
     strength?: number,
-    options?: { hidden?: boolean },
+    options?: { hidden?: boolean; gmOnly?: boolean },
   ): Promise<boolean>;
   setConnectionHidden?(
     sourceId: string,
@@ -561,7 +561,13 @@ export class WebVaultWriter implements VaultWriter {
     }
 
     // A family link the vault already has stays as it is, its label included.
-    if (await this.findConnection(id, connection)) return { created: false };
+    if (await this.findConnection(id, connection)) {
+      // But players must not keep seeing one that should be GM-only.
+      if (connection.gmOnly && this.hasPublicMatch(id, connection)) {
+        await this.setConnectionHidden(id, connection, true);
+      }
+      return { created: false };
+    }
 
     const success = await this.store.addConnection(
       id,
@@ -569,8 +575,14 @@ export class WebVaultWriter implements VaultWriter {
       connection.type,
       connection.label,
       1,
-      // The store adds links as hidden or visible, so a GM-only one stays private.
-      ...(isPrivateConnection(connection) ? [{ hidden: true }] : []),
+      ...(isPrivateConnection(connection)
+        ? [
+            {
+              ...(connection.hidden ? { hidden: true } : {}),
+              ...(connection.gmOnly ? { gmOnly: true } : {}),
+            },
+          ]
+        : []),
     );
 
     if (!success) {
@@ -615,6 +627,30 @@ export class WebVaultWriter implements VaultWriter {
     return other?.any
       ? { target, type, label, hidden: other.any.hidden }
       : null;
+  }
+
+  /** True when players can see any stored copy of `connection`, either way round. */
+  private hasPublicMatch(id: string, connection: Connection): boolean {
+    const { target, type, label } = connection;
+    const areCharacters = this.areCharacters(id, target);
+    const family = this.resolveFamily(connection, areCharacters);
+    const inverse = family && inverseFamilyType(family);
+    const isPublic = (
+      owner: string,
+      other: string,
+      exact: ExactQuery | null,
+      kind: FamilyConnectionType | undefined,
+    ) =>
+      (this.store.entities[owner]?.connections ?? []).some(
+        (link) =>
+          link.target === other &&
+          !isPrivateConnection(link) &&
+          matchesStoredLink(link, exact, kind, areCharacters),
+      );
+    return (
+      isPublic(id, target, { type, label }, family) ||
+      (inverse !== undefined && isPublic(target, id, null, inverse))
+    );
   }
 
   private findInverseMatch(

@@ -369,7 +369,7 @@ export class VaultStore {
     type: string,
     label?: string,
     strength?: number,
-    options?: { hidden?: boolean },
+    options?: { hidden?: boolean; gmOnly?: boolean },
   ) {
     return this.connectionRouting.addConnection(
       sId,

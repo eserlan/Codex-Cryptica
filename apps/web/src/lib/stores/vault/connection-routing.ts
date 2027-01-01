@@ -1,4 +1,5 @@
 import { isFamilyType, resolveFamilyAlias } from "@codex/family-engine";
+import { isPrivateConnection } from "schema";
 import type { VaultStore } from "../vault.svelte";
 
 type ConnectionVault = Pick<
@@ -15,10 +16,10 @@ export class VaultConnectionRouting {
     type: string,
     label?: string,
     strength?: number,
-    options?: { hidden?: boolean },
+    options?: { hidden?: boolean; gmOnly?: boolean },
   ): Promise<boolean> {
-    // Family links are reciprocal and visible; a hidden link stays generic.
-    const alias = options?.hidden
+    // Family links are reciprocal and visible; a private link stays generic.
+    const alias = isPrivateConnection(options)
       ? null
       : this.familyAlias(sId, tId, type, label);
     if (!alias)
