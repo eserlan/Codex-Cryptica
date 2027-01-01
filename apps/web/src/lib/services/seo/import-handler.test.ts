@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SeoImportService } from "./import-handler";
+import { writePendingAdventureChoices } from "./pending-adventure-handoff";
+import { MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS } from "./pending-adventure-json-scan";
 
 describe("SeoImportService", () => {
   let mockVaultStore: any;
@@ -1241,6 +1243,330 @@ describe("SeoImportService", () => {
         ok: false,
         failureKind: "storage_blocked",
       });
+    });
+  });
+
+  describe("structured adventure handoff (#6809a)", () => {
+    const PENDING = "__codex_pending_import";
+    const CLAIM = "__codex_pending_import_claim";
+
+    function sampleEnvelope(packageId = "adv-pkg-1") {
+      return {
+        kind: "codex-pending-adventure" as const,
+        version: 1 as const,
+        packageId,
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot" as const,
+        data: { title: "The Millrace Ultimatum" },
+      };
+    }
+
+    it("returns needs_adventure_confirmation without auto-creating entries or deleting the payload", async () => {
+      const envelope = sampleEnvelope("adv-confirm-1");
+      localStorage.setItem(PENDING, JSON.stringify(envelope));
+      mockRegistryStore.availableVaults = [
+        { id: "v1", name: "Vault 1", entityCount: 3, lastOpenedAt: 100 },
+        { id: "v2", name: "Vault 2", entityCount: 7, lastOpenedAt: 200 },
+      ];
+
+      const res = await service.checkAndHandlePendingImport();
+
+      expect(res).toMatchObject({
+        status: "needs_adventure_confirmation",
+        envelope,
+        activeVaultId: "v1",
+        activeVaultName: "Vault 1",
+        vaults: [
+          { id: "v1", name: "Vault 1", entityCount: 3, lastOpenedAt: 100 },
+          { id: "v2", name: "Vault 2", entityCount: 7, lastOpenedAt: 200 },
+        ],
+      });
+      expect((res as { fingerprint: string }).fingerprint).toMatch(
+        /^[a-f0-9]{64}$/,
+      );
+      expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PENDING)).not.toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+    });
+
+    it("prompts for vault selection when multiple vaults exist and none is active, then prepares confirmation on retry", async () => {
+      const envelope = sampleEnvelope("adv-pick-1");
+      localStorage.setItem(PENDING, JSON.stringify(envelope));
+      mockVaultStore.activeVaultId = null;
+      mockRegistryStore.availableVaults = [
+        { id: "v1", name: "Alpha", entityCount: 1, lastOpenedAt: 10 },
+        { id: "v2", name: "Beta", entityCount: 5, lastOpenedAt: 20 },
+      ];
+      mockVaultStore.switchVault = vi.fn().mockImplementation(async (id) => {
+        mockVaultStore.activeVaultId = id;
+        const found = mockRegistryStore.availableVaults.find(
+          (v: any) => v.id === id,
+        );
+        mockRegistryStore.vaultName = found?.name ?? "Local Vault";
+      });
+
+      const selectRes = await service.checkAndHandlePendingImport();
+      expect(selectRes).toEqual({
+        status: "needs_vault_selection",
+        vaults: [
+          { id: "v1", name: "Alpha", entityCount: 1, lastOpenedAt: 10 },
+          { id: "v2", name: "Beta", entityCount: 5, lastOpenedAt: 20 },
+        ],
+        draftSummary: { count: 1, rootTitle: "The Millrace Ultimatum" },
+      });
+      expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PENDING)).not.toBeNull();
+
+      const confirmRes = await service.checkAndHandlePendingImport({
+        targetVaultId: "v2",
+        isRetry: true,
+      });
+      expect(confirmRes).toMatchObject({
+        status: "needs_adventure_confirmation",
+        activeVaultId: "v2",
+        activeVaultName: "Beta",
+        envelope,
+      });
+      expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
+    });
+
+    it("discards invalid or oversized adventure envelopes, clears their choices, and returns invalid with a message", async () => {
+      const badVerChoicesKey =
+        "__codex_pending_adventure_choices:adv-bad-version";
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          kind: "codex-pending-adventure",
+          version: 99,
+          packageId: "adv-bad-version",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: {},
+        }),
+      );
+      localStorage.setItem(
+        badVerChoicesKey,
+        JSON.stringify({ noteTitle: "Stale" }),
+      );
+
+      const invalidRes = await service.checkAndHandlePendingImport();
+      expect(invalidRes).toMatchObject({
+        status: "invalid",
+        message: expect.any(String),
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(badVerChoicesKey)).toBeNull();
+
+      const oversizedChoicesKey =
+        "__codex_pending_adventure_choices:adv-oversized";
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          ...sampleEnvelope("adv-oversized"),
+          data: { title: "Huge", blob: "x".repeat(1024 * 1024 + 50) },
+        }),
+      );
+      localStorage.setItem(
+        oversizedChoicesKey,
+        JSON.stringify({ noteTitle: "Huge" }),
+      );
+      const oversizedRes = await service.checkAndHandlePendingImport();
+      expect(oversizedRes).toMatchObject({
+        status: "invalid",
+        message: expect.stringContaining("1 MiB"),
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(oversizedChoicesKey)).toBeNull();
+
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          kind: "codex-pending-adventure",
+          version: 1,
+          packageId: "",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: {},
+        }),
+      );
+      const blankIdRes = await service.checkAndHandlePendingImport();
+      expect(blankIdRes).toMatchObject({
+        status: "invalid",
+        message: expect.any(String),
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+    });
+
+    it("discards an envelope with a 129-char packageId as invalid and leaves no orphaned choices in localStorage", async () => {
+      const overlongId = "a".repeat(MAX_PENDING_ADVENTURE_PACKAGE_ID_CHARS + 1);
+      const choicesKey = `__codex_pending_adventure_choices:${overlongId}`;
+
+      expect(
+        writePendingAdventureChoices(overlongId, { noteTitle: "Orphan" }),
+      ).toBe(false);
+      expect(localStorage.getItem(choicesKey)).toBeNull();
+
+      localStorage.setItem(PENDING, JSON.stringify(sampleEnvelope(overlongId)));
+
+      const res = await service.checkAndHandlePendingImport();
+
+      expect(res).toMatchObject({
+        status: "invalid",
+        message: expect.any(String),
+      });
+      expect(mockVaultStore.createEntity).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(choicesKey)).toBeNull();
+    });
+
+    it("clears per-package choices when discardPendingImport removes a staged adventure envelope", () => {
+      const envelope = sampleEnvelope("adv-discard-1");
+      const choicesKey = "__codex_pending_adventure_choices:adv-discard-1";
+      localStorage.setItem(PENDING, JSON.stringify(envelope));
+      localStorage.setItem(
+        choicesKey,
+        JSON.stringify({ noteTitle: "Renamed" }),
+      );
+
+      expect(service.discardPendingImport()).toEqual({ ok: true });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(choicesKey)).toBeNull();
+    });
+
+    it("executeClaimedPendingAdventure consumes payload & choices on success, preserves them on failure, and blocks cross-tab conflicts", async () => {
+      const envelope = sampleEnvelope("adv-exec-1");
+      const payload = JSON.stringify(envelope);
+      const choicesKey = "__codex_pending_adventure_choices:adv-exec-1";
+      localStorage.setItem(PENDING, payload);
+      localStorage.setItem(choicesKey, JSON.stringify({ gmOnly: false }));
+
+      const prep = await service.checkAndHandlePendingImport();
+      expect(prep.status).toBe("needs_adventure_confirmation");
+      if (prep.status !== "needs_adventure_confirmation") return;
+
+      // Cross-tab conflict: another tab holds the claim for this fingerprint
+      localStorage.setItem(
+        CLAIM,
+        JSON.stringify({
+          fingerprint: prep.fingerprint,
+          tabId: "other-tab",
+          acquiredAt: Date.now(),
+          expiresAt: Date.now() + 30_000,
+        }),
+      );
+      const conflictSpy = vi.fn();
+      const conflictRes = await service.executeClaimedPendingAdventure(
+        prep.fingerprint,
+        envelope.packageId,
+        conflictSpy,
+      );
+      expect(conflictRes).toEqual({ status: "claimed" });
+      expect(conflictSpy).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PENDING)).toBe(payload);
+      expect(localStorage.getItem(choicesKey)).not.toBeNull();
+      localStorage.removeItem(CLAIM);
+
+      // Failure path preserves payload & choices and releases claim
+      const failedRes = await service.executeClaimedPendingAdventure(
+        prep.fingerprint,
+        envelope.packageId,
+        async () => {
+          throw new Error("OPFS write failed");
+        },
+      );
+      expect(failedRes).toEqual({
+        status: "failed",
+        message: "OPFS write failed",
+      });
+      expect(localStorage.getItem(PENDING)).toBe(payload);
+      expect(localStorage.getItem(choicesKey)).not.toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+
+      // Success path consumes payload & choices and reports isFirstRunVault captured pre-write
+      const okRes = await service.executeClaimedPendingAdventure(
+        prep.fingerprint,
+        envelope.packageId,
+        async (assertOwned) => {
+          expect(assertOwned()).toBe(true);
+          mockVaultStore.entities["root-1"] = {
+            id: "root-1",
+            title: "The Millrace Ultimatum",
+          };
+          return { rootEntityId: "root-1", createdCount: 14 };
+        },
+      );
+      expect(okRes).toEqual({
+        status: "ok",
+        value: { rootEntityId: "root-1", createdCount: 14 },
+        vaultName: "Vault 1",
+        isFirstRunVault: true,
+      });
+      expect(localStorage.getItem(PENDING)).toBeNull();
+      expect(localStorage.getItem(choicesKey)).toBeNull();
+      expect(localStorage.getItem(CLAIM)).toBeNull();
+    });
+
+    it("preserves a newer payload B and B's choices if PENDING_IMPORT_KEY is overwritten while A is materialising", async () => {
+      const envelopeA = sampleEnvelope("adv-pkg-a");
+      const envelopeB = sampleEnvelope("adv-pkg-b");
+      const rawA = JSON.stringify(envelopeA);
+      const rawB = JSON.stringify(envelopeB);
+      const choicesKeyA = "__codex_pending_adventure_choices:adv-pkg-a";
+      const choicesKeyB = "__codex_pending_adventure_choices:adv-pkg-b";
+      localStorage.setItem(PENDING, rawA);
+      localStorage.setItem(
+        choicesKeyA,
+        JSON.stringify({ noteTitle: "Title A" }),
+      );
+
+      const prepA = await service.checkAndHandlePendingImport();
+      expect(prepA.status).toBe("needs_adventure_confirmation");
+      if (prepA.status !== "needs_adventure_confirmation") return;
+
+      const resA = await service.executeClaimedPendingAdventure(
+        prepA.fingerprint,
+        envelopeA.packageId,
+        async () => {
+          localStorage.setItem(PENDING, rawB);
+          localStorage.setItem(
+            choicesKeyB,
+            JSON.stringify({ noteTitle: "Title B" }),
+          );
+          return { rootEntityId: "root-a" };
+        },
+      );
+
+      expect(resA).toEqual({
+        status: "ok",
+        value: { rootEntityId: "root-a" },
+        vaultName: "Vault 1",
+        isFirstRunVault: true,
+      });
+      expect(localStorage.getItem(PENDING)).toBe(rawB);
+      expect(localStorage.getItem(choicesKeyB)).toBe(
+        JSON.stringify({ noteTitle: "Title B" }),
+      );
+      expect(localStorage.getItem(choicesKeyA)).toBeNull();
+    });
+
+    it("continues to auto-import legacy Markdown ImportDraft payloads unchanged", async () => {
+      localStorage.setItem(
+        PENDING,
+        JSON.stringify({
+          type: "note",
+          kind: "adventure",
+          title: "Legacy Flat Adventure",
+          content: "Plain markdown",
+          labels: ["adventure"],
+        }),
+      );
+
+      const res = await service.checkAndHandlePendingImport();
+      expect(res).toMatchObject({
+        status: "imported",
+        rootTitle: "Legacy Flat Adventure",
+      });
+      expect(mockVaultStore.createEntity).toHaveBeenCalledOnce();
     });
   });
 });

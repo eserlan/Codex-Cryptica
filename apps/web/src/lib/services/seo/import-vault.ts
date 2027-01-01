@@ -23,6 +23,15 @@ function bootFailureKind(
   return "unknown";
 }
 
+function toVaultPickerOptions(available: readonly any[]): VaultPickerOption[] {
+  return available.map((v: any) => ({
+    id: v.id,
+    name: v.name,
+    entityCount: v.entityCount,
+    lastOpenedAt: v.lastOpenedAt,
+  }));
+}
+
 export class ImportVault {
   constructor(
     private vaultStore: typeof vault,
@@ -73,13 +82,13 @@ export class ImportVault {
 
     return {
       kind: "needs_selection",
-      vaults: available.map((v: any) => ({
-        id: v.id,
-        name: v.name,
-        entityCount: v.entityCount,
-        lastOpenedAt: v.lastOpenedAt,
-      })),
+      vaults: toVaultPickerOptions(available),
     };
+  }
+
+  async listAvailableVaults(): Promise<VaultPickerOption[]> {
+    await this.registryStore.init();
+    return toVaultPickerOptions(this.registryStore.availableVaults);
   }
 
   async ensureVault(targetVaultId?: string): Promise<EnsureVaultOutcome> {

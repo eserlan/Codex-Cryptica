@@ -1,5 +1,6 @@
 import type { BrowserStorageFailureKind } from "./storage-errors.js";
 import type { PendingImportClaimOptions } from "./pending-import-claim.js";
+import type { PendingAdventureEnvelope } from "./pending-adventure-handoff.js";
 
 export interface VaultPickerOption {
   id: string;
@@ -17,6 +18,14 @@ export type PendingImportResult =
       draftSummary: { count: number; rootTitle: string };
     }
   | {
+      status: "needs_adventure_confirmation";
+      envelope: PendingAdventureEnvelope;
+      vaults: VaultPickerOption[];
+      activeVaultId: string | null;
+      activeVaultName: string;
+      fingerprint: string;
+    }
+  | {
       status: "imported";
       rootId: string;
       count: number;
@@ -25,7 +34,16 @@ export type PendingImportResult =
       sourceGeneratorType: string | null;
       isFirstRunVault: boolean;
     }
-  | { status: "invalid" }
+  | { status: "invalid"; message?: string }
+  | {
+      status: "failed";
+      message: string;
+      failureKind?: BrowserStorageFailureKind;
+    };
+
+export type ExecuteClaimedPendingAdventureResult<T> =
+  | { status: "ok"; value: T; vaultName: string; isFirstRunVault: boolean }
+  | { status: "claimed" }
   | {
       status: "failed";
       message: string;

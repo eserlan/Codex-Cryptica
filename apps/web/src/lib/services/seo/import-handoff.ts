@@ -15,6 +15,10 @@ import type {
   PendingImportResult,
   DiscardPendingImportResult,
 } from "./import-types.js";
+import {
+  clearPendingAdventureChoices,
+  parsePendingAdventureEnvelope,
+} from "./pending-adventure-handoff.js";
 
 export function importFailure(error: unknown, fallback?: string) {
   const failureKind = classifyStorageError(error);
@@ -45,27 +49,122 @@ export class ImportHandoff {
     private win: any,
     private doc: any,
   ) {}
-  /** Removes the pending draft, its progress record, and any active claim. */
-  discardPendingImport(): DiscardPendingImportResult {
-    if (!this.storage) return { ok: true };
+
+  private readPendingAdventurePackageId(): string | null {
     try {
-      this.storage.removeItem(PENDING_IMPORT_KEY);
-    } catch (err) {
-      const { failureKind, message } = importFailure(err);
-      return {
-        ok: false,
-        failureKind,
-        message,
-      };
+      const raw = this.storage.getItem(PENDING_IMPORT_KEY);
+      if (!raw) return null;
+      const parsed = parsePendingAdventureEnvelope(raw);
+      if (parsed.status === "ok") return parsed.envelope.packageId;
+      return parsed.status === "invalid" ? (parsed.packageId ?? null) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private checkPendingMatchesExpected(
+    expectedRawPayload: string | null | undefined,
+  ):
+    | { ok: true; matches: boolean }
+    | { ok: false; result: DiscardPendingImportResult } {
+    if (expectedRawPayload === undefined) {
+      return { ok: true, matches: true };
     }
     try {
-      this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
-      this.claims.clear();
+      const currentRaw = this.storage.getItem(PENDING_IMPORT_KEY);
+      return {
+        ok: true,
+        matches: currentRaw !== null && currentRaw === expectedRawPayload,
+      };
+    } catch (err) {
+      const { failureKind, message } = importFailure(err);
+      return { ok: false, result: { ok: false, failureKind, message } };
+    }
+  }
+
+  private removePendingImportKey(): DiscardPendingImportResult | null {
+    try {
+      this.storage.removeItem(PENDING_IMPORT_KEY);
+      return null;
+    } catch (err) {
+      const { failureKind, message } = importFailure(err);
+      return { ok: false, failureKind, message };
+    }
+  }
+
+  private cleanupConsumedKeys(
+    packageId: string | null,
+    removedPending: boolean,
+    fingerprint?: string,
+  ): void {
+    try {
+      if (removedPending) {
+        this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
+      }
+      if (packageId) {
+        clearPendingAdventureChoices(packageId, this.storage);
+      }
+      if (removedPending) {
+        this.claims.clear();
+      } else if (fingerprint) {
+        this.claims.release(fingerprint);
+      }
     } catch {
       // Best-effort cleanup of auxiliary keys once the payload itself is gone.
     }
-    this.claims.broadcastOutcome({ type: "discarded" });
+  }
+
+  private resolveChoicesPackageId(options: {
+    choicesPackageId?: string;
+    expectedRawPayload?: string | null;
+  }): string | null {
+    const explicit = options.choicesPackageId?.trim() || null;
+    if (options.expectedRawPayload !== undefined) return explicit;
+    return explicit || this.readPendingAdventurePackageId();
+  }
+
+  private applyConsumedCleanup(
+    options: {
+      broadcast?: "imported" | "discarded";
+      fingerprint?: string;
+    },
+    packageId: string | null,
+    removedPending: boolean,
+  ): void {
+    this.cleanupConsumedKeys(packageId, removedPending, options.fingerprint);
+    if (!removedPending) return;
+    this.claims.broadcastOutcome({
+      type: options.broadcast ?? "discarded",
+      ...(options.fingerprint ? { fingerprint: options.fingerprint } : {}),
+    });
+  }
+
+  /** Consumes the pending payload, auxiliary progress/choices keys, and claim. */
+  consumePendingImport(options: {
+    broadcast?: "imported" | "discarded";
+    fingerprint?: string;
+    choicesPackageId?: string;
+    expectedRawPayload?: string | null;
+  }): DiscardPendingImportResult {
+    if (!this.storage) return { ok: true };
+    const matchCheck = this.checkPendingMatchesExpected(
+      options.expectedRawPayload,
+    );
+    if (!matchCheck.ok) return matchCheck.result;
+
+    const shouldRemovePending = matchCheck.matches;
+    const packageId = this.resolveChoicesPackageId(options);
+    if (shouldRemovePending) {
+      const removeFailure = this.removePendingImportKey();
+      if (removeFailure) return removeFailure;
+    }
+    this.applyConsumedCleanup(options, packageId, shouldRemovePending);
     return { ok: true };
+  }
+
+  /** Removes the pending draft, its progress record, and any active claim. */
+  discardPendingImport(): DiscardPendingImportResult {
+    return this.consumePendingImport({ broadcast: "discarded" });
   }
 
   hasHandoffQuery(): boolean {

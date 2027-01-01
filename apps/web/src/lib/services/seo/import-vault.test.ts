@@ -53,6 +53,19 @@ describe("import vault selection", () => {
     expect(store.switchVault).not.toHaveBeenCalled();
     expect(destination.resolveActiveVaultName()).toBe("Fallback");
   });
+  it("lists available vaults for target vault selection", async () => {
+    const { registry, destination } = setup();
+    registry.availableVaults = [
+      { id: "v1", name: "First", entityCount: 2, lastOpenedAt: 10 },
+      { id: "v2", name: "Second", entityCount: 5, lastOpenedAt: 20 },
+    ];
+    expect(await destination.listAvailableVaults()).toEqual([
+      { id: "v1", name: "First", entityCount: 2, lastOpenedAt: 10 },
+      { id: "v2", name: "Second", entityCount: 5, lastOpenedAt: 20 },
+    ]);
+    expect(registry.init).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ["quota_exceeded", "quota_exceeded"],
     ["storage_denied", "storage_blocked"],
