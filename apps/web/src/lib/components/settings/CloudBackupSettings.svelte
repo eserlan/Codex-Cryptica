@@ -391,7 +391,9 @@
         type="button"
         onclick={runRestore}
         disabled={busy || !restoreKey.trim()}
-        class="self-start border border-transparent bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-on-primary disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface disabled:text-theme-text"
+        class={busy || !restoreKey.trim()
+          ? "self-start cursor-not-allowed border border-theme-text/70 bg-theme-surface px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-text"
+          : "self-start border border-transparent bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-on-primary"}
       >
         Load from cloud
       </button>

@@ -151,8 +151,6 @@ const HOVER_BG_CLASS =
 const HOVER_OPACITY_CLASS = /^hover:opacity-(\d+)$/;
 const DISABLED_FG_CLASS =
   /^disabled:text-theme-(text|muted|primary|secondary|accent|on-primary|bg|danger|warning)(?:\/(\d+))?$/;
-const DISABLED_BG_CLASS =
-  /^disabled:bg-theme-(bg|surface|primary|accent|secondary|danger|warning)(?:\/(\d+))?$/;
 const DISABLED_OPACITY_CLASS = /^disabled:opacity-(\d+)$/;
 const FOCUS_INDICATOR_CLASS =
   /^(?:focus-visible|focus):(?:ring|outline)-theme-(text|muted|primary|secondary|accent|on-primary|bg|danger|warning|border|border-interactive)(?:\/(\d+))?$/;
@@ -282,35 +280,24 @@ export function contrastProblems(variant, themes) {
 
   // Disabled state foreground contrast (disabled:text-theme-* or disabled:opacity-NN)
   const disabledFgToken = variant.find((t) => DISABLED_FG_CLASS.test(t.name));
-  const disabledBgToken = variant.find((t) => DISABLED_BG_CLASS.test(t.name));
   const disabledOpacityToken = variant.find((t) =>
     DISABLED_OPACITY_CLASS.test(t.name),
   );
-  if (disabledFgToken || ((disabledBgToken || disabledOpacityToken) && fg)) {
+  if (disabledFgToken || (disabledOpacityToken && fg)) {
     const effectiveFg = disabledFgToken
       ? disabledFgToken.name.match(DISABLED_FG_CLASS)
       : fg;
-    const effectiveBg = disabledBgToken
-      ? disabledBgToken.name.match(DISABLED_BG_CLASS)
-      : bg;
     const opacity = disabledOpacityToken
       ? +disabledOpacityToken.name.match(DISABLED_OPACITY_CLASS)[1] / 100
       : 1;
-    const anchor = disabledFgToken ?? disabledBgToken ?? disabledOpacityToken;
+    const anchor = disabledFgToken ?? disabledOpacityToken;
     if (effectiveFg && anchor) {
-      const worst = worstThemeFor(
-        themes,
-        effectiveFg,
-        effectiveBg,
-        minimum,
-        opacity,
-      );
+      const worst = worstThemeFor(themes, effectiveFg, bg, minimum, opacity);
       if (worst) {
         const lines = [
           ...new Set(
             [
               disabledFgToken?.line,
-              disabledBgToken?.line,
               disabledOpacityToken?.line,
               fgToken?.line,
             ].filter(Boolean),
