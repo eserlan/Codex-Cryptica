@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import { setConnectionGmOnly } from "#lib/stores/vault/connection-gm-only.js";
   import type { Connection } from "schema";
 
   let {
@@ -17,11 +18,15 @@
 
   let type = $state(untrack(() => connection.type));
   let label = $state(untrack(() => connection.label || ""));
+  let gmOnly = $state(untrack(() => connection.gmOnly === true));
+
+  let saveFailed = $state(false);
 
   // Sync state if connection changes (e.g. component reuse)
   $effect(() => {
     type = connection.type;
     label = connection.label || "";
+    gmOnly = connection.gmOnly === true;
   });
 
   // Note: These options are coupled with `packages/schema/src/connection.ts` and
@@ -41,6 +46,16 @@
       type,
       label,
     );
+    if (gmOnly !== (connection.gmOnly === true)) {
+      const saved = await setConnectionGmOnly(
+        vault,
+        sourceId,
+        { target: connection.target, type, label },
+        gmOnly,
+      );
+      saveFailed = !saved;
+      if (saveFailed) return;
+    }
     onSave();
   };
 
@@ -95,6 +110,22 @@
       class="w-full bg-theme-surface text-theme-text border border-theme-border rounded px-2 py-1 text-sm focus:outline-none focus:border-theme-primary"
     />
   </div>
+
+  <label class="flex items-center gap-2 text-sm text-theme-text">
+    <input
+      type="checkbox"
+      bind:checked={gmOnly}
+      onkeydown={handleKeyDown}
+      class="accent-theme-primary"
+    />
+    GM only (players can't see this link)
+  </label>
+
+  {#if saveFailed}
+    <p role="alert" class="text-sm text-theme-text">
+      Couldn't change who can see this link. Please try again.
+    </p>
+  {/if}
 
   <div class="flex justify-end gap-2 pt-1">
     <button

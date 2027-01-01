@@ -80,8 +80,16 @@ export function buildExistingEdgeKeys(
 
 export interface DefaultVaultGatewaySource extends Omit<
   AdventureMaterialiserVaultGateway,
-  "addConnectionsForSource"
+  "addConnectionsForSource" | "addConnection"
 > {
+  addConnection(
+    sourceId: string,
+    targetId: string,
+    type: string,
+    label?: string,
+    strength?: number,
+    options?: { hidden?: boolean },
+  ): Promise<unknown>;
   updateEntity: NonNullable<AdventureMaterialiserVaultGateway["updateEntity"]>;
   isContentLoaded?: (id: string) => boolean;
   loadEntityContent?: (id: string) => Promise<void>;
@@ -139,7 +147,7 @@ function mergeConnectionsForSource(
       type: edge.type,
       strength: 1,
       ...(edge.label !== undefined ? { label: edge.label } : {}),
-      ...(edge.hidden ? { hidden: true } : {}),
+      ...(edge.gmOnly ? { gmOnly: true } : {}),
     });
     addedCount += 1;
   }
@@ -163,8 +171,17 @@ export function createDefaultVaultGateway(
     },
     createEntity: (type, title, initialData) =>
       vault.createEntity(type, title, initialData),
+    // Saves go through the batch below. The store's single-link call has no
+    // GM-only option, so a private link falls back to hidden, never to public.
     addConnection: (sourceId, targetId, type, label, strength, options) =>
-      vault.addConnection(sourceId, targetId, type, label, strength, options),
+      vault.addConnection(
+        sourceId,
+        targetId,
+        type,
+        label,
+        strength,
+        options?.gmOnly ? { hidden: true } : undefined,
+      ),
     addConnectionsForSource: async (sourceId, connections) => {
       const source = await ensureSourceReadyForBatch(
         vault,

@@ -294,6 +294,7 @@ export interface PlannedConnectionEdge {
   targetSourceId: string;
   type: "related_to" | "located_in" | "part_of" | "owns";
   label: string;
+  /** GM-only: saved as the connection's `gmOnly`, so the GM still sees it. */
   hidden: boolean;
   dedupeKey: string;
 }

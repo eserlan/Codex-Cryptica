@@ -34,8 +34,40 @@ export function buildNameLookup(doc: MaterialisationDocument): NameOf {
   for (const enc of doc.gmBriefing.unattachedEncounters) add(enc.id, enc.title);
   for (const end of doc.endings) add(end.sourceId, end.title);
   for (const t of doc.gmBriefing.oneShot?.theories ?? []) add(t.id, t.name);
+  for (const d of doc.gmBriefing.oneShot?.decisions ?? [])
+    add(d.id, d.question);
   return (id) => names.get(id) ?? id;
 }
+
+type Whereabouts = NonNullable<
+  MaterialisableOneShotInput["scenes"][number]["whereabouts"]
+>;
+
+/** Who or what is where, one line each, such as "Mara: hiding, the old mill". */
+export const formatWhereabouts = (
+  heading: string,
+  list: Whereabouts | undefined,
+  nameOf: NameOf,
+): string =>
+  mdSec(
+    heading,
+    (list ?? []).map(
+      (w) =>
+        `- **${esc(nameOf(w.who))}:** ${esc(w.state)}${w.where ? `, ${esc(w.where)}` : ""}${w.how ? ` (${esc(w.how)})` : ""}`,
+    ),
+  );
+
+/** What has to have been decided for an ending, in the GM's own questions. */
+export const formatRequires = (
+  requires: Readonly<Record<string, boolean>> | undefined,
+  nameOf: NameOf,
+): string =>
+  mdSec(
+    "Requires",
+    Object.entries(requires ?? {}).map(
+      ([id, yes]) => `- ${esc(nameOf(id))} ${yes ? "Yes" : "No"}`,
+    ),
+  ).replace(/^### /, "#### ");
 
 /** Explicit facts are the norm, so only the uncertain ones are marked. */
 export const mdCertainty = (rec: { epistemicStatus?: string }): string =>

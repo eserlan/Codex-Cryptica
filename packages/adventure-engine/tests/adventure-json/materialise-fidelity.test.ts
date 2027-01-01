@@ -16,6 +16,7 @@ const BOOKKEEPING: Record<string, RegExp[]> = {
     /^(clues\[\]\.(supports|contradicts)\[\])$/, // shown by theory name
     /^clock\.schedule\[\]$/, // `advances` is written from it
     /^solution\.requirements\[\]\.kind$/,
+    /^(threads|scenes\[\]\.(whereabouts|exit))\[\]\.kind$/, // clear from the name
   ],
   "adventure-json-v1": [
     /\.(visibility|fieldVisibility\.\w+)$/, // becomes entry and field visibility
@@ -123,6 +124,20 @@ describe("Adventure graph source fidelity (#6810)", () => {
       expect(briefing).toContain(s);
     expect(loreOf(p, "actor:npc-sable")).toContain("Antagonist: Yes");
     expect(loreOf(p, "actor:npc-tam")).not.toContain("Antagonist");
+  });
+
+  it("writes scene notes in names, never raw data or IDs", async () => {
+    const p = await plan("one-shot", loadJson(`${DIR}/one-shot.v1.json`));
+    const harbour = loreOf(p, "scene:scene-harbour");
+    expect(harbour).toContain(
+      "### Who is where - Ilse Brandt: here, behind the tally desk",
+    );
+    expect(harbour).toContain("- The Emptied Oil Store: ");
+    // The adventure entry carries the original JSON as a backup.
+    for (const n of p.nodes.filter((n) => n.nodeKey !== p.rootNodeKey)) {
+      expect(n.lore).not.toMatch(/[[{]"|\b(npc|scene)-[a-z]+\b/);
+      expect(n.lore).not.toContain("**Requires:**");
+    }
   });
 
   it("names who each Adventure JSON record is about and marks uncertain facts", async () => {

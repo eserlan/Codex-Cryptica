@@ -40,6 +40,7 @@
         type: conn.type,
         strength: conn.strength ?? 1,
         label: conn.rawLabel || "",
+        gmOnly: conn.gmOnly,
       }}
       onSave={onStopEditing}
       onCancel={onStopEditing}
@@ -82,6 +83,9 @@
         </div>
         {#if conn.hidden}
           <div class="text-xs text-theme-text">Hidden from the graph</div>
+        {/if}
+        {#if conn.gmOnly}
+          <div class="text-xs text-theme-text">GM only</div>
         {/if}
       </div>
     </button>

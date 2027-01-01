@@ -117,7 +117,7 @@ describe("Adventure JSON to Vault Graph Materialisation Core", () => {
     expect(byId(plan, "npc-2").visibility).toBe("hidden");
     expect(byId(plan, "scene-1").content).toContain("Cold rain hammers");
     expect(byId(plan, "scene-1").lore).toContain("Tarred Logbook");
-    expect(byRole(plan, "ending").lore).toContain("dec_amnesty");
+    expect(byRole(plan, "ending").lore).toContain("Offer amnesty? Yes");
 
     const md = readFileSync(
       resolve(ROOT, "fixtures/adventures/reference-one-shot/adventure.md"),

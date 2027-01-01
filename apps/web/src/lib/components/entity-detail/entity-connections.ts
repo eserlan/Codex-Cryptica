@@ -25,6 +25,8 @@ export type ConnectionRelation = {
   strength: number;
   /** Hidden connections are listed but left out of the graph and diagrams. */
   hidden: boolean;
+  /** Drawn for the GM, never shown to players. */
+  gmOnly?: boolean;
 };
 
 export type ConnectionNeighbor = {
@@ -149,6 +151,7 @@ export function buildConnectionNeighbors(
     isChild: false,
     strength: connection.strength ?? 1,
     hidden: connection.hidden === true,
+    ...(connection.gmOnly ? { gmOnly: true } : {}),
   });
 
   for (const connection of entity.connections ?? []) {
@@ -230,6 +233,7 @@ export function toConnectionRows(
         isOutbound: relation.direction === "outbound",
         isChild: relation.isChild,
         hidden: relation.hidden,
+        ...(relation.gmOnly ? { gmOnly: true } : {}),
       });
     }
   }

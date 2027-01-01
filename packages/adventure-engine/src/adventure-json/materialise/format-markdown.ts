@@ -6,6 +6,7 @@ import {
   formatEvidence,
   formatGmRecords,
   formatUnresolved,
+  formatWhereabouts,
   mdCertainty,
   type NameOf,
 } from "./format-records";
@@ -198,6 +199,7 @@ export function buildBriefingLoreText(
 
 function buildOneShotSceneLore(
   os: NonNullable<MaterialisedScene["oneShot"]>,
+  nameOf: NameOf,
 ): string {
   const {
     scene: s,
@@ -210,11 +212,6 @@ function buildOneShotSceneLore(
   const mech = [
     optLine(s.shorten, () => `Shorten: ${esc(s.shorten)}`),
     optLine(s.skip, () => `Skip: ${esc(s.skip!)}`),
-    optLine(
-      s.whereabouts?.length,
-      () => `Whereabouts: ${ic(JSON.stringify(s.whereabouts))}`,
-    ),
-    optLine(s.exit?.length, () => `Exit: ${ic(JSON.stringify(s.exit))}`),
     optLine(
       resourceSpends?.length,
       () =>
@@ -243,6 +240,8 @@ function buildOneShotSceneLore(
       turn,
       () => `**Midpoint Turn:** ${esc(turn!.trigger)} -> ${esc(turn!.change)}`,
     ),
+    formatWhereabouts("Who is where", s.whereabouts, nameOf),
+    formatWhereabouts("By the end of the scene", s.exit, nameOf),
     mdSec(
       "Mechanics",
       mech.map((l) => `- ${l}`),
@@ -262,12 +261,15 @@ function readAloudQuote(sc: MaterialisedScene): string {
   return raw ? `> ${esc(raw).replace(/\n/g, "\n> ")}` : "";
 }
 
-function formatBranch(b: MaterialisedScene["branches"][number]): string {
+function formatBranch(
+  b: MaterialisedScene["branches"][number],
+  nameOf: NameOf,
+): string {
   const notes = [
     b.condition ? `If: ${esc(b.condition)}` : "",
     b.optional ? "optional" : "",
   ].filter(Boolean);
-  return `- -> ${ic(b.targetSceneId)}: ${esc(b.description)}${notes.length ? ` (${notes.join("; ")})` : ""}`;
+  return `- **${esc(nameOf(b.targetSceneId))}:** ${esc(b.description)}${notes.length ? ` (${notes.join("; ")})` : ""}`;
 }
 
 export function buildSceneText(
@@ -305,10 +307,13 @@ export function buildSceneText(
   );
   lore.push(
     sc.oneShot
-      ? buildOneShotSceneLore(sc.oneShot)
+      ? buildOneShotSceneLore(sc.oneShot, nameOf)
       : mdKv("Optional scene", sc.optional ? "Yes" : undefined),
     mdKv("Conditions", sc.conditions?.join("; ")),
-    mdSec("Branches", sc.branches.map(formatBranch)),
+    mdSec(
+      "Branches",
+      sc.branches.map((b) => formatBranch(b, nameOf)),
+    ),
     formatCluesSection(sc.clues, sc.sourceId),
     optLine(
       sc.encounters.length,

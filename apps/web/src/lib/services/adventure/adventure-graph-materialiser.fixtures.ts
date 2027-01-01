@@ -168,14 +168,14 @@ export function createVault(
       return id;
     }),
     addConnection: vi.fn(
-      async (sId, tId, type, label, _s, opts?: { hidden?: boolean }) => {
+      async (sId, tId, type, label, _s, opts?: { gmOnly?: boolean }) => {
         const src = ensure(activeVaultId)[sId];
         if (!src) return false;
         const edge = {
           target: tId,
           type,
           label,
-          ...(opts?.hidden ? { hidden: true } : {}),
+          ...(opts?.gmOnly ? { gmOnly: true } : {}),
         };
         src.connections = [...(src.connections ?? []), edge];
         return true;
