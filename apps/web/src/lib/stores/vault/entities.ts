@@ -415,7 +415,7 @@ export function addConnection(
   type: string,
   label?: string,
   strength: number = 1.0,
-  options: { hidden?: boolean; gmOnly?: boolean } = {},
+  options: { hidden?: boolean } = {},
 ): {
   entities: Record<string, LocalEntity>;
   updatedSource: LocalEntity | null;
@@ -423,14 +423,13 @@ export function addConnection(
   const source = entities[sourceId];
   if (!source) return { entities, updatedSource: null };
 
-  // A private link is created private, so it is never saved in a visible state.
+  // A hidden link is created hidden, so it is never saved in a visible state.
   const connection: Connection = {
     target: targetId,
     type,
     label,
     strength,
     ...(options.hidden ? { hidden: true } : {}),
-    ...(options.gmOnly ? { gmOnly: true } : {}),
   };
 
   const updatedSource = {

@@ -596,21 +596,6 @@ describe("Vault Entities Operations", () => {
       );
     });
 
-    it("creates a GM-only connection GM-only, without hiding it from the GM", () => {
-      const source = { id: "s", connections: [] } as unknown as LocalEntity;
-      const { updatedSource } = addConnection(
-        { s: source },
-        "s",
-        "t",
-        "owns",
-        "clue",
-        1,
-        { gmOnly: true },
-      );
-      expect(updatedSource?.connections[0]).toMatchObject({ gmOnly: true });
-      expect(updatedSource?.connections[0]).not.toHaveProperty("hidden");
-    });
-
     it("should return null if source not found in addConnection", () => {
       const { updatedSource } = addConnection({}, "s", "t", "type");
       expect(updatedSource).toBeNull();

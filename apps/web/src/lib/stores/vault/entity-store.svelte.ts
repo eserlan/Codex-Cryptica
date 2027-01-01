@@ -381,7 +381,7 @@ export class EntityStore {
     type: string,
     label?: string,
     strength: number = 1.0,
-    options?: { hidden?: boolean; gmOnly?: boolean },
+    options?: { hidden?: boolean },
   ): Promise<boolean> {
     return this.mutations.addConnection(
       sourceId,

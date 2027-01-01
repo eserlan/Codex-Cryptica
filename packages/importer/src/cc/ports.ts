@@ -83,8 +83,6 @@ export interface Connection {
   label?: string;
   /** Kept from players. */
   hidden?: boolean;
-  /** Kept from players, but still drawn on the GM's graph. */
-  gmOnly?: boolean;
 }
 
 export interface VaultWriter {

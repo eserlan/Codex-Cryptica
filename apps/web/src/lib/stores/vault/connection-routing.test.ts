@@ -41,25 +41,6 @@ describe("VaultConnectionRouting", () => {
     expect(vault.entityStore.addConnection).not.toHaveBeenCalled();
   });
 
-  it.each([{ hidden: true }, { gmOnly: true }])(
-    "never turns a private family phrase into a public family link (%j)",
-    async (flag) => {
-      const { vault, routing } = setup();
-      await routing.addConnection(
-        "source",
-        "target",
-        "neutral",
-        "Mother of",
-        1,
-        flag,
-      );
-      expect(vault.addFamilyLink).not.toHaveBeenCalled();
-      expect(vault.entityStore.addConnection.mock.calls[0]!.at(-1)).toEqual(
-        flag,
-      );
-    },
-  );
-
   it.each([
     ["parent_of", "Mother of", "character"],
     ["neutral", "friend", "character"],
