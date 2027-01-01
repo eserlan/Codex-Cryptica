@@ -18,6 +18,7 @@ import { pickRootIndex } from "./import-draft-links.js";
 import type {
   CheckPendingImportOptions,
   DiscardPendingImportResult,
+  ExecuteClaimedPendingAdventureResult,
   PendingImportResult,
   SeoImportOptions,
   VaultPickerOption,
@@ -26,10 +27,16 @@ export { ImportDraftSchema, type ImportDraft } from "./import-draft.js";
 export type {
   CheckPendingImportOptions,
   DiscardPendingImportResult,
+  ExecuteClaimedPendingAdventureResult,
   PendingImportResult,
   SeoImportOptions,
   VaultPickerOption,
 } from "./import-types.js";
+import {
+  getPendingAdventureTitle,
+  parsePendingAdventureEnvelope,
+  type PendingAdventureEnvelope,
+} from "./pending-adventure-handoff.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import type { StorageLike } from "#lib/utils/runtime-deps.js";
@@ -107,6 +114,90 @@ export class SeoImportService {
     return this.inFlight;
   }
 
+  private createAdventureOwnershipChecker(fingerprint: string): () => boolean {
+    let lastRenewedAt = this.now();
+    const renewIntervalMs = Math.max(
+      1_000,
+      Math.floor(this.claims.claimTtlMs / 3),
+    );
+    return () => {
+      const renewedAt = this.assertOrRenewClaim(
+        fingerprint,
+        lastRenewedAt,
+        renewIntervalMs,
+      );
+      if (renewedAt === null) return false;
+      lastRenewedAt = renewedAt;
+      return true;
+    };
+  }
+
+  private completeClaimedAdventure<T>(
+    fingerprint: string,
+    packageId: string,
+    value: T,
+    isFirstRunVault: boolean,
+  ): ExecuteClaimedPendingAdventureResult<T> {
+    const consumeResult = this.handoff.consumePendingImport({
+      broadcast: "imported",
+      fingerprint,
+      choicesPackageId: packageId,
+    });
+    if (!consumeResult.ok) {
+      return toFailedResult(
+        consumeResult.failureKind,
+        consumeResult.message,
+      ) as ExecuteClaimedPendingAdventureResult<T>;
+    }
+    return {
+      status: "ok",
+      value,
+      vaultName: this.destination.resolveActiveVaultName(),
+      isFirstRunVault,
+    };
+  }
+
+  /**
+   * Runs an explicit adventure materialisation under the single-tab claim
+   * lock, consuming `__codex_pending_import` and choices only on success.
+   */
+  async executeClaimedPendingAdventure<T>(
+    fingerprint: string,
+    packageId: string,
+    runMaterialisation: (assertOwned: () => boolean) => Promise<T>,
+  ): Promise<ExecuteClaimedPendingAdventureResult<T>> {
+    if (!this.storage) {
+      return { status: "failed", message: "Browser storage is unavailable." };
+    }
+    let claimed = false;
+    try {
+      claimed = this.claims.tryAcquire(fingerprint);
+      if (!claimed) return { status: "claimed" };
+
+      const isFirstRunVault = this.vaultStore.allEntities.length === 0;
+      const value = await runMaterialisation(
+        this.createAdventureOwnershipChecker(fingerprint),
+      );
+      if (!this.claims.isOwned(fingerprint)) return { status: "claimed" };
+
+      return this.completeClaimedAdventure(
+        fingerprint,
+        packageId,
+        value,
+        isFirstRunVault,
+      );
+    } catch (err) {
+      console.error("Failed to materialise pending adventure:", err);
+      const { failureKind, message } = importFailure(err, "Import failed");
+      return toFailedResult(
+        failureKind,
+        message,
+      ) as ExecuteClaimedPendingAdventureResult<T>;
+    } finally {
+      if (claimed) this.claims.release(fingerprint);
+    }
+  }
+
   private async run(
     options: CheckPendingImportOptions,
   ): Promise<PendingImportResult> {
@@ -120,6 +211,20 @@ export class SeoImportService {
     const pending = this.handoff.readPendingPayload(options, hadHandoffQuery);
     if (pending.status === "stop") return pending.result;
 
+    const adventureParsed = parsePendingAdventureEnvelope(pending.payload);
+    if (adventureParsed.status === "invalid") {
+      this.discardPendingImport();
+      return { status: "invalid", message: adventureParsed.message };
+    }
+    if (adventureParsed.status === "ok") {
+      const fingerprint = await fingerprintOf(pending.payload);
+      return this.preparePendingAdventure(
+        adventureParsed.envelope,
+        fingerprint,
+        options,
+      );
+    }
+
     const drafts = parseDrafts(pending.payload);
     if (!drafts) {
       this.discardPendingImport();
@@ -130,10 +235,12 @@ export class SeoImportService {
     return this.runClaimedImport(drafts, fingerprint, options);
   }
 
-  private async runClaimedImport(
-    drafts: ImportDraft[],
+  private async withClaimedVault(
     fingerprint: string,
     options: CheckPendingImportOptions,
+    errorContext: string,
+    onSelection: (vaults: VaultPickerOption[]) => PendingImportResult,
+    onReady: (createdNewVault: boolean) => Promise<PendingImportResult>,
   ): Promise<PendingImportResult> {
     let claimed = false;
 
@@ -153,16 +260,12 @@ export class SeoImportService {
         return toFailedResult(vaultOutcome.failureKind, vaultOutcome.message);
       }
       if (vaultOutcome.kind === "needs_selection") {
-        return buildVaultSelectionResult(drafts, vaultOutcome.vaults);
+        return onSelection(vaultOutcome.vaults);
       }
 
-      return await this.importDrafts(
-        drafts,
-        fingerprint,
-        vaultOutcome.createdNewVault,
-      );
+      return await onReady(vaultOutcome.createdNewVault);
     } catch (err) {
-      console.error("Failed to import pending SEO draft:", err);
+      console.error(errorContext, err);
       const { failureKind, message } = importFailure(err, "Import failed");
       return toFailedResult(failureKind, message);
     } finally {
@@ -170,6 +273,55 @@ export class SeoImportService {
         this.claims.release(fingerprint);
       }
     }
+  }
+
+  private preparePendingAdventure(
+    envelope: PendingAdventureEnvelope,
+    fingerprint: string,
+    options: CheckPendingImportOptions,
+  ): Promise<PendingImportResult> {
+    return this.withClaimedVault(
+      fingerprint,
+      options,
+      "Failed to prepare pending adventure:",
+      (vaults) => ({
+        status: "needs_vault_selection",
+        vaults,
+        draftSummary: {
+          count: 1,
+          rootTitle: getPendingAdventureTitle(envelope),
+        },
+      }),
+      async () => {
+        const vaults = await this.destination.listAvailableVaults();
+        if (!this.claims.isOwned(fingerprint)) {
+          return { status: "claimed" };
+        }
+        return {
+          status: "needs_adventure_confirmation",
+          envelope,
+          vaults,
+          activeVaultId: this.vaultStore.activeVaultId ?? null,
+          activeVaultName: this.destination.resolveActiveVaultName(),
+          fingerprint,
+        };
+      },
+    );
+  }
+
+  private runClaimedImport(
+    drafts: ImportDraft[],
+    fingerprint: string,
+    options: CheckPendingImportOptions,
+  ): Promise<PendingImportResult> {
+    return this.withClaimedVault(
+      fingerprint,
+      options,
+      "Failed to import pending SEO draft:",
+      (vaults) => buildVaultSelectionResult(drafts, vaults),
+      (createdNewVault) =>
+        this.importDrafts(drafts, fingerprint, createdNewVault),
+    );
   }
 
   private assertOrRenewClaim(

@@ -15,6 +15,10 @@ import type {
   PendingImportResult,
   DiscardPendingImportResult,
 } from "./import-types.js";
+import {
+  clearPendingAdventureChoices,
+  parsePendingAdventureEnvelope,
+} from "./pending-adventure-handoff.js";
 
 export function importFailure(error: unknown, fallback?: string) {
   const failureKind = classifyStorageError(error);
@@ -45,9 +49,27 @@ export class ImportHandoff {
     private win: any,
     private doc: any,
   ) {}
-  /** Removes the pending draft, its progress record, and any active claim. */
-  discardPendingImport(): DiscardPendingImportResult {
+
+  private readPendingAdventurePackageId(): string | null {
+    try {
+      const raw = this.storage.getItem(PENDING_IMPORT_KEY);
+      if (!raw) return null;
+      const parsed = parsePendingAdventureEnvelope(raw);
+      return parsed.status === "ok" ? parsed.envelope.packageId : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Consumes the pending payload, auxiliary progress/choices keys, and claim. */
+  consumePendingImport(options: {
+    broadcast?: "imported" | "discarded";
+    fingerprint?: string;
+    choicesPackageId?: string;
+  }): DiscardPendingImportResult {
     if (!this.storage) return { ok: true };
+    const packageId =
+      options.choicesPackageId?.trim() || this.readPendingAdventurePackageId();
     try {
       this.storage.removeItem(PENDING_IMPORT_KEY);
     } catch (err) {
@@ -60,12 +82,23 @@ export class ImportHandoff {
     }
     try {
       this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
+      if (packageId) {
+        clearPendingAdventureChoices(packageId, this.storage);
+      }
       this.claims.clear();
     } catch {
       // Best-effort cleanup of auxiliary keys once the payload itself is gone.
     }
-    this.claims.broadcastOutcome({ type: "discarded" });
+    this.claims.broadcastOutcome({
+      type: options.broadcast ?? "discarded",
+      ...(options.fingerprint ? { fingerprint: options.fingerprint } : {}),
+    });
     return { ok: true };
+  }
+
+  /** Removes the pending draft, its progress record, and any active claim. */
+  discardPendingImport(): DiscardPendingImportResult {
+    return this.consumePendingImport({ broadcast: "discarded" });
   }
 
   hasHandoffQuery(): boolean {

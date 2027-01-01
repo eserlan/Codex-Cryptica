@@ -6,7 +6,11 @@ export type PublicImportHandoff = "pending" | { rootId: string } | null;
 export function handoffAfterPublicImport(
   result: PendingImportResult,
 ): PublicImportHandoff {
-  if (result.status === "failed" || result.status === "needs_vault_selection") {
+  if (
+    result.status === "failed" ||
+    result.status === "needs_vault_selection" ||
+    result.status === "needs_adventure_confirmation"
+  ) {
     return "pending";
   }
   if (result.status === "imported") return { rootId: result.rootId };

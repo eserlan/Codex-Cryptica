@@ -1,0 +1,323 @@
+import { describe, expect, it } from "vitest";
+import {
+  clearPendingAdventureChoices,
+  createPendingAdventureEnvelope,
+  MAX_PENDING_ADVENTURE_BYTES,
+  parsePendingAdventureEnvelope,
+  PENDING_ADVENTURE_ENVELOPE_KIND,
+  PendingAdventurePayloadTooLargeError,
+  readPendingAdventureChoices,
+  writePendingAdventureChoices,
+  getPendingAdventureTitle,
+} from "./pending-adventure-handoff.js";
+
+function createMemoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    map,
+    storage: {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+      removeItem: (key: string) => {
+        map.delete(key);
+      },
+    },
+  };
+}
+
+describe("pending-adventure-handoff (#6809a)", () => {
+  it("creates and parses valid envelopes for one-shot, adventure-scenario, and adventure-json-v1", () => {
+    for (const adventureKind of [
+      "one-shot",
+      "adventure-scenario",
+      "adventure-json-v1",
+    ] as const) {
+      const envelope = createPendingAdventureEnvelope({
+        packageId: `pkg-${adventureKind}`,
+        sourceGeneratorType: "adventure-generator",
+        adventureKind,
+        data: { title: `Title ${adventureKind}`, nested: { ok: true } },
+      });
+
+      expect(envelope.kind).toBe(PENDING_ADVENTURE_ENVELOPE_KIND);
+      expect(envelope.version).toBe(1);
+      expect(envelope.fallbackDraft).toBeUndefined();
+
+      const parsed = parsePendingAdventureEnvelope(JSON.stringify(envelope));
+      expect(parsed).toEqual({ status: "ok", envelope });
+      if (parsed.status === "ok") {
+        expect(getPendingAdventureTitle(parsed.envelope)).toBe(
+          `Title ${adventureKind}`,
+        );
+      }
+    }
+  });
+
+  it("supports an optional fallbackDraft when explicitly provided", () => {
+    const envelope = createPendingAdventureEnvelope({
+      packageId: "pkg-fallback",
+      sourceGeneratorType: "one-shot-adventure-generator",
+      adventureKind: "one-shot",
+      data: { title: "Grey Quay" },
+      fallbackDraft: {
+        type: "note",
+        title: "Grey Quay",
+        content: "Markdown fallback",
+        labels: ["one-shot"],
+        status: "active",
+      },
+    });
+
+    const parsed = parsePendingAdventureEnvelope(JSON.stringify(envelope));
+    expect(parsed.status).toBe("ok");
+    if (parsed.status === "ok") {
+      expect(parsed.envelope.fallbackDraft?.title).toBe("Grey Quay");
+      expect(parsed.envelope.fallbackDraft?.content).toBe("Markdown fallback");
+    }
+  });
+
+  it("rejects payloads exceeding MAX_PENDING_ADVENTURE_BYTES on creation and parsing", () => {
+    const oversizedText = "x".repeat(MAX_PENDING_ADVENTURE_BYTES + 100);
+    expect(() =>
+      createPendingAdventureEnvelope({
+        packageId: "pkg-big",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "one-shot",
+        data: { title: "Too Big", blob: oversizedText },
+      }),
+    ).toThrow(PendingAdventurePayloadTooLargeError);
+
+    const rawTooBig = JSON.stringify({
+      kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+      version: 1,
+      packageId: "pkg-big",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "one-shot",
+      data: { title: "Too Big", blob: oversizedText },
+    });
+    expect(parsePendingAdventureEnvelope(rawTooBig)).toMatchObject({
+      status: "invalid",
+      message: expect.stringContaining("1 MiB"),
+    });
+
+    // Multi-byte UTF-8 under 1 MiB character length but over 1 MiB bytes
+    const multiByte = "🐉".repeat(300_000);
+    const rawMultiByte = JSON.stringify({
+      kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+      version: 1,
+      packageId: "pkg-utf8",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "one-shot",
+      data: { title: "Multi-byte", blob: multiByte },
+    });
+    expect(rawMultiByte.length).toBeLessThan(MAX_PENDING_ADVENTURE_BYTES);
+    expect(parsePendingAdventureEnvelope(rawMultiByte)).toMatchObject({
+      status: "invalid",
+      message: expect.stringContaining("1 MiB"),
+    });
+  });
+
+  it("passes through legacy large dataUrl drafts and non-adventure JSON as not_adventure", () => {
+    const hugeLegacy = JSON.stringify({
+      type: "location",
+      title: "Big Star System",
+      content: "Orbital map",
+      mapImageDataUrl:
+        "data:image/png;base64," +
+        "A".repeat(MAX_PENDING_ADVENTURE_BYTES + 5000),
+    });
+    expect(parsePendingAdventureEnvelope(hugeLegacy)).toEqual({
+      status: "not_adventure",
+    });
+
+    expect(
+      parsePendingAdventureEnvelope(
+        JSON.stringify({ type: "character", title: "Kael", content: "Rogue" }),
+      ),
+    ).toEqual({ status: "not_adventure" });
+    expect(
+      parsePendingAdventureEnvelope(
+        JSON.stringify([{ type: "note", title: "A", content: "B" }]),
+      ),
+    ).toEqual({ status: "not_adventure" });
+    expect(parsePendingAdventureEnvelope("not-valid-json{")).toEqual({
+      status: "not_adventure",
+    });
+    expect(parsePendingAdventureEnvelope("")).toEqual({
+      status: "not_adventure",
+    });
+  });
+
+  it("rejects unsafe prototype keys on both creation and parsing without throwing", () => {
+    for (const unsafeKey of ["__proto__", "constructor", "prototype"]) {
+      const poison = JSON.parse(`{"${unsafeKey}":{"polluted":true}}`) as Record<
+        string,
+        unknown
+      >;
+      expect(() =>
+        createPendingAdventureEnvelope({
+          packageId: "pkg-poison",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: poison,
+        }),
+      ).toThrow(/Disallowed key/);
+
+      const rawPoison = `{"kind":"${PENDING_ADVENTURE_ENVELOPE_KIND}","version":1,"packageId":"pkg-poison","sourceGeneratorType":"adventure-generator","adventureKind":"one-shot","data":{"${unsafeKey}":{"polluted":true}}}`;
+      expect(parsePendingAdventureEnvelope(rawPoison)).toMatchObject({
+        status: "invalid",
+        message: expect.stringContaining(unsafeKey),
+      });
+    }
+  });
+
+  it("rejects schema mismatches and excessive nesting cleanly", () => {
+    expect(
+      parsePendingAdventureEnvelope(
+        JSON.stringify({
+          kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+          version: 2,
+          packageId: "pkg-1",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: {},
+        }),
+      ),
+    ).toMatchObject({ status: "invalid" });
+
+    expect(
+      parsePendingAdventureEnvelope(
+        JSON.stringify({
+          kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+          version: 1,
+          packageId: "   ",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: {},
+        }),
+      ),
+    ).toMatchObject({ status: "invalid" });
+
+    let deep: Record<string, unknown> = { title: "Leaf" };
+    for (let i = 0; i < 70; i += 1) {
+      deep = { child: deep };
+    }
+    expect(
+      parsePendingAdventureEnvelope(
+        JSON.stringify({
+          kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+          version: 1,
+          packageId: "pkg-deep",
+          sourceGeneratorType: "adventure-generator",
+          adventureKind: "one-shot",
+          data: deep,
+        }),
+      ),
+    ).toMatchObject({
+      status: "invalid",
+      message: expect.stringContaining("depth"),
+    });
+  });
+
+  it("extracts titles for nested adventure-scenario formats and falls back cleanly", () => {
+    expect(
+      getPendingAdventureTitle({
+        kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+        version: 1,
+        packageId: "p1",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "adventure-scenario",
+        data: { scenario: { title: "Nested Scenario" } },
+      }),
+    ).toBe("Nested Scenario");
+
+    expect(
+      getPendingAdventureTitle({
+        kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+        version: 1,
+        packageId: "p2",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "adventure-scenario",
+        data: { canvas: { name: "Canvas Adventure" } },
+      }),
+    ).toBe("Canvas Adventure");
+
+    expect(
+      getPendingAdventureTitle({
+        kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+        version: 1,
+        packageId: "p3",
+        sourceGeneratorType: "adventure-generator",
+        adventureKind: "adventure-json-v1",
+        data: {},
+      }),
+    ).toBe("Generated Adventure");
+  });
+
+  it("reads, writes, validates, and clears per-package modal choices safely", () => {
+    const { map, storage } = createMemoryStorage();
+    const pkgId = "pkg-choices-1";
+
+    expect(readPendingAdventureChoices(pkgId, storage)).toBeNull();
+
+    const wrote = writePendingAdventureChoices(
+      pkgId,
+      {
+        noteTitle: "Custom Title",
+        gmOnly: false,
+        parentId: "parent-1",
+        confirmedReuse: { "npc-1": "ent-1" },
+        targetVaultId: "vault-2",
+      },
+      storage,
+    );
+    const choicesKey = `__codex_pending_adventure_choices:${pkgId}`;
+    expect(wrote).toBe(true);
+    expect(map.has(choicesKey)).toBe(true);
+    expect(readPendingAdventureChoices(pkgId, storage)).toEqual({
+      noteTitle: "Custom Title",
+      gmOnly: false,
+      parentId: "parent-1",
+      confirmedReuse: { "npc-1": "ent-1" },
+      targetVaultId: "vault-2",
+    });
+
+    // Corrupt JSON returns null
+    map.set(choicesKey, "{broken");
+    expect(readPendingAdventureChoices(pkgId, storage)).toBeNull();
+
+    // Unsafe key in choices returns null / refuses write
+    map.set(choicesKey, '{"confirmedReuse":{"__proto__":"bad"}}');
+    expect(readPendingAdventureChoices(pkgId, storage)).toBeNull();
+
+    const poisonedChoices = JSON.parse('{"confirmedReuse":{"__proto__":"x"}}');
+    expect(writePendingAdventureChoices(pkgId, poisonedChoices, storage)).toBe(
+      false,
+    );
+
+    clearPendingAdventureChoices(pkgId, storage);
+    expect(map.has(choicesKey)).toBe(false);
+
+    // Storage failures never throw from best-effort choices helpers
+    const failingStorage = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("quota");
+      },
+      removeItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(readPendingAdventureChoices(pkgId, failingStorage)).toBeNull();
+    expect(
+      writePendingAdventureChoices(pkgId, { gmOnly: true }, failingStorage),
+    ).toBe(false);
+    expect(() =>
+      clearPendingAdventureChoices(pkgId, failingStorage),
+    ).not.toThrow();
+  });
+});
