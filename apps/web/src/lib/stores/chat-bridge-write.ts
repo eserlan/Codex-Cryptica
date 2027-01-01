@@ -1,12 +1,8 @@
-import {
-  normalizeEntityAliases,
-  normalizeEntityLabels,
-  sanitizeId,
-} from "schema";
+import { normalizeEntityAliases, normalizeEntityLabels } from "schema";
 import {
   applyAliasMutation,
   applyLabelMutation,
-  isSubdirectoryBacked,
+  validateMoveDestination,
   normalizeParentId,
   planTitleRenameAliases,
   wouldCreateCycle,
@@ -231,17 +227,8 @@ function checkMoveInvariants(
   live: LiveNote,
   newParentId: string | null,
 ): MoveEditResult | null {
-  if (newParentId === null) {
-    return isSubdirectoryBacked(live)
-      ? { status: "invalid", reason: "subdirectory_root" }
-      : null;
-  }
-  if (sanitizeId(newParentId) !== newParentId) {
-    return { status: "invalid", reason: "missing_parent" };
-  }
-  if (newParentId === sanitizeId(id)) {
-    return { status: "invalid", reason: "self_parent" };
-  }
+  const destinationError = validateMoveDestination(id, live, newParentId);
+  if (destinationError || newParentId === null) return destinationError;
   if (!Object.hasOwn(entities, newParentId)) {
     return { status: "invalid", reason: "missing_parent" };
   }

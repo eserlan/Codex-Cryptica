@@ -54,6 +54,7 @@ export {
 export { type CreateRecord } from "./creations";
 export { ChatBridgeConnection } from "./connection";
 export {
+  optionalEntryFields,
   connectionsOf,
   toEntityImageDiscoverySource,
   toSharedNote,
@@ -151,6 +152,7 @@ export {
   type LabelEditResult,
 } from "./label-edits";
 export {
+  validateMoveDestination,
   isSubdirectoryBacked,
   wouldCreateCycle,
   type CommitMove,

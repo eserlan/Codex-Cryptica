@@ -79,21 +79,41 @@ async function resolveFolderMirrorPending(
   // Record mirror_pending whenever auto-mirror is active on an inactive vault
   // (or when folder permission is not granted) so the linked folder drains on reopen.
   const permission = await queryMirrorFolderPermission(folderHandle);
+  if (!canEnqueueMirror(codexDb, folderHandle, permission)) return;
+  await enqueueFolderMirror(
+    codexDb,
+    vaultId,
+    filePath,
+    now,
+    deps.idGenerator ?? systemIdGenerator,
+  );
+}
+
+function canEnqueueMirror(
+  codexDb: IDBPDatabase<any>,
+  folderHandle: FileSystemDirectoryHandle | undefined,
+  permission: PermissionState | "missing",
+): boolean {
   const shouldEnqueue =
     permission !== "granted" ||
     !folderHandle ||
     typeof codexDb.put === "function";
-  if (
-    !shouldEnqueue ||
-    !codexDb.objectStoreNames?.contains?.("mirror_pending")
-  ) {
-    return;
-  }
+  return (
+    shouldEnqueue &&
+    Boolean(codexDb.objectStoreNames?.contains?.("mirror_pending"))
+  );
+}
 
+async function enqueueFolderMirror(
+  codexDb: IDBPDatabase<any>,
+  vaultId: string,
+  filePath: string,
+  now: number,
+  idGen: typeof systemIdGenerator,
+): Promise<void> {
   const existing = await codexDb
     .get("mirror_pending", [vaultId, filePath])
     .catch(() => undefined);
-  const idGen = deps.idGenerator ?? systemIdGenerator;
   await codexDb.put("mirror_pending", {
     vaultId,
     filePath,

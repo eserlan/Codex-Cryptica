@@ -14,10 +14,7 @@ import {
   toLocalEntityFromView,
 } from "./chat-bridge-vault-entity";
 import {
-  PRUNED_ENTITY_SCAN_ROOT_DIRS,
-  type IterateOpfsFilesOptions,
-  isMarkdownPath,
-  iterateOpfsFiles,
+  iterateBoundedEntityFiles,
   getOpfsFileHandle,
   readPendingChanges,
   resolveDb,
@@ -48,32 +45,44 @@ export async function readEntityFromOpfsFile(
     );
   }
   const lastModified = Math.floor(file.lastModified);
+  const parsed = await parseOpfsFile(file, segments);
+  if (parsed) return parsed;
+  if (options?.maxBytes !== undefined) return null;
+  return readMatchingCachedBody(lastModified, vaultId, db, graphRecord);
+}
+
+async function parseOpfsFile(
+  file: File,
+  segments: string[],
+): Promise<LocalEntity | null> {
   try {
-    const raw = await file.text();
-    const parsed = parseVaultEntityMarkdown(raw, segments);
-    if (parsed) return parsed;
+    return parseVaultEntityMarkdown(await file.text(), segments);
   } catch {
     // Only fall back to entityContent when lastModified matches OPFS.
+    return null;
   }
+}
 
+async function readMatchingCachedBody(
+  lastModified: number,
+  vaultId: string,
+  db: EntityDb,
+  graphRecord?: GraphEntityRecord,
+): Promise<LocalEntity | null> {
   if (
-    options?.maxBytes === undefined &&
-    graphRecord &&
-    Math.abs(graphRecord.lastModified - lastModified) <= SKEW_MS
-  ) {
-    const contentRow = await db.entityContent.get([vaultId, graphRecord.id]);
-    if (contentRow) {
-      const { entity } = toCachedGraphEntity(graphRecord);
-      return {
-        ...entity,
-        content: contentRow.content,
-        lore: contentRow.lore,
-        contentLoaded: true,
-      };
-    }
-  }
-
-  return null;
+    !graphRecord ||
+    !(Math.abs(graphRecord.lastModified - lastModified) <= SKEW_MS)
+  )
+    return null;
+  const contentRow = await db.entityContent.get([vaultId, graphRecord.id]);
+  if (!contentRow) return null;
+  const { entity } = toCachedGraphEntity(graphRecord);
+  return {
+    ...entity,
+    content: contentRow.content,
+    lore: contentRow.lore,
+    contentLoaded: true,
+  };
 }
 
 export interface LocateEntityOptions extends ReadNoteOptions {
@@ -135,21 +144,11 @@ async function scanOpfsForEntity(
   db: EntityDb,
   options?: LocateEntityOptions,
 ): Promise<LocalEntity | null> {
-  const maxExamined = options?.maxExamined;
-  const iterateOpts: IterateOpfsFilesOptions = {
-    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
-    ...(maxExamined !== undefined
-      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
-      : {}),
-  };
-  let examined = 0;
   let scannedBytes = 0;
-  for await (const entry of iterateOpfsFiles(vaultDir, [], iterateOpts)) {
-    if (!isMarkdownPath(entry.path)) continue;
-    examined++;
-    if (maxExamined !== undefined && examined > maxExamined) {
-      throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
-    }
+  for await (const entry of iterateBoundedEntityFiles(
+    vaultDir,
+    options?.maxExamined,
+  )) {
     let preloadedFile: File | undefined;
     if (options?.maxBytes !== undefined) {
       preloadedFile = await entry.handle.getFile();

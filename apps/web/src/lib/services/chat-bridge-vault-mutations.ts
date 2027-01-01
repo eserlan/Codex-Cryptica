@@ -1,13 +1,12 @@
 import {
   normalizeEntityAliases,
   normalizeEntityLabels,
-  sanitizeId,
   type RequestEnvelope,
 } from "schema";
 import {
   applyAliasMutation,
   applyLabelMutation,
-  isSubdirectoryBacked,
+  validateMoveDestination,
   normalizeParentId,
   planTitleRenameAliases,
   revisionOf,
@@ -91,57 +90,86 @@ async function verifyLiveRevision(
   });
 }
 
+type MutationFailure = "unavailable" | "editing" | "missing" | "conflict";
+
+async function runEntityMutation<T>(
+  envelope: RequestEnvelope,
+  deps: InactiveVaultAccessDeps,
+  entityId: string,
+  edit: { expectedVaultId?: string; revision: string },
+  current: () => boolean,
+  onError: (failure: MutationFailure) => T,
+  task: (vaultDir: FileSystemDirectoryHandle, live: LocalEntity) => Promise<T>,
+): Promise<T> {
+  const vaultId = envelope.vaultId;
+  if (!current()) return onError("unavailable");
+  if (edit.expectedVaultId !== undefined && edit.expectedVaultId !== vaultId) {
+    return onError("unavailable");
+  }
+  if (deps.isEntityEditing?.(vaultId, entityId)) return onError("editing");
+  return runLockedVaultMutation(
+    vaultId,
+    deps,
+    envelope,
+    () => onError("unavailable"),
+    async (vaultDir) => {
+      if (!current()) return onError("unavailable");
+      if (deps.isEntityEditing?.(vaultId, entityId)) return onError("editing");
+      const live = await locateAndReadOpfsEntity(
+        vaultDir,
+        vaultId,
+        entityId,
+        resolveDb(deps),
+      );
+      if (!live) return onError("missing");
+      if (!(await verifyLiveRevision(vaultId, live, edit.revision)))
+        return onError("conflict");
+      return task(vaultDir, live);
+    },
+  );
+}
+
+function applyNoteEdit(
+  live: LocalEntity,
+  edit: Parameters<CommitNote>[1],
+): LocalEntity | null {
+  if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
+    const planned = planTitleRenameAliases(live, edit.body, true);
+    return planned.ok
+      ? { ...live, title: edit.body, aliases: planned.aliases }
+      : null;
+  }
+  if (edit.field === "content") return { ...live, content: edit.body };
+  if (edit.field === "gmOnlyLore") return { ...live, lore: edit.body };
+  return { ...live, title: edit.body };
+}
+
+function sameValues(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}
+
 export function createInactiveVaultCommitNote(
   envelope: RequestEnvelope,
   deps: InactiveVaultAccessDeps,
 ): CommitNote {
   const vaultId = envelope.vaultId;
   return async (before, edit, current) => {
-    if (!current()) return "unavailable";
-    if (
-      edit.expectedVaultId !== undefined &&
-      edit.expectedVaultId !== vaultId
-    ) {
-      return "unavailable";
-    }
-    if (deps.isEntityEditing?.(vaultId, before.id)) return "editing";
-
-    return await runLockedVaultMutation(
-      vaultId,
-      deps,
+    return await runEntityMutation<Awaited<ReturnType<CommitNote>>>(
       envelope,
-      () => "unavailable" as const,
-      async (vaultDir) => {
-        if (!current()) return "unavailable";
-        if (deps.isEntityEditing?.(vaultId, before.id)) return "editing";
-
-        const db = resolveDb(deps);
-        const live = await locateAndReadOpfsEntity(
-          vaultDir,
-          vaultId,
-          before.id,
-          db,
-        );
-        if (!live) return "conflict";
-        if (!(await verifyLiveRevision(vaultId, live, edit.revision))) {
-          return "conflict";
-        }
-
-        let next: LocalEntity;
-        if (edit.field === "title" && edit.preserveOldTitleAsAlias === true) {
-          const planned = planTitleRenameAliases(live, edit.body, true);
-          if (!planned.ok) return "invalid";
-          next = { ...live, title: edit.body, aliases: planned.aliases };
-        } else {
-          next = {
-            ...live,
-            ...(edit.field === "content"
-              ? { content: edit.body }
-              : edit.field === "gmOnlyLore"
-                ? { lore: edit.body }
-                : { title: edit.body }),
-          };
-        }
+      deps,
+      before.id,
+      edit,
+      current,
+      (failure) => (failure === "missing" ? "conflict" : failure),
+      async (vaultDir, live) => {
+        const next = applyNoteEdit(live, edit);
+        if (!next) return "invalid";
         await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
         return "saved";
       },
@@ -149,127 +177,76 @@ export function createInactiveVaultCommitNote(
   };
 }
 
+const MAX_ENTITY_ALIASES = 16;
+type MetadataResult = Awaited<ReturnType<CommitLabels | CommitAliases>>;
+type MetadataCommit = (
+  ...args: Parameters<CommitLabels>
+) => Promise<MetadataResult>;
+
+function createMetadataCommit(
+  field: "labels",
+  envelope: RequestEnvelope,
+  deps: InactiveVaultAccessDeps,
+): CommitLabels;
+function createMetadataCommit(
+  field: "aliases",
+  envelope: RequestEnvelope,
+  deps: InactiveVaultAccessDeps,
+): CommitAliases;
+function createMetadataCommit(
+  field: "labels" | "aliases",
+  envelope: RequestEnvelope,
+  deps: InactiveVaultAccessDeps,
+): MetadataCommit {
+  const vaultId = envelope.vaultId;
+  return async (before, edit, current) =>
+    runEntityMutation<MetadataResult>(
+      envelope,
+      deps,
+      before.id,
+      edit,
+      current,
+      (failure) => ({ status: failure === "missing" ? "conflict" : failure }),
+      async (vaultDir, live) => {
+        const currentValues =
+          field === "labels"
+            ? normalizeEntityLabels(live.labels)
+            : normalizeEntityAliases(live.aliases);
+        const nextValues =
+          field === "labels"
+            ? applyLabelMutation(currentValues, edit)
+            : applyAliasMutation(currentValues, edit);
+        if (field === "aliases" && nextValues.length > MAX_ENTITY_ALIASES)
+          return { status: "invalid" };
+        const unchanged = sameValues(currentValues, nextValues);
+        if (!unchanged) {
+          await persistInactiveEntityWrite(
+            vaultDir,
+            vaultId,
+            { ...live, [field]: nextValues },
+            deps,
+          );
+        }
+        const values = unchanged ? currentValues : nextValues;
+        return field === "labels"
+          ? { status: "saved", id: live.id, labels: values }
+          : { status: "saved", id: live.id, aliases: values };
+      },
+    );
+}
+
 export function createInactiveVaultCommitLabels(
   envelope: RequestEnvelope,
   deps: InactiveVaultAccessDeps,
 ): CommitLabels {
-  const vaultId = envelope.vaultId;
-  return async (before, edit, current) => {
-    if (!current()) return { status: "unavailable" };
-    if (
-      edit.expectedVaultId !== undefined &&
-      edit.expectedVaultId !== vaultId
-    ) {
-      return { status: "unavailable" };
-    }
-    if (deps.isEntityEditing?.(vaultId, before.id))
-      return { status: "editing" };
-
-    return await runLockedVaultMutation(
-      vaultId,
-      deps,
-      envelope,
-      () => ({ status: "unavailable" as const }),
-      async (vaultDir) => {
-        if (!current()) return { status: "unavailable" };
-        if (deps.isEntityEditing?.(vaultId, before.id)) {
-          return { status: "editing" };
-        }
-
-        const db = resolveDb(deps);
-        const live = await locateAndReadOpfsEntity(
-          vaultDir,
-          vaultId,
-          before.id,
-          db,
-        );
-        if (!live) return { status: "conflict" };
-        if (!(await verifyLiveRevision(vaultId, live, edit.revision))) {
-          return { status: "conflict" };
-        }
-
-        const currentLabels = normalizeEntityLabels(live.labels);
-        const nextLabels = applyLabelMutation(currentLabels, edit);
-        if (
-          currentLabels.length === nextLabels.length &&
-          currentLabels.every((l, i) => l === nextLabels[i])
-        ) {
-          return { status: "saved", id: live.id, labels: currentLabels };
-        }
-
-        const next: LocalEntity = {
-          ...live,
-          labels: nextLabels,
-        };
-        await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
-        return { status: "saved", id: live.id, labels: nextLabels };
-      },
-    );
-  };
+  return createMetadataCommit("labels", envelope, deps);
 }
-
-const MAX_ENTITY_ALIASES = 16;
 
 export function createInactiveVaultCommitAliases(
   envelope: RequestEnvelope,
   deps: InactiveVaultAccessDeps,
 ): CommitAliases {
-  const vaultId = envelope.vaultId;
-  return async (before, edit, current) => {
-    if (!current()) return { status: "unavailable" };
-    if (
-      edit.expectedVaultId !== undefined &&
-      edit.expectedVaultId !== vaultId
-    ) {
-      return { status: "unavailable" };
-    }
-    if (deps.isEntityEditing?.(vaultId, before.id))
-      return { status: "editing" };
-
-    return await runLockedVaultMutation(
-      vaultId,
-      deps,
-      envelope,
-      () => ({ status: "unavailable" as const }),
-      async (vaultDir) => {
-        if (!current()) return { status: "unavailable" };
-        if (deps.isEntityEditing?.(vaultId, before.id)) {
-          return { status: "editing" };
-        }
-
-        const db = resolveDb(deps);
-        const live = await locateAndReadOpfsEntity(
-          vaultDir,
-          vaultId,
-          before.id,
-          db,
-        );
-        if (!live) return { status: "conflict" };
-        if (!(await verifyLiveRevision(vaultId, live, edit.revision))) {
-          return { status: "conflict" };
-        }
-
-        const currentAliases = normalizeEntityAliases(live.aliases);
-        const nextAliases = applyAliasMutation(currentAliases, edit);
-        if (nextAliases.length > MAX_ENTITY_ALIASES) {
-          return { status: "invalid" };
-        }
-        if (
-          currentAliases.length === nextAliases.length &&
-          currentAliases.every((a, i) => a === nextAliases[i])
-        ) {
-          return { status: "saved", id: live.id, aliases: currentAliases };
-        }
-
-        const next: LocalEntity = {
-          ...live,
-          aliases: nextAliases,
-        };
-        await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
-        return { status: "saved", id: live.id, aliases: nextAliases };
-      },
-    );
-  };
+  return createMetadataCommit("aliases", envelope, deps);
 }
 
 async function validateMoveTarget(
@@ -279,17 +256,8 @@ async function validateMoveTarget(
   deps: InactiveVaultAccessDeps,
   envelope: RequestEnvelope,
 ): Promise<MoveEditResult | null> {
-  if (newParentId === null) {
-    return isSubdirectoryBacked(live)
-      ? { status: "invalid", reason: "subdirectory_root" }
-      : null;
-  }
-  if (sanitizeId(newParentId) !== newParentId) {
-    return { status: "invalid", reason: "missing_parent" };
-  }
-  if (newParentId === sanitizeId(live.id)) {
-    return { status: "invalid", reason: "self_parent" };
-  }
+  const destinationError = validateMoveDestination(live.id, live, newParentId);
+  if (destinationError || newParentId === null) return destinationError;
   const listed = await listInactiveVaultEntities(vaultId, deps, envelope);
   if (!listed.ok) return { status: "unavailable" };
   const allEntries = listed.value;
@@ -314,41 +282,19 @@ export function createInactiveVaultCommitMove(
 ): CommitMove {
   const vaultId = envelope.vaultId;
   return async (before, edit, current) => {
-    if (!current()) return { status: "unavailable" };
-    if (
-      edit.expectedVaultId !== undefined &&
-      edit.expectedVaultId !== vaultId
-    ) {
-      return { status: "unavailable" };
-    }
-    if (deps.isEntityEditing?.(vaultId, before.id))
-      return { status: "editing" };
-
-    return await runLockedVaultMutation(
-      vaultId,
-      deps,
+    return await runEntityMutation<Awaited<ReturnType<CommitMove>>>(
       envelope,
-      () => ({ status: "unavailable" as const }),
-      async (vaultDir) => {
-        if (!current()) return { status: "unavailable" };
-        if (deps.isEntityEditing?.(vaultId, before.id)) {
-          return { status: "editing" };
-        }
-
-        const db = resolveDb(deps);
-        const live = await locateAndReadOpfsEntity(
-          vaultDir,
-          vaultId,
-          before.id,
-          db,
-        );
-        if (!live) {
-          return { status: "invalid", reason: "missing_entity" };
-        }
-        if (!(await verifyLiveRevision(vaultId, live, edit.revision))) {
-          return { status: "conflict", reason: "stale_revision" };
-        }
-
+      deps,
+      before.id,
+      edit,
+      current,
+      (failure) =>
+        failure === "missing"
+          ? { status: "invalid", reason: "missing_entity" }
+          : failure === "conflict"
+            ? { status: "conflict", reason: "stale_revision" }
+            : { status: failure },
+      async (vaultDir, live) => {
         const validationError = await validateMoveTarget(
           vaultId,
           live,

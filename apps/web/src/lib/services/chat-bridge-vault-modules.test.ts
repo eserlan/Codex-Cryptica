@@ -42,6 +42,7 @@ import { persistInactiveEntityWrite } from "./chat-bridge-vault-persistence";
 import {
   createInactiveVaultCommitAliases,
   createInactiveVaultCommitNote,
+  createInactiveVaultCommitMove,
 } from "./chat-bridge-vault-mutations";
 import { createInactiveVaultCreateRecord } from "./chat-bridge-vault-create";
 import { createMockOpfs, makeEnvelope } from "./chat-bridge-vault-test-helpers";
@@ -240,7 +241,7 @@ describe("inactive-vault mutations", () => {
     const commit = createInactiveVaultCommitAliases(envelope, deps);
     expect(
       await commit(
-        before,
+        { ...before, gmOnlyLore: before.lore },
         {
           id: "hero",
           revision,
@@ -251,6 +252,85 @@ describe("inactive-vault mutations", () => {
         () => true,
       ),
     ).toMatchObject({ status: "saved", aliases: ["Champion"] });
+  });
+  it("preserves no-op metadata commits and refuses alias overflow without writing", async () => {
+    const before = toSharedNote(
+      toVaultEntry(hero()),
+      { content: "Public", lore: "Secret" },
+      false,
+    );
+    const revision = await revisionOfScoped("vault-b", before);
+    const commit = createInactiveVaultCommitAliases(envelope, deps);
+    const edit = {
+      id: "hero",
+      revision,
+      requestId: "aliases",
+      remove: ["missing"],
+    };
+    expect(await commit(before, edit, () => true)).toMatchObject({
+      status: "saved",
+      aliases: [],
+    });
+    expect(
+      await commit(
+        before,
+        {
+          ...edit,
+          add: Array.from({ length: 17 }, (_, index) => `Alias ${index}`),
+        },
+        () => true,
+      ),
+    ).toEqual({ status: "invalid" });
+    expect(deps.notifyVaultUpdated).not.toHaveBeenCalled();
+  });
+  it("keeps move-specific missing and stale revision refusals", async () => {
+    const before = toSharedNote(
+      toVaultEntry(hero()),
+      { content: "Public", lore: "Secret" },
+      false,
+    );
+    const commit = createInactiveVaultCommitMove(envelope, deps);
+    const edit = {
+      id: "hero",
+      revision: "stale",
+      requestId: "move",
+      newParentId: null,
+    };
+    expect(await commit(before, edit, () => true)).toEqual({
+      status: "conflict",
+      reason: "stale_revision",
+    });
+    expect(
+      await commit({ ...before, id: "missing" }, edit, () => true),
+    ).toEqual({ status: "invalid", reason: "missing_entity" });
+    expect(deps.notifyVaultUpdated).not.toHaveBeenCalled();
+  });
+  it("checks cancellation again after lock acquisition and access validation", async () => {
+    const before = toSharedNote(
+      toVaultEntry(hero()),
+      { content: "Public", lore: "Secret" },
+      false,
+    );
+    let current = true;
+    deps.isGrantValid = async () => {
+      current = false;
+      return true;
+    };
+    const commit = createInactiveVaultCommitNote(envelope, deps);
+    expect(
+      await commit(
+        before,
+        {
+          id: "hero",
+          revision: "stale",
+          requestId: "edit",
+          field: "title",
+          body: "Changed",
+        },
+        () => current,
+      ),
+    ).toBe("unavailable");
+    expect(deps.notifyVaultUpdated).not.toHaveBeenCalled();
   });
   it("rejects cancelled, wrong-vault, editing and stale note edits without writing", async () => {
     const before = toSharedNote(
@@ -266,14 +346,20 @@ describe("inactive-vault mutations", () => {
       body: "Changed",
     };
     const commit = createInactiveVaultCommitNote(envelope, deps);
-    expect(await commit(before, edit, () => false)).toBe("unavailable");
+    expect(
+      await commit({ ...before, gmOnlyLore: before.lore }, edit, () => false),
+    ).toBe("unavailable");
     expect(
       await commit(before, { ...edit, expectedVaultId: "other" }, () => true),
     ).toBe("unavailable");
     deps.isEntityEditing = () => true;
-    expect(await commit(before, edit, () => true)).toBe("editing");
+    expect(
+      await commit({ ...before, gmOnlyLore: before.lore }, edit, () => true),
+    ).toBe("editing");
     deps.isEntityEditing = () => false;
-    expect(await commit(before, edit, () => true)).toBe("conflict");
+    expect(
+      await commit({ ...before, gmOnlyLore: before.lore }, edit, () => true),
+    ).toBe("conflict");
     expect(deps.notifyVaultUpdated).not.toHaveBeenCalled();
   });
 });

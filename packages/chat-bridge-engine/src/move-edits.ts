@@ -131,6 +131,26 @@ export function canonicalMoveEditPayload(edit: MoveEdit): string {
   });
 }
 
+/** Checks destination syntax and path constraints before loading the parent graph. */
+export function validateMoveDestination(
+  id: string,
+  entry: Parameters<typeof isSubdirectoryBacked>[0],
+  newParentId: string | null,
+): MoveEditResult | null {
+  if (newParentId === null) {
+    return isSubdirectoryBacked(entry)
+      ? { status: "invalid", reason: "subdirectory_root" }
+      : null;
+  }
+  if (sanitizeId(newParentId) !== newParentId) {
+    return { status: "invalid", reason: "missing_parent" };
+  }
+  if (newParentId === sanitizeId(id)) {
+    return { status: "invalid", reason: "self_parent" };
+  }
+  return null;
+}
+
 /**
  * True when an entry is stored inside a vault subdirectory rather than root.
  * Subdirectory-backed files re-derive `parent` from `_path` on reload when

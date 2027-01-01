@@ -1,5 +1,5 @@
 import { DEFAULT_ENTITY_TYPE, sanitizeId } from "schema";
-import { type VaultEntry } from "chat-bridge-engine";
+import { optionalEntryFields, type VaultEntry } from "chat-bridge-engine";
 import type { LocalEntity } from "#lib/stores/vault/types.js";
 import { deriveIdFromPath, parseMarkdown } from "#lib/utils/markdown.js";
 
@@ -61,14 +61,8 @@ export function parseVaultEntityMarkdown(
   const labels = extractEntityLabels(
     parsed.metadata as Record<string, unknown>,
   );
-  const title =
-    typeof parsed.metadata.title === "string" && parsed.metadata.title.trim()
-      ? parsed.metadata.title
-      : fallbackTitle;
-  const type =
-    typeof parsed.metadata.type === "string" && parsed.metadata.type.trim()
-      ? parsed.metadata.type
-      : DEFAULT_ENTITY_TYPE;
+  const title = nonBlankString(parsed.metadata.title, fallbackTitle);
+  const type = nonBlankString(parsed.metadata.type, DEFAULT_ENTITY_TYPE);
 
   const entity: LocalEntity = {
     ...parsed.metadata,
@@ -80,15 +74,7 @@ export function parseVaultEntityMarkdown(
     aliases: Array.isArray(parsed.metadata.aliases)
       ? parsed.metadata.aliases
       : [],
-    connections: Array.isArray(parsed.metadata.connections)
-      ? parsed.metadata.connections.filter(
-          (conn): conn is NonNullable<LocalEntity["connections"]>[number] =>
-            Boolean(conn) &&
-            typeof conn === "object" &&
-            typeof (conn as { target?: unknown }).target === "string" &&
-            (conn as { target: string }).target.length > 0,
-        )
-      : [],
+    connections: parseConnections(parsed.metadata.connections),
     content: parsed.content,
     lore: typeof parsed.metadata.lore === "string" ? parsed.metadata.lore : "",
     parent: deriveParentId(parsed.metadata.parent, path, id),
@@ -148,19 +134,6 @@ function resolveViewVisibility(
   return existing?.visibility;
 }
 
-function optionalViewFields(entry: VaultEntry): Partial<LocalEntity> {
-  return {
-    ...(entry.status !== undefined
-      ? { status: entry.status as LocalEntity["status"] }
-      : {}),
-    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
-    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
-    ...(entry.contentPreview !== undefined
-      ? { contentPreview: entry.contentPreview }
-      : {}),
-  } as Partial<LocalEntity>;
-}
-
 export function toLocalEntityFromView(
   entry: VaultEntry,
   text: { content: string; lore: string } | undefined,
@@ -168,18 +141,59 @@ export function toLocalEntityFromView(
 ): LocalEntity {
   return {
     ...(existing ?? {}),
-    ...optionalViewFields(entry),
+    ...optionalEntryFields(entry),
+    ...viewIdentityFields(entry, existing),
+    ...viewTextFields(text, existing),
+    visibility: resolveViewVisibility(entry, existing),
+    _path: resolveViewPath(entry, existing),
+  } as LocalEntity;
+}
+
+function nonBlankString(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function parseConnections(
+  value: unknown,
+): NonNullable<LocalEntity["connections"]> {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (
+      connection,
+    ): connection is NonNullable<LocalEntity["connections"]>[number] =>
+      Boolean(connection) &&
+      typeof connection === "object" &&
+      typeof connection.target === "string" &&
+      connection.target.length > 0,
+  );
+}
+
+function viewTextFields(
+  text: { content: string; lore: string } | undefined,
+  existing?: LocalEntity,
+) {
+  return {
+    content: text?.content ?? existing?.content ?? "",
+    lore: text?.lore ?? existing?.lore,
+    contentLoaded: hasLoadedViewText(text, existing),
+  };
+}
+
+function viewIdentityFields(entry: VaultEntry, existing?: LocalEntity) {
+  return {
     id: entry.id,
     title: entry.title,
     type: entry.type,
     aliases: entry.aliases ?? existing?.aliases ?? [],
     labels: entry.labels ?? [],
     parent: entry.parent ?? undefined,
-    visibility: resolveViewVisibility(entry, existing),
     connections: (entry.connections ?? []) as LocalEntity["connections"],
-    content: text?.content ?? existing?.content ?? "",
-    lore: text?.lore ?? existing?.lore,
-    _path: resolveViewPath(entry, existing),
-    contentLoaded: text !== undefined || existing?.contentLoaded === true,
-  } as LocalEntity;
+  };
+}
+
+function hasLoadedViewText(
+  text: { content: string; lore: string } | undefined,
+  existing?: LocalEntity,
+): boolean {
+  return text !== undefined || existing?.contentLoaded === true;
 }

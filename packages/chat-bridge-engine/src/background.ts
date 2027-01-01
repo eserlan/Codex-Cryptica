@@ -21,6 +21,7 @@ import {
 } from "./changes";
 import { attachVaultIdToReply } from "./edits";
 import {
+  optionalEntryFields,
   connectionsOf,
   toEntityImageDiscoverySource,
   toSharedNote,
@@ -115,12 +116,7 @@ function toVaultNoteSummary(
     labels: normalizeEntityLabels(entry.labels),
     aliases: normalizeEntityAliases(entry.aliases),
     hidden,
-    ...(entry.status !== undefined ? { status: entry.status } : {}),
-    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
-    ...(entry.summary !== undefined ? { summary: entry.summary } : {}),
-    ...(entry.contentPreview !== undefined
-      ? { contentPreview: entry.contentPreview }
-      : {}),
+    ...optionalEntryFields(entry),
     ...(includeBodies
       ? { content: text.content, lore: text.lore }
       : {

@@ -1,3 +1,7 @@
+import type {
+  InactiveVaultErrorCode,
+  InactiveVaultResult,
+} from "./chat-bridge-vault-access";
 import type { IDBPDatabase } from "idb";
 import { VaultGraphAnalysisLimitError, type RequestEnvelope } from "schema";
 import { type StoredChange } from "chat-bridge-engine";
@@ -11,11 +15,7 @@ import {
   VAULTS_DIR,
   type FileEntry,
 } from "#lib/utils/opfs.js";
-import {
-  type InactiveVaultErrorCode,
-  type InactiveVaultAccessDeps,
-  type InactiveVaultResult,
-} from "./chat-bridge-vault-types";
+import { type InactiveVaultAccessDeps } from "./chat-bridge-vault-types";
 
 const CONFIG_PATH = [".codex", "config.json"];
 
@@ -77,7 +77,7 @@ export async function resolveInactiveVaultHandle(
   }
 }
 
-export const PRUNED_ENTITY_SCAN_ROOT_DIRS: ReadonlySet<string> = new Set([
+const PRUNED_ENTITY_SCAN_ROOT_DIRS: ReadonlySet<string> = new Set([
   ...RESERVED_VAULT_DIRS,
   "images",
   "audio",
@@ -87,7 +87,7 @@ export const PRUNED_ENTITY_SCAN_ROOT_DIRS: ReadonlySet<string> = new Set([
   ".git",
 ]);
 
-export interface IterateOpfsFilesOptions {
+interface IterateOpfsFilesOptions {
   pruneDirs?: ReadonlySet<string>;
   maxVisitedEntries?: number;
 }
@@ -100,7 +100,7 @@ function shouldPruneEntityScanDir(
   return path.length === 0 && Boolean(pruneDirs?.has(name));
 }
 
-export function isMarkdownPath(segments: string[]): boolean {
+function isMarkdownPath(segments: string[]): boolean {
   if (segments.length === 0 || isReservedVaultPath(segments)) return false;
   const name = segments[segments.length - 1].toLowerCase();
   return name.endsWith(".md") || name.endsWith(".markdown");
@@ -313,4 +313,25 @@ export async function verifyReadAccess(
     };
   }
   return await resolveInactiveVaultHandle(deps.getOpfsRoot, vaultId);
+}
+
+/** Walks only entity files, sharing directory pruning and scan limits across reads and lists. */
+export async function* iterateBoundedEntityFiles(
+  vaultDir: FileSystemDirectoryHandle,
+  maxExamined?: number,
+): AsyncGenerator<FileEntry> {
+  let examined = 0;
+  for await (const entry of iterateOpfsFiles(vaultDir, [], {
+    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
+    ...(maxExamined !== undefined
+      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
+      : {}),
+  })) {
+    if (!isMarkdownPath(entry.path)) continue;
+    examined++;
+    if (maxExamined !== undefined && examined > maxExamined) {
+      throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
+    }
+    yield entry;
+  }
 }

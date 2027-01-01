@@ -18,9 +18,7 @@ import {
   toLocalEntityFromView,
 } from "./chat-bridge-vault-entity";
 import {
-  PRUNED_ENTITY_SCAN_ROOT_DIRS,
-  isMarkdownPath,
-  iterateOpfsFiles,
+  iterateBoundedEntityFiles,
   readPendingChanges,
   resolveDb,
   verifyReadAccess,
@@ -96,19 +94,7 @@ async function collectBoundedOpfsEntityEntries(
   maxExamined: number | undefined,
 ): Promise<FileEntry[]> {
   const entries: FileEntry[] = [];
-  let examined = 0;
-
-  for await (const entry of iterateOpfsFiles(vaultDir, [], {
-    pruneDirs: PRUNED_ENTITY_SCAN_ROOT_DIRS,
-    ...(maxExamined !== undefined
-      ? { maxVisitedEntries: Math.max(0, maxExamined * 4) }
-      : {}),
-  })) {
-    if (!isMarkdownPath(entry.path)) continue;
-    examined++;
-    if (maxExamined !== undefined && examined > maxExamined) {
-      throw new VaultGraphAnalysisLimitError("entities", examined, maxExamined);
-    }
+  for await (const entry of iterateBoundedEntityFiles(vaultDir, maxExamined)) {
     entries.push(entry);
   }
 

@@ -52,40 +52,18 @@ async function executeCreateEntity(
   if (!listed.ok) return { status: "unavailable" };
   const existing = listed.value;
 
-  if (
-    command.parentId &&
-    (sanitizeId(command.parentId) !== command.parentId ||
-      !existing.has(command.parentId))
-  ) {
+  if (!hasValidCreateParent(command.parentId, existing))
     return { status: "invalid" };
-  }
   if (hasDuplicateTitle(existing, command.title)) {
     return { status: "conflict" };
   }
 
   const id = allocateUniqueEntityId(command.title, existing);
-  const now = (deps.now ?? systemClock.now)();
-  const entity: LocalEntity = {
+  const entity = buildCreatedEntity(
+    command,
     id,
-    title: command.title,
-    type: command.type ?? "note",
-    labels: normalizeEntityLabels(command.labels),
-    aliases: normalizeEntityAliases(command.aliases),
-    connections: [],
-    content: command.content ?? "",
-    lore: command.gmOnlyLore ?? "",
-    metadata: {},
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
-    modifiedAt: now,
-    contentLoaded: true,
-    _path: [`${id}.md`],
-    ...(command.parentId ? { parent: command.parentId } : {}),
-    ...(command.hidden === undefined
-      ? {}
-      : { visibility: command.hidden ? "hidden" : "visible" }),
-  };
+    (deps.now ?? systemClock.now)(),
+  );
 
   await persistInactiveEntityWrite(vaultDir, vaultId, entity, deps);
   return { status: "saved", id };
@@ -98,7 +76,7 @@ async function executeCreateLink(
   db: EntityDb,
   deps: InactiveVaultAccessDeps,
 ): Promise<Awaited<ReturnType<CreateRecord>>> {
-  const { sourceId, targetId, relation, label, hidden } = command;
+  const { sourceId, targetId } = command;
   if (sourceId === targetId) return { status: "invalid" };
   if (deps.isEntityEditing?.(vaultId, sourceId)) {
     return { status: "editing" };
@@ -111,19 +89,7 @@ async function executeCreateLink(
   if (!source || !target) return { status: "invalid" };
   if (hasLink(source.connections, command)) return { status: "conflict" };
 
-  const next: LocalEntity = {
-    ...source,
-    connections: [
-      ...(source.connections ?? []),
-      {
-        target: targetId,
-        type: relation,
-        strength: 1,
-        ...(label ? { label } : {}),
-        ...(hidden !== undefined ? { hidden } : {}),
-      },
-    ],
-  };
+  const next = withCreatedLink(source, command);
   await persistInactiveEntityWrite(vaultDir, vaultId, next, deps);
   return { status: "saved", id: source.id };
 }
@@ -167,5 +133,62 @@ export function createInactiveVaultCreateRecord(
         );
       },
     );
+  };
+}
+
+function hasValidCreateParent(
+  parentId: string | undefined,
+  existing: ReadonlyMap<string, LocalEntity>,
+): boolean {
+  return (
+    !parentId || (sanitizeId(parentId) === parentId && existing.has(parentId))
+  );
+}
+
+function buildCreatedEntity(
+  command: Extract<Creation, { name: "create_entity" }>,
+  id: string,
+  now: number,
+): LocalEntity {
+  return {
+    id,
+    title: command.title,
+    type: command.type ?? "note",
+    labels: normalizeEntityLabels(command.labels),
+    aliases: normalizeEntityAliases(command.aliases),
+    connections: [],
+    content: command.content ?? "",
+    lore: command.gmOnlyLore ?? "",
+    metadata: {},
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+    modifiedAt: now,
+    contentLoaded: true,
+    _path: [`${id}.md`],
+    ...(command.parentId ? { parent: command.parentId } : {}),
+    ...(command.hidden === undefined
+      ? {}
+      : { visibility: command.hidden ? "hidden" : "visible" }),
+  };
+}
+
+function withCreatedLink(
+  source: LocalEntity,
+  command: Exclude<Creation, { name: "create_entity" }>,
+): LocalEntity {
+  const { targetId, relation, label, hidden } = command;
+  return {
+    ...source,
+    connections: [
+      ...(source.connections ?? []),
+      {
+        target: targetId,
+        type: relation,
+        strength: 1,
+        ...(label ? { label } : {}),
+        ...(hidden !== undefined ? { hidden } : {}),
+      },
+    ],
   };
 }
