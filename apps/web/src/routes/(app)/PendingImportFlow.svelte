@@ -73,6 +73,7 @@
   >(undefined);
   let LoadedAdventureModal = $state<Component<any> | null>(null);
   let adventureModalLoadToken = 0;
+  let left = false;
 
   const activeAdventureConfirmation = $derived(
     pendingAdventureConfirmation ??
@@ -337,9 +338,11 @@
       });
       pendingAdventureConfirmation = null;
       deferredAdventurePackageId = null;
-      adventureCompletionView = { confirmation, outcome: res.outcome };
-      // The theme and welcome prompts wait until the saved screen is closed.
-      onboardingStore.publicImportHandoff = "pending";
+      if (!left) {
+        adventureCompletionView = { confirmation, outcome: res.outcome };
+        // The theme and welcome prompts wait until the saved screen is closed.
+        onboardingStore.publicImportHandoff = "pending";
+      }
       notificationStore.notify(
         `Saved "${res.outcome.rootTitle}" (${res.outcome.createdCount} entries) to ${res.vaultName}`,
         "success",
@@ -455,6 +458,7 @@
       }
     });
     return () => {
+      left = true;
       unsubscribe();
       if (adventureCompletionView) releaseFirstRunPrompts();
     };
