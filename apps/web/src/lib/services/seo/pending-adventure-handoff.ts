@@ -183,6 +183,160 @@ export function createPendingAdventureEnvelope(input: {
   return envelope;
 }
 
+function skipJsonWhitespace(raw: string, start: number): number {
+  let i = start;
+  while (i < raw.length) {
+    const c = raw.charCodeAt(i);
+    if (c !== 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) break;
+    i += 1;
+  }
+  return i;
+}
+
+function scanJsonStringEnd(raw: string, quoteIndex: number): number {
+  let i = quoteIndex + 1;
+  while (i < raw.length) {
+    const c = raw.charCodeAt(i);
+    if (c === 0x5c) {
+      i += 2;
+      continue;
+    }
+    if (c === 0x22) return i;
+    i += 1;
+  }
+  return -1;
+}
+
+function decodeShortJsonString(
+  raw: string,
+  startQuote: number,
+  endQuote: number,
+): string | null {
+  const inner = raw.slice(startQuote + 1, endQuote);
+  if (!inner.includes("\\")) return inner;
+  if (endQuote - startQuote > 128) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw.slice(startQuote, endQuote + 1));
+    return typeof parsed === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function skipJsonComposite(raw: string, start: number): number {
+  let depth = 0;
+  let i = start;
+  while (i < raw.length) {
+    const c = raw.charCodeAt(i);
+    if (c === 0x22) {
+      const end = scanJsonStringEnd(raw, i);
+      if (end < 0) return -1;
+      i = end + 1;
+      continue;
+    }
+    if (c === 0x7b || c === 0x5b) {
+      depth += 1;
+    } else if (c === 0x7d || c === 0x5d) {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function skipJsonPrimitive(raw: string, start: number): number {
+  let i = start;
+  while (i < raw.length) {
+    const c = raw.charCodeAt(i);
+    if (
+      c === 0x2c ||
+      c === 0x7d ||
+      c === 0x20 ||
+      c === 0x09 ||
+      c === 0x0a ||
+      c === 0x0d
+    ) {
+      return i;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function readJsonStringToken(
+  raw: string,
+  quoteIndex: number,
+): { value: string | null; nextIndex: number } | null {
+  const end = scanJsonStringEnd(raw, quoteIndex);
+  if (end < 0) return null;
+  return {
+    value: decodeShortJsonString(raw, quoteIndex, end),
+    nextIndex: end + 1,
+  };
+}
+
+function skipJsonValue(raw: string, start: number): number {
+  const ch = raw.charCodeAt(start);
+  if (ch === 0x22) {
+    const end = scanJsonStringEnd(raw, start);
+    return end < 0 ? -1 : end + 1;
+  }
+  if (ch === 0x7b || ch === 0x5b) {
+    return skipJsonComposite(raw, start);
+  }
+  return skipJsonPrimitive(raw, start);
+}
+
+function matchKindStringValue(
+  raw: string,
+  valStart: number,
+  isKindKey: boolean,
+): { matched: boolean; nextIndex: number } | null {
+  if (isKindKey && raw.charCodeAt(valStart) === 0x22) {
+    const val = readJsonStringToken(raw, valStart);
+    if (!val) return null;
+    return {
+      matched: val.value === PENDING_ADVENTURE_ENVELOPE_KIND,
+      nextIndex: val.nextIndex,
+    };
+  }
+  const nextIndex = skipJsonValue(raw, valStart);
+  return nextIndex < 0 ? null : { matched: false, nextIndex };
+}
+
+function scanTopLevelKindEntry(
+  raw: string,
+  start: number,
+): { matched: boolean; nextIndex: number } | null {
+  const keyStart = skipJsonWhitespace(raw, start);
+  if (raw.charCodeAt(keyStart) !== 0x22) return null;
+  const key = readJsonStringToken(raw, keyStart);
+  if (!key) return null;
+
+  const colonIndex = skipJsonWhitespace(raw, key.nextIndex);
+  if (raw.charCodeAt(colonIndex) !== 0x3a) return null;
+
+  const valStart = skipJsonWhitespace(raw, colonIndex + 1);
+  return matchKindStringValue(raw, valStart, key.value === "kind");
+}
+
+function hasTopLevelPendingAdventureKind(raw: string): boolean {
+  let i = skipJsonWhitespace(raw, 0);
+  if (raw.charCodeAt(i) !== 0x7b) return false;
+  i += 1;
+
+  while (i < raw.length) {
+    const entry = scanTopLevelKindEntry(raw, i);
+    if (!entry) return false;
+    if (entry.matched) return true;
+    i = skipJsonWhitespace(raw, entry.nextIndex);
+    if (raw.charCodeAt(i) !== 0x2c) return false;
+    i += 1;
+  }
+  return false;
+}
+
 export function parsePendingAdventureEnvelope(
   raw: string,
 ): ParsePendingAdventureEnvelopeResult {
@@ -191,9 +345,9 @@ export function parsePendingAdventureEnvelope(
   }
 
   // Skip JSON.parse and TextEncoder on multi-MB non-adventure drafts (e.g.
-  // rasterised star-system images) unless the payload identifies as ours.
+  // rasterised star-system images) unless the top-level kind matches ours.
   if (raw.length > MAX_PENDING_ADVENTURE_BYTES) {
-    return raw.includes(`"${PENDING_ADVENTURE_ENVELOPE_KIND}"`)
+    return hasTopLevelPendingAdventureKind(raw)
       ? {
           status: "invalid",
           message:

@@ -61,38 +61,103 @@ export class ImportHandoff {
     }
   }
 
+  private checkPendingMatchesExpected(
+    expectedRawPayload: string | null | undefined,
+  ):
+    | { ok: true; matches: boolean }
+    | { ok: false; result: DiscardPendingImportResult } {
+    if (expectedRawPayload === undefined) {
+      return { ok: true, matches: true };
+    }
+    try {
+      const currentRaw = this.storage.getItem(PENDING_IMPORT_KEY);
+      return {
+        ok: true,
+        matches: currentRaw !== null && currentRaw === expectedRawPayload,
+      };
+    } catch (err) {
+      const { failureKind, message } = importFailure(err);
+      return { ok: false, result: { ok: false, failureKind, message } };
+    }
+  }
+
+  private removePendingImportKey(): DiscardPendingImportResult | null {
+    try {
+      this.storage.removeItem(PENDING_IMPORT_KEY);
+      return null;
+    } catch (err) {
+      const { failureKind, message } = importFailure(err);
+      return { ok: false, failureKind, message };
+    }
+  }
+
+  private cleanupConsumedKeys(
+    packageId: string | null,
+    removedPending: boolean,
+    fingerprint?: string,
+  ): void {
+    try {
+      if (removedPending) {
+        this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
+      }
+      if (packageId) {
+        clearPendingAdventureChoices(packageId, this.storage);
+      }
+      if (removedPending) {
+        this.claims.clear();
+      } else if (fingerprint) {
+        this.claims.release(fingerprint);
+      }
+    } catch {
+      // Best-effort cleanup of auxiliary keys once the payload itself is gone.
+    }
+  }
+
+  private resolveChoicesPackageId(options: {
+    choicesPackageId?: string;
+    expectedRawPayload?: string | null;
+  }): string | null {
+    const explicit = options.choicesPackageId?.trim() || null;
+    if (options.expectedRawPayload !== undefined) return explicit;
+    return explicit || this.readPendingAdventurePackageId();
+  }
+
+  private applyConsumedCleanup(
+    options: {
+      broadcast?: "imported" | "discarded";
+      fingerprint?: string;
+    },
+    packageId: string | null,
+    removedPending: boolean,
+  ): void {
+    this.cleanupConsumedKeys(packageId, removedPending, options.fingerprint);
+    if (!removedPending) return;
+    this.claims.broadcastOutcome({
+      type: options.broadcast ?? "discarded",
+      ...(options.fingerprint ? { fingerprint: options.fingerprint } : {}),
+    });
+  }
+
   /** Consumes the pending payload, auxiliary progress/choices keys, and claim. */
   consumePendingImport(options: {
     broadcast?: "imported" | "discarded";
     fingerprint?: string;
     choicesPackageId?: string;
+    expectedRawPayload?: string | null;
   }): DiscardPendingImportResult {
     if (!this.storage) return { ok: true };
-    const packageId =
-      options.choicesPackageId?.trim() || this.readPendingAdventurePackageId();
-    try {
-      this.storage.removeItem(PENDING_IMPORT_KEY);
-    } catch (err) {
-      const { failureKind, message } = importFailure(err);
-      return {
-        ok: false,
-        failureKind,
-        message,
-      };
+    const matchCheck = this.checkPendingMatchesExpected(
+      options.expectedRawPayload,
+    );
+    if (!matchCheck.ok) return matchCheck.result;
+
+    const shouldRemovePending = matchCheck.matches;
+    const packageId = this.resolveChoicesPackageId(options);
+    if (shouldRemovePending) {
+      const removeFailure = this.removePendingImportKey();
+      if (removeFailure) return removeFailure;
     }
-    try {
-      this.storage.removeItem(PENDING_IMPORT_PROGRESS_KEY);
-      if (packageId) {
-        clearPendingAdventureChoices(packageId, this.storage);
-      }
-      this.claims.clear();
-    } catch {
-      // Best-effort cleanup of auxiliary keys once the payload itself is gone.
-    }
-    this.claims.broadcastOutcome({
-      type: options.broadcast ?? "discarded",
-      ...(options.fingerprint ? { fingerprint: options.fingerprint } : {}),
-    });
+    this.applyConsumedCleanup(options, packageId, shouldRemovePending);
     return { ok: true };
   }
 

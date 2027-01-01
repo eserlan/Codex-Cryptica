@@ -120,4 +120,29 @@ describe("import handoff", () => {
     });
     expect(failure.message).toContain("Import failed");
   });
+  it("preserves a newer PENDING_IMPORT_KEY payload and its choices when expectedRawPayload does not match", () => {
+    const { handoff, storage, claims, data } = setup();
+    const choicesKeyA = "__codex_pending_adventure_choices:pkg-a";
+    const choicesKeyB = "__codex_pending_adventure_choices:pkg-b";
+    data.set("__codex_pending_import", "payload-b");
+    data.set(choicesKeyA, JSON.stringify({ noteTitle: "A" }));
+    data.set(choicesKeyB, JSON.stringify({ noteTitle: "B" }));
+
+    const result = handoff.consumePendingImport({
+      broadcast: "imported",
+      fingerprint: "fp-a",
+      choicesPackageId: "pkg-a",
+      expectedRawPayload: "payload-a",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(data.get("__codex_pending_import")).toBe("payload-b");
+    expect(data.get(choicesKeyB)).toBe(JSON.stringify({ noteTitle: "B" }));
+    expect(data.has(choicesKeyA)).toBe(false);
+    expect(storage.removeItem).not.toHaveBeenCalledWith(
+      "__codex_pending_import",
+    );
+    expect(claims.clear).not.toHaveBeenCalled();
+    expect(claims.broadcastOutcome).not.toHaveBeenCalled();
+  });
 });

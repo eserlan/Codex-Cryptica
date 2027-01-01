@@ -45,7 +45,10 @@ import {
   type EntityMapLinkingService,
 } from "#lib/services/entity-map-linking.js";
 import { strictLocalStorage } from "./storage-errors.js";
-import { PendingImportClaimCoordinator } from "./pending-import-claim.js";
+import {
+  PENDING_IMPORT_KEY,
+  PendingImportClaimCoordinator,
+} from "./pending-import-claim.js";
 
 function buildVaultSelectionResult(
   drafts: ImportDraft[],
@@ -71,6 +74,7 @@ export class SeoImportService {
   private inFlight: Promise<PendingImportResult> | null = null;
   private readonly now: () => number;
   private readonly claims: PendingImportClaimCoordinator;
+  private readonly stagedRawPayloads = new Map<string, string>();
 
   constructor(
     private vaultStore = vault,
@@ -98,6 +102,7 @@ export class SeoImportService {
 
   /** Removes the pending draft, its progress record, and any active claim. */
   discardPendingImport(): DiscardPendingImportResult {
+    this.stagedRawPayloads.clear();
     return this.handoff.discardPendingImport();
   }
 
@@ -135,6 +140,7 @@ export class SeoImportService {
   private completeClaimedAdventure<T>(
     fingerprint: string,
     packageId: string,
+    expectedRawPayload: string | null,
     value: T,
     isFirstRunVault: boolean,
   ): ExecuteClaimedPendingAdventureResult<T> {
@@ -142,6 +148,7 @@ export class SeoImportService {
       broadcast: "imported",
       fingerprint,
       choicesPackageId: packageId,
+      expectedRawPayload,
     });
     if (!consumeResult.ok) {
       return toFailedResult(
@@ -149,6 +156,7 @@ export class SeoImportService {
         consumeResult.message,
       ) as ExecuteClaimedPendingAdventureResult<T>;
     }
+    this.stagedRawPayloads.delete(fingerprint);
     return {
       status: "ok",
       value,
@@ -174,6 +182,9 @@ export class SeoImportService {
       claimed = this.claims.tryAcquire(fingerprint);
       if (!claimed) return { status: "claimed" };
 
+      const expectedRawPayload =
+        this.stagedRawPayloads.get(fingerprint) ??
+        this.storage.getItem(PENDING_IMPORT_KEY);
       const isFirstRunVault = this.vaultStore.allEntities.length === 0;
       const value = await runMaterialisation(
         this.createAdventureOwnershipChecker(fingerprint),
@@ -183,6 +194,7 @@ export class SeoImportService {
       return this.completeClaimedAdventure(
         fingerprint,
         packageId,
+        expectedRawPayload,
         value,
         isFirstRunVault,
       );
@@ -218,6 +230,10 @@ export class SeoImportService {
     }
     if (adventureParsed.status === "ok") {
       const fingerprint = await fingerprintOf(pending.payload);
+      if (this.stagedRawPayloads.size >= 8) {
+        this.stagedRawPayloads.clear();
+      }
+      this.stagedRawPayloads.set(fingerprint, pending.payload);
       return this.preparePendingAdventure(
         adventureParsed.envelope,
         fingerprint,

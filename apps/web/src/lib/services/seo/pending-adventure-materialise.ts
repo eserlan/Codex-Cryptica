@@ -123,21 +123,103 @@ function validateEnvelopePreconditions(
   return { ok: true, parentId: trimmedParent || undefined };
 }
 
+function overrideCanvasSituationNodes(
+  nodes: unknown,
+  trimmed: string,
+): unknown {
+  if (!Array.isArray(nodes)) return nodes;
+  let changed = false;
+  const next = nodes.map((node) => {
+    if (!isPlainRecord(node)) return node;
+    const nodeType =
+      isPlainRecord(node.data) && typeof node.data.type === "string"
+        ? node.data.type.trim()
+        : typeof node.type === "string"
+          ? node.type.trim()
+          : "";
+    if (nodeType !== "situation") return node;
+    changed = true;
+    const data = isPlainRecord(node.data) ? node.data : {};
+    return { ...node, data: { ...data, title: trimmed } };
+  });
+  return changed ? next : nodes;
+}
+
+function overrideCanvasTitle(
+  canvas: Record<string, unknown>,
+  trimmed: string,
+): Record<string, unknown> {
+  const nextNodes = overrideCanvasSituationNodes(canvas.nodes, trimmed);
+  const nextMetadata =
+    isPlainRecord(canvas.metadata) &&
+    isPlainRecord(canvas.metadata.adventureScenario)
+      ? {
+          ...canvas.metadata,
+          adventureScenario: {
+            ...canvas.metadata.adventureScenario,
+            title: trimmed,
+          },
+        }
+      : canvas.metadata;
+  const nextLinkedNote = isPlainRecord(canvas.linkedNote)
+    ? { ...canvas.linkedNote, title: trimmed }
+    : canvas.linkedNote;
+  return {
+    ...canvas,
+    title: trimmed,
+    ...(typeof canvas.name === "string" ? { name: trimmed } : {}),
+    ...(nextNodes !== canvas.nodes ? { nodes: nextNodes } : {}),
+    ...(nextMetadata !== canvas.metadata ? { metadata: nextMetadata } : {}),
+    ...(nextLinkedNote !== canvas.linkedNote
+      ? { linkedNote: nextLinkedNote }
+      : {}),
+  };
+}
+
+function overrideLegacyMarkdownTitle(
+  markdownInput: Record<string, unknown>,
+  trimmed: string,
+): Record<string, unknown> {
+  return {
+    ...markdownInput,
+    title: trimmed,
+    ...(isPlainRecord(markdownInput.adventureScenario)
+      ? {
+          adventureScenario: {
+            ...markdownInput.adventureScenario,
+            title: trimmed,
+          },
+        }
+      : {}),
+  };
+}
+
 function applyScenarioTitleOverride(
   data: Record<string, unknown>,
   trimmed: string,
 ): Record<string, unknown> {
-  if (!isPlainRecord(data.scenario)) {
-    return data.title === trimmed ? data : { ...data, title: trimmed };
+  const next: Record<string, unknown> = { ...data };
+  if (
+    typeof data.title === "string" ||
+    (!isPlainRecord(data.scenario) &&
+      !isPlainRecord(data.output) &&
+      !isPlainRecord(data.canvas))
+  ) {
+    next.title = trimmed;
   }
-  const nestedTitle =
-    typeof data.scenario.title === "string" ? data.scenario.title.trim() : "";
-  if (nestedTitle === trimmed && data.title === trimmed) return data;
-  return {
-    ...data,
-    ...(typeof data.title === "string" ? { title: trimmed } : {}),
-    scenario: { ...data.scenario, title: trimmed },
-  };
+  if (isPlainRecord(data.adventureScenario)) {
+    next.adventureScenario = { ...data.adventureScenario, title: trimmed };
+  }
+  if (isPlainRecord(data.scenario)) {
+    next.scenario = { ...data.scenario, title: trimmed };
+  }
+  if (isPlainRecord(data.output)) {
+    next.output = overrideLegacyMarkdownTitle(data.output, trimmed);
+  }
+  if (isPlainRecord(data.canvas)) {
+    next.canvas = overrideCanvasTitle(data.canvas, trimmed);
+  }
+  return next;
 }
 
 function applyNoteTitleOverride(

@@ -132,6 +132,46 @@ describe("pending-adventure-handoff (#6809a)", () => {
       status: "not_adventure",
     });
 
+    const hugeLegacyWithSubstring = JSON.stringify({
+      type: "note",
+      title: "Legacy Draft Mentioning Envelope",
+      content:
+        'Mentions "kind": "codex-pending-adventure" in prose ' +
+        "A".repeat(MAX_PENDING_ADVENTURE_BYTES + 5000),
+      nested: { kind: PENDING_ADVENTURE_ENVELOPE_KIND },
+    });
+    expect(parsePendingAdventureEnvelope(hugeLegacyWithSubstring)).toEqual({
+      status: "not_adventure",
+    });
+
+    const hugeLegacyArray = JSON.stringify([
+      {
+        kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+        type: "note",
+        title: "Array Draft",
+        content: "B".repeat(MAX_PENDING_ADVENTURE_BYTES + 5000),
+      },
+    ]);
+    expect(parsePendingAdventureEnvelope(hugeLegacyArray)).toEqual({
+      status: "not_adventure",
+    });
+
+    const hugeEnvelopeKindLast = JSON.stringify({
+      version: 1,
+      packageId: "pkg-late-kind",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "one-shot",
+      data: {
+        title: "Late Kind",
+        blob: "x".repeat(MAX_PENDING_ADVENTURE_BYTES),
+      },
+      kind: PENDING_ADVENTURE_ENVELOPE_KIND,
+    });
+    expect(parsePendingAdventureEnvelope(hugeEnvelopeKindLast)).toMatchObject({
+      status: "invalid",
+      message: expect.stringContaining("1 MiB"),
+    });
+
     expect(
       parsePendingAdventureEnvelope(
         JSON.stringify({ type: "character", title: "Kael", content: "Rogue" }),

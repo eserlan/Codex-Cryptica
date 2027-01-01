@@ -427,6 +427,150 @@ describe("pending-adventure-materialise cross-layer contract (#6809a)", () => {
     },
   );
 
+  it("applies noteTitle override across output and canvas adventure-scenario wrapper shapes", async () => {
+    const out = generateAdventureLocal(
+      { prepMode: "full", scale: "Single Session", genre: "Classic Fantasy" },
+      seededRng(23),
+    );
+    const scenario = out.adventureScenario!;
+
+    // 1. { output: { title, adventureScenario } } wrapper
+    const outputWrappedScenarioEnvelope = createPendingAdventureEnvelope({
+      packageId: "wrapper-output-scenario-1",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "adventure-scenario",
+      data: {
+        output: {
+          title: "Original Output Title",
+          content: "Markdown summary",
+          adventureScenario: scenario,
+        },
+      },
+    });
+    const vaultOutputScenario = createRealVault();
+    const resOutputScenario = await materialisePendingAdventure(
+      outputWrappedScenarioEnvelope,
+      {
+        vault: vaultOutputScenario.gateway,
+        choices: { noteTitle: "Overridden Output Scenario Title" },
+      },
+    );
+    expect(resOutputScenario.rootTitle).toBe(
+      "Overridden Output Scenario Title",
+    );
+    expect(
+      vaultOutputScenario.getEntities()[resOutputScenario.rootEntityId]?.title,
+    ).toBe("Overridden Output Scenario Title");
+
+    // 2. { output: { title, content } } markdown wrapper
+    const outputMarkdownEnvelope = createPendingAdventureEnvelope({
+      packageId: "wrapper-output-md-1",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "adventure-scenario",
+      data: {
+        output: {
+          title: "Original Markdown Title",
+          content: [
+            "## Initial Situation",
+            "**Cold Open:** Fog settles over the harbour.",
+            "## Primary Objective",
+            "Find the missing harbourmaster.",
+            "## Key Locations",
+            "- **Old Pier**: Weathered timber dock.",
+          ].join("\n"),
+        },
+      },
+    });
+    const vaultOutputMd = createRealVault();
+    const resOutputMd = await materialisePendingAdventure(
+      outputMarkdownEnvelope,
+      {
+        vault: vaultOutputMd.gateway,
+        choices: { noteTitle: "Overridden Output Markdown Title" },
+      },
+    );
+    expect(resOutputMd.rootTitle).toBe("Overridden Output Markdown Title");
+    expect(vaultOutputMd.getEntities()[resOutputMd.rootEntityId]?.title).toBe(
+      "Overridden Output Markdown Title",
+    );
+
+    // 3. { canvas: { name, nodes (with situation node), edges } } wrapper
+    const canvasNodesEnvelope = createPendingAdventureEnvelope({
+      packageId: "wrapper-canvas-nodes-1",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "adventure-scenario",
+      data: {
+        canvas: {
+          name: "Original Canvas Name",
+          nodes: [
+            {
+              id: "sit-1",
+              type: "situation",
+              data: {
+                title: "Original Situation Title",
+                summary: "Bandits block the mountain pass.",
+              },
+            },
+            {
+              id: "loc-1",
+              type: "location",
+              data: {
+                title: "High Pass Gate",
+                description: "A stone tollgate.",
+              },
+            },
+          ],
+          edges: [{ source: "sit-1", target: "loc-1", type: "leads_to" }],
+        },
+      },
+    });
+    const vaultCanvasNodes = createRealVault();
+    const resCanvasNodes = await materialisePendingAdventure(
+      canvasNodesEnvelope,
+      {
+        vault: vaultCanvasNodes.gateway,
+        choices: { noteTitle: "Overridden Canvas Nodes Title" },
+      },
+    );
+    expect(resCanvasNodes.rootTitle).toBe("Overridden Canvas Nodes Title");
+    expect(
+      vaultCanvasNodes.getEntities()[resCanvasNodes.rootEntityId]?.title,
+    ).toBe("Overridden Canvas Nodes Title");
+
+    // 4. { canvas: { metadata: { adventureScenario }, nodes: [situation overlay] } } wrapper
+    const canvasOverlayEnvelope = createPendingAdventureEnvelope({
+      packageId: "wrapper-canvas-overlay-1",
+      sourceGeneratorType: "adventure-generator",
+      adventureKind: "adventure-scenario",
+      data: {
+        canvas: {
+          name: "Overlay Canvas Name",
+          nodes: [
+            {
+              id: "situation",
+              type: "situation",
+              data: { label: "Overlay Situation Label" },
+            },
+          ],
+          edges: [],
+          metadata: { adventureScenario: scenario },
+        },
+      },
+    });
+    const vaultCanvasOverlay = createRealVault();
+    const resCanvasOverlay = await materialisePendingAdventure(
+      canvasOverlayEnvelope,
+      {
+        vault: vaultCanvasOverlay.gateway,
+        choices: { noteTitle: "Overridden Canvas Overlay Title" },
+      },
+    );
+    expect(resCanvasOverlay.rootTitle).toBe("Overridden Canvas Overlay Title");
+    expect(
+      vaultCanvasOverlay.getEntities()[resCanvasOverlay.rootEntityId]?.title,
+    ).toBe("Overridden Canvas Overlay Title");
+  });
+
   it("materialises adventure-json-v1 with noteTitle override, Markdown round-trip, and GuestExporter secrecy", async () => {
     const secretCanary = "CANARY_V1_SECRET_KEEP_HIDDEN";
     const v1 = {

@@ -1450,6 +1450,49 @@ describe("SeoImportService", () => {
       expect(localStorage.getItem(CLAIM)).toBeNull();
     });
 
+    it("preserves a newer payload B and B's choices if PENDING_IMPORT_KEY is overwritten while A is materialising", async () => {
+      const envelopeA = sampleEnvelope("adv-pkg-a");
+      const envelopeB = sampleEnvelope("adv-pkg-b");
+      const rawA = JSON.stringify(envelopeA);
+      const rawB = JSON.stringify(envelopeB);
+      const choicesKeyA = "__codex_pending_adventure_choices:adv-pkg-a";
+      const choicesKeyB = "__codex_pending_adventure_choices:adv-pkg-b";
+      localStorage.setItem(PENDING, rawA);
+      localStorage.setItem(
+        choicesKeyA,
+        JSON.stringify({ noteTitle: "Title A" }),
+      );
+
+      const prepA = await service.checkAndHandlePendingImport();
+      expect(prepA.status).toBe("needs_adventure_confirmation");
+      if (prepA.status !== "needs_adventure_confirmation") return;
+
+      const resA = await service.executeClaimedPendingAdventure(
+        prepA.fingerprint,
+        envelopeA.packageId,
+        async () => {
+          localStorage.setItem(PENDING, rawB);
+          localStorage.setItem(
+            choicesKeyB,
+            JSON.stringify({ noteTitle: "Title B" }),
+          );
+          return { rootEntityId: "root-a" };
+        },
+      );
+
+      expect(resA).toEqual({
+        status: "ok",
+        value: { rootEntityId: "root-a" },
+        vaultName: "Vault 1",
+        isFirstRunVault: true,
+      });
+      expect(localStorage.getItem(PENDING)).toBe(rawB);
+      expect(localStorage.getItem(choicesKeyB)).toBe(
+        JSON.stringify({ noteTitle: "Title B" }),
+      );
+      expect(localStorage.getItem(choicesKeyA)).toBeNull();
+    });
+
     it("continues to auto-import legacy Markdown ImportDraft payloads unchanged", async () => {
       localStorage.setItem(
         PENDING,

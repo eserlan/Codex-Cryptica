@@ -95,7 +95,8 @@ This change transfers the original structured JSON (`OneShotAdventure`, `Adventu
 | --------------------------------------------------------------------- | ------------: | ---------: | ---- |
 | `apps/web/src/lib/services/seo/import-types.ts`                       |            44 |        ~68 | PR 1 |
 | `apps/web/src/lib/services/seo/import-vault.ts`                       |           110 |       ~130 | PR 1 |
-| `apps/web/src/lib/services/seo/import-handler.ts`                     |           310 |       ~385 | PR 1 |
+| `apps/web/src/lib/services/seo/import-handoff.ts`                     |           137 |       ~185 | PR 1 |
+| `apps/web/src/lib/services/seo/import-handler.ts`                     |           310 |       ~475 | PR 1 |
 | `apps/web/src/lib/app/onboarding/public-import-handoff.ts`            |            14 |        ~20 | PR 1 |
 | `apps/web/src/lib/components/seo/generator-save-flow.ts`              |           240 |       ~300 | PR 2 |
 | `apps/web/src/lib/components/seo/layout/use-generator-save.svelte.ts` |           189 |       ~215 | PR 2 |
@@ -264,7 +265,7 @@ Grepped callers of shared modified contracts (`PendingImportResult`, `SeoImportS
 
 ## 3. Tasks & Execution Sequence (When)
 
-### PR 1 (`6809a`): Contract, Adapter & Consumer Service Layer (1 layer, 10 files)
+### PR 1 (`6809a`): Contract, Adapter & Consumer Service Layer (1 layer)
 
 _No public producer change yet — zero behaviour change on `staging` until PR 2 lands._
 
@@ -272,14 +273,14 @@ _No public producer change yet — zero behaviour change on `staging` until PR 2
   - Add `apps/web/src/lib/services/seo/pending-adventure-handoff.test.ts` covering envelope creation, Zod validation, `MAX_PENDING_ADVENTURE_BYTES` rejection, unsafe key rejection, optional `fallbackDraft`, choices read/write/clear, corrupt JSON, and non-adventure passthrough.
   - Add `apps/web/src/lib/services/seo/pending-adventure-materialise.contract.test.ts` (real cross-layer contract test using `generateOneShotLocal`, `generateAdventureLocal` full + horizon, `createVaultEntityRecord`, `addVaultConnectionRecord`, `updateVaultEntityRecord`, `EntitySchema`, `parseMarkdown`/`stringifyEntity`, and `GuestExporter`):
     - Graph equivalence: public `oneShot` envelope → `materialisePendingAdventure` matches `materialiseOneShotToVault` (nodes, titles, types, kinds, parents, labels, visibility, typed edges, GM-only redaction).
-    - `adventure-scenario` (full & horizon) and `adventure-json-v1` materialisation + `GuestExporter` secret redaction.
+    - `adventure-scenario` (full & horizon, plus `output` and `canvas` wrappers) and `adventure-json-v1` materialisation + `GuestExporter` secret redaction.
     - Pinned `packageId` idempotent retry (partial leftover) and explicit `confirmedReuse` without mutating existing entity content/lore/parent/connections.
     - Atomic rollback on mid-write failure preserving pending payload & choices.
     - Negative paths: oversized payload, unsafe key, invalid `parentId`, vault change mid-write, `AbortSignal` cancellation.
-  - Extend `apps/web/src/lib/services/seo/import-handler.test.ts` for `needs_adventure_confirmation` (no auto-create, payload preserved), `needs_vault_selection`, invalid/oversized adventure envelope, `executeClaimedPendingAdventure` (success discard, failure preserve, cross-tab claim conflict), and legacy Markdown `ImportDraft` passthrough.
+  - Extend `apps/web/src/lib/services/seo/import-handler.test.ts`, `import-handoff.test.ts`, `import-vault.test.ts`, and `apps/web/src/lib/app/onboarding/public-import-handoff.test.ts` for `needs_adventure_confirmation` (no auto-create, payload preserved), `needs_vault_selection`, `listAvailableVaults`, invalid/oversized adventure envelope, `executeClaimedPendingAdventure` (success discard, concurrent `PENDING_IMPORT_KEY` overwrite safety, failure preserve, cross-tab claim conflict), `"pending"` handoff state, and legacy Markdown `ImportDraft` passthrough.
 - [ ] **Task 2 (Core handoff contract)**: Implement `apps/web/src/lib/services/seo/pending-adventure-handoff.ts` with zero imports from `@codex/adventure-engine/materialiser`.
 - [ ] **Task 3 (In-vault materialisation adapter)**: Implement `apps/web/src/lib/services/seo/pending-adventure-materialise.ts` reusing `#6807`/`#6808` exports and dynamically importing `@codex/adventure-engine/materialiser`.
-- [ ] **Task 4 (Consumer service integration)**: Update `import-types.ts`, `import-vault.ts` (`listAvailableVaults`), `import-handler.ts` (pre-`parseDrafts` envelope detection + `executeClaimedPendingAdventure`), and `public-import-handoff.ts` (`needs_adventure_confirmation` → `"pending"`).
+- [ ] **Task 4 (Consumer service integration)**: Update `import-types.ts`, `import-vault.ts` (`listAvailableVaults`), `import-handoff.ts` (`consumePendingImport` expected-payload guard & choices cleanup), `import-handler.ts` (pre-`parseDrafts` envelope detection + `executeClaimedPendingAdventure`), and `public-import-handoff.ts` (`needs_adventure_confirmation` → `"pending"`).
 - [ ] **Task 5 (Local review)**: Run `codex-review` (Sweeps 0–8) on `git diff origin/staging...HEAD`, fix findings, and stamp with `bun scripts/codex-review-stamp.mjs`.
 - [ ] **Task 6 (Verification gate)**: Run PR 1 verification commands in Section 4 (including `bun scripts/check-entry-graph.mjs` after web build if bundle imports changed).
 
