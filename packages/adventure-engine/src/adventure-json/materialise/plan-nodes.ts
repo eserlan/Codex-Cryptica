@@ -12,6 +12,7 @@ import {
 } from "./format-markdown";
 import {
   buildNameLookup,
+  formatRequires,
   formatTargetParty,
   mdCertainty,
 } from "./format-records";
@@ -220,6 +221,7 @@ function buildRootAndMetaSpecs(ctx: NodePlanningContext): NodeSpec[] {
     );
   }
   if (doc.endings.length) {
+    const nameOf = buildNameLookup(doc);
     const endLore = doc.endings
       .map((e) =>
         mdJoin([
@@ -227,10 +229,7 @@ function buildRootAndMetaSpecs(ctx: NodePlanningContext): NodeSpec[] {
           mdKv("Condition", e.description),
           mdKv("Consequence", e.consequence),
           mdKv("Conditions", e.conditions?.join("; ")),
-          optLine(
-            e.requires,
-            () => `**Requires:** ${ic(JSON.stringify(e.requires))}`,
-          ),
+          formatRequires(e.requires, nameOf),
           mdCertainty(e),
           formatSourceRefLine(e.sourceRef),
           mdUnknown(e.unknownFields),

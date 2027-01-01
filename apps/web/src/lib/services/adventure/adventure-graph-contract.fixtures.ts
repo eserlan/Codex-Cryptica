@@ -127,7 +127,7 @@ export function normalizeGraphSnapshot(entities: Record<string, LocalEntity>) {
               targetRef: target?.adventureSource?.sourceId ?? `ext:${c.target}`,
               type: c.type,
               label: c.label ?? "",
-              hidden: Boolean(c.hidden),
+              gmOnly: Boolean(c.gmOnly),
             };
           })
           .sort((a, b) =>

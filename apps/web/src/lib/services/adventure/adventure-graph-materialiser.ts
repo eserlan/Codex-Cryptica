@@ -271,7 +271,7 @@ async function applySourceEdgeBatch(
       targetId,
       type: edge.type,
       ...(edge.label !== undefined ? { label: edge.label } : {}),
-      ...(edge.hidden ? { hidden: true } : {}),
+      ...(edge.hidden ? { gmOnly: true } : {}),
     }));
     const added = await ctx.gateway.addConnectionsForSource(sourceId, payload);
     assertSameVaultAndSignal(ctx);
@@ -291,7 +291,7 @@ async function applySourceEdgeBatch(
       edge.type,
       edge.label,
       1.0,
-      edge.hidden ? { hidden: true } : undefined,
+      edge.hidden ? { gmOnly: true } : undefined,
     );
     assertSameVaultAndSignal(ctx);
     if (added === false) {

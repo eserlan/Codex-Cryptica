@@ -22,7 +22,9 @@ Both save routes use one planner (`@codex/adventure-engine/materialiser`) and on
 - Everything sits under the adventure entry, except nested locations, which sit under their parent location.
 - Scene order is kept in `adventureSource.order`.
 - Every entry, reused ones included, gets one shared label such as `adventure:the-lantern-debt`.
-- One-shot route text says what each way risks and finds, so those links are always hidden from guests.
+- One-shot route text says what each way risks and finds, so those links are always GM-only.
+- GM-only links are saved with `gmOnly: true`. The GM sees them on the graph; guests, the graph's player view and player-safe AI context never do, even once both entries are shared. To share one, edit the connection and clear **GM only**. `hidden: true` is different: it takes a link off the graph for everyone.
+- GM notes use names, not source IDs or raw JSON.
 
 ## Rules that must hold
 
@@ -48,7 +50,7 @@ Use a disposable vault on staging with one Character already in it.
 2. Save it, choose a parent entry, and choose to reuse your Character.
    - **Pass if:** the summary shows one reused entry, and your Character kept its text, parent and links.
 3. Open the adventure on the graph, then open a scene.
-   - **Pass if:** scenes link in order to their people and places, and the scene's GM notes show outcomes and how to find each clue.
+   - **Pass if:** lines are drawn between the entries, scenes link in order to their people and places, and the scene's GM notes show outcomes and how to find each clue.
 4. Filter entries by the adventure's label.
    - **Pass if:** every new entry and your Character are listed.
 5. Save the same draft again, if the screen still offers it.
