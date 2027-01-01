@@ -3,6 +3,7 @@ import {
   isHiddenByInverseFamilyLink,
 } from "@codex/family-engine";
 import {
+  isPrivateConnection,
   isPlayerSafeEntity,
   isPrivateArtworkSnapshotPath,
   sanitizePlayerSafeEntity,
@@ -104,7 +105,7 @@ export class GuestExporter {
   ): GuestRelationship[] {
     return (entity.connections ?? [])
       .filter((conn) => {
-        if (conn.hidden || !conn.target) return false;
+        if (isPrivateConnection(conn) || !conn.target) return false;
         const target = includedEntitiesMap.get(conn.target);
         if (!target) return false;
         return !isHiddenByInverseFamilyLink(

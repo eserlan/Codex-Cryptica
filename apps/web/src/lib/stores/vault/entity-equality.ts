@@ -52,7 +52,8 @@ const CONNECTION_KEYS = ["target", "type", "label", "strength"] as const;
 function connectionEqual(left: any = {}, right: any = {}): boolean {
   return (
     CONNECTION_KEYS.every((key) => left[key] === right[key]) &&
-    Boolean(left.hidden) === Boolean(right.hidden)
+    Boolean(left.hidden) === Boolean(right.hidden) &&
+    Boolean(left.gmOnly) === Boolean(right.gmOnly)
   );
 }
 

@@ -9,6 +9,7 @@
 import { isRetrievalEntityVisible } from "./context-retrieval-records";
 import { hydrateEntityContent } from "./context-retrieval-hydration";
 import {
+  isPrivateConnection,
   prepareSubject,
   isEditorialSentence,
   resolveEntityArtCategory,
@@ -315,13 +316,17 @@ function collectPublicNeighbors(
     });
   };
   for (const conn of entity.connections || []) {
-    consider(conn.target, conn.label || conn.type || "", conn.hidden);
+    consider(
+      conn.target,
+      conn.label || conn.type || "",
+      isPrivateConnection(conn),
+    );
   }
   for (const item of vault.inboundConnections?.[entityId] || []) {
     consider(
       item.sourceId,
       item.connection?.label || item.connection?.type || "",
-      item.connection?.hidden,
+      isPrivateConnection(item.connection),
     );
   }
   return candidates

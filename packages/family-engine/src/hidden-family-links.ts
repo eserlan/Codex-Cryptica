@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import type { Entity } from "schema";
 import { resolveFamilyAlias } from "./family-aliases";
 import {
@@ -55,7 +56,7 @@ function collectInverseKeysForEntity(
   if (entity.type !== "character" || !entity.connections?.length) return [];
   const emitted: string[] = [];
   for (const conn of entity.connections) {
-    if (conn.hidden !== true || !conn.target) continue;
+    if (!isPrivateConnection(conn) || !conn.target) continue;
     if (getTargetType(conn.target) !== "character") continue;
     const family = resolveFamilyType(conn);
     if (!family) continue;
@@ -230,7 +231,7 @@ export function hasHiddenInverseFamilyLink(
   const inverse = inverseFamilyType(family);
   return target.connections.some(
     (other) =>
-      other.hidden === true &&
+      isPrivateConnection(other) &&
       other.target === entity.id &&
       resolveFamilyType(other) === inverse,
   );

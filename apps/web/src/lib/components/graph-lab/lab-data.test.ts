@@ -35,19 +35,21 @@ describe("vaultToLabGraph", () => {
   ];
 
   it("carries over what sets an entry apart", () => {
-    expect(vaultToLabGraph(entities, () => true).nodes[1]).toMatchObject({
-      isImportant: true,
-      isPast: true,
-      isRevealed: true,
-      isChatEnabled: true,
-      status: "draft",
-      imageFocus: "top",
-      weight: 1,
-    });
+    expect(vaultToLabGraph(entities, () => true, false).nodes[1]).toMatchObject(
+      {
+        isImportant: true,
+        isPast: true,
+        isRevealed: true,
+        isChatEnabled: true,
+        status: "draft",
+        imageFocus: "top",
+        weight: 1,
+      },
+    );
   });
 
   it("keeps names, pictures and connections", () => {
-    const graph = vaultToLabGraph(entities, () => true);
+    const graph = vaultToLabGraph(entities, () => true, false);
     expect(graph.nodes[0]).toMatchObject({
       id: "a",
       label: "a",
@@ -57,8 +59,24 @@ describe("vaultToLabGraph", () => {
     expect(graph.links).toHaveLength(2);
   });
 
+  it("shows GM-only links to the GM and not to players", () => {
+    const pair = [
+      entity("a", {
+        connections: [
+          { target: "b", type: "ally" },
+          { target: "b", type: "spy", label: "informs on", gmOnly: true },
+        ],
+      }),
+      entity("b"),
+    ];
+    const types = (forPlayers: boolean) =>
+      vaultToLabGraph(pair, () => true, forPlayers).links.map((l) => l.type);
+    expect(types(false)).toEqual(["ally", "spy"]);
+    expect(types(true)).toEqual(["ally"]);
+  });
+
   it("leaves out hidden entities and every link to them", () => {
-    const graph = vaultToLabGraph(entities, ({ id }) => id !== "secret");
+    const graph = vaultToLabGraph(entities, ({ id }) => id !== "secret", true);
     expect(JSON.stringify([graph.nodes, graph.links])).not.toContain("secret");
     expect(graph.links).toEqual([
       { source: "a", target: "b", type: "ally", label: "ally" },

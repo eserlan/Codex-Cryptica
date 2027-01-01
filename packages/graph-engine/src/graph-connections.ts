@@ -37,6 +37,7 @@ const getEntityEdges = (
   validIds: Set<string>,
   placedNodeIds: Set<string>,
   maxEdges: number,
+  omitGmOnly: boolean,
 ): GraphEdge[] => {
   const edges: GraphEdge[] = [];
   if (!entity.id || !entity.connections) return edges;
@@ -44,6 +45,7 @@ const getEntityEdges = (
     if (edges.length >= maxEdges) break;
     const connection = entity.connections[i];
     if (connection.hidden || !validIds.has(connection.target)) continue;
+    if (omitGmOnly && connection.gmOnly) continue;
     edges.push(createGraphEdge(entity.id, connection, placedNodeIds));
   }
   return edges;
@@ -58,6 +60,7 @@ export const getGraphConnections = (
   placedNodeIds: Set<string>,
   validIds?: Set<string>,
   maxEdges = Number.POSITIVE_INFINITY,
+  omitGmOnly = false,
 ) => {
   const ids = validIds || collectEntityIds(entities);
   const weights = new Map<string, number>();
@@ -69,6 +72,7 @@ export const getGraphConnections = (
       ids,
       placedNodeIds,
       maxEdges - edgeCount,
+      omitGmOnly,
     );
     edgesByEntity.push(edges);
     edgeCount += edges.length;

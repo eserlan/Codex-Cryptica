@@ -105,6 +105,7 @@ export class GraphFocusState {
       const { elements, renderedNodeCount } = buildGraphElements(
         visible,
         this.active ? this.context() : null,
+        this.session.sharedMode || this.session.isGuestMode,
       );
       span.complete(() => ({
         entityCount: allEntities.length,

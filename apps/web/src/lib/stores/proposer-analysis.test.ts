@@ -227,132 +227,135 @@ describe("proposer-analysis", () => {
     expect(proposals[0].targetId).toBe("t");
   });
 
-  it("enforces isRetrievalEntityVisible in guest mode across prompts, targets, and tool calls", async () => {
-    const publicSrc = makeEntity({
-      id: "pub-src",
-      title: "Public Scholar",
-      content: "Studies ancient maps.",
-      lore: "GM SECRET: Secretly works with the Obsidian Mask.",
-      visibility: "visible",
-      connections: [
-        { target: "secret-conn", type: "ally", strength: 1, hidden: true },
-        { target: "pub-neighbour", type: "ally", strength: 1 },
-      ],
-    });
-    const pubNeighbour = makeEntity({
-      id: "pub-neighbour",
-      title: "Guild Archive",
-      content: "Public library.",
-      visibility: "visible",
-    });
-    const hiddenTarget = makeEntity({
-      id: "secret-conn",
-      title: "Shadow Cabal",
-      content: "Secret cabal.",
-      visibility: "hidden",
-      labels: ["hidden"],
-    });
-    const visibleCandidate = makeEntity({
-      id: "pub-cand",
-      title: "Cartographer Guild",
-      content: "Draws regional maps.",
-      visibility: "visible",
-    });
-    const vault = makeVault(
-      [publicSrc, pubNeighbour, hiddenTarget, visibleCandidate],
-      { isGuest: true },
-    );
-    const searchService = {
-      search: vi.fn().mockResolvedValue([{ id: "secret-conn" }]),
-    };
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "enforces isRetrievalEntityVisible in guest mode across prompts, targets, and tool calls (%j)",
+    async (flag) => {
+      const publicSrc = makeEntity({
+        id: "pub-src",
+        title: "Public Scholar",
+        content: "Studies ancient maps.",
+        lore: "GM SECRET: Secretly works with the Obsidian Mask.",
+        visibility: "visible",
+        connections: [
+          { target: "secret-conn", type: "ally", strength: 1, ...flag },
+          { target: "pub-neighbour", type: "ally", strength: 1 },
+        ],
+      });
+      const pubNeighbour = makeEntity({
+        id: "pub-neighbour",
+        title: "Guild Archive",
+        content: "Public library.",
+        visibility: "visible",
+      });
+      const hiddenTarget = makeEntity({
+        id: "secret-conn",
+        title: "Shadow Cabal",
+        content: "Secret cabal.",
+        visibility: "hidden",
+        labels: ["hidden"],
+      });
+      const visibleCandidate = makeEntity({
+        id: "pub-cand",
+        title: "Cartographer Guild",
+        content: "Draws regional maps.",
+        visibility: "visible",
+      });
+      const vault = makeVault(
+        [publicSrc, pubNeighbour, hiddenTarget, visibleCandidate],
+        { isGuest: true },
+      );
+      const searchService = {
+        search: vi.fn().mockResolvedValue([{ id: "secret-conn" }]),
+      };
 
-    const capturedToolResponses: any[] = [];
-    const generateToolTurn = vi
-      .fn()
-      .mockImplementationOnce(async (req: TextGenerationToolTurnRequest) => {
-        // Prompt must not include GM lore or hidden targets/neighbours
-        const promptText = req.messages[0].content;
-        expect(promptText).not.toContain("GM SECRET");
-        expect(promptText).not.toContain("Shadow Cabal");
-        expect(promptText).not.toContain("secret-conn");
-        expect(promptText).toContain("Guild Archive");
-        expect(promptText).toContain("Cartographer Guild");
-        return {
-          functionCalls: [
-            { name: "get_entity", args: { id: "secret-conn" } },
-            { name: "get_entity", args: { id: "pub-src" } },
-            { name: "search_vault", args: { query: "Shadow" } },
-          ],
-        };
-      })
-      .mockImplementationOnce(async (req: TextGenerationToolTurnRequest) => {
-        capturedToolResponses.push(req.messages.at(-1)?.parts);
-        return {
-          text: JSON.stringify({
-            connections: [
-              // Model tries to propose hidden target: must be dropped
-              {
-                targetId: "secret-conn",
-                type: "enemy",
-                reason: "Hidden",
-                context: "maps",
-                confidence: 0.95,
-              },
-              {
-                targetId: "pub-cand",
-                type: "related_to",
-                label: "Uses Maps",
-                reason: "Scholar studies maps drawn by the guild.",
-                context: "ancient maps",
-                confidence: 0.85,
-              },
+      const capturedToolResponses: any[] = [];
+      const generateToolTurn = vi
+        .fn()
+        .mockImplementationOnce(async (req: TextGenerationToolTurnRequest) => {
+          // Prompt must not include GM lore or hidden targets/neighbours
+          const promptText = req.messages[0].content;
+          expect(promptText).not.toContain("GM SECRET");
+          expect(promptText).not.toContain("Shadow Cabal");
+          expect(promptText).not.toContain("secret-conn");
+          expect(promptText).toContain("Guild Archive");
+          expect(promptText).toContain("Cartographer Guild");
+          return {
+            functionCalls: [
+              { name: "get_entity", args: { id: "secret-conn" } },
+              { name: "get_entity", args: { id: "pub-src" } },
+              { name: "search_vault", args: { query: "Shadow" } },
             ],
-          }),
-        };
+          };
+        })
+        .mockImplementationOnce(async (req: TextGenerationToolTurnRequest) => {
+          capturedToolResponses.push(req.messages.at(-1)?.parts);
+          return {
+            text: JSON.stringify({
+              connections: [
+                // Model tries to propose hidden target: must be dropped
+                {
+                  targetId: "secret-conn",
+                  type: "enemy",
+                  reason: "Hidden",
+                  context: "maps",
+                  confidence: 0.95,
+                },
+                {
+                  targetId: "pub-cand",
+                  type: "related_to",
+                  label: "Uses Maps",
+                  reason: "Scholar studies maps drawn by the guild.",
+                  context: "ancient maps",
+                  confidence: 0.85,
+                },
+              ],
+            }),
+          };
+        });
+
+      const proposals = await analyzeEntityConnectionsWithTools({
+        apiKey: "",
+        modelName: "gemini-3.5-flash-lite",
+        vaultId: "vault-1",
+        entityId: "pub-src",
+        entity: publicSrc,
+        vault,
+        history: [],
+        searchService,
+        generateToolTurn,
       });
 
-    const proposals = await analyzeEntityConnectionsWithTools({
-      apiKey: "",
-      modelName: "gemini-3.5-flash-lite",
-      vaultId: "vault-1",
-      entityId: "pub-src",
-      entity: publicSrc,
-      vault,
-      history: [],
-      searchService,
-      generateToolTurn,
-    });
-
-    expect(searchService.search).not.toHaveBeenCalled();
-    expect(capturedToolResponses[0]).toEqual([
-      {
-        functionResponse: {
-          name: "get_entity",
-          response: { error: "Not found" },
-        },
-      },
-      {
-        functionResponse: {
-          name: "get_entity",
-          response: {
-            id: "pub-src",
-            title: "Public Scholar",
-            type: "character",
-            aliases: [],
-            content: "Studies ancient maps.",
+      expect(searchService.search).not.toHaveBeenCalled();
+      expect(capturedToolResponses[0]).toEqual([
+        {
+          functionResponse: {
+            name: "get_entity",
+            response: { error: "Not found" },
           },
         },
-      },
-      {
-        functionResponse: {
-          name: "search_vault",
-          response: { results: [] },
+        {
+          functionResponse: {
+            name: "get_entity",
+            response: {
+              id: "pub-src",
+              title: "Public Scholar",
+              type: "character",
+              aliases: [],
+              content: "Studies ancient maps.",
+            },
+          },
         },
-      },
-    ]);
-    expect(proposals).toHaveLength(1);
-    expect(proposals[0].targetId).toBe("pub-cand");
-  });
+        {
+          functionResponse: {
+            name: "search_vault",
+            response: { results: [] },
+          },
+        },
+      ]);
+      expect(proposals).toHaveLength(1);
+      expect(proposals[0].targetId).toBe("pub-cand");
+    },
+  );
 
   it("degrades gracefully on invalid tool calls, thrown search errors, and exhausted char budget", async () => {
     const source = makeEntity({

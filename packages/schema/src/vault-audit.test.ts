@@ -149,6 +149,24 @@ describe("vault-audit predicates", () => {
 });
 
 describe("buildVaultConnectionIndex and connection counting", () => {
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "leaves a private link out when hidden links are excluded (%j)",
+    (flag) => {
+      const entities = [
+        entity("a", {
+          connections: [{ target: "b", type: "knows", ...flag }],
+        }),
+        entity("b", {}),
+      ];
+      expect(buildVaultConnectionIndex(entities).counts.a!.total).toBe(1);
+      expect(
+        buildVaultConnectionIndex(entities, {
+          includeHiddenConnections: false,
+        }).counts.a!.total,
+      ).toBe(0);
+    },
+  );
+
   it("counts directed edges, parallel edges, self-loops, and dangling targets with native defaults", () => {
     const entities = [
       entity("a", {

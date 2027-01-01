@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "./connection";
 import type { Entity } from "./entity";
 import { isEntityVisible } from "./visibility";
 import type {
@@ -131,7 +132,7 @@ function appendEntityEdges(
     ) {
       continue;
     }
-    const hidden = Boolean(conn.hidden);
+    const hidden = isPrivateConnection(conn);
     if (!config.includeHiddenConnections && hidden) continue;
     pushEdge({
       sourceId: entity.id,

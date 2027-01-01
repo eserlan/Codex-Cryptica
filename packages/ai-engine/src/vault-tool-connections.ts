@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import type { Entity } from "schema";
 import {
   DEFAULT_MAX_CONNECTIONS_TO_EXAMINE,
@@ -39,6 +40,7 @@ interface InboundConnectionRecord {
   sourceId?: string;
   connection?: {
     hidden?: boolean;
+    gmOnly?: boolean;
     label?: string;
   };
 }
@@ -163,7 +165,7 @@ export function runGetConnections(
     entity.connections,
     (connection) => ({
       targetId: connection.target,
-      hidden: connection.hidden,
+      hidden: isPrivateConnection(connection),
       label: connection.label,
     }),
     deps,
@@ -183,7 +185,7 @@ export function runGetConnections(
     inbound,
     (item) => ({
       targetId: item?.sourceId,
-      hidden: item?.connection?.hidden,
+      hidden: isPrivateConnection(item?.connection),
       label: item?.connection?.label,
     }),
     deps,

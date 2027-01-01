@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { optionalEntryFields, validateMoveDestination } from "../src/index";
+import {
+  connectionsOf,
+  optionalEntryFields,
+  validateMoveDestination,
+} from "../src/index";
 
 describe("optional entry metadata", () => {
   it("keeps explicitly supplied empty values", () => {
@@ -43,5 +47,28 @@ describe("move destination constraints", () => {
       status: "invalid",
       reason: "self_parent",
     });
+  });
+});
+
+describe("private links", () => {
+  it.each([
+    [{ hidden: true }, true],
+    [{ gmOnly: true }, true],
+    [{}, false],
+  ])("marks %j as hidden from players: %s, both ways", (flag, expected) => {
+    const entries = [
+      {
+        id: "a",
+        title: "A",
+        type: "note",
+        connections: [{ target: "b", type: "related_to", ...flag }],
+      },
+      { id: "b", title: "B", type: "note" },
+    ];
+    const find = (id: string) => entries.find((e) => e.id === id);
+    for (const id of ["a", "b"])
+      expect(
+        connectionsOf(id, find, entries, () => false).map((l) => l.hidden),
+      ).toEqual([expected]);
   });
 });

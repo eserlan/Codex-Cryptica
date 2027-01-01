@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import type { Entity } from "schema";
 import type { AdventureSession } from "@codex/adventure-engine";
 import { isEntityHidden } from "./adventure-context-records";
@@ -249,7 +250,8 @@ function visibleLinks(
   includeHidden: boolean,
 ): Array<{ target: string; type: string }> {
   return (entity.connections ?? []).filter(
-    (link) => (includeHidden || !link.hidden) && byId.has(link.target),
+    (link) =>
+      (includeHidden || !isPrivateConnection(link)) && byId.has(link.target),
   );
 }
 

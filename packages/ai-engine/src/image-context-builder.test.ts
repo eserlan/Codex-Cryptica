@@ -101,69 +101,72 @@ describe("buildEntityImageContext", () => {
     expect(ctx.groundedFallbackSubject).toContain("brass prosthetic forearm");
   });
 
-  it("prioritizes look-defining 1-hop public neighbours within 4000 chars and drops hidden connections", async () => {
-    const vault = makeVault({
-      entities: {
-        "ent-hero": {
-          id: "ent-hero",
-          type: "character",
-          title: "Rowan Vale",
-          labels: [],
-          aliases: [],
-          connections: [
-            {
-              target: "ent-secret-cult",
-              type: "spy_for",
-              strength: 1,
-              hidden: true,
-            },
-            { target: "ent-friend", type: "ally", strength: 1 },
-            { target: "ent-faction", type: "member_of", strength: 1 },
-          ],
-          content: "Weather-beaten road warden in grey wool.",
-          status: "active",
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "prioritizes look-defining 1-hop public neighbours within 4000 chars and drops hidden connections (%j)",
+    async (flag) => {
+      const vault = makeVault({
+        entities: {
+          "ent-hero": {
+            id: "ent-hero",
+            type: "character",
+            title: "Rowan Vale",
+            labels: [],
+            aliases: [],
+            connections: [
+              {
+                target: "ent-secret-cult",
+                type: "spy_for",
+                strength: 1,
+                ...flag,
+              },
+              { target: "ent-friend", type: "ally", strength: 1 },
+              { target: "ent-faction", type: "member_of", strength: 1 },
+            ],
+            content: "Weather-beaten road warden in grey wool.",
+            status: "active",
+          },
+          "ent-friend": {
+            id: "ent-friend",
+            type: "character",
+            title: "Bram",
+            labels: [],
+            aliases: [],
+            connections: [],
+            content: "Bram note ".repeat(400),
+            status: "active",
+          },
+          "ent-faction": {
+            id: "ent-faction",
+            type: "faction",
+            title: "Lantern Guild",
+            labels: [],
+            aliases: [],
+            connections: [],
+            content: "Brass storm-lantern insignia on waxed slate cloaks.",
+            status: "active",
+          },
+          "ent-secret-cult": {
+            id: "ent-secret-cult",
+            type: "faction",
+            title: "Obsidian Choir",
+            labels: [],
+            aliases: [],
+            connections: [],
+            content: "Secret blood ritualists.",
+            status: "active",
+          },
         },
-        "ent-friend": {
-          id: "ent-friend",
-          type: "character",
-          title: "Bram",
-          labels: [],
-          aliases: [],
-          connections: [],
-          content: "Bram note ".repeat(400),
-          status: "active",
-        },
-        "ent-faction": {
-          id: "ent-faction",
-          type: "faction",
-          title: "Lantern Guild",
-          labels: [],
-          aliases: [],
-          connections: [],
-          content: "Brass storm-lantern insignia on waxed slate cloaks.",
-          status: "active",
-        },
-        "ent-secret-cult": {
-          id: "ent-secret-cult",
-          type: "faction",
-          title: "Obsidian Choir",
-          labels: [],
-          aliases: [],
-          connections: [],
-          content: "Secret blood ritualists.",
-          status: "active",
-        },
-      },
-    });
+      });
 
-    const ctx = await buildEntityImageContext("ent-hero", vault);
+      const ctx = await buildEntityImageContext("ent-hero", vault);
 
-    expect(ctx.sourceIds).toEqual(["ent-hero", "ent-faction", "ent-friend"]);
-    expect(ctx.linkedContextText).toContain("Lantern Guild");
-    expect(ctx.linkedContextText).not.toContain("Obsidian Choir");
-    expect(ctx.linkedContextText.length).toBeLessThanOrEqual(4000);
-    expect(ctx.omittedSecretTokens).toContain("Obsidian Choir");
-  });
+      expect(ctx.sourceIds).toEqual(["ent-hero", "ent-faction", "ent-friend"]);
+      expect(ctx.linkedContextText).toContain("Lantern Guild");
+      expect(ctx.linkedContextText).not.toContain("Obsidian Choir");
+      expect(ctx.linkedContextText.length).toBeLessThanOrEqual(4000);
+      expect(ctx.omittedSecretTokens).toContain("Obsidian Choir");
+    },
+  );
 
   it("excludes entity.lore and GM-only markdown sections by default and collects in-memory secret tokens", async () => {
     const vault = makeVault({
@@ -254,48 +257,51 @@ describe("buildEntityImageContext", () => {
     expect(ctx.sourceIds).toEqual(["ent-public"]);
   });
 
-  it("guards secret names and phrases without banning ordinary words", async () => {
-    const vault = makeVault({
-      entities: {
-        "ent-innkeeper": {
-          id: "ent-innkeeper",
-          type: "character",
-          title: "Agatha Whitcombe",
-          labels: [],
-          aliases: [],
-          connections: [
-            { target: "ent-hidden", type: "serves", strength: 1, hidden: true },
-          ],
-          content: "A coaching innkeeper with iron-grey hair.",
-          lore: "She lets the woman in the brown shawl leave by the window. Pays Vexatra in silver.",
-          status: "active",
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "guards secret names and phrases without banning ordinary words (%j)",
+    async (flag) => {
+      const vault = makeVault({
+        entities: {
+          "ent-innkeeper": {
+            id: "ent-innkeeper",
+            type: "character",
+            title: "Agatha Whitcombe",
+            labels: [],
+            aliases: [],
+            connections: [
+              { target: "ent-hidden", type: "serves", strength: 1, ...flag },
+            ],
+            content: "A coaching innkeeper with iron-grey hair.",
+            lore: "She lets the woman in the brown shawl leave by the window. Pays Vexatra in silver.",
+            status: "active",
+          },
+          "ent-hidden": {
+            id: "ent-hidden",
+            type: "character",
+            title: "Whisper",
+            labels: ["hidden"],
+            aliases: [],
+            connections: [],
+            content: "",
+            status: "active",
+          },
         },
-        "ent-hidden": {
-          id: "ent-hidden",
-          type: "character",
-          title: "Whisper",
-          labels: ["hidden"],
-          aliases: [],
-          connections: [],
-          content: "",
-          status: "active",
-        },
-      },
-    });
+      });
 
-    const { omittedSecretTokens, gmBackgroundText, primarySubjectText } =
-      await buildEntityImageContext("ent-innkeeper", vault);
+      const { omittedSecretTokens, gmBackgroundText, primarySubjectText } =
+        await buildEntityImageContext("ent-innkeeper", vault);
 
-    expect(omittedSecretTokens).toEqual(
-      expect.arrayContaining(["Vexatra", "Whisper"]),
-    );
-    expect(gmBackgroundText).toContain("brown shawl");
-    expect(gmBackgroundText).not.toContain("Whisper");
-    expect(primarySubjectText).not.toContain("brown shawl");
-    for (const word of ["woman", "brown", "window", "silver", "leave"]) {
-      expect(omittedSecretTokens).not.toContain(word);
-    }
-  });
+      expect(omittedSecretTokens).toEqual(
+        expect.arrayContaining(["Vexatra", "Whisper"]),
+      );
+      expect(gmBackgroundText).toContain("brown shawl");
+      expect(gmBackgroundText).not.toContain("Whisper");
+      expect(primarySubjectText).not.toContain("brown shawl");
+      for (const word of ["woman", "brown", "window", "silver", "leave"]) {
+        expect(omittedSecretTokens).not.toContain(word);
+      }
+    },
+  );
 
   it("reads structured GM notes and phrase titles without mistaking them for names", async () => {
     const vault = makeVault({

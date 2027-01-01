@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import type { Entity } from "schema";
 import { isEntityHidden } from "./adventure-context-records";
 import type {
@@ -61,8 +62,12 @@ function safeConnection(a: Entity, b: Entity): boolean {
   return (
     a.parent === b.id ||
     b.parent === a.id ||
-    a.connections.some((link) => link.target === b.id && !link.hidden) ||
-    b.connections.some((link) => link.target === a.id && !link.hidden)
+    a.connections.some(
+      (link) => link.target === b.id && !isPrivateConnection(link),
+    ) ||
+    b.connections.some(
+      (link) => link.target === a.id && !isPrivateConnection(link),
+    )
   );
 }
 

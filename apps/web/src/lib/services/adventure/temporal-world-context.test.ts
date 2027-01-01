@@ -185,12 +185,21 @@ describe("resolveTemporalWorldContext", () => {
     }
   });
 
-  it("never exposes a publicly visible record reached only through a hidden connection", () => {
-    const result = resolve(year(618));
-    expect(result.gmOnly.map((r) => r.id)).toContain("secret-link");
-    expect(result.playerSafe.map((r) => r.id)).not.toContain("secret-link");
-    expect(result.unresolved.map((r) => r.id)).not.toContain("secret-link");
-  });
+  it.each(["hidden", "gmOnly"])(
+    "never exposes a publicly visible record reached only through a %s connection",
+    (flag) => {
+      const entities = records.map((r) => ({
+        ...r,
+        connections: r.connections.map(({ hidden, ...c }) =>
+          hidden ? { ...c, [flag]: true } : c,
+        ),
+      }));
+      const result = resolve(year(618), { entities });
+      expect(result.gmOnly.map((r) => r.id)).toContain("secret-link");
+      expect(result.playerSafe.map((r) => r.id)).not.toContain("secret-link");
+      expect(result.unresolved.map((r) => r.id)).not.toContain("secret-link");
+    },
+  );
 
   it("does not treat a year-only death as already known in that year", () => {
     expect(

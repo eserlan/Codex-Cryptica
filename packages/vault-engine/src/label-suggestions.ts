@@ -1,4 +1,5 @@
 import {
+  isPrivateConnection,
   extractGuardedProseClauses,
   isEntityVisible,
   type Entity,
@@ -88,7 +89,9 @@ export function buildLabelEvidence(entity: Entity): LabelEvidence {
       .map((trait) => clean(trait.sourceTitle, 120)),
     ...(entity.connections ?? [])
       .slice(0, 20)
-      .filter((connection) => !connection.hidden && connection.label)
+      .filter(
+        (connection) => !isPrivateConnection(connection) && connection.label,
+      )
       .map((connection) => clean(connection.label, 120)),
   ].filter(Boolean);
   return {

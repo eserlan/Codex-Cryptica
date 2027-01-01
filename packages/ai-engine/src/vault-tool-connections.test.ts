@@ -30,31 +30,34 @@ describe("vault connections tool", () => {
     ]);
   });
 
-  it("tracks hidden relationship labels for GM use and filters them in player-visible mode", () => {
-    const target = makeEntity({ id: "target", title: "Public ally" });
-    const root = makeEntity({
-      id: "root",
-      connections: [
-        {
-          target: target.id,
-          type: "related",
-          strength: 1,
-          hidden: true,
-          label: "Secret allegiance",
-        },
-      ],
-    });
-    const vault = makeVault([root, target]);
-    expect(runGetConnections({ id: "root" }, { vault }).gmOnlyTexts).toEqual([
-      "Secret allegiance",
-    ]);
-    const result = runGetConnections(
-      { id: "root" },
-      { vault, secrecyPolicy: "player-visible" },
-    );
-    expect(result.response.connections).toEqual([]);
-    expect(result).not.toHaveProperty("gmOnlyTexts");
-  });
+  it.each([{ hidden: true }, { gmOnly: true }])(
+    "tracks hidden relationship labels for GM use and filters them in player-visible mode (%j)",
+    (flag) => {
+      const target = makeEntity({ id: "target", title: "Public ally" });
+      const root = makeEntity({
+        id: "root",
+        connections: [
+          {
+            target: target.id,
+            type: "related",
+            strength: 1,
+            ...flag,
+            label: "Secret allegiance",
+          },
+        ],
+      });
+      const vault = makeVault([root, target]);
+      expect(runGetConnections({ id: "root" }, { vault }).gmOnlyTexts).toEqual([
+        "Secret allegiance",
+      ]);
+      const result = runGetConnections(
+        { id: "root" },
+        { vault, secrecyPolicy: "player-visible" },
+      );
+      expect(result.response.connections).toEqual([]);
+      expect(result).not.toHaveProperty("gmOnlyTexts");
+    },
+  );
 
   it("shares the examination budget across both directions and tolerates malformed inbound data", () => {
     const root = makeEntity({
