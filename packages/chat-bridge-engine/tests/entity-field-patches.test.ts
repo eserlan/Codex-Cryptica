@@ -454,4 +454,52 @@ describe("NoteFieldPatches", () => {
     expect(res.status).toBe("saved");
     expect(res.revision).toBe(await makeEntityRevision(liveNote));
   });
+
+  it("returns unknown when invalidated before post-commit reread and rejects oversized sibling fields", async () => {
+    const oversized = makeBellNote({
+      lore: "x".repeat(MAX_PATCHED_FIELD_CHARS + 1),
+    });
+    const oversizedPatches = new NoteFieldPatches(async () => "saved", {
+      readNote: async () => oversized,
+    });
+    const tooLarge = JSON.parse(
+      await oversizedPatches.apply(
+        JSON.stringify({
+          id: oversized.id,
+          revision: "rev-any",
+          requestId: "req-oversized-1",
+          field: "content",
+          edits: [{ find: "bronze bell", replace: "iron lantern" }],
+        }),
+        () => true,
+      ),
+    );
+    expect(tooLarge.status).toBe("invalid");
+    expect(tooLarge.errorCode).toBe("patch_too_large");
+
+    let liveNote = makeBellNote({ lore: "Short lore." });
+    let active = true;
+    const patches = new NoteFieldPatches(
+      async (_before, edit) => {
+        liveNote = { ...liveNote, content: edit.body };
+        active = false;
+        return "saved";
+      },
+      { readNote: async () => liveNote },
+    );
+    const rev0 = await makeEntityRevision(liveNote);
+    const invalidated = JSON.parse(
+      await patches.apply(
+        JSON.stringify({
+          id: liveNote.id,
+          revision: rev0,
+          requestId: "req-invalidated-1",
+          field: "content",
+          edits: [{ find: "bronze bell", replace: "iron lantern" }],
+        }),
+        () => active,
+      ),
+    );
+    expect(invalidated.status).toBe("unknown");
+  });
 });

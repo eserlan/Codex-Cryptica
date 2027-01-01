@@ -26,6 +26,7 @@ const MAX_PATCH_OPS = 20;
 const MAX_FIND_CHARS = 8_000;
 const MAX_REPLACE_CHARS = 16_000;
 export const MAX_PATCHED_FIELD_CHARS = 512_000;
+const MAX_PATCH_READ_BYTES = 2 * 1024 * 1024;
 
 const PATCH_PAYLOAD_KEYS = new Set([
   "id",
@@ -331,6 +332,26 @@ export class NoteFieldPatches {
     );
   }
 
+  private async readBoundedNote(
+    id: string,
+  ): Promise<{ ok: true; note: SharedNote | null } | { ok: false }> {
+    try {
+      const note = await this.source.readNote(id, {
+        maxBytes: MAX_PATCH_READ_BYTES,
+      });
+      if (
+        note &&
+        (note.content.length > MAX_PATCHED_FIELD_CHARS ||
+          note.lore.length > MAX_PATCHED_FIELD_CHARS)
+      ) {
+        return { ok: false };
+      }
+      return { ok: true, note };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   private async save(
     args: PatchEntityFieldArgs,
     current: () => boolean,
@@ -338,8 +359,14 @@ export class NoteFieldPatches {
     isScoped: boolean,
     responseVaultId: string | undefined,
   ): Promise<string> {
-    const note = await this.source.readNote(args.id);
+    const read = await this.readBoundedNote(args.id);
     if (!current()) return patchStatus("unavailable", responseVaultId);
+    if (!read.ok) {
+      return patchStatus("invalid", responseVaultId, {
+        errorCode: "patch_too_large",
+      });
+    }
+    const note = read.note;
     if (!note) return patchStatus("conflict", responseVaultId);
 
     const expectedSha = await revisionOf(note);
@@ -378,13 +405,7 @@ export class NoteFieldPatches {
     );
     if (outcome !== "saved") return patchStatus(outcome, responseVaultId);
 
-    return this.buildSavedResponse(
-      note,
-      args,
-      patched,
-      current,
-      responseVaultId,
-    );
+    return this.buildSavedResponse(args, patched, current, responseVaultId);
   }
 
   private commitPatchedNote(
@@ -419,24 +440,18 @@ export class NoteFieldPatches {
   }
 
   private async buildSavedResponse(
-    note: SharedNote,
     args: PatchEntityFieldArgs,
     patched: { text: string; editsApplied: number; replacements: number },
     current: () => boolean,
     responseVaultId: string | undefined,
   ): Promise<string> {
-    const updatedNote: SharedNote = {
-      ...note,
-      content: args.field === "content" ? patched.text : note.content,
-      lore: args.field === "gmOnlyLore" ? patched.text : note.lore,
-    };
-    let savedNote = updatedNote;
-    if (current()) {
-      const reread = await this.source.readNote(args.id);
-      if (current() && reread) savedNote = reread;
+    if (!current()) return patchStatus("unknown", responseVaultId);
+    const read = await this.readBoundedNote(args.id);
+    if (!current() || !read.ok || !read.note) {
+      return patchStatus("unknown", responseVaultId);
     }
     const updatedRevision = await makeEntityRevision(
-      savedNote,
+      read.note,
       responseVaultId,
     );
     return patchStatus("saved", responseVaultId, {
