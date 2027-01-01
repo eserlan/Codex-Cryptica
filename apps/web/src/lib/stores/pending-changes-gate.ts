@@ -31,7 +31,7 @@ export async function checkPendingChangesBeforeAction(
   vaultId: string,
   deps: PendingChangesGateDeps = {},
 ): Promise<PendingChangesGateResult> {
-  const flush = deps.flush ?? (() => chatBridgeChanges.check());
+  const flush = deps.flush ?? (() => chatBridgeChanges.settle());
   const countPending = deps.countPending ?? countPendingChangesForVault;
   try {
     await flush();
@@ -47,56 +47,61 @@ export interface PendingChangesExport {
   hasGmOnly: boolean;
 }
 
-function describeChangeBody(change: StoredChange): {
-  body: string;
-  gmOnly: boolean;
-} {
-  if (change.kind === "edit") {
-    const gmOnly = change.edit.field === "gmOnlyLore";
-    return {
-      body: `Field: ${change.edit.field}\n${change.edit.body}`,
-      gmOnly,
-    };
-  }
-  if (change.kind === "labels") {
-    const added = (change.edit.add ?? []).map((l) => `+${l}`);
-    const removed = (change.edit.remove ?? []).map((l) => `-${l}`);
-    return {
-      body: `Labels: ${[...added, ...removed].join(", ")}`,
-      gmOnly: false,
-    };
-  }
-  if (change.kind === "aliases") {
-    const added = (change.edit.add ?? []).map((a) => `+${a}`);
-    const removed = (change.edit.remove ?? []).map((a) => `-${a}`);
-    return {
-      body: `Aliases: ${[...added, ...removed].join(", ")}`,
-      gmOnly: false,
-    };
-  }
-  if (change.kind === "move") {
-    return {
-      body: `Move from ${change.oldParentId ?? "(vault root)"} to ${change.newParentId ?? "(vault root)"}`,
-      gmOnly: false,
-    };
-  }
-  if (change.kind === "entry") {
-    const cmd = change.command;
-    const gmOnly = Boolean(cmd.gmOnlyLore) || cmd.visibility === "hidden";
-    const parts = [
-      `New ${cmd.type}: ${cmd.title}`,
-      cmd.content ?? "",
-      cmd.gmOnlyLore ? `[GM-ONLY LORE]\n${cmd.gmOnlyLore}` : "",
-    ].filter(Boolean);
-    return { body: parts.join("\n\n"), gmOnly };
-  }
-  if (change.kind === "link") {
-    return {
-      body: `Relationship: ${change.title}`,
-      gmOnly: false,
-    };
-  }
-  return { body: `Kind: ${change.kind}`, gmOnly: false };
+type BodyDescription = { body: string; gmOnly: boolean };
+
+function formatListDelta(
+  label: string,
+  add?: readonly string[],
+  remove?: readonly string[],
+): BodyDescription {
+  const added = (add ?? []).map((item) => `+${item}`);
+  const removed = (remove ?? []).map((item) => `-${item}`);
+  return {
+    body: `${label}: ${[...added, ...removed].join(", ")}`,
+    gmOnly: false,
+  };
+}
+
+function formatEntryBody(
+  change: Extract<StoredChange, { kind: "entry" }>,
+): BodyDescription {
+  const { type, title, content, gmOnlyLore } = change.command;
+  const parts = [
+    `New ${type}: ${title}`,
+    content ?? "",
+    gmOnlyLore ? `[GM-ONLY LORE]\n${gmOnlyLore}` : "",
+  ].filter(Boolean);
+  return { body: parts.join("\n\n"), gmOnly: Boolean(gmOnlyLore) };
+}
+
+const CHANGE_BODY_FORMATTERS: {
+  [K in StoredChange["kind"]]: (
+    change: Extract<StoredChange, { kind: K }>,
+  ) => BodyDescription;
+} = {
+  edit: (c) => ({
+    body: `Field: ${c.edit.field}\n${c.edit.body}`,
+    gmOnly: c.edit.field === "gmOnlyLore",
+  }),
+  labels: (c) => formatListDelta("Labels", c.edit.add, c.edit.remove),
+  aliases: (c) => formatListDelta("Aliases", c.edit.add, c.edit.remove),
+  move: (c) => ({
+    body: `Move from ${c.oldParentId ?? "(vault root)"} to ${c.newParentId ?? "(vault root)"}`,
+    gmOnly: false,
+  }),
+  entry: formatEntryBody,
+  link: (c) => ({ body: `Relationship: ${c.title}`, gmOnly: false }),
+  "image-transfer": (c) => ({
+    body: `Image request: ${c.title}`,
+    gmOnly: false,
+  }),
+};
+
+function describeChangeBody(change: StoredChange): BodyDescription {
+  const formatter = CHANGE_BODY_FORMATTERS[change.kind] as (
+    c: StoredChange,
+  ) => BodyDescription;
+  return formatter(change);
 }
 
 /**

@@ -171,6 +171,11 @@
   }
 
   const exportPreview = $derived(formatPendingChangesExport(changes.problems));
+  const gmOnlyExportNote = $derived(
+    exportPreview.hasGmOnly
+      ? "Warning: these waiting changes include GM-only lore. Keep any saved copy away from players."
+      : "",
+  );
 
   function saveCopy() {
     const { text, hasGmOnly } = exportPreview;
@@ -219,12 +224,7 @@
         Save a copy
       </button>
     </div>
-    {#if exportPreview.hasGmOnly}
-      <p class="text-xs text-chrome-muted">
-        Warning: these waiting changes include GM-only lore. Keep any saved copy
-        away from players.
-      </p>
-    {/if}
+    <p class="text-xs text-chrome-muted">{gmOnlyExportNote}</p>
     <ul class="space-y-4">
       {#each changes.problems as change (change.requestId)}
         {@const text = textOf(change)}
