@@ -71,6 +71,13 @@ This file is the Codex-facing instruction layer for this repository.
   4. Fallow audit passes with 0 introduced findings (`bun run fallow:audit`).
   5. The changes pass the `codex-review` specialist review.
   6. `bun scripts/discovery-audit.mjs` passes, if the PR touches a public discovery page.
+- **Pre-PR Invariants Checklist**: Before opening a PR, audit the diff against these recurring review failure modes and include at least one adversarial test for any invariant touched:
+  1. **Async & post-`await` state re-checks**: After every `await`, assume active vault, route/component mount state, authorization grants, and queued/pending mutations may have changed. Re-check or bind to a token/epoch before mutating state, clearing queues, or showing errors.
+  2. **Early bounds & linear complexity**: Enforce count, edge, byte-size, and DOM-node caps *before or during* collection/rendering — never after materializing an unbounded snapshot. Avoid O(n²) linear scans inside per-item import/mutation loops; use a lookup map or index.
+  3. **Scoping & identity normalization**: Key per-vault caches, queues, and outcome histories by `vaultId` (and identity scope where applicable), clear them on vault switch and permanent vault deletion, and do not over-normalize keys (e.g. `.toLowerCase()`) when case-distinct user labels are visibly distinct.
+  4. **GM-only privacy & fail-closed durability**: Never expose hidden/GM-only entities, links, or queued text through player projections, guest exports, duplicate-key merges, or unwarned deletion flows. On multi-owner or storage failures, fail closed and roll back atomically without leaving orphaned local state.
+  5. **UI, accessibility & Help hygiene**: Verify contrast on disabled/error states, restore keyboard focus when closing modals whose trigger may unmount, delay `URL.revokeObjectURL` past download start, and update in-app Help copy whenever adding user-facing warnings or workflows.
+  6. **PR hygiene**: Never hand-write line-count diff stats in the PR body (they drift after follow-up commits).
 
 ## Implementation Guardrails
 
