@@ -370,8 +370,31 @@ export class NoteFieldPatches {
       });
     }
 
+    const outcome = await this.commitPatchedNote(
+      note,
+      args,
+      patched.text,
+      current,
+    );
+    if (outcome !== "saved") return patchStatus(outcome, responseVaultId);
+
+    return this.buildSavedResponse(
+      note,
+      args,
+      patched,
+      current,
+      responseVaultId,
+    );
+  }
+
+  private commitPatchedNote(
+    note: SharedNote,
+    args: PatchEntityFieldArgs,
+    patchedText: string,
+    current: () => boolean,
+  ) {
     const { id, title, content, lore, labels, aliases, parentId } = note;
-    const outcome = await this.commit(
+    return this.commit(
       {
         id,
         title,
@@ -386,18 +409,22 @@ export class NoteFieldPatches {
         revision: args.revision,
         requestId: args.requestId,
         field: args.field,
-        body: patched.text,
+        body: patchedText,
         ...(args.expectedVaultId
           ? { expectedVaultId: args.expectedVaultId }
           : {}),
       },
       current,
     );
+  }
 
-    if (outcome !== "saved") {
-      return patchStatus(outcome, responseVaultId);
-    }
-
+  private async buildSavedResponse(
+    note: SharedNote,
+    args: PatchEntityFieldArgs,
+    patched: { text: string; editsApplied: number; replacements: number },
+    current: () => boolean,
+    responseVaultId: string | undefined,
+  ): Promise<string> {
     const updatedNote: SharedNote = {
       ...note,
       content: args.field === "content" ? patched.text : note.content,
