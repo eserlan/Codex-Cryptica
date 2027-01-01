@@ -16,7 +16,9 @@ import {
 } from "#lib/services/generators/magic-system-vault-save.js";
 import {
   buildOneShotPersistChoices,
+  persistOneShotDraftToVault,
   resolveOneShotSource,
+  saveOneShotToVault,
   toOneShotExistingEntities,
   type OneShotSaveChoices,
 } from "#lib/services/generators/one-shot-vault-save.js";
@@ -64,6 +66,7 @@ export interface CampaignSaveContext {
   };
   requestVaultId?: string | null;
   oneShotPackageId?: string | null;
+  useGraphMaterialiser?: boolean;
   deferNavigation?: boolean;
   options?: CampaignSaveOptions;
   themeId?: string;
@@ -79,6 +82,7 @@ const defaultDeps = {
   revisionService,
   saveBusinessToVault,
   saveMagicSystemToVault,
+  saveOneShotToVault,
   materialiseOneShotToVault,
   savePointCrawlToVault,
   openSavedEntityInEditor,
@@ -93,8 +97,12 @@ const defaultDeps = {
 
 export type CampaignGeneratorSaverDeps = Omit<
   typeof defaultDeps,
-  "themeStore" | "autoAttachGeneratedPortrait" | "materialiseOneShotToVault"
+  | "themeStore"
+  | "autoAttachGeneratedPortrait"
+  | "saveOneShotToVault"
+  | "materialiseOneShotToVault"
 > & {
+  saveOneShotToVault?: typeof saveOneShotToVault;
   materialiseOneShotToVault?: typeof materialiseOneShotToVault;
   themeStore?: { worldThemeId?: string | null };
   autoAttachGeneratedPortrait?: (
@@ -284,41 +292,27 @@ export class CampaignGeneratorSaver {
     entityId: string,
     sourceEntityId: string | null,
   ) {
-    const { vault } = this.deps;
     if (!reviewed.connections?.length) return;
     const byTitle = new Map(
-      Object.entries(vault.entities).map(([id, entity]) => [
+      Object.entries(this.deps.vault.entities).map(([id, entity]) => [
         entity.title.trim().toLowerCase(),
         id,
       ]),
     );
     for (const connection of reviewed.connections) {
-      await this.addSuggestedConnection(
-        connection,
-        byTitle,
-        entityId,
-        sourceEntityId,
-      );
-    }
-  }
-
-  private async addSuggestedConnection(
-    connection: NonNullable<GeneratedDraft["connections"]>[number],
-    byTitle: Map<string, string>,
-    entityId: string,
-    sourceEntityId: string | null,
-  ) {
-    const targetId = byTitle.get(connection.targetTitle.trim().toLowerCase());
-    if (!targetId || targetId === entityId || targetId === sourceEntityId)
-      return;
-    try {
-      await this.deps.vault.addConnection(
-        entityId,
-        targetId,
-        connection.relationship || "related",
-      );
-    } catch {
-      // Suggested links are best-effort, including already existing connections.
+      const targetId = byTitle.get(connection.targetTitle.trim().toLowerCase());
+      if (!targetId || targetId === entityId || targetId === sourceEntityId) {
+        continue;
+      }
+      try {
+        await this.deps.vault.addConnection(
+          entityId,
+          targetId,
+          connection.relationship || "related",
+        );
+      } catch {
+        // Suggested links are best-effort, including already existing connections.
+      }
     }
   }
 
@@ -415,14 +409,25 @@ export class CampaignGeneratorSaver {
     return requestVaultId;
   }
 
+  private completeOneShotSave(
+    primaryId: string,
+    title: string,
+    reviewed: GeneratedDraft,
+    context: CampaignSaveContext,
+  ) {
+    const savedDraft = { ...reviewed, title };
+    this.recordSaved(savedDraft);
+    if (!context.deferNavigation) {
+      this.finishBatchSave(primaryId, savedDraft, context);
+    }
+  }
+
   private async saveOneShot(
     reviewed: GeneratedDraft,
     createRelationship: boolean,
     context: CampaignSaveContext,
-  ): Promise<OneShotMaterialiseOutcome> {
+  ): Promise<OneShotMaterialiseOutcome | void> {
     const requestVaultId = this.resolveOneShotRequestVault(context);
-    const materialise =
-      this.deps.materialiseOneShotToVault ?? materialiseOneShotToVault;
     const source = resolveOneShotSource(context);
     const choices = context.options?.oneShotChoices;
     const persistChoices = buildOneShotPersistChoices(
@@ -432,18 +437,38 @@ export class CampaignGeneratorSaver {
       requestVaultId,
       choices?.getActiveVaultId ?? (() => this.getActiveVaultId()),
     );
-    const packageId = persistChoices.packageId ?? context.oneShotPackageId;
-    const outcome = await materialise(reviewed.oneShot!, {
-      vault: toMaterialiserVaultGateway(this.deps.vault),
-      source,
-      choices: packageId ? { ...persistChoices, packageId } : persistChoices,
-    });
-    const savedDraft = { ...reviewed, title: outcome.rootTitle };
-    this.recordSaved(savedDraft);
-    if (!context.deferNavigation) {
-      this.finishBatchSave(outcome.rootEntityId, savedDraft, context);
+    if (context.useGraphMaterialiser) {
+      const materialise =
+        this.deps.materialiseOneShotToVault ?? materialiseOneShotToVault;
+      const packageId = persistChoices.packageId ?? context.oneShotPackageId;
+      const outcome = await materialise(reviewed.oneShot!, {
+        vault: toMaterialiserVaultGateway(this.deps.vault),
+        source,
+        choices: packageId ? { ...persistChoices, packageId } : persistChoices,
+      });
+      this.completeOneShotSave(
+        outcome.rootEntityId,
+        outcome.rootTitle,
+        reviewed,
+        context,
+      );
+      return outcome;
     }
-    return outcome;
+    const result = await persistOneShotDraftToVault(
+      reviewed.oneShot!,
+      this.deps.vault as Parameters<typeof persistOneShotDraftToVault>[1],
+      persistChoices,
+      source,
+      () => this.getActiveVaultId(),
+      requestVaultId,
+      this.deps.saveOneShotToVault ?? saveOneShotToVault,
+    );
+    this.completeOneShotSave(
+      result.noteId,
+      choices?.noteTitle?.trim() || reviewed.title,
+      reviewed,
+      context,
+    );
   }
 
   async save(
