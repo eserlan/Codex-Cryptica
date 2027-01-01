@@ -561,6 +561,194 @@ describe.each(["route", "import component"])(
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
+    it("passes captured identity to discardPendingImport, clears stale UI on mismatch, and restores focus to a persistent control", async () => {
+      const adventureA = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const adventureB = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      adventureB.title = "Newer Adventure B";
+      const envelopeA = createPendingAdventureEnvelope({
+        packageId: "route-adv-stale-a",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventureA as unknown as Record<string, unknown>,
+      });
+      const envelopeB = createPendingAdventureEnvelope({
+        packageId: "route-adv-stale-b",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventureB as unknown as Record<string, unknown>,
+      });
+      const confirmationA = {
+        status: "needs_adventure_confirmation" as const,
+        envelope: envelopeA,
+        vaults: [{ id: "v1", name: "Default Vault" }],
+        activeVaultId: "v1",
+        activeVaultName: "Default Vault",
+        fingerprint: "1".repeat(64),
+      };
+      const confirmationB = {
+        status: "needs_adventure_confirmation" as const,
+        envelope: envelopeB,
+        vaults: [{ id: "v1", name: "Default Vault" }],
+        activeVaultId: "v1",
+        activeVaultName: "Default Vault",
+        fingerprint: "2".repeat(64),
+      };
+      const rawB = JSON.stringify(envelopeB);
+      localStorage.setItem("__codex_pending_import", rawB);
+      writePendingAdventureChoices("route-adv-stale-b", {
+        noteTitle: "Keep B",
+      });
+
+      const persistentMain = document.createElement("main");
+      persistentMain.setAttribute("tabindex", "-1");
+      document.body.appendChild(persistentMain);
+
+      try {
+        check.mockResolvedValueOnce(confirmationA);
+        renderSubject();
+        await screen.findByRole("dialog", undefined, { timeout: 4000 });
+
+        // Defer to notice -> unmounts modal and focuses "Review & import"
+        await fireEvent.click(
+          screen.getByRole("button", { name: /^Keep for later$/i }),
+        );
+        const reviewBtn = screen.getByRole("button", {
+          name: "Review & import",
+        });
+        await waitFor(() => expect(document.activeElement).toBe(reviewBtn));
+
+        // Reopen from notice (trigger button unmounts when modal opens)
+        check.mockResolvedValueOnce(confirmationA);
+        await fireEvent.click(reviewBtn);
+        await screen.findByRole("dialog");
+
+        // Tab B replaced payload A -> discard returns stale, leaves B & its choices intact, and opens B
+        discard.mockReturnValueOnce({
+          ok: false,
+          failureKind: "unknown",
+          stale: true,
+          message:
+            "This staged adventure was discarded or replaced in another tab.",
+        });
+        check.mockResolvedValueOnce(confirmationB);
+        await fireEvent.click(
+          screen.getByRole("button", { name: /^Discard$/i }),
+        );
+
+        expect(discard).toHaveBeenCalledWith({
+          fingerprint: confirmationA.fingerprint,
+          choicesPackageId: envelopeA.packageId,
+        });
+        expect(localStorage.getItem("__codex_pending_import")).toBe(rawB);
+        expect(readPendingAdventureChoices("route-adv-stale-b")).toEqual({
+          noteTitle: "Keep B",
+        });
+        await waitFor(() =>
+          expect(screen.getByRole("dialog").textContent).toContain(
+            "Newer Adventure B",
+          ),
+        );
+
+        // Discarding B now closes modal and restores focus to persistent <main>, never document.body
+        localStorage.removeItem("__codex_pending_import");
+        discard.mockReturnValueOnce({ ok: true });
+        await fireEvent.click(
+          screen.getByRole("button", { name: /^Discard$/i }),
+        );
+        expect(discard).toHaveBeenLastCalledWith({
+          fingerprint: confirmationB.fingerprint,
+          choicesPackageId: envelopeB.packageId,
+        });
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() =>
+          expect(document.activeElement).toBe(persistentMain),
+        );
+      } finally {
+        persistentMain.remove();
+      }
+    });
+
+    it("restores focus to a persistent control when closing completed adventure modal opened from deferred notice", async () => {
+      const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      const envelope = createPendingAdventureEnvelope({
+        packageId: "route-adv-focus-close",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventure as unknown as Record<string, unknown>,
+      });
+      const confirmation = {
+        status: "needs_adventure_confirmation" as const,
+        envelope,
+        vaults: [{ id: "v1", name: "Default Vault" }],
+        activeVaultId: "v1",
+        activeVaultName: "Default Vault",
+        fingerprint: "3".repeat(64),
+      };
+      const persistentMain = document.createElement("main");
+      persistentMain.setAttribute("tabindex", "-1");
+      document.body.appendChild(persistentMain);
+
+      try {
+        check.mockResolvedValueOnce(confirmation);
+        renderSubject();
+        await screen.findByRole("dialog", undefined, { timeout: 4000 });
+        await fireEvent.click(
+          screen.getByRole("button", { name: /^Keep for later$/i }),
+        );
+        const reviewBtn = screen.getByRole("button", {
+          name: "Review & import",
+        });
+        await waitFor(() => expect(document.activeElement).toBe(reviewBtn));
+
+        check.mockResolvedValueOnce(confirmation);
+        await fireEvent.click(reviewBtn);
+        await screen.findByRole("dialog");
+
+        executeAdventure.mockResolvedValueOnce({
+          status: "ok",
+          value: {
+            rootEntityId: "adv-root-focus",
+            rootTitle: adventure.title,
+            adventureLabel: "adventure:focus-test",
+            packageId: "route-adv-focus-close",
+            packageHash: "h1",
+            createdCount: 5,
+            reusedCount: 0,
+            edgesCreated: 4,
+            edgesSkipped: 0,
+            hiddenCount: 2,
+            warnings: [],
+            reusedEntityIds: [],
+            createdEntityIds: ["adv-root-focus"],
+          },
+          vaultName: "Default Vault",
+          isFirstRunVault: false,
+        });
+
+        await waitFor(() =>
+          expect(
+            (
+              screen.getByRole("button", {
+                name: /^Import adventure$/i,
+              }) as HTMLButtonElement
+            ).disabled,
+          ).toBe(false),
+        );
+        await fireEvent.click(
+          screen.getByRole("button", { name: /^Import adventure$/i }),
+        );
+        await screen.findByTestId("one-shot-save-completion");
+
+        await fireEvent.click(screen.getByRole("button", { name: /^Close$/i }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() =>
+          expect(document.activeElement).toBe(persistentMain),
+        );
+      } finally {
+        persistentMain.remove();
+      }
+    });
+
     it("aborts, rolls back written entities, and never reports success when another tab discards mid-materialisation", async () => {
       const adventure = generateOneShotLocal({ durationHours: 3 }).oneShot!;
       const envelope = createPendingAdventureEnvelope({

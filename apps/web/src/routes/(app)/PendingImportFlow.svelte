@@ -5,6 +5,7 @@
   import { handoffAfterPublicImport } from "#lib/app/onboarding/public-import-handoff.js";
   import {
     seoImportService,
+    type DiscardPendingImportOptions,
     type PendingImportResult,
     type VaultPickerOption,
   } from "#lib/services/seo/import-handler.js";
@@ -26,6 +27,14 @@
   import PendingImportNotice from "#lib/components/PendingImportNotice.svelte";
   import PendingImportVaultPicker from "#lib/components/PendingImportVaultPicker.svelte";
   import type { PendingAdventureConfirmation } from "./pending-adventure-import-runner.js";
+  import {
+    captureReturnFocusTarget,
+    derivePendingImportNotice,
+    formatImportedNotice,
+    nextDiscardIdentity,
+    restorePersistentFocus,
+    runDiscardPendingImport,
+  } from "./pending-import-flow-helpers.js";
 
   let {
     onPickerOpenChange,
@@ -46,11 +55,12 @@
   let pickerErrorMessage = $state<string | null>(null);
   let isPickerSubmitting = $state(false);
   let pendingImportPrimaryButton = $state<HTMLButtonElement | null>(null);
-
   let pendingAdventureConfirmation =
     $state<PendingAdventureConfirmation | null>(null);
   let initialAdventureChoices = $state<PendingAdventureChoices | null>(null);
   let deferredAdventurePackageId = $state<string | null>(null);
+  let stagedDiscardIdentity = $state<DiscardPendingImportOptions | null>(null);
+  let modalReturnFocusTarget: HTMLElement | null = null;
   let pendingAdventureDeferred = $state(false);
   let isImportingAdventure = $state(false);
   let adventureSaveError = $state<string | null>(null);
@@ -79,25 +89,14 @@
       !!pendingAdventureConfirmation ||
       !!adventureCompletionView,
   );
-  const noticeState = $derived.by(() => {
-    if (pendingImportDeferredToPicker) {
-      return {
-        message: "Choose a vault to finish adding it, or discard it.",
-        actionLabel: "Choose vault",
-      };
-    }
-    if (pendingAdventureDeferred) {
-      return {
-        message:
-          "Your adventure draft is saved in this browser. Review and import it when you're ready, or discard it.",
-        actionLabel: "Review & import",
-      };
-    }
-    if (importFailed) {
-      return { message: importErrorMessage, actionLabel: "Retry" };
-    }
-    return null;
-  });
+  const noticeState = $derived(
+    derivePendingImportNotice({
+      pendingImportDeferredToPicker,
+      pendingAdventureDeferred,
+      importFailed,
+      importErrorMessage,
+    }),
+  );
 
   $effect(() => {
     onPickerOpenChange(isPickerOpen);
@@ -112,6 +111,7 @@
     pendingAdventureConfirmation = null;
     initialAdventureChoices = null;
     deferredAdventurePackageId = null;
+    stagedDiscardIdentity = null;
     pendingAdventureDeferred = false;
     adventureSaveError = null;
     adventureModalLoadToken += 1;
@@ -123,6 +123,23 @@
   function clearPendingImportUI() {
     clearPreCompletionState();
     adventureCompletionView = null;
+  }
+
+  async function restoreReturnFocus() {
+    await tick();
+    restorePersistentFocus(modalReturnFocusTarget);
+  }
+
+  function rememberReturnFocusIfOpening() {
+    if (isPickerOpen) return;
+    const noticeRoot =
+      pendingImportPrimaryButton?.closest('[role="alert"]') ?? null;
+    const captured = captureReturnFocusTarget(noticeRoot);
+    if (captured) modalReturnFocusTarget = captured;
+  }
+
+  function syncDiscardIdentity(result: PendingImportResult) {
+    stagedDiscardIdentity = nextDiscardIdentity(result, stagedDiscardIdentity);
   }
 
   async function ensureAdventureModalLoaded() {
@@ -144,7 +161,29 @@
     }
   }
 
+  function recordPostImport(entry: {
+    entityId: string;
+    sourceGeneratorType: string | null;
+    importedCount: number;
+    isFirstRunVault: boolean;
+  }) {
+    onboardingStore.dismissLandingPage();
+    onboardingStore.dismissWorldPage();
+    onboardingStore.publicImportHandoff = null;
+    postImportContextStore.recordImport({
+      ...entry,
+      vaultId: vault.activeVaultId ?? null,
+    });
+  }
+
   function handleImportResult(result: PendingImportResult) {
+    if (
+      result.status === "needs_vault_selection" ||
+      result.status === "needs_adventure_confirmation"
+    ) {
+      rememberReturnFocusIfOpening();
+    }
+    syncDiscardIdentity(result);
     importFailed = result.status === "failed";
     importErrorMessage = result.status === "failed" ? result.message : null;
     pendingVaultSelection =
@@ -172,19 +211,14 @@
 
     onboardingStore.publicImportHandoff = handoffAfterPublicImport(result);
     if (result.status === "imported") {
-      onboardingStore.dismissLandingPage();
-      onboardingStore.dismissWorldPage();
-      postImportContextStore.recordImport({
+      recordPostImport({
         entityId: result.rootId,
-        vaultId: vault.activeVaultId ?? null,
         sourceGeneratorType: result.sourceGeneratorType,
         importedCount: result.count,
         isFirstRunVault: result.isFirstRunVault,
       });
       notificationStore.notify(
-        result.count > 1
-          ? `Added ${result.count} entries to ${result.vaultName}`
-          : `Added "${result.rootTitle}" to ${result.vaultName}`,
+        formatImportedNotice(result.count, result.rootTitle, result.vaultName),
         "success",
       );
     } else if (result.status === "invalid") {
@@ -211,6 +245,7 @@
         return;
       }
       handleImportResult(result);
+      if (!isPickerOpen && !noticeState) await restoreReturnFocus();
     } finally {
       isPickerSubmitting = false;
     }
@@ -234,6 +269,7 @@
     });
     if (result.status === "failed") throw new Error(result.message);
     if (result.status === "needs_adventure_confirmation") {
+      syncDiscardIdentity(result);
       pendingAdventureConfirmation = result;
       adventureSaveError = null;
       return;
@@ -258,24 +294,6 @@
       ) => Promise<T>,
     ) => seoImportService.executeClaimedPendingAdventure(fp, pkgId, run),
   };
-
-  function recordImportedAdventure(
-    confirmation: PendingAdventureConfirmation,
-    entityId: string,
-    importedCount: number,
-    isFirstRunVault: boolean,
-  ) {
-    onboardingStore.dismissLandingPage();
-    onboardingStore.dismissWorldPage();
-    onboardingStore.publicImportHandoff = null;
-    postImportContextStore.recordImport({
-      entityId,
-      vaultId: vault.activeVaultId ?? null,
-      sourceGeneratorType: confirmation.envelope.sourceGeneratorType,
-      importedCount,
-      isFirstRunVault,
-    });
-  }
 
   function surfaceAdventureSaveError(message: string) {
     adventureSaveError = message;
@@ -307,12 +325,12 @@
         surfaceAdventureSaveError(res.message);
         return;
       }
-      recordImportedAdventure(
-        confirmation,
-        res.outcome.rootEntityId,
-        res.outcome.createdCount,
-        res.isFirstRunVault,
-      );
+      recordPostImport({
+        entityId: res.outcome.rootEntityId,
+        sourceGeneratorType: confirmation.envelope.sourceGeneratorType,
+        importedCount: res.outcome.createdCount,
+        isFirstRunVault: res.isFirstRunVault,
+      });
       pendingAdventureConfirmation = null;
       deferredAdventurePackageId = null;
       adventureCompletionView = { confirmation, outcome: res.outcome };
@@ -343,17 +361,18 @@
         surfaceAdventureSaveError(res.message);
         return;
       }
-      recordImportedAdventure(
-        confirmation,
-        res.entityId,
-        1,
-        res.isFirstRunVault,
-      );
+      recordPostImport({
+        entityId: res.entityId,
+        sourceGeneratorType: confirmation.envelope.sourceGeneratorType,
+        importedCount: 1,
+        isFirstRunVault: res.isFirstRunVault,
+      });
       clearPendingImportUI();
       notificationStore.notify(
         `Added "${res.title}" to ${res.vaultName}`,
         "success",
       );
+      await restoreReturnFocus();
     } finally {
       isImportingAdventure = false;
     }
@@ -391,15 +410,25 @@
     }
   }
 
-  function discardImport() {
-    const result = seoImportService.discardPendingImport();
-    if (result && result.ok === false) {
-      importFailed = true;
-      importErrorMessage = result.message;
-      notificationStore.notify(result.message, "error");
-      return;
+  async function discardImport() {
+    const hadOverlay = isPickerOpen || Boolean(noticeState);
+    const cleared = await runDiscardPendingImport({
+      identity: stagedDiscardIdentity,
+      discard: (expected) => seoImportService.discardPendingImport(expected),
+      hasPendingKey: () => Boolean(readPendingStorageSafe(PENDING_IMPORT_KEY)),
+      recheck: () => seoImportService.checkAndHandlePendingImport(),
+      clearUI: clearPendingImportUI,
+      onResult: handleImportResult,
+      onStale: (msg) => notificationStore.notify(msg, "info"),
+      onFailure: (msg) => {
+        importFailed = true;
+        importErrorMessage = msg;
+        notificationStore.notify(msg, "error");
+      },
+    });
+    if (cleared && hadOverlay && !isPickerOpen && !noticeState) {
+      await restoreReturnFocus();
     }
-    clearPendingImportUI();
   }
 
   onMount(() => {
@@ -412,7 +441,13 @@
     void seoImportService
       .checkAndHandlePendingImport()
       .then(handleImportResult);
-    return subscribeCrossTabPendingImportClear(() => clearPreCompletionState());
+    return subscribeCrossTabPendingImportClear(() => {
+      const hadOverlay = isPickerOpen || Boolean(noticeState);
+      clearPreCompletionState();
+      if (hadOverlay && !isPickerOpen && !noticeState) {
+        void restoreReturnFocus();
+      }
+    });
   });
 </script>
 
@@ -448,6 +483,7 @@
     onDiscard={discardImport}
     onCloseCompleted={() => {
       adventureCompletionView = null;
+      void restoreReturnFocus();
     }}
   />
 {/if}

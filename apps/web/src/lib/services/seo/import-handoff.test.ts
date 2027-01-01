@@ -229,4 +229,72 @@ describe("import handoff", () => {
       JSON.stringify({ noteTitle: "Keep" }),
     );
   });
+
+  it("discardPendingImport leaves a newer payload and its choices intact on expectedRawPayload mismatch", () => {
+    const { handoff, storage, claims, data } = setup();
+    const rawB = JSON.stringify({
+      kind: "codex-pending-adventure",
+      version: 1,
+      packageId: "pkg-b",
+      sourceGeneratorType: "one-shot-adventure-generator",
+      adventureKind: "one-shot",
+      data: { title: "Newer B" },
+    });
+    data.set("__codex_pending_import", rawB);
+    data.set(
+      "__codex_pending_adventure_choices:pkg-a",
+      JSON.stringify({ noteTitle: "A" }),
+    );
+    data.set(
+      "__codex_pending_adventure_choices:pkg-b",
+      JSON.stringify({ noteTitle: "B" }),
+    );
+
+    const res = handoff.discardPendingImport({
+      expectedRawPayload: "payload-a",
+      choicesPackageId: "pkg-a",
+    });
+
+    expect(res).toMatchObject({ ok: false, stale: true });
+    expect(data.get("__codex_pending_import")).toBe(rawB);
+    expect(data.get("__codex_pending_adventure_choices:pkg-b")).toBe(
+      JSON.stringify({ noteTitle: "B" }),
+    );
+    expect(data.has("__codex_pending_adventure_choices:pkg-a")).toBe(false);
+    expect(storage.removeItem).not.toHaveBeenCalledWith(
+      "__codex_pending_import",
+    );
+    expect(claims.broadcastOutcome).not.toHaveBeenCalled();
+
+    // When Tab B reuses the same packageId with a newer payload, its choices stay intact.
+    data.set(
+      "__codex_pending_adventure_choices:pkg-b",
+      JSON.stringify({ noteTitle: "B refreshed" }),
+    );
+    const samePkgRes = handoff.discardPendingImport({
+      expectedRawPayload: "stale-raw-with-pkg-b",
+      choicesPackageId: "pkg-b",
+    });
+    expect(samePkgRes).toMatchObject({ ok: false, stale: true });
+    expect(data.get("__codex_pending_import")).toBe(rawB);
+    expect(data.get("__codex_pending_adventure_choices:pkg-b")).toBe(
+      JSON.stringify({ noteTitle: "B refreshed" }),
+    );
+
+    // Omitting choicesPackageId still preserves B on mismatch and clears B on match.
+    const implicitMismatch = handoff.discardPendingImport({
+      expectedRawPayload: "wrong-raw",
+    });
+    expect(implicitMismatch).toMatchObject({ ok: false, stale: true });
+    expect(data.get("__codex_pending_import")).toBe(rawB);
+    expect(data.get("__codex_pending_adventure_choices:pkg-b")).toBe(
+      JSON.stringify({ noteTitle: "B refreshed" }),
+    );
+
+    expect(handoff.discardPendingImport({ expectedRawPayload: rawB })).toEqual({
+      ok: true,
+    });
+    expect(data.has("__codex_pending_import")).toBe(false);
+    expect(data.has("__codex_pending_adventure_choices:pkg-b")).toBe(false);
+  });
 });

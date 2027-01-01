@@ -295,7 +295,6 @@ async function executeFallbackNoteCreate(
     }
     throw createCancelledAbortError();
   }
-  vaultStore.selectedEntityId = createdId;
   return createdId;
 }
 
@@ -326,6 +325,7 @@ export async function runClaimedFallbackNoteSave(
   if (failure) return failure;
   if (result.status !== "ok")
     return { status: "error", message: "Import failed." };
+  deps.vaultStore.selectedEntityId = result.value;
   return {
     status: "ok",
     entityId: result.value,

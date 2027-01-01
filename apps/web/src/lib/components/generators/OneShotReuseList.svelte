@@ -9,7 +9,6 @@
   import OneShotReuseRow from "./OneShotReuseRow.svelte";
 
   const REUSE_PAGE_SIZE = 20;
-  const MAX_REUSE_CANDIDATES = 25;
 
   // Reusing a note for the root, a scene, the briefing or the endings would
   // drop its generated text, so only world entries can be reused by title.
@@ -59,24 +58,6 @@
     );
   }
 
-  function boundCandidates(
-    candidates: readonly EntityMatchCandidate[],
-    selectedId: string,
-  ): EntityMatchCandidate[] {
-    if (candidates.length <= MAX_REUSE_CANDIDATES) {
-      return [...candidates];
-    }
-    const slice = candidates.slice(0, MAX_REUSE_CANDIDATES);
-    if (!selectedId || slice.some((c) => c.entityId === selectedId)) {
-      return slice;
-    }
-    const selectedCandidate = candidates.find((c) => c.entityId === selectedId);
-    if (!selectedCandidate) {
-      return slice;
-    }
-    return [...slice.slice(0, MAX_REUSE_CANDIDATES - 1), selectedCandidate];
-  }
-
   function selectedIdFor(decision: EntityMatchDecision): string {
     if (decision.status === "reuse-confirmed") {
       return (
@@ -89,15 +70,10 @@
   function helperNoteFor(
     selectedId: string,
     totalCandidateCount: number,
-    renderedCandidateCount: number,
   ): string {
-    const base = selectedId
+    return selectedId
       ? "Reuses the selected vault entry without modifying its content."
       : `Creates a new entry alongside the existing vault match${totalCandidateCount > 1 ? "es" : ""}.`;
-    if (totalCandidateCount > renderedCandidateCount) {
-      return `${base} Showing ${renderedCandidateCount} of ${totalCandidateCount} candidates.`;
-    }
-    return base;
   }
 
   const interactiveRows = $derived(
@@ -110,23 +86,18 @@
             d.status === "reuse-confirmed"),
       )
       .map((d) => {
-        const allCandidates = sortedCandidatesFor(d);
+        const candidates = sortedCandidatesFor(d);
         const selectedId = selectedIdFor(d);
-        const candidates = boundCandidates(allCandidates, selectedId);
         return {
           sourceId: d.sourceId,
           title: d.title,
           entityType: d.entityType,
           candidates,
           optionLabels: buildEntityOptionLabels(
-            allCandidates.map((c) => ({ ...c, id: c.entityId })),
+            candidates.map((c) => ({ ...c, id: c.entityId })),
           ),
           selectedId,
-          helperNote: helperNoteFor(
-            selectedId,
-            allCandidates.length,
-            candidates.length,
-          ),
+          helperNote: helperNoteFor(selectedId, candidates.length),
         };
       }),
   );
@@ -212,7 +183,7 @@
           searchQuery = e.currentTarget.value;
           visibleLimit = REUSE_PAGE_SIZE;
         }}
-        class="w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:opacity-50"
+        class="w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted"
       />
     {/if}
     {#if showEmptyFilter}
@@ -247,7 +218,7 @@
             type="button"
             disabled={busy}
             onclick={() => (visibleLimit += REUSE_PAGE_SIZE)}
-            class="font-semibold text-chrome-accent underline hover:opacity-80 disabled:opacity-50"
+            class="font-semibold text-chrome-accent underline enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:text-chrome-muted disabled:no-underline"
           >
             Show more
           </button>

@@ -640,6 +640,7 @@ describe("PendingAdventureImportModal", () => {
       },
     });
     const npc0 = adventure.npcs[0]!;
+    const npc1 = adventure.npcs[1]!;
     const npc40 = adventure.npcs[40]!;
     const existingSummaries: ExistingEntitySummary[] = [
       ...adventure.npcs.map((n, idx) => ({
@@ -647,10 +648,10 @@ describe("PendingAdventureImportModal", () => {
         title: n.name,
         type: "character",
       })),
-      // 30 extra duplicate candidates for npc0 + 1 selected out-of-slice candidate at z-last
+      // 30 extra duplicate candidates for npc1 (unconfirmed) + 1 selected out-of-slice candidate on npc0
       ...Array.from({ length: 30 }, (_, i) => ({
-        id: `cand-npc0-${String(i).padStart(2, "0")}`,
-        title: npc0.name,
+        id: `cand-npc1-${String(i).padStart(2, "0")}`,
+        title: npc1.name,
         type: "character",
       })),
       {
@@ -659,6 +660,7 @@ describe("PendingAdventureImportModal", () => {
         type: "character",
       },
     ];
+    const onImport = vi.fn();
 
     render(PendingAdventureImportModal, {
       props: {
@@ -674,7 +676,7 @@ describe("PendingAdventureImportModal", () => {
           },
         },
         onSwitchVault: vi.fn(),
-        onImport: vi.fn(),
+        onImport,
         onKeepForLater: vi.fn(),
         onDiscard: vi.fn(),
         onCloseCompleted: vi.fn(),
@@ -699,8 +701,6 @@ describe("PendingAdventureImportModal", () => {
     const npc0Select = screen.getByLabelText(
       `Match action for ${npc0.name}`,
     ) as HTMLSelectElement;
-    // "Create new" + <= 25 candidate options = <= 26 total options, keeping selected candidate
-    expect(npc0Select.options.length).toBeLessThanOrEqual(26);
     expect(npc0Select.options[0]?.value).toBe("");
     expect(npc0Select.value).toBe("z-selected-late-cand");
     expect(
@@ -731,9 +731,59 @@ describe("PendingAdventureImportModal", () => {
       screen.queryByLabelText("Match action for Guild Agent 01"),
     ).toBeNull();
 
+    // Clear outer row filter so npc1's row is visible for per-row candidate reachability checks
+    await fireEvent.input(filterInput, { target: { value: "" } });
+    const npc1Select = screen.getByLabelText(
+      `Match action for ${npc1.name}`,
+    ) as HTMLSelectElement;
+    // "Create new" + initial 25 candidate options = 26 total options (bounded DOM)
+    expect(npc1Select.options.length).toBe(26);
+    expect(Array.from(npc1Select.options).map((o) => o.value)).not.toContain(
+      "cand-npc1-28",
+    );
+
+    // Per-row "More candidates" reveals candidates past index 25
+    const moreCandidatesBtn = screen
+      .getByTestId(`one-shot-reuse-candidate-pagination-${npc1.id}`)
+      .querySelector("button")!;
+    expect(moreCandidatesBtn.textContent?.trim()).toBe("More candidates");
+    await fireEvent.click(moreCandidatesBtn);
+    expect(
+      Array.from(npc1Select.options).some((o) => o.value === "cand-npc1-29"),
+    ).toBe(true);
+
+    // Per-row candidate filter reaches and selects candidate index 28
+    const candFilter = screen.getByTestId(
+      `one-shot-reuse-candidate-filter-${npc1.id}`,
+    ) as HTMLInputElement;
+    await fireEvent.input(candFilter, { target: { value: "cand-npc1-28" } });
+    expect(
+      Array.from(npc1Select.options).some((o) => o.value === "cand-npc1-28"),
+    ).toBe(true);
+    await fireEvent.change(npc1Select, { target: { value: "cand-npc1-28" } });
+    expect(npc1Select.value).toBe("cand-npc1-28");
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("one-shot-preview-summary").textContent,
+      ).toMatch(/Reused\s+3/),
+    );
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Import adventure$/i }),
+    );
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce());
+    expect(onImport.mock.calls[0]![0].confirmedReuse[npc1.id]).toBe(
+      "cand-npc1-28",
+    );
+
     // Discard button uses solid border-chrome-danger for AA contrast
     const discardBtn = screen.getByRole("button", { name: /^Discard$/i });
     expect(discardBtn.className).toContain("border-chrome-danger");
     expect(discardBtn.className).not.toContain("border-chrome-danger/60");
+
+    // None of the modal controls use disabled:opacity-50 or disabled:opacity-60
+    const modal = screen.getByTestId("pending-adventure-import-modal");
+    for (const el of modal.querySelectorAll("button, input, select")) {
+      expect(el.className).not.toMatch(/disabled:opacity-(?:50|60)/);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import {
   ImportHandoff,
+  STALE_PENDING_IMPORT_MESSAGE,
   importFailure,
   toFailedResult,
 } from "./import-handoff.js";
@@ -17,6 +18,7 @@ import { parseDrafts, type ImportDraft } from "./import-draft.js";
 import { pickRootIndex } from "./import-draft-links.js";
 import type {
   CheckPendingImportOptions,
+  DiscardPendingImportOptions,
   DiscardPendingImportResult,
   ExecuteClaimedPendingAdventureResult,
   PendingImportResult,
@@ -26,6 +28,7 @@ import type {
 export { ImportDraftSchema } from "./import-draft.js";
 export type {
   CheckPendingImportOptions,
+  DiscardPendingImportOptions,
   DiscardPendingImportResult,
   ExecuteClaimedPendingAdventureResult,
   PendingImportResult,
@@ -54,6 +57,7 @@ import { PendingImportClaimCoordinator } from "./pending-import-claim.js";
 function buildVaultSelectionResult(
   drafts: ImportDraft[],
   vaults: VaultPickerOption[],
+  fingerprint: string,
 ): PendingImportResult {
   const rootIndex = pickRootIndex(drafts);
   return {
@@ -63,6 +67,7 @@ function buildVaultSelectionResult(
       count: drafts.length,
       rootTitle: drafts[rootIndex].title,
     },
+    fingerprint,
   };
 }
 
@@ -101,10 +106,47 @@ export class SeoImportService {
     this.handoff = new ImportHandoff(storage, this.claims, win, doc);
   }
 
-  /** Removes the pending draft, its progress record, and any active claim. */
-  discardPendingImport(): DiscardPendingImportResult {
-    this.stagedRawPayloads.clear();
-    return this.handoff.discardPendingImport();
+  private rememberStagedPayload(fingerprint: string, payload: string): void {
+    if (this.stagedRawPayloads.has(fingerprint)) {
+      this.stagedRawPayloads.delete(fingerprint);
+    } else if (this.stagedRawPayloads.size >= 8) {
+      const oldest = this.stagedRawPayloads.keys().next().value;
+      if (oldest !== undefined) this.stagedRawPayloads.delete(oldest);
+    }
+    this.stagedRawPayloads.set(fingerprint, payload);
+  }
+
+  /** Removes the pending draft when it matches `expected`, plus its progress and claim. */
+  discardPendingImport(
+    expected?: DiscardPendingImportOptions,
+  ): DiscardPendingImportResult {
+    if (
+      !expected ||
+      (expected.expectedRawPayload === undefined && !expected.fingerprint)
+    ) {
+      this.stagedRawPayloads.clear();
+      return this.handoff.discardPendingImport(expected);
+    }
+    const raw =
+      expected.expectedRawPayload !== undefined
+        ? expected.expectedRawPayload
+        : this.stagedRawPayloads.get(expected.fingerprint!);
+    if (raw === undefined) {
+      return {
+        ok: false,
+        failureKind: "unknown",
+        stale: true,
+        message: STALE_PENDING_IMPORT_MESSAGE,
+      };
+    }
+    const result = this.handoff.discardPendingImport({
+      ...expected,
+      expectedRawPayload: raw,
+    });
+    if (expected.fingerprint && (result.ok || result.stale)) {
+      this.stagedRawPayloads.delete(expected.fingerprint);
+    }
+    return result;
   }
 
   /**
@@ -160,15 +202,17 @@ export class SeoImportService {
 
     const adventureParsed = parsePendingAdventureEnvelope(pending.payload);
     if (adventureParsed.status === "invalid") {
-      this.discardPendingImport();
+      this.discardPendingImport({
+        expectedRawPayload: pending.payload,
+        ...(adventureParsed.packageId
+          ? { choicesPackageId: adventureParsed.packageId }
+          : {}),
+      });
       return { status: "invalid", message: adventureParsed.message };
     }
     if (adventureParsed.status === "ok") {
       const fingerprint = await fingerprintOf(pending.payload);
-      if (this.stagedRawPayloads.size >= 8) {
-        this.stagedRawPayloads.clear();
-      }
-      this.stagedRawPayloads.set(fingerprint, pending.payload);
+      this.rememberStagedPayload(fingerprint, pending.payload);
       return this.preparePendingAdventure(
         adventureParsed.envelope,
         fingerprint,
@@ -178,11 +222,12 @@ export class SeoImportService {
 
     const drafts = parseDrafts(pending.payload);
     if (!drafts) {
-      this.discardPendingImport();
+      this.discardPendingImport({ expectedRawPayload: pending.payload });
       return { status: "invalid" };
     }
 
     const fingerprint = await fingerprintOf(pending.payload);
+    this.rememberStagedPayload(fingerprint, pending.payload);
     return this.runClaimedImport(drafts, fingerprint, pending.payload, options);
   }
 
@@ -192,8 +237,10 @@ export class SeoImportService {
     errorContext: string,
     onSelection: (vaults: VaultPickerOption[]) => PendingImportResult,
     onReady: (createdNewVault: boolean) => Promise<PendingImportResult>,
+    packageId?: string,
   ): Promise<PendingImportResult> {
     let claimed = false;
+    const identity = { fingerprint, ...(packageId ? { packageId } : {}) };
 
     try {
       claimed = this.claims.tryAcquire(fingerprint);
@@ -208,7 +255,11 @@ export class SeoImportService {
         return { status: "claimed" };
       }
       if (vaultOutcome.kind === "boot_failed") {
-        return toFailedResult(vaultOutcome.failureKind, vaultOutcome.message);
+        return toFailedResult(
+          vaultOutcome.failureKind,
+          vaultOutcome.message,
+          identity,
+        );
       }
       if (vaultOutcome.kind === "needs_selection") {
         return onSelection(vaultOutcome.vaults);
@@ -218,7 +269,7 @@ export class SeoImportService {
     } catch (err) {
       console.error(errorContext, err);
       const { failureKind, message } = importFailure(err, "Import failed");
-      return toFailedResult(failureKind, message);
+      return toFailedResult(failureKind, message, identity);
     } finally {
       if (claimed) {
         this.claims.release(fingerprint);
@@ -242,6 +293,8 @@ export class SeoImportService {
           count: 1,
           rootTitle: getPendingAdventureTitle(envelope),
         },
+        fingerprint,
+        packageId: envelope.packageId,
       }),
       async () => {
         const vaults = await this.destination.listAvailableVaults();
@@ -257,6 +310,7 @@ export class SeoImportService {
           fingerprint,
         };
       },
+      envelope.packageId,
     );
   }
 
@@ -270,7 +324,7 @@ export class SeoImportService {
       fingerprint,
       options,
       "Failed to import pending SEO draft:",
-      (vaults) => buildVaultSelectionResult(drafts, vaults),
+      (vaults) => buildVaultSelectionResult(drafts, vaults, fingerprint),
       (createdNewVault) =>
         this.importDrafts(
           drafts,
@@ -412,11 +466,16 @@ export class SeoImportService {
       expectedRawPayload,
     });
     if (!discardResult.ok) {
-      if (discardResult.stale) {
-        return { status: "claimed" };
+      if (!discardResult.stale) {
+        return toFailedResult(
+          discardResult.failureKind,
+          discardResult.message,
+          { fingerprint },
+        );
       }
-      return toFailedResult(discardResult.failureKind, discardResult.message);
+      this.journal.clearProgressIfMatches(fingerprint);
     }
+    this.stagedRawPayloads.delete(fingerprint);
     await this.cleanupImportMarkersBestEffort(progress);
     this.vaultStore.selectedEntityId = root.id;
 

@@ -146,7 +146,7 @@
       : null,
   );
   const inputClass =
-    "w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:opacity-50";
+    "w-full rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs text-chrome-text outline-none focus:border-chrome-accent disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted";
 
   function buildStoredChoices(
     vaultOverride: string | null = activeVaultId,

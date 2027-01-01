@@ -186,8 +186,8 @@ async function finalizeClaimedExecution<T>(params: {
     expectedRawPayload,
   });
   if (!consumeResult.ok) {
+    if (params.rollback) await params.rollback(value);
     if (consumeResult.stale) {
-      if (params.rollback) await params.rollback(value);
       return { status: "cancelled", message: consumeResult.message };
     }
     return toFailedResult(

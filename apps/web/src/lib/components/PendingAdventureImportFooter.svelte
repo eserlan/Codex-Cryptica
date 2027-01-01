@@ -30,7 +30,7 @@
       type="button"
       disabled={isBusy}
       onclick={onDiscard}
-      class="rounded-lg border border-chrome-danger bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-danger transition-colors hover:bg-chrome-danger/10 disabled:opacity-50"
+      class="rounded-lg border border-chrome-danger bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-danger transition-colors enabled:hover:bg-chrome-danger/10 disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted"
     >
       Discard
     </button>
@@ -38,7 +38,7 @@
       type="button"
       disabled={isBusy}
       onclick={onKeepForLater}
-      class="rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-text transition-colors hover:border-chrome-accent disabled:opacity-50"
+      class="rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-text transition-colors enabled:hover:border-chrome-accent disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted"
     >
       Keep for later
     </button>
@@ -50,7 +50,7 @@
         type="button"
         disabled={isBusy}
         onclick={onFallbackSave}
-        class="rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-text transition-colors hover:border-chrome-accent disabled:opacity-50"
+        class="rounded-lg border border-chrome-muted bg-chrome-bg px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-text transition-colors enabled:hover:border-chrome-accent disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted"
       >
         Save as single note
       </button>
@@ -60,7 +60,7 @@
       disabled={!canImport}
       aria-busy={busy}
       onclick={onImport}
-      class="inline-flex items-center gap-2 rounded-lg bg-chrome-accent px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-on-accent transition-opacity hover:opacity-90 disabled:opacity-50"
+      class="inline-flex items-center gap-2 rounded-lg border border-transparent bg-chrome-accent px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-chrome-on-accent transition-opacity enabled:hover:opacity-90 disabled:cursor-not-allowed disabled:border-chrome-border disabled:bg-chrome-surface disabled:text-chrome-muted"
     >
       {#if busy}
         <span

@@ -104,7 +104,7 @@
           type="button"
           disabled={busy}
           onclick={() => (visibleLimit += PARENT_OPTION_LIMIT)}
-          class="font-semibold text-chrome-accent underline hover:opacity-80 disabled:opacity-50"
+          class="font-semibold text-chrome-accent underline enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:text-chrome-muted disabled:no-underline"
         >
           Show more
         </button>

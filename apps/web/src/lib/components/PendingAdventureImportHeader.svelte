@@ -55,7 +55,7 @@
     type="button"
     onclick={onClose}
     disabled={busy}
-    class="rounded-lg p-1.5 text-chrome-text transition-colors hover:bg-chrome-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:opacity-50"
+    class="rounded-lg p-1.5 text-chrome-text transition-colors enabled:hover:bg-chrome-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed disabled:bg-chrome-surface disabled:text-chrome-muted"
     aria-label={closeAriaLabel}
     title={closeAriaLabel}
   >

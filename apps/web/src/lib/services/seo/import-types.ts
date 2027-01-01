@@ -16,6 +16,8 @@ export type PendingImportResult =
       status: "needs_vault_selection";
       vaults: VaultPickerOption[];
       draftSummary: { count: number; rootTitle: string };
+      fingerprint?: string;
+      packageId?: string;
     }
   | {
       status: "needs_adventure_confirmation";
@@ -39,6 +41,8 @@ export type PendingImportResult =
       status: "failed";
       message: string;
       failureKind?: BrowserStorageFailureKind;
+      fingerprint?: string;
+      packageId?: string;
     };
 
 export type ExecuteClaimedPendingAdventureResult<T> =
@@ -50,6 +54,12 @@ export type ExecuteClaimedPendingAdventureResult<T> =
       message: string;
       failureKind?: BrowserStorageFailureKind;
     };
+
+export interface DiscardPendingImportOptions {
+  expectedRawPayload?: string | null;
+  fingerprint?: string;
+  choicesPackageId?: string;
+}
 
 export type DiscardPendingImportResult =
   | { ok: true }
