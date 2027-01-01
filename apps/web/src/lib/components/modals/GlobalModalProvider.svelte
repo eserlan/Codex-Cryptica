@@ -10,6 +10,7 @@
   import { loreMergeStore } from "#lib/stores/ui/lore-merge.svelte.js";
   import { guestChatUI } from "#lib/stores/ui/guest-chat-ui.svelte.js";
   import { reportPanelStore } from "#lib/stores/ui/report-panel.svelte.js";
+  import { LAZY_DIALOGS, reportDialogLoadFailure } from "./lazy-dialogs";
   import { isHelpAssistantEnabled } from "#lib/config/help-assistant.js";
 
   let { isMobileMenuOpen = $bindable(false) }: { isMobileMenuOpen: boolean } =
@@ -18,31 +19,36 @@
   const isSpecialEnv =
     import.meta.env.DEV || import.meta.env.VITE_STAGING === "true";
 
+  let hasOpenedLightbox = $state(false);
+
+  // The two whose open state lives in this component.
+  const localDialogs = {
+    MobileMenu: { label: "the menu", close: () => (isMobileMenuOpen = false) },
+    ZenImageLightbox: {
+      label: "the image",
+      close: () => {
+        modalUIStore.closeLightbox();
+        hasOpenedLightbox = false;
+      },
+    },
+  };
+  // Nobody opened these, so a failure to load them is only logged.
+  const backgroundHosts = { DebugConsole: null, HelpAssistantHost: null };
+  const dialogs = { ...LAZY_DIALOGS, ...localDialogs, ...backgroundHosts };
+
   const loadModal = async (
     loader: () => Promise<{ default: any }>,
-    name: string,
-    onFailed?: () => void,
+    name: keyof typeof dialogs,
   ) => {
     try {
       const module = await loader();
       return module.default;
     } catch (err) {
       console.error(`[GlobalModalProvider] Failed to load ${name}:`, err);
-      onFailed?.();
+      const dialog = dialogs[name];
+      if (dialog) reportDialogLoadFailure(dialog);
       return null;
     }
-  };
-
-  // Closing matters as much as the message: left open, the dialog would never
-  // load again and would keep the page behind it inert.
-  const handleImagePromptFailed = () => {
-    modalUIStore.closeImagePromptReview();
-    notificationStore.notify(
-      "Couldn't open the image prompt. Check your connection and try again. If Codex Cryptica was just updated, reload the page.",
-      "error",
-      false,
-      { label: "Reload", run: () => window.location.reload() },
-    );
   };
 
   let oracleWindowPromise = $state<Promise<any> | null>(null);
@@ -78,7 +84,6 @@
     }
   });
 
-  let hasOpenedLightbox = $state(false);
   $effect(() => {
     if (modalUIStore.lightbox.show) {
       hasOpenedLightbox = true;
@@ -329,7 +334,7 @@
     {/if}
 
     {#if modalUIStore.imagePromptReview.open}
-      {#await loadModal(() => import("./ImagePromptReviewModal.svelte"), "ImagePromptReviewModal", handleImagePromptFailed) then ImagePromptReviewModal}
+      {#await loadModal(() => import("./ImagePromptReviewModal.svelte"), "ImagePromptReviewModal") then ImagePromptReviewModal}
         {#if ImagePromptReviewModal}
           <ImagePromptReviewModal />
         {/if}
