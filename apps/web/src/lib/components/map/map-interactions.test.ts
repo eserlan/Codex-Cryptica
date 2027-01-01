@@ -56,6 +56,12 @@ vi.mock("../../stores/vault.svelte", () => ({
   },
 }));
 
+vi.mock("#lib/stores/ui/modal-ui.svelte.js", () => ({
+  modalUIStore: {
+    openZenMode: vi.fn(),
+  },
+}));
+
 describe("MapInteractionManager", () => {
   let manager: MapInteractionManager;
   let painterMock: any;
@@ -530,6 +536,7 @@ describe("MapInteractionManager", () => {
   it("should select pin if dragging distance is below click threshold", async () => {
     const { vault } = await import("../../stores/vault.svelte");
     const { mapStore } = await import("../../stores/map.svelte");
+    const { modalUIStore } = await import("#lib/stores/ui/modal-ui.svelte.js");
     const saveMock = vi.fn();
     vault.saveMaps = saveMock;
 
@@ -556,7 +563,8 @@ describe("MapInteractionManager", () => {
     );
 
     expect(manager.selectedPinId).toBe("pin-a");
-    expect(vault.selectedEntityId).toBe("entity-123");
+    expect(modalUIStore.openZenMode).toHaveBeenCalledWith("entity-123");
+    expect(vault.selectedEntityId).toBeNull();
   });
 
   it("ignores double-clicks originating from interactive UI buttons or sidebar elements", () => {

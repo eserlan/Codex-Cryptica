@@ -4,6 +4,7 @@ import { mapSession } from "#lib/stores/map-session.svelte.js";
 import { mapStore } from "#lib/stores/map.svelte.js";
 import { sessionModeStore } from "#lib/stores/ui/session-mode.svelte.js";
 import { layoutUIStore } from "#lib/stores/ui/layout-ui.svelte.js";
+import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import type { GridInteractionDependencies } from "./grid-interaction-handler.svelte";
@@ -129,7 +130,7 @@ export function createPinInteractionDependencies(): PinInteractionDependencies {
     saveMaps: () => vault.saveMaps(),
     selectEntity: (entityId, selectionPoint) => {
       layoutUIStore.setLastSelectedNodePosition(selectionPoint);
-      vault.selectedEntityId = entityId;
+      modalUIStore.openZenMode(entityId);
     },
   };
 }
