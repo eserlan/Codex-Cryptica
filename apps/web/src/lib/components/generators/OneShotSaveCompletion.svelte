@@ -43,7 +43,7 @@
         bind:this={heading}
         id="one-shot-completion-heading"
         tabindex="-1"
-        class="text-helper font-bold uppercase tracking-wider text-chrome-text outline-none"
+        class="text-helper font-bold uppercase tracking-wider text-chrome-text rounded outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent"
       >
         Adventure saved to your vault
       </h3>
