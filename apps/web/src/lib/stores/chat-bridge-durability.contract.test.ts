@@ -5,10 +5,16 @@ import {
   CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_GRANTS_KEY,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
 import { entityDb } from "../utils/entity-db";
+import {
+  changeIdentityKey,
+  revisionOfScoped,
+  type StoredChange,
+} from "chat-bridge-engine";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
 import { ChatBridgeGrantsStore } from "./chat-bridge-grants.svelte";
@@ -510,7 +516,10 @@ describe("changes answered with stored are never lost (#6746)", () => {
         return true;
       });
       await page.add(page.problems);
-      expect(seen).toEqual([[`smith-${IDS[0]}`], [`smith-${IDS[1]}`]]);
+      expect(seen).toEqual([
+        [changeIdentityKey(`smith-${IDS[0]}`)],
+        [changeIdentityKey(`smith-${IDS[1]}`)],
+      ]);
       expect(page.saving.size).toBe(0);
     });
 
@@ -613,22 +622,755 @@ describe("changes answered with stored are never lost (#6746)", () => {
     expect((await waiting())[0].problem).toBeUndefined();
   });
 
-  it("lets go of an image request, which cannot outlive its connection", async () => {
-    const [answer] = await inBackground([
-      {
-        name: "request_image_transfer",
-        value: JSON.stringify({
-          requestId: "img",
-          entityId: IDS[0],
-          intent: "add",
-        }),
-      },
-    ]);
+  it("lets go of an image request, which cannot outlive its connection, without recording a discarded receipt", async () => {
+    const imgCmd = {
+      name: "request_image_transfer",
+      value: JSON.stringify({
+        requestId: "img",
+        entityId: IDS[0],
+        intent: "add",
+      }),
+    };
+    const [answer] = await inBackground([imgCmd]);
     expect(answer.status).toBe("stored");
     await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
     const { page, notify } = openPage();
     await page.save();
     expect([page.problems, await waiting()]).toEqual([[], []]);
     expect(notify).not.toHaveBeenCalled();
+
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsRow).toBeUndefined();
+
+    // Re-enabling AI allows a same-scope replay to queue cleanly instead of reporting user-discarded.
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+    const [requeued] = await inBackground([imgCmd]);
+    expect(requeued.status).toBe("stored");
+  });
+
+  it("replays 20 label ops after manual recovery with fresh revisions without overwriting newer edits", async () => {
+    await pair(openGrants(), KEY);
+    const { page, entities, notes } = openPage();
+    const batchIds = IDS.slice(0, STORED);
+    const recoveredIds = batchIds.slice(0, 12);
+    const pendingIds = batchIds.slice(12, 17);
+    const furtherEditedIds = batchIds.slice(17, 20);
+
+    for (const id of batchIds) {
+      entities[id].image = `vault/img/${id}.webp`;
+      entities[id].visibility = "hidden";
+      entities[id].lore = `GM secret ${id}`;
+      entities[id].content = `Desc ${id}`;
+    }
+    for (const id of recoveredIds) {
+      entities[id].labels = ["dwarf", "hidden", "canon-era", "smith"];
+      entities[id].content = `Manually repaired ${id}`;
+    }
+    for (const entry of Object.values(entities)) {
+      await cacheService.set(`a:${entry.id}.md`, 1, entry);
+    }
+
+    // Client reads fresh revisions for all 20 entries and queues the 20 label ops.
+    for (const id of batchIds) {
+      const [{ revision }] = await inBackground(
+        [],
+        [{ name: "get_entity", value: id }],
+      );
+      const [stored] = await inBackground([
+        {
+          name: "update_entity_labels",
+          value: JSON.stringify({
+            id,
+            revision,
+            requestId: `late-replay-${id}`,
+            add: ["smith"],
+          }),
+        },
+      ]);
+      expect(stored).toMatchObject({ status: "stored", id });
+    }
+
+    // User further edits the last 3 entries before the page applies the queue.
+    for (const id of furtherEditedIds) {
+      entities[id].labels = ["dwarf", "hidden", "guild"];
+      entities[id].content = `Newer local edit ${id}`;
+      entities[id].lore = `Newer secret ${id}`;
+      entities[id].image = `vault/img/newer-${id}.webp`;
+      entities[id].visibility = "hidden";
+    }
+
+    notes.updateEntity.mockClear();
+    await page.save();
+
+    // Already-present labels were ticked off without calling updateEntity; only 5 missing ones wrote.
+    expect(notes.updateEntity).toHaveBeenCalledTimes(pendingIds.length);
+    for (const id of recoveredIds) {
+      expect(entities[id].labels).toEqual([
+        "dwarf",
+        "hidden",
+        "canon-era",
+        "smith",
+      ]);
+      expect(entities[id]).toMatchObject({
+        content: `Manually repaired ${id}`,
+        lore: `GM secret ${id}`,
+        image: `vault/img/${id}.webp`,
+        visibility: "hidden",
+      });
+    }
+    for (const id of pendingIds) {
+      expect(entities[id].labels).toEqual(["dwarf", "hidden", "smith"]);
+      expect(entities[id]).toMatchObject({
+        content: `Desc ${id}`,
+        lore: `GM secret ${id}`,
+        image: `vault/img/${id}.webp`,
+        visibility: "hidden",
+      });
+    }
+    for (const id of furtherEditedIds) {
+      expect(entities[id].labels).toEqual(["dwarf", "hidden", "guild"]);
+      expect(entities[id]).toMatchObject({
+        content: `Newer local edit ${id}`,
+        lore: `Newer secret ${id}`,
+        image: `vault/img/newer-${id}.webp`,
+        visibility: "hidden",
+      });
+    }
+    expect(page.problems.map((p) => [p.edit.id, p.problem])).toEqual(
+      furtherEditedIds.map((id) => [id, "conflict"]),
+    );
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsRow?.value).toHaveLength(STORED);
+    const outcomes = new Map<string, string>(
+      receiptsRow!.value.map((r: { requestId: string; outcome: string }) => [
+        r.requestId,
+        r.outcome,
+      ]),
+    );
+    for (const id of [...recoveredIds, ...pendingIds]) {
+      expect(outcomes.get(`late-replay-${id}`)).toBe("applied");
+    }
+    for (const id of furtherEditedIds) {
+      expect(outcomes.get(`late-replay-${id}`)).toBe("conflicted");
+    }
+  });
+
+  it("keeps [A1, B, A2] ordered during Add all when A is being edited and B is idle", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith"); // A1
+    await storeLabel(IDS[1], "smith"); // B
+    await storeLabel(IDS[0], "elder"); // A2
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+
+    const { page, entities, editing } = openPage();
+    await page.save();
+    expect(page.problems).toHaveLength(3);
+
+    editing.add(IDS[0]);
+    await page.add(page.problems);
+
+    expect(smiths(entities)).toEqual([IDS[1]]);
+    expect(
+      (await waiting()).map((c: { requestId: string; problem?: string }) => [
+        c.requestId,
+        c.problem,
+      ]),
+    ).toEqual([
+      [`smith-${IDS[0]}`, "ended"],
+      [`elder-${IDS[0]}`, "ended"],
+    ]);
+
+    editing.clear();
+    await page.add(page.problems);
+    expect(entities[IDS[0]].labels).toEqual([
+      "dwarf",
+      "hidden",
+      "smith",
+      "elder",
+    ]);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("refuses discard() once updateEntity begins committing while allowing pre-mutation loadEntityContent abort", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith");
+    await storeLabel(IDS[1], "elder");
+
+    const { page, notes, entities } = openPage();
+    let releaseUpdate!: (ok: boolean) => void;
+    let updateStarted!: () => void;
+    const updateStartedPromise = new Promise<void>(
+      (resolve) => (updateStarted = resolve),
+    );
+    const firstChange = (await waiting())[0];
+    const secondChange = (await waiting())[1];
+
+    notes.updateEntity.mockImplementationOnce(async (id, patch) => {
+      updateStarted();
+      const ok = await new Promise<boolean>(
+        (resolve) => (releaseUpdate = resolve),
+      );
+      if (ok) Object.assign(entities[id], patch);
+      return ok;
+    });
+
+    // Abort second item during pre-mutation loadEntityContent still succeeds.
+    notes.loadEntityContent
+      .mockImplementationOnce(async () => {})
+      .mockImplementationOnce(async () => {
+        expect(await page.discard(secondChange)).toBe(true);
+      });
+
+    const savePromise = page.save();
+    await updateStartedPromise;
+
+    // While updateEntity is in flight (committing), discard() MUST refuse.
+    expect(await page.discard(firstChange)).toBe(false);
+    expect(
+      (await waiting()).map((c: { requestId: string }) => c.requestId),
+    ).toEqual([firstChange.requestId, secondChange.requestId]);
+
+    releaseUpdate(true);
+    await savePromise;
+
+    expect(smiths(entities)).toEqual([IDS[0]]);
+    expect(entities[IDS[1]].labels).toEqual(["dwarf", "hidden"]);
+    expect(await waiting()).toEqual([]);
+
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    const byId = Object.fromEntries(
+      receiptsRow!.value.map((r: { requestId: string; outcome: string }) => [
+        r.requestId,
+        r.outcome,
+      ]),
+    );
+    expect(byId).toEqual({
+      [firstChange.requestId]: "applied",
+      [secondChange.requestId]: "discarded",
+    });
+
+    // Also verify useTheirs() refuses discard() once updateEntity begins committing.
+    await storeLabel(IDS[0], "archer");
+    const clashPage = openPage();
+    clashPage.entities[IDS[0]].content = "Mine.";
+    await clashPage.page.save();
+    const [clash] = clashPage.page.problems;
+    let releaseClashUpdate!: (ok: boolean) => void;
+    let clashStarted!: () => void;
+    const clashStartedPromise = new Promise<void>(
+      (resolve) => (clashStarted = resolve),
+    );
+    clashPage.notes.updateEntity.mockImplementationOnce(async (id, patch) => {
+      clashStarted();
+      const ok = await new Promise<boolean>(
+        (resolve) => (releaseClashUpdate = resolve),
+      );
+      if (ok) Object.assign(clashPage.entities[id], patch);
+      return ok;
+    });
+    const useTheirsPromise = clashPage.page.useTheirs(clash);
+    await clashStartedPromise;
+    expect(await clashPage.page.discard(clash)).toBe(false);
+    releaseClashUpdate(true);
+    await useTheirsPromise;
+    expect(clashPage.entities[IDS[0]].labels).toContain("archer");
+    expect(await waiting()).toEqual([]);
+  });
+
+  it("enforces cross-reload idempotency via durable receipts and survives corrupt receipt rows", async () => {
+    await pair(openGrants(), KEY);
+    const [{ revision }] = await inBackground(
+      [],
+      [{ name: "get_entity", value: IDS[0] }],
+    );
+    const payloadObj = {
+      id: IDS[0],
+      revision,
+      requestId: "reload-idem-1",
+      add: ["smith"],
+    };
+    const cmd = {
+      name: "update_entity_labels",
+      value: JSON.stringify(payloadObj),
+    };
+    const [stored] = await inBackground([cmd]);
+    expect(stored).toMatchObject({ status: "stored", id: IDS[0] });
+
+    // Corrupt receipt row does not break save() or drop the waiting queue.
+    await put(CHAT_BRIDGE_RECEIPTS_PREFIX + "a", "not-an-array");
+    const first = openPage();
+    await first.page.save();
+    expect(smiths(first.entities)).toEqual([IDS[0]]);
+    expect(await waiting()).toEqual([]);
+
+    // Simulate reload: fresh page & fresh service-worker push replaying same requestId.
+    openPage();
+    const [sameReplay] = await inBackground([cmd]);
+    expect(sameReplay).toEqual({ status: "saved" });
+    expect(await waiting()).toEqual([]);
+
+    // Reusing the same requestId with different payload returns conflict and preserves receipt.
+    const [mismatchReplay] = await inBackground([
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({ ...payloadObj, add: ["archer"] }),
+      },
+    ]);
+    expect(mismatchReplay).toMatchObject({ status: "conflict" });
+
+    // Discarded change leaves a durable discarded receipt recognized on replay.
+    const [{ revision: rev2 }] = await inBackground(
+      [],
+      [{ name: "get_entity", value: IDS[1] }],
+    );
+    const discardCmd = {
+      name: "update_entity_labels",
+      value: JSON.stringify({
+        id: IDS[1],
+        revision: rev2,
+        requestId: "reload-discard-1",
+        add: ["bard"],
+      }),
+    };
+    await inBackground([discardCmd]);
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+    const second = openPage();
+    await second.page.save();
+    expect(await second.page.discard(second.page.problems[0])).toBe(true);
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+
+    const [discardReplay] = await inBackground([discardCmd]);
+    expect(discardReplay).toMatchObject({
+      status: "discarded",
+      outcome: "discarded",
+    });
+  });
+
+  it("refuses discard() while the post-write applied receipt transaction is in flight and returns false when already removed", async () => {
+    await pair(openGrants(), KEY);
+    await storeLabel(IDS[0], "smith");
+    const { page, entities } = openPage();
+    const [change] = await waiting();
+
+    const origTransaction = entityDb.appSettings.db.transaction.bind(
+      entityDb.appSettings.db,
+    );
+    let txStarted!: () => void;
+    const txStartedPromise = new Promise<void>(
+      (resolve) => (txStarted = resolve),
+    );
+    let releaseTx!: () => void;
+    const releaseTxPromise = new Promise<void>(
+      (resolve) => (releaseTx = resolve),
+    );
+    const txSpy = vi
+      .spyOn(entityDb.appSettings.db, "transaction")
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        txStarted();
+        await releaseTxPromise;
+        return (origTransaction as (...a: unknown[]) => Promise<unknown>)(
+          ...args,
+        );
+      });
+
+    try {
+      const savePromise = page.save();
+      await txStartedPromise;
+
+      expect(smiths(entities)).toEqual([IDS[0]]);
+      expect(page.isSaving(change)).toBe(true);
+      expect(
+        page.saving.has(changeIdentityKey(change.requestId, change.grantId)),
+      ).toBe(true);
+      expect(await page.discard(change)).toBe(false);
+
+      releaseTx();
+      await savePromise;
+    } finally {
+      txSpy.mockRestore();
+    }
+
+    expect(page.saving.size).toBe(0);
+    expect(await waiting()).toEqual([]);
+    const receiptsRow = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsRow?.value).toMatchObject([
+      { requestId: change.requestId, outcome: "applied" },
+    ]);
+
+    // Discarding an already-removed change returns false and preserves the applied receipt.
+    expect(await page.discard(change)).toBe(false);
+    const receiptsAfter = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(receiptsAfter?.value).toMatchObject([
+      { requestId: change.requestId, outcome: "applied" },
+    ]);
+
+    // Also verify useTheirs() keeps the request committing/saving across its deferred receipt transaction.
+    await storeLabel(IDS[0], "archer");
+    const clashPage = openPage();
+    clashPage.entities[IDS[0]].content = "Mine.";
+    await clashPage.page.save();
+    const [clash] = clashPage.page.problems;
+
+    let clashTxStarted!: () => void;
+    const clashTxStartedPromise = new Promise<void>(
+      (resolve) => (clashTxStarted = resolve),
+    );
+    let releaseClashTx!: () => void;
+    const releaseClashTxPromise = new Promise<void>(
+      (resolve) => (releaseClashTx = resolve),
+    );
+    const clashTxSpy = vi
+      .spyOn(entityDb.appSettings.db, "transaction")
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        clashTxStarted();
+        await releaseClashTxPromise;
+        return (origTransaction as (...a: unknown[]) => Promise<unknown>)(
+          ...args,
+        );
+      });
+
+    try {
+      const useTheirsPromise = clashPage.page.useTheirs(clash);
+      await clashTxStartedPromise;
+
+      expect(clashPage.entities[IDS[0]].labels).toContain("archer");
+      expect(clashPage.page.isSaving(clash)).toBe(true);
+      expect(
+        clashPage.page.saving.has(
+          changeIdentityKey(clash.requestId, clash.grantId),
+        ),
+      ).toBe(true);
+      expect(await clashPage.page.discard(clash)).toBe(false);
+
+      releaseClashTx();
+      await useTheirsPromise;
+    } finally {
+      clashTxSpy.mockRestore();
+    }
+
+    expect(clashPage.page.saving.size).toBe(0);
+    expect(await waiting()).toEqual([]);
+    const finalReceipts = await entityDb.appSettings.get(
+      CHAT_BRIDGE_RECEIPTS_PREFIX + "a",
+    );
+    expect(finalReceipts?.value).toMatchObject([
+      { requestId: change.requestId, outcome: "applied" },
+      { requestId: clash.requestId, outcome: "applied" },
+    ]);
+  });
+
+  it("isolates same-requestId queue rows and receipts across grants (g-a, g-b, legacy) through save, conflict/fail, and discard", async () => {
+    const now = Date.now();
+    const keyB = "conn-2.secret";
+    await put(CHAT_BRIDGE_GRANTS_KEY, {
+      schemaVersion: 1,
+      migratedFromLegacy: false,
+      syncVersion: 1,
+      connections: {
+        "conn-1": {
+          connectionId: "conn-1",
+          sessionKey: KEY,
+          clientId: "client-1",
+          clientName: "ChatGPT",
+          oauthScopeCeiling: "read_write",
+          createdAt: now - 1000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+        "conn-2": {
+          connectionId: "conn-2",
+          sessionKey: keyB,
+          clientId: "client-2",
+          clientName: "Claude",
+          oauthScopeCeiling: "read_write",
+          createdAt: now - 1000,
+          expiresAt: now + 60_000,
+          version: 1,
+        },
+      },
+      grants: {
+        "g-a": {
+          grantId: "g-a",
+          connectionId: "conn-1",
+          vaultId: "a",
+          scope: "read_write",
+          createdAt: now - 1000,
+          updatedAt: now - 1000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+        },
+        "g-b": {
+          grantId: "g-b",
+          connectionId: "conn-2",
+          vaultId: "a",
+          scope: "read_write",
+          createdAt: now - 1000,
+          updatedAt: now - 1000,
+          expiresAt: now + 60_000,
+          consentVersion: 1,
+          imagesConsented: true,
+          version: 1,
+        },
+      },
+    });
+
+    const envFor = (grantId: "g-a" | "g-b") => ({
+      contractVersion: 2 as const,
+      requestId: `relay-${grantId}`,
+      connectionId: grantId === "g-a" ? "conn-1" : "conn-2",
+      clientId: grantId === "g-a" ? "client-1" : "client-2",
+      grantId,
+      vaultId: "a",
+      scope: "read_write" as const,
+      grantVersion: 1,
+      admittedAt: now - 500,
+      expiresAt: now + 60_000,
+    });
+
+    const pushAs = async (
+      grantId: "g-a" | "g-b" | "legacy",
+      changes: { name: string; value: string; envelope?: unknown }[],
+    ) => {
+      await put(CHAT_BRIDGE_BACKGROUND_KEY, {
+        ...share(true),
+        key: grantId === "g-b" ? keyB : KEY,
+      });
+      return inBackground(changes);
+    };
+
+    const revFor = async (id: string) => {
+      const [{ revision }] = await inBackground(
+        [],
+        [{ name: "get_entity", value: id }],
+      );
+      return revision as string;
+    };
+
+    const scopedRevFor = async (id: string, entries: Record<string, Entry>) => {
+      const e = entries[id];
+      return revisionOfScoped("a", {
+        id: e.id,
+        title: e.title,
+        content: e.content ?? "",
+        lore: e.lore ?? "",
+        labels: e.labels ?? [],
+        aliases: e.aliases ?? [],
+        parentId: null,
+      });
+    };
+
+    // 1. Save + conflict isolation: g-a succeeds, g-b conflicts with the same requestId.
+    const { page, entities, notes } = openPage();
+    const rev0 = await scopedRevFor(IDS[0], entities);
+    const rev1 = await scopedRevFor(IDS[1], entities);
+    const [ans1A] = await pushAs("g-a", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[0],
+          revision: rev0,
+          requestId: "shared-1",
+          expectedVaultId: "a",
+          add: ["smith"],
+        }),
+        envelope: envFor("g-a"),
+      },
+    ]);
+    const [ans1B] = await pushAs("g-b", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[1],
+          revision: rev1,
+          requestId: "shared-1",
+          expectedVaultId: "a",
+          add: ["archer"],
+        }),
+        envelope: envFor("g-b"),
+      },
+    ]);
+    expect(ans1A).toMatchObject({ status: "stored" });
+    expect(ans1B).toMatchObject({ status: "stored" });
+
+    entities[IDS[1]].content = "Local conflict edit.";
+    await page.save();
+
+    expect(entities[IDS[0]].labels).toContain("smith");
+    expect(entities[IDS[1]].labels).not.toContain("archer");
+    expect(await waiting()).toMatchObject([
+      { requestId: "shared-1", grantId: "g-b", problem: "conflict" },
+    ]);
+    const receiptsAfterStep1 = (
+      await entityDb.appSettings.get(CHAT_BRIDGE_RECEIPTS_PREFIX + "a")
+    )?.value;
+    expect(receiptsAfterStep1).toMatchObject([
+      { requestId: "shared-1", grantId: "g-a", outcome: "applied" },
+      { requestId: "shared-1", grantId: "g-b", outcome: "conflicted" },
+    ]);
+
+    // Resolving g-b via useTheirs clears only g-b and updates only g-b's receipt.
+    await page.useTheirs(page.problems[0]);
+    expect(entities[IDS[1]].labels).toContain("archer");
+    expect(await waiting()).toEqual([]);
+
+    // 2. Failure + legacy isolation: g-a fails (missing entity), g-b & legacy succeed with same requestId.
+    const rev2 = await scopedRevFor(IDS[2], entities);
+    const rev3 = await scopedRevFor(IDS[3], entities);
+    const rev4 = await revFor(IDS[4]);
+    await pushAs("g-a", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[2],
+          revision: rev2,
+          requestId: "shared-2",
+          expectedVaultId: "a",
+          add: ["bard"],
+        }),
+        envelope: envFor("g-a"),
+      },
+    ]);
+    await pushAs("g-b", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[3],
+          revision: rev3,
+          requestId: "shared-2",
+          expectedVaultId: "a",
+          add: ["cleric"],
+        }),
+        envelope: envFor("g-b"),
+      },
+    ]);
+    await pushAs("legacy", [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: IDS[4],
+          revision: rev4,
+          requestId: "shared-2",
+          add: ["rogue"],
+        }),
+      },
+    ]);
+    delete entities[IDS[2]];
+    await page.save();
+
+    expect(entities[IDS[3]].labels).toContain("cleric");
+    expect(entities[IDS[4]].labels).toContain("rogue");
+    expect(await waiting()).toMatchObject([
+      { requestId: "shared-2", grantId: "g-a", problem: "missing" },
+    ]);
+    const receiptsAfterStep2 = (
+      await entityDb.appSettings.get(CHAT_BRIDGE_RECEIPTS_PREFIX + "a")
+    )?.value;
+    expect(receiptsAfterStep2).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          requestId: "shared-2",
+          grantId: "g-a",
+          outcome: "failed",
+        }),
+        expect.objectContaining({
+          requestId: "shared-2",
+          grantId: "g-b",
+          outcome: "applied",
+        }),
+        expect.objectContaining({
+          requestId: "shared-2",
+          outcome: "applied",
+        }),
+      ]),
+    );
+    const legacyReceipt2 = receiptsAfterStep2.find(
+      (r: { requestId: string; grantId?: string }) =>
+        r.requestId === "shared-2" && r.grantId === undefined,
+    );
+    expect(legacyReceipt2?.outcome).toBe("applied");
+
+    // 3. Held + saving + discard isolation: both g-a and g-b share requestId "shared-3".
+    const rev5 = await scopedRevFor(IDS[5], entities);
+    const rev6 = await scopedRevFor(IDS[6], entities);
+    const cmd3A = {
+      name: "update_entity_labels",
+      value: JSON.stringify({
+        id: IDS[5],
+        revision: rev5,
+        requestId: "shared-3",
+        expectedVaultId: "a",
+        add: ["mage"],
+      }),
+      envelope: envFor("g-a"),
+    };
+    const cmd3B = {
+      name: "update_entity_labels",
+      value: JSON.stringify({
+        id: IDS[6],
+        revision: rev6,
+        requestId: "shared-3",
+        expectedVaultId: "a",
+        add: ["monk"],
+      }),
+      envelope: envFor("g-b"),
+    };
+    await pushAs("g-a", [cmd3A]);
+    await pushAs("g-b", [cmd3B]);
+
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+    await page.save();
+    const heldB = page.problems.find(
+      (c: StoredChange) => c.requestId === "shared-3" && c.grantId === "g-b",
+    )!;
+    const heldA = page.problems.find(
+      (c: StoredChange) => c.requestId === "shared-3" && c.grantId === "g-a",
+    )!;
+    expect(heldA).toBeDefined();
+    expect(heldB).toBeDefined();
+
+    // Discard g-a only -> g-b remains in queue and problems untouched.
+    expect(await page.discard(heldA)).toBe(true);
+    expect(await waiting()).toMatchObject([
+      { requestId: "shared-2", grantId: "g-a", problem: "missing" },
+      { requestId: "shared-3", grantId: "g-b", problem: "ended" },
+    ]);
+
+    // Add g-b only -> isSaving only marks g-b, never g-a; g-b applies and leaves independent receipt.
+    let sawSavingA = false;
+    let sawSavingB = false;
+    notes.updateEntity.mockImplementationOnce(async (id, patch) => {
+      sawSavingA = page.isSaving(heldA);
+      sawSavingB = page.isSaving(heldB);
+      Object.assign(entities[id], patch);
+      return true;
+    });
+    await page.add([heldB]);
+    expect([sawSavingA, sawSavingB]).toEqual([false, true]);
+    expect(page.saving.size).toBe(0);
+    expect(entities[IDS[6]].labels).toContain("monk");
+    expect(entities[IDS[5]].labels).not.toContain("mage");
+
+    // Replaying cmd3A vs cmd3B via service worker returns their independent outcomes.
+    await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
+    const [replay3A] = await pushAs("g-a", [cmd3A]);
+    const [replay3B] = await pushAs("g-b", [cmd3B]);
+    expect(replay3A).toMatchObject({
+      status: "discarded",
+      outcome: "discarded",
+      vaultId: "a",
+    });
+    expect(replay3B).toEqual({ status: "saved", vaultId: "a" });
   });
 });

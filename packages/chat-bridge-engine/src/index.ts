@@ -28,6 +28,21 @@ export {
   type StoredChange,
   type StoredVault,
 } from "./changes";
+export {
+  CHANGE_RECEIPT_TTL_MS,
+  changeIdentityKey,
+  classifyRequestReplay,
+  findMatchingReceipt,
+  hashChangePayload,
+  matchesChangeIdentity,
+  MAX_CHANGE_RECEIPTS,
+  pruneReceipts,
+  upsertReceipt,
+  type ChangeReceipt,
+  type ChangeReceiptKind,
+  type ChangeReceiptOutcome,
+  type RequestReplayClassification,
+} from "./change-receipts";
 export { SkippedChanges, touchedKeys } from "./skipped-changes";
 export { answerIfOutdated } from "./outdated-app";
 export {

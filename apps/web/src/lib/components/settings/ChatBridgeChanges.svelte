@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { StoredChange } from "chat-bridge-engine";
+  import { changeIdentityKey, type StoredChange } from "chat-bridge-engine";
   import { chatClientName } from "#lib/config/chat-bridge.js";
   import {
     chatBridgeChanges,
@@ -15,6 +15,7 @@
       | "problems"
       | "waiting"
       | "saving"
+      | "isSaving"
       | "add"
       | "useTheirs"
       | "tryAgain"
@@ -197,10 +198,10 @@
       >
     {/if}
     <ul class="space-y-4">
-      {#each changes.problems as change (change.requestId)}
+      {#each changes.problems as change (changeIdentityKey(change.requestId, change.grantId))}
         {@const text = textOf(change)}
         {@const action = actionFor(change)}
-        {@const isSaving = changes.saving.has(change.requestId)}
+        {@const isSaving = changes.isSaving(change)}
         <li class="space-y-2 text-sm text-chrome-text">
           <strong class="block break-words">{headingOf(change)}</strong>
           <span class="block text-xs text-chrome-muted">{explain(change)}</span>

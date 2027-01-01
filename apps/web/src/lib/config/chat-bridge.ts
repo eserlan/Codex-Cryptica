@@ -60,6 +60,8 @@ export const CHAT_BRIDGE_GRANTS_KEY = "chat-bridge-grants";
 export const CHAT_BRIDGE_AI_DISABLED_KEY = "chat-bridge-ai-disabled";
 /** In the entry database, per vault: changes that wait for the page. */
 export const CHAT_BRIDGE_CHANGES_PREFIX = "chat-bridge-changes:";
+/** In the entry database, per vault: bounded durable outcome receipts. */
+export const CHAT_BRIDGE_RECEIPTS_PREFIX = "chat-bridge-receipts:";
 /** Between tabs and the service worker. */
 export const CHAT_BRIDGE_CHANNEL = "codex-chat-bridge";
 /** Between tabs when the local per-vault grant registry changes. */

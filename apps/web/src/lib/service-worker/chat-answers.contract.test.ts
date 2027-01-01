@@ -7,6 +7,7 @@ import {
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_GRANTS_CHANGED_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
   CHAT_BRIDGE_RELAY_URL,
   CHAT_BRIDGE_SHARE_KEY,
 } from "../config/chat-bridge";
@@ -2387,5 +2388,83 @@ describe("ChatGPT answers from the service worker", () => {
     await disabledRes.push();
     expect(disabledRes.fetch).not.toHaveBeenCalled();
     expect(disabledRes.sent).toEqual([]);
+  });
+
+  it("loads pruned chat-bridge-receipts:<vaultId> in openVault and resolves replayed writes without re-queuing", async () => {
+    await allow();
+    const { openVault } = createChatAnswerVaultHandlers();
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_RECEIPTS_PREFIX + "vault-a",
+      value: "corrupt-receipts",
+      updatedAt: 1,
+    });
+    const corruptOpened = await openVault(share);
+    expect(corruptOpened.receipts).toEqual([]);
+
+    const before = setup([{ name: "get_entity", value: "duke" }]);
+    await before.push();
+    const { revision } = JSON.parse(before.sent[0].text);
+    const cmdValue = JSON.stringify({
+      id: "duke",
+      revision,
+      requestId: "sw-receipt-1",
+      add: ["guardian"],
+    });
+    const first = setup([], 200, [
+      { name: "update_entity_labels", value: cmdValue },
+    ]);
+    await first.push();
+    expect(JSON.parse(first.sent[0].text)).toMatchObject({
+      status: "stored",
+      id: "duke",
+    });
+
+    const queued = await waiting();
+    expect(queued).toHaveLength(1);
+    const { hashChangePayload } = await import("chat-bridge-engine");
+    const payloadHash = await hashChangePayload(queued![0].payload);
+
+    // Move queued item to an applied durable receipt as ChatBridgeChanges does.
+    await entityDb.appSettings.delete(CHAT_BRIDGE_CHANGES_PREFIX + "vault-a");
+    await entityDb.appSettings.put({
+      key: CHAT_BRIDGE_RECEIPTS_PREFIX + "vault-a",
+      value: [
+        {
+          requestId: "sw-receipt-1",
+          payloadHash,
+          kind: "labels",
+          outcome: "applied",
+          at: Date.now(),
+        },
+      ],
+      updatedAt: Date.now(),
+    });
+
+    const opened = await openVault(share);
+    expect(opened.receipts).toHaveLength(1);
+
+    const replaySame = setup([], 200, [
+      { name: "update_entity_labels", value: cmdValue },
+    ]);
+    await replaySame.push();
+    expect(JSON.parse(replaySame.sent[0].text)).toEqual({ status: "saved" });
+    expect(await waiting()).toBeUndefined();
+
+    const replayMismatch = setup([], 200, [
+      {
+        name: "update_entity_labels",
+        value: JSON.stringify({
+          id: "duke",
+          revision,
+          requestId: "sw-receipt-1",
+          add: ["rogue"],
+        }),
+      },
+    ]);
+    await replayMismatch.push();
+    expect(JSON.parse(replayMismatch.sent[0].text)).toMatchObject({
+      status: "conflict",
+    });
+    expect(await waiting()).toBeUndefined();
   });
 });
