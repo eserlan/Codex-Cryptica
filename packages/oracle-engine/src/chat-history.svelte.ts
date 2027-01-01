@@ -23,6 +23,15 @@ interface ChatHistoryRecord extends Omit<ChatMessage, "imageBlob"> {
   [key: string]: any;
 }
 
+function restoreMessageImages(messages: ChatHistoryRecord[]): ChatMessage[] {
+  return messages.map((msg) => {
+    if (msg.imageBlob && !msg.imageUrl) {
+      msg.imageUrl = URL.createObjectURL(msg.imageBlob);
+    }
+    return msg;
+  });
+}
+
 export class ChatHistoryService {
   messages = $state<ChatMessage[]>([]);
   lastUpdated = $state<number>(0);
@@ -112,12 +121,7 @@ export class ChatHistoryService {
     }
 
     if (saved?.value && Array.isArray(saved.value)) {
-      this.messages = saved.value.map((msg: ChatHistoryRecord) => {
-        if (msg.imageBlob && !msg.imageUrl) {
-          msg.imageUrl = URL.createObjectURL(msg.imageBlob);
-        }
-        return msg;
-      });
+      this.messages = restoreMessageImages(saved.value);
 
       await db.appSettings.put({
         key: this.key,
@@ -162,12 +166,7 @@ export class ChatHistoryService {
     if (seq !== this.switchSequence) return;
 
     if (saved?.value && Array.isArray(saved.value)) {
-      this.messages = saved.value.map((msg: ChatHistoryRecord) => {
-        if (msg.imageBlob && !msg.imageUrl) {
-          msg.imageUrl = URL.createObjectURL(msg.imageBlob);
-        }
-        return msg;
-      });
+      this.messages = restoreMessageImages(saved.value);
     }
 
     this.lastUpdated = this.clock.now();

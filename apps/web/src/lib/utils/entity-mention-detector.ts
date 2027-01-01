@@ -131,6 +131,31 @@ function lookupRootChild(
     : getChild(root, code);
 }
 
+function collectNodeMatches(
+  node: TrieNode,
+  text: string,
+  lowerToOrig: Int32Array | null,
+  index: number,
+  currentEntityId: string,
+  candidates: CandidateMatch[],
+): void {
+  if (node.length === 0 && node.dictFail === null) return;
+
+  const lowerEnd = index + 1;
+  const originalEnd = lowerToOrig !== null ? lowerToOrig[lowerEnd] : lowerEnd;
+  if (originalEnd === -1 || isWordCharAt(text, originalEnd)) return;
+
+  collectBoundaryMatches(
+    node,
+    text,
+    lowerToOrig,
+    lowerEnd,
+    originalEnd,
+    currentEntityId,
+    candidates,
+  );
+}
+
 function findFailureNode(
   root: TrieNode,
   asciiRoot: (TrieNode | undefined)[] | undefined,
@@ -404,21 +429,7 @@ export function detectEntityMentionsWithIndex(
           : getChild(node, code);
     }
     node = next ?? root;
-    if (node.length === 0 && node.dictFail === null) continue;
-
-    const lEnd = i + 1;
-    const origEnd = lowerToOrig !== null ? lowerToOrig[lEnd] : lEnd;
-    if (origEnd === -1 || isWordCharAt(text, origEnd)) continue;
-
-    collectBoundaryMatches(
-      node,
-      text,
-      lowerToOrig,
-      lEnd,
-      origEnd,
-      currentEntityId,
-      candidates,
-    );
+    collectNodeMatches(node, text, lowerToOrig, i, currentEntityId, candidates);
   }
 
   return selectNonOverlappingMatches(text, candidates);
