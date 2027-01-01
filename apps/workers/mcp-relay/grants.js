@@ -12,6 +12,7 @@ function hasControlChars(value) {
 
 const READ_COMMANDS = new Set([
   "get_entity",
+  "get_entity_field",
   "search_entities",
   "list_labels",
   "list_entity_images",

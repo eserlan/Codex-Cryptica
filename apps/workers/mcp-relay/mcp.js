@@ -237,6 +237,63 @@ const getEntityTool = {
     additionalProperties: false,
   },
 };
+const getEntityFieldTool = {
+  name: "get_entity_field",
+  title: "Get entry field",
+  description:
+    "Read one body field (content or gmOnlyLore) of an entry in bounded, lossless pages when get_entity truncates it. Start at offset 0 and follow nextCursor until hasMore is false. When complete is true (read contiguously from offset 0), the returned revision is a full-field proof accepted by update_entity for that field. gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+        description: "Entity ID from search_entities or get_entity.",
+      },
+      field: {
+        type: "string",
+        enum: ["content", "gmOnlyLore"],
+        description: "Which body field to read.",
+      },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "Character offset to start reading from (cannot be combined with cursor).",
+      },
+      cursor: {
+        type: "string",
+        minLength: 4,
+        maxLength: 512,
+        pattern: "^v2:[A-Za-z0-9_-]+$",
+        description:
+          "Pagination cursor from a previous get_entity_field response (cannot be combined with offset).",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 32_000,
+        description:
+          "Maximum characters to return in this page (1-32000, default 24000).",
+      },
+      expectedRevision: {
+        type: "string",
+        minLength: 1,
+        maxLength: MAX_ARGUMENT_CHARS,
+        description:
+          "Optional revision from get_entity or a prior page to reject reads if the entry changed.",
+      },
+    },
+    required: ["id", "field"],
+    additionalProperties: false,
+  },
+};
 const listLabelsTool = {
   name: "list_labels",
   title: "List labels",
@@ -309,6 +366,7 @@ const listEntityImagesTool = {
 const tools = [
   searchEntitiesTool,
   getEntityTool,
+  getEntityFieldTool,
   listLabelsTool,
   listEntityImagesTool,
   ...imageTransferReadTools,
@@ -574,6 +632,14 @@ const IMAGE_READ_PARSERS = {
 function readArgument(tool, args) {
   if (tool.name === "search_entities") {
     return searchArgument(tool.inputSchema, args);
+  }
+  if (
+    tool.name === "get_entity_field" &&
+    isPlainObject(args) &&
+    Object.hasOwn(args, "offset") &&
+    Object.hasOwn(args, "cursor")
+  ) {
+    return null;
   }
   if (tool.name === "audit_vault" || tool.name === "analyze_graph") {
     return encodeDiagnosticArgument(tool.name, args, objectArgument);
