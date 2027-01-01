@@ -77,10 +77,9 @@ vi.mock("#lib/components/onboarding/OnboardingHost.svelte", () => ({
     return { $$render: () => "" };
   },
 }));
-vi.mock("#lib/components/layout/NotificationToast.svelte", () => ({
-  default: function NotificationToastMock() {
-    return { $$render: () => "" };
-  },
+vi.mock("#lib/components/layout/NotificationToast.svelte", async () => ({
+  default: (await import("#lib/components/modals/__tests__/ModalStub.svelte"))
+    .default,
 }));
 vi.mock("#lib/components/layout/FatalErrorOverlay.svelte", () => ({
   default: function FatalErrorOverlayMock() {
@@ -968,6 +967,13 @@ describe("+layout.svelte", () => {
       } finally {
         button.remove();
       }
+    });
+    it("keeps messages usable while a modal makes the background inert", async () => {
+      searchStore.isOpen = true;
+      render(LayoutTestHost);
+      await tick();
+      const toast = screen.getByTestId("modal-stub");
+      expect(toast.closest("[inert], [aria-hidden=true]")).toBeNull();
     });
     it("keeps the background interactive without an open modal", () => {
       const { container } = render(LayoutTestHost);

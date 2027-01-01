@@ -76,7 +76,7 @@ function setup(
 describe("ChatBridgeSettings", () => {
   it("says the whole vault is shared, and how to start from ChatGPT", async () => {
     const { writeText } = setup();
-    expect(screen.getByText("Dalespire")).toBeTruthy();
+    expect(screen.getByText("Dalespire", { selector: "strong" })).toBeTruthy();
     expect(
       screen.getByText(/hidden from players and GM-only lore/),
     ).toBeTruthy();
@@ -196,7 +196,9 @@ describe("ChatBridgeSettings", () => {
       expect(screen.getByText(client)).toBeTruthy();
       const other = client === "Claude" ? "ChatGPT" : "Claude";
       expect(container.textContent).not.toContain(other);
-      expect(screen.getByText("Dalespire")).toBeTruthy();
+      expect(
+        screen.getByText("Dalespire", { selector: "strong" }),
+      ).toBeTruthy();
       await fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
       expect(bridge.disconnect).toHaveBeenCalled();
     },
@@ -298,29 +300,33 @@ describe("ChatBridgeSettings", () => {
     };
 
     it.each([{ aiDisabled: true }, { flagOn: false }, {}])(
-      "lists them with %o",
+      "lists them and pending diagnostics with %o",
       (options) => {
         wait();
         setup({}, options);
         expect(screen.getAllByText("New entry: Queen")).toHaveLength(1);
+        expect(screen.getByTestId("chat-bridge-pending")).toBeTruthy();
       },
     );
 
-    it("never shows them to a guest", () => {
+    it("never shows them or pending diagnostics to a guest", () => {
       wait();
       setup({}, { isGuest: true, aiDisabled: true });
       expect(screen.queryByText("New entry: Queen")).toBeNull();
+      expect(screen.queryByTestId("chat-bridge-pending")).toBeNull();
     });
   });
 
   it("is hidden for guests, and turning AI off ends a live share", () => {
     setup({}, { isGuest: true });
     expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+    expect(screen.queryByTestId("chat-bridge-pending")).toBeNull();
     const { bridge } = setup(
       { status: "paired", grant, client: "ChatGPT" },
       { aiDisabled: true },
     );
     expect(screen.queryByTestId("chat-bridge-settings")).toBeNull();
+    expect(screen.getByTestId("chat-bridge-pending")).toBeTruthy();
     expect(bridge.disconnect).toHaveBeenCalled();
   });
 

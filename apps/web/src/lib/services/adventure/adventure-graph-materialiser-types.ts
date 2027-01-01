@@ -20,7 +20,8 @@ export interface BatchConnectionInput {
   targetId: string;
   type: string;
   label?: string;
-  hidden?: boolean;
+  /** Drawn for the GM, never shown to players. */
+  gmOnly?: boolean;
 }
 
 export interface MaterialiserEntitySnapshot {
@@ -39,6 +40,7 @@ export interface MaterialiserEntitySnapshot {
     label?: string;
     strength?: number;
     hidden?: boolean;
+    gmOnly?: boolean;
   }>;
   adventureSource?: Entity["adventureSource"];
 }
@@ -63,7 +65,7 @@ export interface AdventureMaterialiserVaultGateway {
     type: string,
     label?: string,
     strength?: number,
-    options?: { hidden?: boolean },
+    options?: { gmOnly?: boolean },
   ): Promise<unknown>;
   addConnectionsForSource?: (
     sourceId: string,

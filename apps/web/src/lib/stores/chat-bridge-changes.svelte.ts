@@ -2,10 +2,13 @@ import { normalizeEntityAliases, normalizeEntityLabels } from "schema";
 import {
   applyAliasMutation,
   applyLabelMutation,
+  changeIdentityKey,
+  matchesChangeIdentity,
   normalizeParentId,
   normalTitle,
   SkippedChanges,
   planTitleRenameAliases,
+  type ChangeReceiptOutcome,
   type MoveRefusalReason,
   type StoredChange,
 } from "chat-bridge-engine";
@@ -23,7 +26,12 @@ import {
   whyHeld,
   type HeldReason,
 } from "./chat-bridge-change-check";
+import {
+  enterCommitting,
+  RequestLifecycle,
+} from "./chat-bridge-change-lifecycle";
 import { vaultCreator } from "./chat-bridge-create";
+import { updateQueueWithReceipt } from "./chat-bridge-receipts";
 import {
   sameAliases,
   sameLabels,
@@ -175,7 +183,7 @@ export class ChatBridgeChanges {
   problems = $state.raw<StoredChange[]>([]);
   /** How many changes of the open vault are still to be saved by themselves. */
   waiting = $state(0);
-  /** The request IDs of those in the list that are being added right now. */
+  /** Identity keys (`changeIdentityKey(requestId, grantId)`) of those in the list that are being added right now. */
   saving = $state.raw<ReadonlySet<string>>(new Set());
   private readonly deps: ChatBridgeChangesDependencies;
   private stopListening: (() => void) | null = null;
@@ -183,12 +191,14 @@ export class ChatBridgeChanges {
   private running: Promise<void> | null = null;
   private isAdding = false;
   private again = false;
-  private runs = 0;
-  /** Discarded while a run was active, which may still be holding them. */
-  private readonly discarded = new Set<string>();
+  private readonly lifecycle = new RequestLifecycle();
 
   constructor(deps: Partial<ChatBridgeChangesDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
+  }
+
+  isSaving(change: Pick<StoredChange, "requestId" | "grantId">): boolean {
+    return this.saving.has(changeIdentityKey(change.requestId, change.grantId));
   }
 
   /** Safe to call twice. */
@@ -270,7 +280,7 @@ export class ChatBridgeChanges {
       return;
     const { id } = change.edit;
     await this.deps.notes.loadEntityContent(id);
-    const current = this.guard(vaultId, change.requestId);
+    const current = this.guard(vaultId, change.requestId, change.grantId);
     if (current()) await this.applyLoaded(change, vaultId, current);
   }
 
@@ -283,23 +293,46 @@ export class ChatBridgeChanges {
     const live = notes.entities[change.edit.id];
     if (!live) {
       if (change.kind === "move") {
-        await this.setProblem(vaultId, change.requestId, "missing");
+        await this.setProblem(
+          vaultId,
+          change.requestId,
+          "missing",
+          change,
+          change.grantId,
+        );
       }
       notify(COULD_NOT_ADD, "error");
       return;
     }
     const result = await this.applyTheirs(change, live, current);
-    if (result.status === "saved")
-      return this.remove(vaultId, change.requestId);
+    if (result.status === "saved") {
+      await this.remove(
+        vaultId,
+        change.requestId,
+        "applied",
+        change,
+        false,
+        change.grantId,
+      );
+      return;
+    }
     if (!current()) return;
     if (change.kind === "move" && result.status === "invalid") {
       await this.setProblem(
         vaultId,
         change.requestId,
         this.moveProblemFor(result.reason),
+        change,
+        change.grantId,
       );
     } else if (change.kind === "edit" && result.status === "invalid") {
-      await this.setProblem(vaultId, change.requestId, "invalid");
+      await this.setProblem(
+        vaultId,
+        change.requestId,
+        "invalid",
+        change,
+        change.grantId,
+      );
       notify(
         `Could not rename ${change.title} and keep its previous name as an alias. Remove an alias first, then try again.`,
         "error",
@@ -353,7 +386,11 @@ export class ChatBridgeChanges {
     if (!vaultId || this.isAdding) return;
     this.isAdding = true;
     const { alone, notify } = this.deps;
-    const wanted = new Set(changes.map(({ requestId }) => requestId));
+    const wanted = new Set(
+      changes.map((change) =>
+        changeIdentityKey(change.requestId, change.grantId),
+      ),
+    );
     let started = false;
     try {
       await alone(async () => {
@@ -380,13 +417,13 @@ export class ChatBridgeChanges {
       (await this.load(vaultId)).find(
         (change) =>
           change.problem &&
-          wanted.has(change.requestId) &&
+          wanted.has(changeIdentityKey(change.requestId, change.grantId)) &&
           !isForOtherVault(change, vaultId),
       );
     // Read again each time, as the user can discard one meanwhile.
     for (let change = await next(); change; change = await next()) {
       if (this.openVault() !== vaultId) break;
-      wanted.delete(change.requestId);
+      wanted.delete(changeIdentityKey(change.requestId, change.grantId));
       await this.process(change, vaultId, tally);
     }
     this.report(tally, false);
@@ -400,31 +437,49 @@ export class ChatBridgeChanges {
     vaultId: string,
     { saved, clashed, skipped }: Tally,
   ): Promise<void> {
-    const { requestId } = change;
+    const { requestId, grantId } = change;
     // One that may build on a skipped change has to wait as well.
-    const outcome = skipped.blocks(change)
-      ? "later"
-      : await this.whileSaving(change, () => this.saveChange(change, vaultId));
+    if (skipped.blocks(change)) {
+      skipped.add(change);
+      return;
+    }
+    const outcome = await this.whileSaving(change, async () => {
+      const next = await this.saveChange(change, vaultId);
+      if (next === "done") {
+        await this.remove(
+          vaultId,
+          requestId,
+          "applied",
+          change,
+          false,
+          grantId,
+        );
+      }
+      return next;
+    });
     if (outcome === "done") {
       saved.push(change);
-      return this.remove(vaultId, requestId);
+      return;
     }
-    if (this.discarded.has(requestId)) return;
+    if (this.lifecycle.isDiscarded(requestId, grantId)) return;
     if (outcome === "later") return skipped.add(change);
     clashed.push(change);
-    await this.setProblem(vaultId, requestId, outcome);
+    await this.setProblem(vaultId, requestId, outcome, change, grantId);
   }
 
   /** Marks it in the list, as a write that has begun cannot be stopped. */
   private async whileSaving<T>(
-    { requestId }: StoredChange,
+    { requestId, grantId }: StoredChange,
     task: () => Promise<T>,
   ): Promise<T> {
-    this.saving = new Set([...this.saving, requestId]);
+    const key = changeIdentityKey(requestId, grantId);
+    this.lifecycle.begin(requestId, grantId);
+    this.saving = new Set([...this.saving, key]);
     try {
       return await task();
     } finally {
-      this.saving = new Set([...this.saving].filter((id) => id !== requestId));
+      this.lifecycle.finish(requestId, grantId);
+      this.saving = new Set([...this.saving].filter((id) => id !== key));
     }
   }
 
@@ -433,26 +488,38 @@ export class ChatBridgeChanges {
     return this.add([change]);
   }
 
-  async discard({ requestId }: StoredChange): Promise<void> {
+  async discard(change: StoredChange): Promise<boolean> {
     const vaultId = this.openVault();
-    if (!vaultId) return;
-    // Before any wait, so that a write not yet begun is stopped.
-    if (this.runs > 0) this.discarded.add(requestId);
-    await this.remove(vaultId, requestId);
+    if (
+      !vaultId ||
+      !this.lifecycle.markDiscarded(change.requestId, change.grantId)
+    )
+      return false;
+    return this.remove(
+      vaultId,
+      change.requestId,
+      "discarded",
+      change,
+      true,
+      change.grantId,
+    );
   }
 
-  private async run(task: () => Promise<void>): Promise<void> {
-    this.runs++;
-    try {
-      await task();
-    } finally {
-      if (--this.runs === 0) this.discarded.clear();
-    }
+  private run(task: () => Promise<void>): Promise<void> {
+    return this.lifecycle.run(task);
   }
 
   /** False once the vault is closed or the user has discarded the change. */
-  private guard(vaultId: string, requestId: string): () => boolean {
-    return () => this.openVault() === vaultId && !this.discarded.has(requestId);
+  private guard(
+    vaultId: string,
+    requestId: string,
+    grantId?: string,
+  ): () => boolean {
+    return this.lifecycle.createGuard(
+      requestId,
+      () => this.openVault() === vaultId,
+      grantId,
+    );
   }
 
   /** The vault that can be saved to right now. */
@@ -470,16 +537,18 @@ export class ChatBridgeChanges {
     let started = false;
     await this.deps.alone(async () => {
       started = true;
-      for (;;) {
-        // Read again each time, as the worker can add more meanwhile.
-        const next = (await this.load(vaultId)).find(
-          (change) => !change.problem && !tally.skipped.has(change),
-        );
-        if (!next || this.openVault() !== vaultId) return;
-        const reason = await whyHeld(next, vaultId, this.deps.settings);
-        if (reason) await this.hold(next, vaultId, reason, held);
-        else await this.process(next, vaultId, tally);
-      }
+      await this.run(async () => {
+        for (;;) {
+          // Read again each time, as the worker can add more meanwhile.
+          const next = (await this.load(vaultId)).find(
+            (change) => !change.problem && !tally.skipped.has(change),
+          );
+          if (!next || this.openVault() !== vaultId) return;
+          const reason = await whyHeld(next, vaultId, this.deps.settings);
+          if (reason) await this.hold(next, vaultId, reason, held);
+          else await this.process(next, vaultId, tally);
+        }
+      });
     });
     // Another tab that is saving may close before it has finished.
     if (!started || tally.skipped.size > 0) this.retryLater();
@@ -488,17 +557,32 @@ export class ChatBridgeChanges {
     this.reportHeld(held);
   }
 
-  private hold(
+  private async hold(
     change: StoredChange,
     vaultId: string,
     reason: HeldReason,
     held: StoredChange[],
   ): Promise<void> {
     // An image request has no content, and ends with its connection.
-    if (change.kind === "image-transfer")
-      return this.remove(vaultId, change.requestId);
+    if (change.kind === "image-transfer") {
+      await this.remove(
+        vaultId,
+        change.requestId,
+        undefined,
+        change,
+        false,
+        change.grantId,
+      );
+      return;
+    }
     held.push(change);
-    return this.setProblem(vaultId, change.requestId, reason);
+    await this.setProblem(
+      vaultId,
+      change.requestId,
+      reason,
+      change,
+      change.grantId,
+    );
   }
 
   private reportHeld(held: StoredChange[]): void {
@@ -534,32 +618,35 @@ export class ChatBridgeChanges {
   }
 
   private saveChange(change: StoredChange, vaultId: string): Promise<Outcome> {
-    const current = this.guard(vaultId, change.requestId);
+    const current = this.guard(vaultId, change.requestId, change.grantId);
     if (change.kind === "edit") return this.saveEdit(change, current);
     if (change.kind === "labels") return this.saveLabels(change, current);
     if (change.kind === "aliases") return this.saveAliases(change, current);
     if (change.kind === "move") return this.saveMove(change, current);
     if (change.kind === "entry") return this.saveEntry(change, current);
     if (change.kind === "image-transfer")
-      return this.adoptImageTransfer(change);
+      return this.adoptImageTransfer(change, current);
     return this.saveLink(change, current);
   }
 
   private async adoptImageTransfer(
     change: Kind<"image-transfer">,
+    current: () => boolean,
   ): Promise<Outcome> {
     const handler = this.deps.onImageTransfer ?? registeredImageTransferHandler;
-    if (!handler) return "later";
+    if (!handler || !enterCommitting(current)) return "later";
     const adopted = await handler(change);
     return adopted === false ? "later" : "done";
   }
 
   /** The vault has the change already, but an earlier write may have failed. */
-  private async doneOnDisk(id: string): Promise<Outcome> {
+  private async doneOnDisk(
+    id: string,
+    current: () => boolean,
+  ): Promise<Outcome> {
     const vaultId = this.openVault();
-    return vaultId && (await this.deps.notes.confirmSaved(id, vaultId))
-      ? "done"
-      : "later";
+    if (!vaultId || !enterCommitting(current)) return "later";
+    return (await this.deps.notes.confirmSaved(id, vaultId)) ? "done" : "later";
   }
 
   private async saveEdit(
@@ -579,11 +666,11 @@ export class ChatBridgeChanges {
       const planned = planTitleRenameAliases(before, edit.body, true);
       if (!planned.ok) return "invalid";
       return live.title === edit.body && sameAliases(aliases, planned.aliases)
-        ? this.doneOnDisk(edit.id)
+        ? this.doneOnDisk(edit.id, current)
         : "conflict";
     }
     return live[edit.field] === edit.body
-      ? this.doneOnDisk(edit.id)
+      ? this.doneOnDisk(edit.id, current)
       : "conflict";
   }
 
@@ -600,7 +687,7 @@ export class ChatBridgeChanges {
     const live = notes.entities[edit.id];
     const expected = applyLabelMutation(before.labels, edit);
     return live && sameLabels(live.labels, expected)
-      ? this.doneOnDisk(edit.id)
+      ? this.doneOnDisk(edit.id, current)
       : "conflict";
   }
 
@@ -617,7 +704,7 @@ export class ChatBridgeChanges {
     const live = notes.entities[edit.id];
     const expected = applyAliasMutation(before.aliases, edit);
     return live && sameAliases(live.aliases, expected)
-      ? this.doneOnDisk(edit.id)
+      ? this.doneOnDisk(edit.id, current)
       : "conflict";
   }
 
@@ -640,7 +727,7 @@ export class ChatBridgeChanges {
     // It may have been saved just before the page was closed.
     const live = notes.entities[edit.id];
     return live && normalizeParentId(live.parent) === edit.newParentId
-      ? this.doneOnDisk(edit.id)
+      ? this.doneOnDisk(edit.id, current)
       : "conflict";
   }
 
@@ -662,7 +749,7 @@ export class ChatBridgeChanges {
       (live.lore ?? "") === (command.gmOnlyLore ?? "") &&
       sameLabels(live.labels, command.labels) &&
       sameAliases(live.aliases, command.aliases);
-    return isSame ? this.doneOnDisk(id) : "conflict";
+    return isSame ? this.doneOnDisk(id, current) : "conflict";
   }
 
   private async saveLink(
@@ -671,7 +758,8 @@ export class ChatBridgeChanges {
   ): Promise<Outcome> {
     const { status } = await this.deps.create(command, current);
     // A conflict means that the link is there already.
-    if (status === "conflict") return this.doneOnDisk(command.sourceId);
+    if (status === "conflict")
+      return this.doneOnDisk(command.sourceId, current);
     if (status === "saved") return "done";
     return status === "invalid" ? "missing" : "later";
   }
@@ -693,37 +781,77 @@ export class ChatBridgeChanges {
     this.waiting = changes.length - this.problems.length;
   }
 
-  private setProblem(
+  private receiptOutcomeFor(
+    problem: Outcome | HeldReason,
+  ): ChangeReceiptOutcome | undefined {
+    if (problem === "conflict") return "conflicted";
+    if (problem === "ended" || problem === "other-vault") return undefined;
+    return "failed";
+  }
+
+  private async setProblem(
     vaultId: string,
     requestId: string,
     problem: Outcome | HeldReason,
+    change?: StoredChange,
+    grantId = change?.grantId,
   ): Promise<void> {
-    return this.update(vaultId, (changes) =>
-      changes.map((change) =>
-        change.requestId === requestId ? { ...change, problem } : change,
-      ),
+    await this.update(
+      vaultId,
+      requestId,
+      (changes) =>
+        changes.map((c) =>
+          matchesChangeIdentity(c, requestId, grantId) ? { ...c, problem } : c,
+        ),
+      this.receiptOutcomeFor(problem),
+      change,
+      true,
+      grantId,
     );
   }
 
-  private remove(vaultId: string, requestId: string): Promise<void> {
-    return this.update(vaultId, (changes) =>
-      changes.filter((change) => change.requestId !== requestId),
+  private remove(
+    vaultId: string,
+    requestId: string,
+    outcome?: ChangeReceiptOutcome,
+    change?: StoredChange,
+    requirePresent = false,
+    grantId = change?.grantId,
+  ): Promise<boolean> {
+    return this.update(
+      vaultId,
+      requestId,
+      (changes) =>
+        changes.filter((c) => !matchesChangeIdentity(c, requestId, grantId)),
+      outcome,
+      change,
+      requirePresent,
+      grantId,
     );
   }
 
   /** In one transaction, because the worker adds to the same list. */
   private async update(
     vaultId: string,
+    requestId: string,
     edit: (changes: StoredChange[]) => StoredChange[],
-  ): Promise<void> {
-    const { settings } = this.deps;
-    const key = CHAT_BRIDGE_CHANGES_PREFIX + vaultId;
-    await settings.db.transaction("rw", settings, async () => {
-      const value = edit((await settings.get(key))?.value ?? []);
-      if (value.length === 0) await settings.delete(key);
-      else await settings.put({ key, value, updatedAt: Date.now() });
+    outcome?: ChangeReceiptOutcome,
+    change?: StoredChange,
+    requirePresent = false,
+    grantId = change?.grantId,
+  ): Promise<boolean> {
+    const { removed } = await updateQueueWithReceipt({
+      settings: this.deps.settings,
+      vaultId,
+      requestId,
+      grantId,
+      outcome,
+      change,
+      editQueue: edit,
+      requirePresent,
     });
     if (this.openVault() === vaultId) await this.show(vaultId);
+    return removed;
   }
 }
 

@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { ConnectionSchema, ConnectionTypeSchema } from "./connection";
+import {
+  ConnectionSchema,
+  isPrivateConnection,
+  ConnectionTypeSchema,
+} from "./connection";
 
 describe("ConnectionTypeSchema family types", () => {
   it.each(["parent_of", "child_of", "spouse_of", "sibling_of"])(
@@ -47,5 +51,22 @@ describe("ConnectionSchema hidden flag", () => {
     expect(
       ConnectionSchema.safeParse({ target: "e", hidden: "yes" }).success,
     ).toBe(false);
+  });
+});
+
+describe("isPrivateConnection", () => {
+  it.each([
+    [{ hidden: true }, true],
+    [{ gmOnly: true }, true],
+    [{}, false],
+    [undefined, false],
+  ])("%j is private: %s", (connection, expected) => {
+    expect(isPrivateConnection(connection)).toBe(expected);
+  });
+
+  it("keeps gmOnly when a connection is parsed", () => {
+    expect(ConnectionSchema.parse({ target: "a", gmOnly: true }).gmOnly).toBe(
+      true,
+    );
   });
 });

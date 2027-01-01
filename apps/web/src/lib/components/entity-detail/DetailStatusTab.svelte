@@ -340,6 +340,9 @@
                   )}
                   {@render selfName()}
                 {/if}
+                {#if conn.gmOnly}
+                  <span class="ml-2 text-xs text-theme-text">GM only</span>
+                {/if}
               </button>
 
               {#if !vault.isGuest}

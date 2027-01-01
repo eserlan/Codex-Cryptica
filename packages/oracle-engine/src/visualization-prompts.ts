@@ -1,4 +1,5 @@
 import {
+  isPrivateConnection,
   ART_DIRECTION_VERSION,
   composeImagePrompt,
   isEntityVisible,
@@ -150,7 +151,8 @@ function sanitizeEntityForArtDirection(
   }
 
   const connections = (entity.connections || []).filter(
-    (conn: { target: string; hidden?: boolean }) => conn.hidden !== true,
+    (conn: { target: string; hidden?: boolean; gmOnly?: boolean }) =>
+      !isPrivateConnection(conn),
   );
   const content =
     isGuest || !includeGmLore

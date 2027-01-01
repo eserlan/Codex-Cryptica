@@ -128,7 +128,7 @@ describe("one-shot-materialise-save cross-layer contract (#6808a)", () => {
           target: greyQuay.id,
           type: "located_in",
           label: "set in",
-          hidden: true,
+          gmOnly: true,
         }),
       ]),
     );

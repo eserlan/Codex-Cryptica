@@ -37,7 +37,7 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
       "related_to",
       "starts with",
       1,
-      { hidden: true },
+      { gmOnly: true },
     );
     expect(v.spies.addConnection).toHaveBeenNthCalledWith(
       2,
@@ -77,14 +77,14 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
           targetId: "created-2-note",
           type: "related_to",
           label: "starts with",
-          hidden: true,
+          gmOnly: true,
         },
         { targetId: "created-3-location", type: "located_in", label: "set at" },
         {
           targetId: "created-4-location",
           type: "part_of",
           label: "contains",
-          hidden: true,
+          gmOnly: true,
         },
       ],
     );
@@ -135,8 +135,8 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
 
     const ok = await gw.addConnectionsForSource!("s1", [
       { targetId: "t1", type: "located_in", label: "set in" },
-      { targetId: "t2", type: "related_to", label: "leads to", hidden: true },
-      { targetId: "t2", type: "related_to", label: "leads to", hidden: true },
+      { targetId: "t2", type: "related_to", label: "leads to", gmOnly: true },
+      { targetId: "t2", type: "related_to", label: "leads to", gmOnly: true },
       { targetId: "t2", type: "part_of", label: "within" },
     ]);
     expect(ok).toBe(true);
@@ -149,7 +149,7 @@ describe("AdventureGraphMaterialiser (#6807b)", () => {
           type: "related_to",
           label: "leads to",
           strength: 1,
-          hidden: true,
+          gmOnly: true,
         },
         { target: "t2", type: "part_of", label: "within", strength: 1 },
       ],

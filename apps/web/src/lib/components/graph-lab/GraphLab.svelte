@@ -101,6 +101,7 @@
                 sharedMode: sessionModeStore.sharedMode,
                 defaultVisibility: vault.defaultVisibility,
               }),
+            sessionModeStore.sharedMode || sessionModeStore.isGuestMode,
           )
         : sampleGraph(Number(source), types);
     untrack(() => void session.show(graph));

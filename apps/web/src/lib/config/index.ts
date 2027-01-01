@@ -40,9 +40,11 @@ export function isStagingLocation(
     ? window.location
     : undefined,
 ): boolean {
-  return Boolean(
-    location?.hostname.includes("staging") ||
-    location?.pathname.includes("/staging"),
+  if (!location) return false;
+  return (
+    location.hostname.includes("staging") ||
+    location.pathname === "/staging" ||
+    location.pathname.startsWith("/staging/")
   );
 }
 

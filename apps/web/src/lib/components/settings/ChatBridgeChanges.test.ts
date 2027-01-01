@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
-import type { StoredChange } from "chat-bridge-engine";
+import { changeIdentityKey, type StoredChange } from "chat-bridge-engine";
 import { describe, expect, it, vi } from "vitest";
 import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
 
@@ -112,11 +112,26 @@ const moveChange: StoredChange = {
   newParentId: "winebridge",
 };
 
-function setup(problems: StoredChange[], { waiting = 0, saving = "" } = {}) {
+function setup(
+  problems: StoredChange[],
+  {
+    waiting = 0,
+    saving = "",
+  }: { waiting?: number; saving?: string | StoredChange[] } = {},
+) {
+  const savingKeys = new Set(
+    typeof saving === "string"
+      ? saving
+        ? [changeIdentityKey(saving)]
+        : []
+      : saving.map((c) => changeIdentityKey(c.requestId, c.grantId)),
+  );
   const changes = {
     problems,
     waiting,
-    saving: new Set([saving]),
+    saving: savingKeys,
+    isSaving: (change: Pick<StoredChange, "requestId" | "grantId">) =>
+      savingKeys.has(changeIdentityKey(change.requestId, change.grantId)),
     add: vi.fn(async () => {}),
     useTheirs: vi.fn(async () => {}),
     tryAgain: vi.fn(async () => {}),
@@ -150,6 +165,37 @@ describe("ChatBridgeChanges", () => {
     expect(isDisabled("Discard")).toEqual([true, false]);
     expect(isDisabled("Replace mine with this")).toEqual([true]);
     expect(isDisabled("Apply label change")).toEqual([false]);
+  });
+
+  it("renders same-requestId rows from different grants and disables only the saving grant's buttons", () => {
+    const editA: StoredChange = { ...edit, grantId: "g-a" };
+    const editB: StoredChange = { ...edit, grantId: "g-b" };
+    const editLegacy: StoredChange = { ...edit, grantId: undefined };
+    const isDisabled = (name: string) =>
+      screen
+        .getAllByRole<HTMLButtonElement>("button", { name })
+        .map(({ disabled }) => disabled);
+    setup([editA, editB, editLegacy], { saving: [editA] });
+    expect(isDisabled("Discard")).toEqual([true, false, false]);
+    expect(isDisabled("Replace mine with this")).toEqual([true, false, false]);
+    expect(
+      screen.getAllByText("Write in progress — cannot cancel"),
+    ).toHaveLength(1);
+  });
+
+  it("exposes role=alert on held-change errors and copy failures", async () => {
+    const { writeText, click } = setup([edit]);
+    const alerts = screen.getAllByRole("alert");
+    expect(
+      alerts.some((el) => /your version was kept/.test(el.textContent ?? "")),
+    ).toBe(true);
+
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await click("Copy text");
+    const copyAlert = screen
+      .getAllByRole("alert")
+      .find((el) => /Could not copy/.test(el.textContent ?? ""));
+    expect(copyAlert).toBeTruthy();
   });
 
   it("shows a clashing edit and offers each way out", async () => {

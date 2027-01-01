@@ -101,7 +101,7 @@ function createMockVault(
           type,
           strength,
           ...(label !== undefined ? { label } : {}),
-          ...(options?.hidden ? { hidden: true } : {}),
+          ...(options?.gmOnly ? { gmOnly: true } : {}),
         },
       ];
       return true;
@@ -391,7 +391,7 @@ describe("one-shot-materialise-save", () => {
           target: sourceLoc.id,
           type: "located_in",
           label: "set in",
-          hidden: true,
+          gmOnly: true,
         }),
       ]),
     );

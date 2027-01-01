@@ -153,6 +153,7 @@ function assertGuestBundleHasNoLeaks(
     expect(exported.lore).toBeUndefined();
     for (const conn of exported.connections ?? []) {
       expect(conn.hidden).not.toBe(true);
+      expect(conn.gmOnly).not.toBe(true);
     }
   }
 

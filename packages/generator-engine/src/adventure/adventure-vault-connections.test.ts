@@ -157,6 +157,31 @@ describe("adventure-vault-connections", () => {
     ).toBe("ent-npc::related_to::leads to");
   });
 
+  it("leaves an existing GM-only link alone instead of hiding it from the GM", () => {
+    const plan = planAdventureVaultConnections(
+      [
+        makeNode("n-loc", "location", "Lantern Pier", "ent-loc"),
+        makeNode("n-clue", "clue", "Customs Ledger", "ent-clue"),
+      ],
+      [{ id: "e1", source: "n-loc", target: "n-clue", type: "holds_clue" }],
+      {
+        "ent-loc": {
+          id: "ent-loc",
+          connections: [
+            {
+              target: "ent-clue",
+              type: "owns",
+              label: "holds clue",
+              gmOnly: true,
+            },
+          ],
+        },
+        "ent-clue": { id: "ent-clue", connections: [] },
+      },
+    );
+    expect(plan).toEqual([]);
+  });
+
   it("emits action 'hide' for existing unhidden spoiler connections and skips already-hidden ones", () => {
     const nodes: AdventureNode[] = [
       makeNode("n-loc", "location", "Lantern Pier", "ent-loc"),

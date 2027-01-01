@@ -2,6 +2,8 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { GuestExporter } from "@codex/vault-engine";
+import type { Entity } from "schema";
 import { describe, expect, it } from "vitest";
 import { renderGmSheet, renderOneShotMarkdown } from "generator-engine";
 import type { OneShotAdventure } from "generator-engine/one-shot-types";
@@ -16,6 +18,11 @@ import {
   type PendingAdventureMaterialiseChoices,
 } from "#lib/services/seo/pending-adventure-materialise.js";
 import { createEntity } from "#lib/stores/vault/entities.js";
+import {
+  buildGraphElements,
+  collectVisibleEntities,
+} from "#lib/stores/graph-focus.js";
+import { setConnectionGmOnly } from "#lib/stores/vault/connection-gm-only.js";
 import type { LocalEntity } from "#lib/stores/vault/types.js";
 import {
   assertAllEntitiesRoundTripAndExportSafe,
@@ -120,6 +127,16 @@ const edgesFrom = (vault: Vault, sourceId: string) =>
   normalizeGraphSnapshot(vault.getEntities())
     .find((n) => n.sourceId === sourceId)!
     .edges.map((e) => `${e.type} ${e.targetRef}: ${e.label}`);
+
+function drawnLinks(vault: Vault, forPlayers: boolean) {
+  const visible = collectVisibleEntities(
+    entriesOf(vault) as Entity[],
+    () => true,
+  );
+  return buildGraphElements(visible, null, forPlayers).elements.filter(
+    (e) => e.group === "edges",
+  );
+}
 
 function textFields(value: unknown, path = ""): Array<[string, string]> {
   if (typeof value === "string") return [[path, value]];
@@ -306,6 +323,63 @@ describe("Adventure graph parity across both save flows (#6810)", () => {
       expect(guest.entities.length).toBe(gmOnly ? 1 : 9);
     },
   );
+
+  it.each(
+    FLOWS.flatMap(([name, save]) =>
+      [true, false].map((gmOnly) => ({ name, save, gmOnly })),
+    ),
+  )(
+    "draws every link for the GM and no private one for players: $name, gmOnly $gmOnly",
+    async ({ save, gmOnly }) => {
+      const vault = createRealVault(existingWorld());
+      await save(oneShot(), vault.gateway, { ...REUSE, gmOnly });
+      const links = entriesOf(vault).flatMap((e) => e.connections ?? []);
+      const isPrivate = links.filter((c) => c.gmOnly).length;
+      expect(isPrivate).toBeGreaterThan(0);
+      expect(drawnLinks(vault, false)).toHaveLength(links.length);
+      expect(drawnLinks(vault, true)).toHaveLength(links.length - isPrivate);
+    },
+  );
+
+  it("keeps route text from players after both scenes are revealed, until the GM shares the link", async () => {
+    const vault = createRealVault();
+    await saveInVault(oneShot(), vault.gateway, { gmOnly: true });
+    const from = bySource(vault, "scene-harbour");
+    const to = bySource(vault, "scene-store");
+    for (const e of [from, to])
+      await vault.gateway.updateEntity!(e.id, {
+        visibility: "visible",
+        labels: e.labels!.filter((l) => l !== "hidden"),
+      });
+    const guestLinks = () =>
+      GuestExporter.export({
+        entities: entriesOf(vault) as Entity[],
+        defaultVisibility: "visible",
+        publishId: "p",
+        vaultTitle: "v",
+        publisherVersion: "1",
+      }).relationships.map((r) => r.label);
+    expect(guestLinks()).toEqual([]);
+
+    const link = get(vault)(from.id).connections!.find(
+      (c) => c.target === to.id,
+    )!;
+    const store = {
+      get entities() {
+        return vault.getEntities();
+      },
+      updateEntity: async (id: string, updates: Partial<Entity>) =>
+        (await vault.gateway.updateEntity!(id, updates as never)) !== false,
+    };
+    expect(
+      await setConnectionGmOnly(store, from.id, { ...link, label: "x" }, false),
+    ).toBe(false);
+    expect(guestLinks()).toEqual([]);
+    expect(await setConnectionGmOnly(store, from.id, link, false)).toBe(true);
+    expect(guestLinks()).toEqual([link.label]);
+    expect(await setConnectionGmOnly(store, from.id, link, true)).toBe(true);
+    expect(guestLinks()).toEqual([]);
+  });
 
   it("imports full Adventure JSON with its nesting, factions, items and secrets intact", async () => {
     const data = readFixture("adventure");

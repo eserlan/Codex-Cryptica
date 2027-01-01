@@ -8,6 +8,7 @@ import {
   CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
   CHAT_BRIDGE_SHARE_KEY,
 } from "#lib/config/chat-bridge.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -109,12 +110,15 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       console.warn("[ChatBridge] Failed to look for stored changes", error);
     });
 
-  // Clean up any waiting chat-bridge changes when a vault is deleted, even if
-  // that vault had no active share on this session.
+  // Clean up any waiting chat-bridge changes and receipts when a vault is
+  // deleted, even if that vault had no active share on this session.
   const unsubDeletedQueue = vaultEventBus.subscribe((event) => {
     if (event.type !== "VAULT_DELETED") return;
     void entityDb.appSettings
       .delete(CHAT_BRIDGE_CHANGES_PREFIX + event.vaultId)
+      .catch(() => undefined);
+    void entityDb.appSettings
+      .delete(CHAT_BRIDGE_RECEIPTS_PREFIX + event.vaultId)
       .catch(() => undefined);
   }, "chat-bridge-changes-vault-deleted");
 

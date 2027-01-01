@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StoredChange } from "chat-bridge-engine";
-import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
+import {
+  CHAT_BRIDGE_CHANGES_PREFIX,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
+} from "#lib/config/chat-bridge.js";
 import { ChatBridgeBackground } from "#lib/services/chat-bridge-background.js";
 import {
   checkPendingChangesBeforeAction,
@@ -148,15 +151,23 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
     expect(hiddenLinkExport.text).toContain("[HIDDEN FROM PLAYERS]");
   });
 
-  it("vaultDeleted removes only the deleted vault's waiting changes even without an active share", async () => {
+  it("vaultDeleted removes only the deleted vault's waiting changes and receipts even without an active share", async () => {
     const store = new Map<string, { key: string; value: unknown }>([
       [
         `${CHAT_BRIDGE_CHANGES_PREFIX}vault-a`,
         { key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-a`, value: [{ id: "1" }] },
       ],
       [
+        `${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-a`,
+        { key: `${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-a`, value: [{ id: "r1" }] },
+      ],
+      [
         `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`,
         { key: `${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`, value: [{ id: "2" }] },
+      ],
+      [
+        `${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-b`,
+        { key: `${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-b`, value: [{ id: "r2" }] },
       ],
     ]);
     const bg = new ChatBridgeBackground({
@@ -183,6 +194,8 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
 
     await bg.vaultDeleted("vault-a");
     expect(store.has(`${CHAT_BRIDGE_CHANGES_PREFIX}vault-a`)).toBe(false);
+    expect(store.has(`${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-a`)).toBe(false);
     expect(store.has(`${CHAT_BRIDGE_CHANGES_PREFIX}vault-b`)).toBe(true);
+    expect(store.has(`${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-b`)).toBe(true);
   });
 });

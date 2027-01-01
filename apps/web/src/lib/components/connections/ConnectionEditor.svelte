@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import { setConnectionGmOnly } from "#lib/stores/vault/connection-gm-only.js";
   import type { Connection } from "schema";
 
   let {
@@ -17,11 +18,15 @@
 
   let type = $state(untrack(() => connection.type));
   let label = $state(untrack(() => connection.label || ""));
+  let gmOnly = $state(untrack(() => connection.gmOnly === true));
+
+  let saveFailed = $state(false);
 
   // Sync state if connection changes (e.g. component reuse)
   $effect(() => {
     type = connection.type;
     label = connection.label || "";
+    gmOnly = connection.gmOnly === true;
   });
 
   // Note: These options are coupled with `packages/schema/src/connection.ts` and
@@ -34,13 +39,30 @@
   ];
 
   const handleSave = async () => {
-    await vault.updateConnection(
-      sourceId,
-      connection.target,
-      connection.type,
-      type,
-      label,
-    );
+    // Saving can refresh `connection`, which resets the fields above.
+    const before = { ...connection };
+    const next = { type, label, gmOnly };
+
+    // First, while the old label still tells this link from others like it, so
+    // that showing one to players never shows another.
+    if (next.gmOnly !== (before.gmOnly === true)) {
+      saveFailed = !(await setConnectionGmOnly(
+        vault,
+        sourceId,
+        before,
+        next.gmOnly,
+      ));
+      if (saveFailed) return;
+    }
+    if (next.type !== before.type || next.label !== (before.label ?? "")) {
+      await vault.updateConnection(
+        sourceId,
+        before.target,
+        before.type,
+        next.type,
+        next.label,
+      );
+    }
     onSave();
   };
 
@@ -95,6 +117,22 @@
       class="w-full bg-theme-surface text-theme-text border border-theme-border rounded px-2 py-1 text-sm focus:outline-none focus:border-theme-primary"
     />
   </div>
+
+  <label class="flex items-center gap-2 text-sm text-theme-text">
+    <input
+      type="checkbox"
+      bind:checked={gmOnly}
+      onkeydown={handleKeyDown}
+      class="accent-theme-primary"
+    />
+    GM only (players can't see this link)
+  </label>
+
+  {#if saveFailed}
+    <p role="alert" class="text-sm text-theme-text">
+      Couldn't change who can see this link. Please try again.
+    </p>
+  {/if}
 
   <div class="flex justify-end gap-2 pt-1">
     <button

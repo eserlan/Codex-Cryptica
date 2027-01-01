@@ -198,7 +198,11 @@ export function computeFocusRenderIds(
 }
 
 /** The culled elements around the focal node, or `null` when nothing is cut. */
-function cullToFocus(visible: VisibleEntities, focus: FocusContext) {
+function cullToFocus(
+  visible: VisibleEntities,
+  focus: FocusContext,
+  omitGmOnly: boolean,
+) {
   const focal = resolveFocalId(visible, focus);
   if (!focal) return null;
 
@@ -220,6 +224,7 @@ function cullToFocus(visible: VisibleEntities, focus: FocusContext) {
       renderEntities,
       renderIds,
       FOCUS_EDGE_CAP,
+      omitGmOnly,
     ),
     renderedNodeCount: renderEntities.length,
   };
@@ -228,14 +233,18 @@ function cullToFocus(visible: VisibleEntities, focus: FocusContext) {
 /**
  * Turns the visible entities into graph elements. With a focus context the
  * graph is culled to a target-sized set around the focal node; without one
- * everything renders. Also reports how many nodes were rendered.
+ * everything renders. Also reports how many nodes were rendered. The player
+ * view passes `omitGmOnly` so GM-only links are not drawn.
  */
 export function buildGraphElements(
   visible: VisibleEntities,
   focus: FocusContext | null,
+  omitGmOnly = false,
 ) {
   const culled =
-    focus && visible.entities.length > 0 ? cullToFocus(visible, focus) : null;
+    focus && visible.entities.length > 0
+      ? cullToFocus(visible, focus, omitGmOnly)
+      : null;
   if (culled) return culled;
 
   return {
@@ -243,6 +252,7 @@ export function buildGraphElements(
       visible.entities,
       visible.ids,
       focus ? FOCUS_EDGE_CAP : undefined,
+      omitGmOnly,
     ),
     renderedNodeCount: visible.entities.length,
   };

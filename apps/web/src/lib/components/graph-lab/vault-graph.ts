@@ -14,10 +14,13 @@ import {
 export function vaultToLabGraph(
   entities: Entity[],
   isVisible: (entity: Entity) => boolean,
+  /** True for players, who must not see GM-only links. */
+  omitGmOnly: boolean,
 ): LabGraph {
   const { elements } = buildGraphElements(
     collectVisibleEntities(entities, isVisible),
     null,
+    omitGmOnly,
   );
   const nodes: LabNode[] = [];
   const links: LabLink[] = [];

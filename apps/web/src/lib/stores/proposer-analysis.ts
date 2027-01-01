@@ -1,3 +1,4 @@
+import { isPrivateConnection } from "schema";
 import type {
   Entity,
   TextGenerationToolTurnRequest,
@@ -107,7 +108,7 @@ function collectVisibleExistingConnections(
       seen,
       conn.target,
       conn.label,
-      conn.hidden,
+      isPrivateConnection(conn),
       vault,
     );
   }
@@ -118,7 +119,7 @@ function collectVisibleExistingConnections(
       seen,
       inbound?.sourceId,
       inbound?.connection?.label,
-      inbound?.connection?.hidden,
+      isPrivateConnection(inbound?.connection),
       vault,
     );
   }

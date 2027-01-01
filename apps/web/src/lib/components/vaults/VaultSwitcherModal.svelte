@@ -148,6 +148,10 @@
       onClose();
     } catch (e) {
       console.error(e);
+      notificationStore.notify(
+        "Could not switch vaults. Please try again.",
+        "error",
+      );
     } finally {
       isLoading = false;
     }
@@ -191,6 +195,10 @@
       }
     } catch (e) {
       console.error(e);
+      notificationStore.notify(
+        "Could not delete the vault. Please try again.",
+        "error",
+      );
     } finally {
       isLoading = false;
     }

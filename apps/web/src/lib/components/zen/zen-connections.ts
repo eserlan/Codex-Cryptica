@@ -14,6 +14,8 @@ export interface ConnectionListItem {
   strength?: number;
   /** Kept off the graph and the Connections diagram. */
   hidden?: boolean;
+  /** Drawn for the GM, never shown to players. */
+  gmOnly?: boolean;
 }
 
 export type VisibilityChecker = (targetId: string) => boolean;
@@ -51,6 +53,7 @@ export function getOutboundConnections(
         isOutbound: true,
         strength: c.strength,
         hidden: c.hidden === true,
+        ...(c.gmOnly ? { gmOnly: true } : {}),
       });
     }
   }
@@ -78,6 +81,7 @@ export function getInboundConnections(
         isOutbound: false,
         strength: item.connection.strength,
         hidden: item.connection.hidden === true,
+        ...(item.connection.gmOnly ? { gmOnly: true } : {}),
       });
     }
   }

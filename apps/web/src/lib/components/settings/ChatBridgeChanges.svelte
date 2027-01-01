@@ -1,11 +1,12 @@
 <script lang="ts">
-  import type { StoredChange } from "chat-bridge-engine";
+  import { changeIdentityKey, type StoredChange } from "chat-bridge-engine";
   import { chatClientName } from "#lib/config/chat-bridge.js";
   import {
     chatBridgeChanges,
     type ChatBridgeChanges,
   } from "#lib/stores/chat-bridge-changes.svelte.js";
   import { formatPendingChangesExport } from "#lib/stores/pending-changes-gate.js";
+  import { downloadText } from "#lib/utils/download.js";
 
   let {
     changes = chatBridgeChanges,
@@ -16,18 +17,24 @@
       | "problems"
       | "waiting"
       | "saving"
+      | "isSaving"
       | "add"
       | "useTheirs"
       | "tryAgain"
       | "discard"
-    >;
+    > & {
+      isCommitting?: (
+        change: Pick<StoredChange, "requestId" | "grantId">,
+      ) => boolean;
+    };
     clipboard?: Pick<Clipboard, "writeText">;
   } = $props();
 
   const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
   let copied = $state("");
+  let copyError = $state(false);
   const button =
-    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed";
+    "min-h-11 rounded border border-chrome-muted px-3 text-xs font-semibold text-chrome-text hover:border-chrome-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chrome-accent disabled:cursor-not-allowed disabled:bg-chrome-bg disabled:text-chrome-muted";
 
   const MOVE_EXPLAIN: Record<string, string> = {
     missing: "This entry or the destination it moves into no longer exists.",
@@ -66,6 +73,7 @@
     entry: "You already have an entry with this name.",
   };
 
+  // fallow-ignore-next-line complexity -- Pre-existing problem explanation lookup; covered by ChatBridgeChanges.test.ts.
   function explain(change: StoredChange): string {
     const held = HELD_EXPLAIN[change.problem ?? ""];
     if (held) return held;
@@ -94,6 +102,7 @@
     );
   }
 
+  // fallow-ignore-next-line complexity -- Pre-existing payload text formatter; covered by ChatBridgeChanges.test.ts.
   function textOf(change: StoredChange): string {
     if (change.kind === "edit") {
       if (
@@ -161,11 +170,27 @@
       : null;
   }
 
+  function problemToneClass(change: StoredChange): string {
+    return change.problem === "ended" || change.problem === "other-vault"
+      ? "text-chrome-muted"
+      : "text-chrome-danger";
+  }
+
+  function isCommittingChange(
+    change: Pick<StoredChange, "requestId" | "grantId">,
+  ): boolean {
+    return changes.isCommitting
+      ? changes.isCommitting(change)
+      : changes.isSaving(change);
+  }
+
   async function copy(text: string) {
     try {
       await clipboard.writeText(text);
+      copyError = false;
       copied = "Copied.";
     } catch {
+      copyError = true;
       copied = "Could not copy. Select the text and copy it yourself.";
     }
   }
@@ -180,21 +205,16 @@
   function saveCopy() {
     const { text, hasGmOnly } = exportPreview;
     if (!text) return;
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "codex-cryptica-waiting-changes.txt";
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadText(text, "codex-cryptica-waiting-changes.txt", "text/plain");
     copied = hasGmOnly
-      ? "Saved a local copy. Warning: this file includes GM-only secrets — keep it away from players."
+      ? "Saved a local copy. Warning: this file may include GM-only secrets — keep it away from players."
       : "Saved a local copy.";
   }
 </script>
 
+<!-- fallow-ignore-next-line complexity -- Pre-existing problem list template; PR B adds only role=alert and committing notice. -->
 {#if waitingText}
-  <p class="text-sm text-chrome-muted">
+  <p class="text-sm text-chrome-muted" role="status">
     {waitingText} Codex Cryptica keeps trying. If you are editing an entry, close
     it so that its changes can be saved.
   </p>
@@ -226,13 +246,15 @@
     </div>
     <p class="text-xs text-chrome-muted">{gmOnlyExportNote}</p>
     <ul class="space-y-4">
-      {#each changes.problems as change (change.requestId)}
+      {#each changes.problems as change (changeIdentityKey(change.requestId, change.grantId))}
         {@const text = textOf(change)}
         {@const action = actionFor(change)}
-        {@const isSaving = changes.saving.has(change.requestId)}
+        {@const isSaving = changes.isSaving(change)}
         <li class="space-y-2 text-sm text-chrome-text">
           <strong class="block break-words">{headingOf(change)}</strong>
-          <span class="block text-xs text-chrome-muted">{explain(change)}</span>
+          <span role="alert" class="block text-xs {problemToneClass(change)}"
+            >{explain(change)}</span
+          >
           {#if text}
             <details>
               <summary class="min-h-11 cursor-pointer py-3 text-xs">
@@ -268,9 +290,19 @@
               onclick={() => void changes.discard(change)}>Discard</button
             >
           </div>
+          {#if isCommittingChange(change)}
+            <p class="text-xs text-chrome-muted" role="status">
+              Write in progress — cannot cancel
+            </p>
+          {/if}
         </li>
       {/each}
     </ul>
-    <p class="text-xs text-chrome-muted" role="status">{copied}</p>
+    <p
+      class="text-xs {copyError ? 'text-chrome-danger' : 'text-chrome-muted'}"
+      role={copyError ? "alert" : "status"}
+    >
+      {copied}
+    </p>
   </section>
 {/if}
