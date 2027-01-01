@@ -108,8 +108,17 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       console.warn("[ChatBridge] Failed to look for stored changes", error);
     });
 
+  // Clean up any waiting chat-bridge changes when a vault is deleted, even if
+  // that vault had no active share on this session.
+  const unsubDeletedQueue = vault.onVaultDeleted((vaultId) => {
+    void entityDb.appSettings
+      .delete(CHAT_BRIDGE_CHANGES_PREFIX + vaultId)
+      .catch(() => undefined);
+  });
+
   return () => {
     disposed = true;
+    unsubDeletedQueue();
     stopChatChanges?.();
     cancelChatBridge?.();
     unsubOracle();

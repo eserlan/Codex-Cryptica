@@ -103,3 +103,7 @@ These are different actions:
 - **Portable Backup**: a downloadable `.codex.zip` snapshot you create manually and keep wherever you choose.
 
 These options solve similar safety problems in different ways. For the app-managed **Cloud copy** setting, choose either Google Drive or Codex Cryptica Cloud for a given vault.
+
+## Waiting chat-app changes
+
+Before a cloud restore, attach, or rollback runs, Codex Cryptica tries to save any waiting chat-app changes for the vault. If changes still remain, a prompt lets you **Continue and leave them waiting** (so you can review them later in **Settings → AI**) or **Cancel** without changing anything.

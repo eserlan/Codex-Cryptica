@@ -247,6 +247,7 @@
   }
 
   async function runRestore() {
+    if (busy) return;
     const parsed = parseRecoveryKey(restoreKey);
     if (!parsed) {
       notificationStore.notify(
@@ -255,22 +256,6 @@
       );
       return;
     }
-    if (vault.activeVaultId) {
-      const gate = await checkPendingChangesBeforeAction(vault.activeVaultId);
-      if (gate.needsConfirmation) {
-        const countText =
-          gate.remaining === 1
-            ? "1 chat-app change is"
-            : `${gate.remaining} chat-app changes are`;
-        const confirmed = await notificationStore.confirm({
-          title: "Waiting Chat-App Changes",
-          message: `${countText} still waiting to be saved in the current vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
-          confirmLabel: "Continue and leave them waiting",
-          cancelLabel: "Cancel",
-        });
-        if (!confirmed) return;
-      }
-    }
     busy = true;
     // Lands in a new vault, so whatever is open is never silently replaced
     // (FR-006a). Nothing is created until the download has succeeded.
@@ -278,6 +263,22 @@
       ReturnType<typeof cloudBackupStore.restoreIntoNewVault>
     >;
     try {
+      if (vault.activeVaultId) {
+        const gate = await checkPendingChangesBeforeAction(vault.activeVaultId);
+        if (gate.needsConfirmation) {
+          const countText =
+            gate.remaining === 1
+              ? "1 chat-app change is"
+              : `${gate.remaining} chat-app changes are`;
+          const confirmed = await notificationStore.confirm({
+            title: "Waiting Chat-App Changes",
+            message: `${countText} still waiting to be saved in the current vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
+            confirmLabel: "Continue and leave them waiting",
+            cancelLabel: "Cancel",
+          });
+          if (!confirmed) return;
+        }
+      }
       restored = await cloudBackupStore.restoreIntoNewVault(
         parsed.backupId,
         parsed.ownerCode,

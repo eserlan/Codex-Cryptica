@@ -82,42 +82,50 @@
     return trashEvictionNotice(result.trashEvicted);
   });
 
+  let checking = $state(false);
+
   async function start(date: string) {
-    const gate = await checkPendingChangesBeforeAction(vaultId);
-    if (gate.needsConfirmation) {
-      const countText =
-        gate.remaining === 1
-          ? "1 chat-app change is"
-          : `${gate.remaining} chat-app changes are`;
-      const proceed = await confirm({
-        title: "Waiting Chat-App Changes",
-        message: `${countText} still waiting to be saved for this vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
-        confirmLabel: "Continue and leave them waiting",
+    if (checking || rollback.busyDate !== null) return;
+    checking = true;
+    try {
+      const gate = await checkPendingChangesBeforeAction(vaultId);
+      if (gate.needsConfirmation) {
+        const countText =
+          gate.remaining === 1
+            ? "1 chat-app change is"
+            : `${gate.remaining} chat-app changes are`;
+        const proceed = await confirm({
+          title: "Waiting Chat-App Changes",
+          message: `${countText} still waiting to be saved for this vault. Review them in Settings → Chat app first, or continue and leave them waiting.`,
+          confirmLabel: "Continue and leave them waiting",
+          cancelLabel: "Cancel",
+          isDangerous: false,
+        });
+        if (!proceed) return;
+      }
+      const counts = await rollback.preview(vaultId, date);
+      if (!counts) return;
+      const evictionWarning = counts.trashEvicted
+        ? ` This will push the shared trash past its 50 MB limit and remove restorable content early from ${plural(counts.trashEvicted.evictedCount, "older trash item", "older trash items")}.`
+        : "";
+      const message =
+        `${plural(counts.changed, "item", "items")} will change, ` +
+        `${counts.returning} will come back from the trash and ` +
+        `${counts.trashed} will go to the trash. ` +
+        "Everyone in the group gets these changes when they next sync. " +
+        "Anything sent to the trash can be restored for up to 30 days, subject to the 50 MB trash limit." +
+        evictionWarning;
+      const accepted = await confirm({
+        title: `Roll back to ${dayLabel(date)}?`,
+        message,
+        confirmLabel: "Roll back",
         cancelLabel: "Cancel",
-        isDangerous: false,
+        isDangerous: true,
       });
-      if (!proceed) return;
+      if (accepted) await rollback.rollBack(vaultId, date, counts.revision);
+    } finally {
+      checking = false;
     }
-    const counts = await rollback.preview(vaultId, date);
-    if (!counts) return;
-    const evictionWarning = counts.trashEvicted
-      ? ` This will push the shared trash past its 50 MB limit and remove restorable content early from ${plural(counts.trashEvicted.evictedCount, "older trash item", "older trash items")}.`
-      : "";
-    const message =
-      `${plural(counts.changed, "item", "items")} will change, ` +
-      `${counts.returning} will come back from the trash and ` +
-      `${counts.trashed} will go to the trash. ` +
-      "Everyone in the group gets these changes when they next sync. " +
-      "Anything sent to the trash can be restored for up to 30 days, subject to the 50 MB trash limit." +
-      evictionWarning;
-    const accepted = await confirm({
-      title: `Roll back to ${dayLabel(date)}?`,
-      message,
-      confirmLabel: "Roll back",
-      cancelLabel: "Cancel",
-      isDangerous: true,
-    });
-    if (accepted) await rollback.rollBack(vaultId, date, counts.revision);
   }
 
   const buttonClass =
@@ -135,7 +143,7 @@
     <button
       type="button"
       class={buttonClass}
-      disabled={rollback.busyDate !== null}
+      disabled={checking || rollback.busyDate !== null}
       onclick={() => start(point.date)}
     >
       {rollback.busyDate === point.date ? "Working…" : "Roll back to this day"}

@@ -127,26 +127,26 @@
   };
 
   const handleSwitch = async (id: string) => {
-    if (id === vaultRegistry.activeVaultId) return;
-    const currentId = vaultRegistry.activeVaultId;
-    if (currentId) {
-      const gate = await checkPendingChangesBeforeAction(currentId);
-      if (gate.needsConfirmation) {
-        const countText =
-          gate.remaining === 1
-            ? "1 chat-app change is"
-            : `${gate.remaining} chat-app changes are`;
-        const confirmed = await notificationStore.confirm({
-          title: "Waiting Chat-App Changes",
-          message: `${countText} still waiting to be saved in the current vault. You can review them in Settings → Chat app. Switch vaults and leave them waiting?`,
-          confirmLabel: "Continue and leave them waiting",
-          cancelLabel: "Cancel",
-        });
-        if (!confirmed) return;
-      }
-    }
+    if (isLoading || id === vaultRegistry.activeVaultId) return;
     isLoading = true;
     try {
+      const currentId = vaultRegistry.activeVaultId;
+      if (currentId) {
+        const gate = await checkPendingChangesBeforeAction(currentId);
+        if (gate.needsConfirmation) {
+          const countText =
+            gate.remaining === 1
+              ? "1 chat-app change is"
+              : `${gate.remaining} chat-app changes are`;
+          const confirmed = await notificationStore.confirm({
+            title: "Waiting Chat-App Changes",
+            message: `${countText} still waiting to be saved in the current vault. You can review them in Settings → Chat app. Switch vaults and leave them waiting?`,
+            confirmLabel: "Continue and leave them waiting",
+            cancelLabel: "Cancel",
+          });
+          if (!confirmed) return;
+        }
+      }
       await vault.switchVault(id);
       onClose();
     } catch (e) {
@@ -170,31 +170,32 @@
   };
 
   const handleDelete = async (id: string) => {
+    if (isLoading) return;
     const v = vaultRegistry.availableVaults.find((v) => v.id === id);
     if (!v) return;
 
-    const gate = await checkPendingChangesBeforeAction(id);
-    const pendingWarning = gate.needsConfirmation
-      ? ` ${gate.remaining === 1 ? "1 waiting chat-app change" : `${gate.remaining} waiting chat-app changes`} for this vault will also be deleted.`
-      : "";
+    isLoading = true;
+    try {
+      const gate = await checkPendingChangesBeforeAction(id);
+      const pendingWarning = gate.needsConfirmation
+        ? ` ${gate.remaining === 1 ? "1 waiting chat-app change" : `${gate.remaining} waiting chat-app changes`} for this vault will also be deleted.`
+        : "";
 
-    const confirmed = await notificationStore.confirm({
-      title: "Delete Vault",
-      message: `Are you sure you want to permanently delete "${v.name}" and all its files?${pendingWarning} This action cannot be undone.`,
-      confirmLabel: "Delete Forever",
-      cancelLabel: "Cancel",
-      isDangerous: true,
-    });
+      const confirmed = await notificationStore.confirm({
+        title: "Delete Vault",
+        message: `Are you sure you want to permanently delete "${v.name}" and all its files?${pendingWarning} This action cannot be undone.`,
+        confirmLabel: "Delete Forever",
+        cancelLabel: "Cancel",
+        isDangerous: true,
+      });
 
-    if (confirmed) {
-      isLoading = true;
-      try {
+      if (confirmed) {
         await vault.deleteVault(id);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        isLoading = false;
       }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      isLoading = false;
     }
   };
 
