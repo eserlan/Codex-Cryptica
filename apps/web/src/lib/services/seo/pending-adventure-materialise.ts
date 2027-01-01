@@ -287,6 +287,7 @@ function formatPlanOutcome(
     warnings: plan.warnings,
     reusedEntityIds: applied.reusedEntityIds,
     createdEntityIds: applied.createdEntityIds,
+    addedLabels: applied.addedLabels,
   };
 }
 

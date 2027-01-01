@@ -67,10 +67,8 @@ async function rollbackCreatedOutcome(
   getActiveVaultId: () => string | null,
   outcome: OneShotMaterialiseOutcome,
 ): Promise<void> {
-  if (
-    outcome.createdEntityIds.length === 0 &&
-    outcome.reusedEntityIds.length === 0
-  ) {
+  const addedLabels = outcome.addedLabels ?? [];
+  if (outcome.createdEntityIds.length === 0 && addedLabels.length === 0) {
     return;
   }
   const abortError = createCancelledAbortError();
@@ -81,10 +79,7 @@ async function rollbackCreatedOutcome(
       getActiveVaultId,
       createdEntityIds: outcome.createdEntityIds,
       knownPaths: new Map(),
-      addedLabels: outcome.reusedEntityIds.map((entityId) => ({
-        entityId,
-        labels: [outcome.adventureLabel],
-      })),
+      addedLabels,
       originalError: abortError,
     });
   } catch (err) {

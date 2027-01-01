@@ -536,6 +536,9 @@ describe("one-shot-materialise-save", () => {
       },
     });
     expect(outcome.reusedEntityIds).toEqual([existingNpc.id]);
+    expect(outcome.addedLabels).toEqual([
+      { entityId: existingNpc.id, labels: [outcome.adventureLabel] },
+    ]);
     expect(v.entities[existingNpc.id]?.content).toBe("Kept NPC bio");
     expect(v.entities[existingNpc.id]?.labels).toContain(
       outcome.adventureLabel,

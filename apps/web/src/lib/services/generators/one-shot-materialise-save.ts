@@ -493,5 +493,6 @@ export async function materialiseOneShotToVault(
     warnings: planned.plan.warnings,
     reusedEntityIds: applied.reusedEntityIds,
     createdEntityIds: applied.createdEntityIds,
+    addedLabels: applied.addedLabels,
   };
 }

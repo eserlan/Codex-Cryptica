@@ -1951,5 +1951,181 @@ describe("SeoImportService", () => {
       expect(fallbackVault.selectedEntityId).toBe("fb-2");
       expect(storageMap.has(PENDING)).toBe(false);
     });
+
+    it("preserves pre-existing adventure:<slug> label on a reused entity while stripping newly added labels on rollbackCreatedOutcome", async () => {
+      const { buildPendingAdventurePlan } =
+        await import("./pending-adventure-materialise");
+      const generated = generateOneShotLocal({ durationHours: 3 }).oneShot!;
+      expect(generated.npcs.length).toBeGreaterThanOrEqual(2);
+      const adventure = {
+        ...generated,
+        title: "The Tidewall Lanterns",
+      };
+      const envelope = createPendingAdventureEnvelope({
+        packageId: "adv-rollback-label-preserve",
+        sourceGeneratorType: "one-shot-adventure-generator",
+        adventureKind: "one-shot",
+        data: adventure as unknown as Record<string, unknown>,
+      });
+      const baselinePlan = await buildPendingAdventurePlan(envelope, {
+        existingEntities: [],
+        choices: { noteTitle: adventure.title, gmOnly: true },
+      });
+      expect(baselinePlan.ok).toBe(true);
+      if (!baselinePlan.ok) return;
+      const adventureLabel = baselinePlan.plan.adventureLabel;
+      expect(adventureLabel).toBe("adventure:the-tidewall-lanterns");
+
+      const raw = JSON.stringify(envelope);
+      localStorage.setItem(PENDING, raw);
+
+      const npcAlreadyLabelled = adventure.npcs[0]!;
+      const npcNeedsLabel = adventure.npcs[1]!;
+      const entities: Record<string, any> = {
+        "reused-prelabelled": {
+          id: "reused-prelabelled",
+          type: "character",
+          title: npcAlreadyLabelled.name,
+          labels: ["ally", adventureLabel],
+          connections: [],
+          adventureSource: {
+            packageId: envelope.packageId,
+            packageVersion: "1.0.0",
+            packageHash: baselinePlan.plan.packageHash,
+            sourceFormat: "one-shot/v1",
+            sourceRole: "npc",
+            sourceId: npcAlreadyLabelled.id,
+            adventureLabel,
+          },
+        },
+        "reused-newly-labelled": {
+          id: "reused-newly-labelled",
+          type: "character",
+          title: npcNeedsLabel.name,
+          labels: ["scout"],
+          connections: [],
+        },
+      };
+      let seq = 0;
+      const statefulVault = {
+        isInitialized: true,
+        activeVaultId: "v1",
+        entities,
+        get allEntities() {
+          return Object.values(this.entities);
+        },
+        selectedEntityId: null as string | null,
+        init: vi.fn().mockResolvedValue(undefined),
+        switchVault: vi.fn().mockResolvedValue(undefined),
+        createEntity: vi.fn(async (type: string, title: string, data: any) => {
+          const id = `created-${++seq}`;
+          entities[id] = {
+            id,
+            type,
+            title,
+            labels: data?.labels ?? [],
+            connections: [],
+            ...data,
+          };
+          return id;
+        }),
+        updateEntity: vi.fn(async (id: string, patch: any) => {
+          if (!entities[id]) return false;
+          entities[id] = { ...entities[id], ...patch };
+          return true;
+        }),
+        addConnection: vi.fn().mockResolvedValue(true),
+        bulkDelete: vi.fn(async (ids: string[]) => {
+          for (const id of ids) delete entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        }),
+        deleteInVault: vi.fn(async (_vaultId: string, ids: string[]) => {
+          for (const id of ids) delete entities[id];
+          return { failedIds: [], cancelledIds: [] };
+        }),
+      };
+
+      const storageApi = {
+        getItem: (k: string) => localStorage.getItem(k),
+        setItem: (k: string, v: string) => localStorage.setItem(k, v),
+        removeItem: (k: string) => localStorage.removeItem(k),
+      };
+      const tabA = new SeoImportService(
+        statefulVault as never,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-a-label" },
+      );
+      const tabB = new SeoImportService(
+        mockVaultStore,
+        mockRegistryStore,
+        storageApi,
+        undefined,
+        {},
+        undefined,
+        { tabId: "tab-b-label" },
+      );
+
+      const prep = await tabA.checkAndHandlePendingImport();
+      expect(prep.status).toBe("needs_adventure_confirmation");
+      if (prep.status !== "needs_adventure_confirmation") return;
+
+      let capturedOutcomeAddedLabels: unknown;
+      const outcomeRes = await runClaimedAdventureImport(
+        prep,
+        {
+          noteTitle: adventure.title,
+          gmOnly: true,
+          confirmedReuse: {
+            [npcAlreadyLabelled.id]: "reused-prelabelled",
+            [npcNeedsLabel.id]: "reused-newly-labelled",
+          },
+        },
+        {
+          vaultStore: statefulVault as never,
+          executeClaimed: (fp, pkgId, run) =>
+            tabA.executeClaimedPendingAdventure(
+              fp,
+              pkgId,
+              async (assertOwned, signal, registerRollback) => {
+                const outcome = await run(
+                  assertOwned,
+                  signal,
+                  registerRollback,
+                );
+                capturedOutcomeAddedLabels = (
+                  outcome as { addedLabels?: unknown }
+                ).addedLabels;
+                // Confirm the newly added label reached the second reused entity before cancellation
+                expect(entities["reused-newly-labelled"].labels).toEqual([
+                  "scout",
+                  adventureLabel,
+                ]);
+                // Cancel after materialisePendingAdventure resolved so finalizeClaimedExecution
+                // triggers rollbackCreatedOutcome(outcome) directly
+                expect(tabB.discardPendingImport()).toEqual({ ok: true });
+                return outcome;
+              },
+            ),
+        },
+      );
+
+      expect(outcomeRes.status).toBe("error");
+      expect(capturedOutcomeAddedLabels).toEqual([
+        { entityId: "reused-newly-labelled", labels: [adventureLabel] },
+      ]);
+      expect(Object.keys(entities).sort()).toEqual([
+        "reused-newly-labelled",
+        "reused-prelabelled",
+      ]);
+      expect(entities["reused-prelabelled"].labels).toEqual([
+        "ally",
+        adventureLabel,
+      ]);
+      expect(entities["reused-newly-labelled"].labels).toEqual(["scout"]);
+    });
   });
 });
