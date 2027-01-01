@@ -40,7 +40,7 @@ To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask abou
 - ChatGPT can use the vault while Codex Cryptica is in the background or closed, and you get a notification each time. If you did not allow notifications, keep the tab open, or choose **Allow notifications** in **Settings → AI**.
 - A browser keeps one connection, so connecting again, or connecting Claude, ends any other one in that browser.
 - Opening another vault pauses ChatGPT. It continues when you open the connected vault again.
-- Changes that ChatGPT makes in the background wait on this device until you open the vault. A change to an entry that you are editing waits until you close it. **Settings → AI** shows how many are waiting. If the connection ends or AI is turned off first, they are not added by themselves. Go to **Settings → AI** to add, copy or discard them.
+- Changes that ChatGPT makes in the background wait on this device until you open the vault. A change to an entry that you are editing waits until you close it. **Settings → AI** shows waiting and held changes for the open vault, counts of changes waiting in other vaults on this device, recent outcomes, and local-device status separately from Cloud backup (pending changes stay on this device until applied). If the connection ends or AI is turned off first, they are not added by themselves; go to **Settings → AI** to add, copy or discard them. Once a write is in progress, **Discard** cannot cancel until it finishes.
 - The connection ends when you choose **Disconnect**, turn AI off, delete the vault, or do not use it for 30 days.
 
 ## If something goes wrong
@@ -53,3 +53,4 @@ To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask abou
 - **Codex Cryptica opens without your vault:** ChatGPT is open in another browser. Vaults stay in the browser you made them in, so use ChatGPT there to connect.
 - **ChatGPT says the connection is paused:** open the vault you connected.
 - **ChatGPT does not know a new tool:** open the plugin on ChatGPT's plugins page, select **Refresh**, then start a new chat.
+- **Relay mismatch warning or unsure which vault is connected:** open **Connection diagnostics** in **Settings → AI** to check the active vault, environment (`production` or `staging`), relay origin and session status.

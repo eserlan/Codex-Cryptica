@@ -178,6 +178,24 @@ describe("ChatBridgeChanges", () => {
     setup([editA, editB, editLegacy], { saving: [editA] });
     expect(isDisabled("Discard")).toEqual([true, false, false]);
     expect(isDisabled("Replace mine with this")).toEqual([true, false, false]);
+    expect(
+      screen.getAllByText("Write in progress — cannot cancel"),
+    ).toHaveLength(1);
+  });
+
+  it("exposes role=alert on held-change errors and copy failures", async () => {
+    const { writeText, click } = setup([edit]);
+    const alerts = screen.getAllByRole("alert");
+    expect(
+      alerts.some((el) => /your version was kept/.test(el.textContent ?? "")),
+    ).toBe(true);
+
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await click("Copy text");
+    const copyAlert = screen
+      .getAllByRole("alert")
+      .find((el) => /Could not copy/.test(el.textContent ?? ""));
+    expect(copyAlert).toBeTruthy();
   });
 
   it("shows a clashing edit and offers each way out", async () => {

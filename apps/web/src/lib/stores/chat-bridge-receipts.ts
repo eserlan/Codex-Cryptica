@@ -1,6 +1,7 @@
 import {
   hashChangePayload,
   matchesChangeIdentity,
+  pruneReceipts,
   upsertReceipt,
   type ChangeReceipt,
   type ChangeReceiptOutcome,
@@ -69,6 +70,7 @@ export async function updateQueueWithReceipt({
       ? await hashChangePayload(sourceChange.payload ?? "")
       : null;
 
+  // fallow-ignore-next-line complexity -- PR A atomic queue + receipt transaction; covered by chat-bridge-receipts.test.ts.
   return settings.db.transaction("rw", settings, async () => {
     const [changesRow, receiptsRow] = await Promise.all([
       settings.get(changesKey),
@@ -121,4 +123,87 @@ export async function updateQueueWithReceipt({
     });
     return { matched, removed };
   });
+}
+
+export interface VaultPendingSummary {
+  vaultId: string;
+  waiting: number;
+  held: number;
+}
+
+async function readChangesRows(
+  settings: Pick<typeof entityDb.appSettings, "where"> &
+    Partial<Pick<typeof entityDb.appSettings, "toArray">>,
+) {
+  if (typeof settings.where === "function") {
+    return settings
+      .where("key")
+      .startsWith(CHAT_BRIDGE_CHANGES_PREFIX)
+      .toArray();
+  }
+  const all = (await settings.toArray?.()) ?? [];
+  return all.filter((row) => row.key.startsWith(CHAT_BRIDGE_CHANGES_PREFIX));
+}
+
+function isHeldChange(item: unknown): boolean {
+  return (
+    typeof item === "object" &&
+    item !== null &&
+    Boolean((item as { problem?: unknown }).problem)
+  );
+}
+
+function summarizeQueueRow(row: {
+  key: string;
+  value: unknown;
+}): VaultPendingSummary | null {
+  const vaultId = row.key.slice(CHAT_BRIDGE_CHANGES_PREFIX.length);
+  if (!vaultId || !Array.isArray(row.value)) return null;
+  const items = row.value.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === "object" && item !== null,
+  );
+  if (items.length === 0) return null;
+  const held = items.filter(isHeldChange).length;
+  return { vaultId, waiting: items.length - held, held };
+}
+
+/**
+ * Lists waiting and held change counts per vault from `appSettings`.
+ * Returns counts only — never titles, payloads, or credentials.
+ */
+export async function listPendingSummary(
+  settings: Pick<typeof entityDb.appSettings, "where"> &
+    Partial<Pick<typeof entityDb.appSettings, "toArray">>,
+): Promise<VaultPendingSummary[]> {
+  const rows = await readChangesRows(settings);
+  const summaries = rows
+    .map(summarizeQueueRow)
+    .filter((entry): entry is VaultPendingSummary => entry !== null);
+  return summaries.sort((a, b) => a.vaultId.localeCompare(b.vaultId));
+}
+
+/**
+ * Lists recent non-expired outcome receipts for one vault, newest first.
+ * Strips grant identifiers so UI projections remain strictly non-secret.
+ */
+export async function listRecentReceipts(
+  settings: Pick<typeof entityDb.appSettings, "get">,
+  vaultId: string,
+  limit = 10,
+  now = Date.now(),
+): Promise<ChangeReceipt[]> {
+  if (!vaultId || limit <= 0) return [];
+  const row = await settings.get(CHAT_BRIDGE_RECEIPTS_PREFIX + vaultId);
+  const valid = pruneReceipts(row?.value, now);
+  return valid
+    .slice(-limit)
+    .reverse()
+    .map(({ requestId, payloadHash, kind, outcome, at }) => ({
+      requestId,
+      payloadHash,
+      kind,
+      outcome,
+      at,
+    }));
 }
