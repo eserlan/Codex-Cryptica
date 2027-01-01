@@ -4815,7 +4815,7 @@ function generateOneShotCampaign(
     lore: output.lore,
     labels: output.labels,
     oneShot: output.oneShot,
-    oneShotMeta: { aiFallback: true },
+    oneShotMeta: { aiFallback: Boolean(request.useAI) },
   };
 }
 

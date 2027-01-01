@@ -235,6 +235,17 @@ function createPhaseQueue() {
   };
 }
 
+function withOneShotAiFallback(
+  draft: GeneratedDraft,
+  aiFallback: boolean,
+): GeneratedDraft {
+  if (!aiFallback) return draft;
+  return {
+    ...draft,
+    oneShotMeta: { ...draft.oneShotMeta, aiFallback: true },
+  };
+}
+
 /**
  * Streams 6-step staged progress events (`type: "phase"` with `steps`) and a
  * final `{ type: "draft" }` event for campaign one-shot generation.
@@ -249,9 +260,9 @@ export async function* streamCampaignOneShot(
 
   const mergedRequest = mergeGeneratorRequest(request, "one-shot");
   if (!canRunOneShotAI(mergedRequest, deps)) {
-    const draft = await deps.generateDraft(
-      { ...mergedRequest, useAI: false },
-      signal,
+    const draft = withOneShotAiFallback(
+      await deps.generateDraft({ ...mergedRequest, useAI: false }, signal),
+      Boolean(mergedRequest.useAI),
     );
     if (!signal?.aborted) yield { type: "draft", draft };
     return;
@@ -286,6 +297,9 @@ export async function* streamCampaignOneShot(
   if (signal?.aborted || queue.isAborted()) return;
   const finalDraft =
     draft ??
-    (await deps.generateDraft({ ...mergedRequest, useAI: false }, signal));
+    withOneShotAiFallback(
+      await deps.generateDraft({ ...mergedRequest, useAI: false }, signal),
+      true,
+    );
   if (!signal?.aborted) yield { type: "draft", draft: finalDraft };
 }
