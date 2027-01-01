@@ -141,4 +141,65 @@ describe("patch_entity_field MCP wire-layer contract (#6801)", () => {
       bridge.disconnect();
     }
   });
+
+  it.each([
+    [503, "unavailable", "tab_offline"],
+    [504, "unknown", undefined],
+  ])(
+    "directs a patch caller to reread its affected field after %i",
+    async (status, outcome, code) => {
+      const h = createRelayHarness();
+      cleanups.push(h.cleanup);
+      const vault = h.createVaultState();
+      const { bridge, pair } = h.startForegroundBridge(vault, {
+        canWrite: true,
+      });
+      const session = await pair();
+      const originalGet = h.env.SESSIONS.get;
+      h.env.SESSIONS.get = (id) => {
+        const sessionObject = originalGet(id);
+        return {
+          fetch: (input, init) => {
+            const url = typeof input === "string" ? input : input.url;
+            if (new URL(url).pathname === "/read") {
+              return Promise.resolve(new Response(null, { status }));
+            }
+            return sessionObject.fetch(input, init);
+          },
+        };
+      };
+
+      try {
+        const reply = await h.rpc(
+          "tools/call",
+          {
+            name: "patch_entity_field",
+            arguments: {
+              id: "pub-1",
+              revision: "rev-1",
+              requestId: `req-patch-${status}`,
+              field: "gmOnlyLore",
+              edits: [{ find: "old secret", replace: "new secret" }],
+            },
+          },
+          {
+            auth: { scope: ["vault:read", "vault:write"] },
+            props: { session, client: "client-1", canWrite: true },
+          },
+        );
+
+        expect(reply.result.isError).toBe(true);
+        expect(JSON.parse(reply.result.content[0].text)).toMatchObject({
+          outcome,
+          ...(code ? { code } : {}),
+          message: expect.stringContaining(
+            "get_entity_field for entry pub-1 and field gmOnlyLore before retrying",
+          ),
+        });
+      } finally {
+        h.env.SESSIONS.get = originalGet;
+        bridge.disconnect();
+      }
+    },
+  );
 });

@@ -683,7 +683,27 @@ const FOREGROUND_ONLY_WRITES = new Set([
   ...mapWriteTools.map((t) => t.name),
 ]);
 
-function foregroundUnconfirmedAnswer(status, vaultField, name) {
+function foregroundUnconfirmedAnswer(status, vaultField, name, args = {}) {
+  if (name === patchFieldTool.name) {
+    const id = typeof args.id === "string" ? args.id : "the entry";
+    const field = args.field === "gmOnlyLore" ? "gmOnlyLore" : "content";
+    const readBack = `get_entity_field for entry ${id} and field ${field}`;
+    if (status === 504) {
+      return {
+        outcome: "unknown",
+        ...vaultField,
+        message: `The ${field} patch for entry ${id} may have been saved. Ask the user to open Codex Cryptica, then call ${readBack} before retrying.`,
+      };
+    }
+    if (status === 503) {
+      return {
+        outcome: "unavailable",
+        code: "tab_offline",
+        ...vaultField,
+        message: `Codex Cryptica could not confirm the ${field} patch for entry ${id}. Keep its tab open, then call ${readBack} before retrying.`,
+      };
+    }
+  }
   if (status === 504) {
     const readBack = mapWriteTools.some((tool) => tool.name === name)
       ? "list_entity_maps"
@@ -730,12 +750,12 @@ function standardUnconfirmedAnswer(status, vaultField) {
 }
 
 /** What to say when the tab did not report on a write. */
-function unconfirmed(status, name, envelope = null) {
+function unconfirmed(status, name, envelope = null, args = {}) {
   if (status === 410) return ended(envelope);
   const vaultField =
     envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {};
   const answer = FOREGROUND_ONLY_WRITES.has(name)
-    ? foregroundUnconfirmedAnswer(status, vaultField, name)
+    ? foregroundUnconfirmedAnswer(status, vaultField, name, args)
     : standardUnconfirmedAnswer(status, vaultField);
   return { isError: true, ...text(JSON.stringify(answer)) };
 }
@@ -1228,7 +1248,7 @@ async function executeWriteTool(env, props, name, args, envelope) {
   if (reply) return reply;
   const response = await readThrough(env, props, { name, value, envelope });
   if (!response.ok) {
-    return { result: unconfirmed(response.status, name, envelope) };
+    return { result: unconfirmed(response.status, name, envelope, args) };
   }
   const result = ensureVaultIdOnJson(await response.text(), envelope);
   return {
