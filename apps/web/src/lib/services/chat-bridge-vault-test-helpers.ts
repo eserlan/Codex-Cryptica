@@ -30,7 +30,7 @@ export function createMockOpfs() {
       getFile: async () =>
         ({
           name,
-          size: node.content.length,
+          size: new TextEncoder().encode(node.content).byteLength,
           lastModified: node.lastModified,
           text: async () => node.content,
           arrayBuffer: async () =>

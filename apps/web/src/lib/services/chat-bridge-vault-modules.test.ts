@@ -121,6 +121,16 @@ describe("inactive-vault budgets", () => {
   });
 });
 
+describe("mock OPFS file size", () => {
+  it("reports the UTF-8 byte size for multibyte content", async () => {
+    const fixture = createMockOpfs();
+    fixture.seedFile(["multibyte.txt"], "é");
+    const fileHandle = await fixture.rootHandle.getFileHandle("multibyte.txt");
+
+    expect((await fileHandle.getFile()).size).toBe(2);
+  });
+});
+
 describe("inactive-vault entity mapping", () => {
   it("round-trips view fields while preserving loaded bodies and local fields", () => {
     const entity = hero();
