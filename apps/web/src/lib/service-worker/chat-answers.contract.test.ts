@@ -836,7 +836,17 @@ describe("ChatGPT answers from the service worker", () => {
         return response;
       },
     });
-    expect(sent).toEqual([{ key: "k1", id: "w0", refused: "true" }]);
+    expect(sent).toEqual([
+      {
+        key: "k1",
+        id: "w0",
+        refused: "true",
+        protocolVersion: "2",
+        capabilities:
+          "structured_errors,vault_wide_reads,search_entities,search_graph,list_labels,audit_vault,analyze_graph",
+        clientVersion: expect.stringMatching(/^0\.40\.1\+/),
+      },
+    ]);
     expect(await waiting()).toBeUndefined();
   });
 
