@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  AdventureSourceSchema,
   EntitySchema,
   CategorySchema,
   DateSelectionSchema,
@@ -873,5 +874,115 @@ describe("stock ledger schema (#3961)", () => {
       MoneyAmountSchema.safeParse({ units: 2 ** 60, currency: "gp" }).success,
     ).toBe(false);
     expect(StockMetaSchema.safeParse({ quantity: -1 }).success).toBe(false);
+  });
+});
+
+describe("AdventureSourceSchema provenance (#6807b)", () => {
+  const minimalLegacy = {
+    packageId: "pkg-legacy",
+    packageVersion: "1.0.0",
+    packageHash: "hash-abc",
+    actorIds: ["a1"],
+    encounterIds: ["e1"],
+    sourceTitle: "Legacy Module",
+  };
+
+  it("keeps legacy minimal AdventureSource records valid without new optional fields", () => {
+    const parsedSource = AdventureSourceSchema.safeParse(minimalLegacy);
+    expect(parsedSource.success).toBe(true);
+    if (parsedSource.success) {
+      expect(parsedSource.data.sourceId).toBeUndefined();
+      expect(parsedSource.data.sourceFormat).toBeUndefined();
+      expect(parsedSource.data.sourceRole).toBeUndefined();
+      expect(parsedSource.data.adventureLabel).toBeUndefined();
+      expect(parsedSource.data.order).toBeUndefined();
+    }
+
+    const parsedEntity = EntitySchema.safeParse({
+      id: "creature-1",
+      type: "creature",
+      title: "Cave Gnoll",
+      adventureSource: minimalLegacy,
+    });
+    expect(parsedEntity.success).toBe(true);
+  });
+
+  it("validates and preserves all materialiser provenance fields on EntitySchema", () => {
+    const fullProvenance = {
+      ...minimalLegacy,
+      sourceId: "scene-1",
+      sourceFormat: "one-shot/v1" as const,
+      sourceRole: "scene" as const,
+      adventureLabel: "adventure:the-cold-beacon",
+      order: 0,
+    };
+
+    const parsed = EntitySchema.safeParse({
+      id: "scene-1",
+      type: "note",
+      kind: "scene",
+      title: "The Cold Beacon",
+      adventureSource: fullProvenance,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.adventureSource).toEqual(fullProvenance);
+    }
+
+    for (const sourceFormat of [
+      "adventure-json/v1",
+      "one-shot/v1",
+      "legacy-source-package",
+      "adventure-scenario/v1",
+    ] as const) {
+      expect(
+        AdventureSourceSchema.safeParse({ ...minimalLegacy, sourceFormat })
+          .success,
+      ).toBe(true);
+    }
+
+    for (const sourceRole of [
+      "root",
+      "scene",
+      "actor",
+      "location",
+      "faction",
+      "item",
+      "clue",
+      "ending",
+      "gm-briefing",
+    ] as const) {
+      expect(
+        AdventureSourceSchema.safeParse({ ...minimalLegacy, sourceRole })
+          .success,
+      ).toBe(true);
+    }
+  });
+
+  it("rejects invalid sourceFormat, sourceRole, or negative/non-integer order", () => {
+    expect(
+      AdventureSourceSchema.safeParse({
+        ...minimalLegacy,
+        sourceFormat: "unknown-format",
+      }).success,
+    ).toBe(false);
+    expect(
+      AdventureSourceSchema.safeParse({
+        ...minimalLegacy,
+        sourceRole: "invalid-role",
+      }).success,
+    ).toBe(false);
+    expect(
+      AdventureSourceSchema.safeParse({
+        ...minimalLegacy,
+        order: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      AdventureSourceSchema.safeParse({
+        ...minimalLegacy,
+        order: 1.5,
+      }).success,
+    ).toBe(false);
   });
 });
