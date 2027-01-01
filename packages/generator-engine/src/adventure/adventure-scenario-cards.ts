@@ -8,7 +8,10 @@ import {
   trimmedText as text,
   trimmedTexts as texts,
 } from "../adventure-name";
-import type { AdventureScaleProfile } from "./adventure-scale";
+import {
+  type AdventureScaleProfile,
+  withoutRepeatedActLabel,
+} from "./adventure-scale";
 import type {
   AdventureScenarioDetailState,
   AdventureScenarioGraph,
@@ -416,7 +419,7 @@ export function buildClimaxCards(
 
 export function buildEscalationBeats(raw: unknown): AdventureEscalationBeat[] {
   return asArray(raw).map((b) => {
-    const r = asRecord(b);
+    const r = withoutRepeatedActLabel(asRecord(b));
     return {
       phase: text(r.phase) || "Beat",
       trigger: text(r.trigger),

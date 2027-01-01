@@ -5,10 +5,21 @@ import {
   unnamedDeciderProblems,
   unseenDeciderHint,
   unseenDeciderProblems,
+  withBargainerOnTheWay,
+  withDeciderDirections,
   withEarlyBargainer,
 } from "./adventure-key-people";
-import { type AdventurePlan, buildAdventurePlan } from "./adventure-plan";
-import { keyPeopleOf, placeStoryPeople } from "./adventure-plan-cast";
+import { planActPlaces } from "./adventure-journey";
+import {
+  type AdventurePlan,
+  buildAdventurePlan,
+  validateAdventurePlan,
+} from "./adventure-plan";
+import {
+  castPeopleBlock,
+  keyPeopleOf,
+  placeStoryPeople,
+} from "./adventure-plan-cast";
 import { entryNode } from "./adventure-skeleton-graph";
 
 const SELLA = { name: "Sella Orsenn", part: "persuade", meet: "climax" };
@@ -174,4 +185,108 @@ describe("an ending that hangs on nobody in particular (#6411)", () => {
     expect(
       problems("Have a villager apologise at the market.", [SELLA]),
     ).toEqual([]));
+});
+
+describe("three sides that must agree (#6350)", () => {
+  const TOBIN = { name: "Tobin Achterberg", part: "persuade", meet: "climax" };
+  const council = withEarlyBargainer({
+    ...bargain,
+    keyPeople: [SELLA, JORREN, TOBIN],
+  });
+  const scales = [
+    ["one-shot", 4, 3],
+    ["short-arc", 5, 3],
+    ["campaign-arc", 6, 4],
+  ] as const;
+
+  it.each(scales)(
+    "gives each of them a slot and a different part of a %s",
+    (scale, maxNpcs, acts) => {
+      let onTheWay = 0;
+      for (let seed = 1; seed <= 40; seed++) {
+        const placed = placeStoryPeople(
+          buildAdventurePlan(scale, seeded(seed)),
+          council,
+          maxNpcs,
+        );
+        const p = withBargainerOnTheWay(placed, acts)!;
+        expect(validateAdventurePlan(p, scale)).toEqual([]);
+        const entry = entryNode(p.skeleton)!.id;
+        const { at } = p.skeleton.climax;
+        expect(homeOf(p, JORREN.name)).toBe(entry);
+        // Either of the other two may be the one met on the way.
+        const others = [SELLA.name, TOBIN.name].map((n) => homeOf(p, n)!);
+        expect(others.filter((home) => home === at)).toHaveLength(1);
+        const third = others.find((home) => home !== at)!;
+        expect(planActPlaces(p.skeleton, acts)).toContain(third);
+        if (third !== entry) {
+          onTheWay++;
+          expect(castPeopleBlock(p)).toContain("meets them here on the way");
+        }
+      }
+      expect(onTheWay).toBeGreaterThan(20);
+    },
+  );
+
+  it("moves nobody when one person waits at the finale", () => {
+    const p = planFor({ ...bargain, keyPeople: [SELLA] });
+    expect(withBargainerOnTheWay(p, 3)).toBe(p);
+    expect(withBargainerOnTheWay(undefined, 3)).toBeUndefined();
+  });
+
+  it("keeps no more than three", () => {
+    const extra = { ...TOBIN, name: "Ysolde Kemp" };
+    expect(
+      keyPeopleOf({ keyPeople: [SELLA, JORREN, TOBIN, extra] }).map(
+        (p) => p.name,
+      ),
+    ).toEqual([SELLA.name, JORREN.name, TOBIN.name]);
+  });
+});
+
+describe("withDeciderDirections (#6350)", () => {
+  const PLACE = "The Salt Court";
+  const plan = planFor({ ...bargain, keyPeople: [SELLA] });
+  const cast = { npcs: [{ name: "Tam", operatesAt: PLACE }] };
+  const clue = (text: string, foundAt: string[]) => ({
+    title: "Clue",
+    text,
+    foundAt,
+  });
+  const fix = (...discoveries: object[]) =>
+    withDeciderDirections(bargain, { discoveries }, cast, PLACE, plan);
+  const ADDED =
+    " It also shows that the party needs Sella Orsenn, who is at The Salt Court.";
+
+  it("adds the name and place to a discovery already about them", () => {
+    const fixed = fix(
+      clue("A torn map.", ["Ferry Steps"]),
+      clue("A letter from Orsenn asks for laws", ["Mill"]),
+    );
+    expect(fixed.discoveries).toEqual([
+      clue("A torn map.", ["Ferry Steps"]),
+      clue(`A letter from Orsenn asks for laws.${ADDED}`, ["Mill"]),
+    ]);
+    expect(unseenDeciderProblems(bargain, fixed, cast, PLACE, plan)).toEqual(
+      [],
+    );
+    // Running it again adds nothing.
+    expect(withDeciderDirections(bargain, fixed, cast, PLACE, plan)).toBe(
+      fixed,
+    );
+  });
+
+  it("uses the first one found before the finale when none is about them", () => {
+    const late = [clue("Salt tracks.", [PLACE]), clue("A whisper.", ["Tam"])];
+    const fixed = fix(...late, clue("A torn map.", ["Ferry Steps"]));
+    expect(fixed.discoveries).toEqual([
+      ...late,
+      clue(`A torn map.${ADDED}`, ["Ferry Steps"]),
+    ]);
+  });
+
+  it("changes no text when every discovery is at the finale", () => {
+    const late = clue("Salt tracks.", [PLACE]);
+    expect(fix(late).discoveries).toEqual([late]);
+  });
 });

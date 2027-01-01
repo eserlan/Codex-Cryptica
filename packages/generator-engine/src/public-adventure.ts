@@ -45,6 +45,7 @@ import {
   type AdventureScaleId,
   type AdventureScaleProfile,
   beatActOrderProblem,
+  withoutRepeatedActLabel,
   buildActFraming,
   buildPremiseAmbitionDirectives,
   isAssetCentricPremise,
@@ -822,7 +823,7 @@ function parseEscalationInputs(
     .map((b): RenderedEscalationBeat | string => {
       if (typeof b === "string") return b.trim();
       if (!b || typeof b !== "object") return "";
-      const r = b as Record<string, unknown>;
+      const r = withoutRepeatedActLabel(b as Record<string, unknown>);
       return {
         phase: narrativeText(r.phase) || "Beat",
         trigger: narrativeText(r.trigger),

@@ -3,6 +3,7 @@
  * for the Ambitious Adventure Generator (Phase 1).
  */
 
+import { trimmedText } from "../adventure-name";
 import type { AdventurePrepMode } from "./adventure-scenario-types";
 
 export type AdventureScaleId = "one-shot" | "short-arc" | "campaign-arc";
@@ -244,6 +245,50 @@ export function beatActNumber(phase: string): number | undefined {
   if (!match) return undefined;
   const label = match[1]!.toLowerCase();
   return ROMAN_ACTS[label] ?? Number(label);
+}
+
+/** An act label and what sets it off from a title: "Act I: ", "Act 2 - ". */
+const LEADING_ACT = /^\s*(?:act\s+(?:iv|iii|ii|i|[1-4]))\s*[:.\-–—]+\s*/i;
+
+/** The text without the labels of this act that it opens with. */
+function withoutActLabels(value: string, act: number): string {
+  let rest = value;
+  while (beatActNumber(rest) === act && LEADING_ACT.test(rest))
+    rest = rest.replace(LEADING_ACT, "");
+  return rest.trim();
+}
+
+/** The scene without the act's title, when it opens with the whole of it and more follows. */
+function withoutActTitle(scene: string, title: string): string {
+  if (!title || !scene.startsWith(title)) return scene;
+  const after = scene.slice(title.length);
+  const rest = after.replace(/^\s*[:.\-–—]+\s+/, "");
+  return rest === after ? scene : rest;
+}
+
+/**
+ * The beat with its act named once (#6350): "Act I: Act I: The Wet Petition"
+ * and a trigger that opens with its own act's label or whole title both print
+ * it twice. Another act's label is left for the order check to report.
+ */
+export function withoutRepeatedActLabel<T extends Record<string, unknown>>(
+  beat: T,
+): T {
+  const phase = trimmedText(beat.phase);
+  const trigger = trimmedText(beat.trigger);
+  const act = beatActNumber(phase);
+  if (act === undefined) return beat;
+  const title = withoutActLabels(phase, act);
+  const label = LEADING_ACT.exec(phase)?.[0] ?? "";
+  const scene = withoutActLabels(trigger, act);
+  return {
+    ...beat,
+    phase: label && title ? label + title : phase,
+    // Without a label of its own, the scene only happens to use those words.
+    ...(scene && scene !== trigger
+      ? { trigger: withoutActTitle(scene, label && title) }
+      : {}),
+  };
 }
 
 /**

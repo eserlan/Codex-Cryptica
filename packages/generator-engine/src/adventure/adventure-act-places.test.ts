@@ -3,6 +3,7 @@ import { seeded } from "../business-test-helpers";
 import { planActPlaces } from "./adventure-journey";
 import { buildRandomSkeleton } from "./adventure-shapes";
 import {
+  actPeopleLine,
   actPlaceProblems,
   actPlacesLine,
   castActsLine,
@@ -17,6 +18,26 @@ const NAMES = new Map([
 const PLACES = [...NAMES.values()];
 const acts = (...triggers: unknown[]) => ({
   escalationBeats: triggers.map((trigger) => ({ trigger, consequence: "x" })),
+});
+
+describe("actPeopleLine (#6350)", () => {
+  it("names who is at each act's place, and says when nobody is", () => {
+    const cast = {
+      npcs: [
+        { name: "Joryn Pell", operatesAt: "Mill Yard" },
+        { name: "Una Marsh", operatesAt: "mill yard" },
+        { name: "Tam Hollis", operatesAt: "Mothglass Grove" },
+        { name: "Bree Colt", operatesAt: "A side trip" },
+      ],
+    };
+    // Two acts at one place list it once.
+    const line = actPeopleLine(cast, [...PLACES, "Mothglass Grove"]);
+    expect(line).toContain(
+      'at "Mill Yard": "Joryn Pell", "Una Marsh"; at "The Charcoal Camp": nobody from the cast; at "Mothglass Grove": "Tam Hollis". ',
+    );
+    expect(line).not.toContain("Bree Colt");
+    expect(actPeopleLine(cast, [])).toBe("");
+  });
 });
 
 describe("acts held to their places (#6343)", () => {
