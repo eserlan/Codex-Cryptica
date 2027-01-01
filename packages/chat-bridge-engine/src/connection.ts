@@ -1,6 +1,7 @@
 import { parseRequestEnvelope, type RequestEnvelope } from "schema";
 import { Creations } from "./creations";
-import { NoteEdits } from "./edits";
+import { NoteEdits, Receipts } from "./edits";
+import { NoteFieldPatches } from "./entity-field-patches";
 import { Heartbeat, PING } from "./heartbeat";
 import { ImageMutations } from "./image-mutations";
 import {
@@ -140,6 +141,7 @@ interface Attempt {
   canWrite?: boolean;
   /** Set once the client may write. */
   edits?: NoteEdits;
+  fieldPatches?: NoteFieldPatches;
   labelEdits?: NoteLabelEdits;
   aliasEdits?: NoteAliasEdits;
   moves?: NoteMoves;
@@ -172,6 +174,7 @@ function parseMessage(data: unknown): RelayMessage | null {
 export class ChatBridgeConnection {
   private current: BridgeState = OFF;
   private attempt: Attempt | null = null;
+  private scopedPatchReceipts = new Receipts();
   private starts = 0;
   private readonly send: NonNullable<BridgeDependencies["fetch"]>;
   private readonly createSocket: NonNullable<
@@ -540,6 +543,11 @@ export class ChatBridgeConnection {
       attempt.edits,
       () => new NoteEdits(commitNote!, source),
     );
+    attempt.fieldPatches = keep(
+      canWrite,
+      attempt.fieldPatches,
+      () => new NoteFieldPatches(commitNote!, source),
+    );
     attempt.labelEdits = keep(
       canWrite && !!commitLabels,
       attempt.labelEdits,
@@ -619,19 +627,14 @@ export class ChatBridgeConnection {
       grant,
       now: this.now,
     };
-    if (
-      (name === "create_entity" || name === "create_relationship") &&
-      attempt.creations
-    )
-      return attempt.creations.apply(name, value, current, scope);
-    if (name === "update_entity" && attempt.edits)
-      return attempt.edits.apply(value, current, scope);
-    if (name === "update_entity_labels" && attempt.labelEdits)
-      return attempt.labelEdits.apply(value, current, scope);
-    if (name === "update_entity_aliases" && attempt.aliasEdits)
-      return attempt.aliasEdits.apply(value, current, scope);
-    if (name === "move_entity" && attempt.moves)
-      return attempt.moves.apply(value, current, scope);
+    const writerReply = this.dispatchActiveWriter(
+      attempt,
+      name,
+      value,
+      current,
+      scope,
+    );
+    if (writerReply) return writerReply;
     const hasWriter = Boolean(
       attempt.edits ||
       attempt.labelEdits ||
@@ -649,6 +652,39 @@ export class ChatBridgeConnection {
     }).catch((err) =>
       current() ? buildHandlerErrorReply(err, diagnostics) : null,
     );
+  }
+
+  private dispatchActiveWriter(
+    attempt: Attempt,
+    name: string,
+    value: string,
+    current: () => boolean,
+    scope: ScopeContext,
+  ): Promise<string | null> | undefined {
+    if (
+      (name === "create_entity" || name === "create_relationship") &&
+      attempt.creations
+    ) {
+      return attempt.creations.apply(name, value, current, scope);
+    }
+    const writers: Record<
+      string,
+      | {
+          apply: (
+            v: string,
+            c: () => boolean,
+            s: ScopeContext,
+          ) => Promise<string | null>;
+        }
+      | undefined
+    > = {
+      update_entity: attempt.edits,
+      patch_entity_field: attempt.fieldPatches,
+      update_entity_labels: attempt.labelEdits,
+      update_entity_aliases: attempt.aliasEdits,
+      move_entity: attempt.moves,
+    };
+    return writers[name]?.apply(value, current, scope);
   }
 
   private dispatchVaultAvailability(
@@ -1156,6 +1192,14 @@ export class ChatBridgeConnection {
                 scopedCurrent,
                 scope,
               )
+          : undefined,
+        patch_entity_field: scoped.commitNote
+          ? () =>
+              new NoteFieldPatches(
+                scoped.commitNote!,
+                scoped.source,
+                this.scopedPatchReceipts,
+              ).apply(value, scopedCurrent, scope)
           : undefined,
         update_entity_labels: scoped.commitLabels
           ? () =>

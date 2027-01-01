@@ -40,14 +40,17 @@ describe("capabilities & safe structured errors", () => {
   });
 
   it("builds safe worker metadata fields for /take and /answer", () => {
+    const workerCaps = CLIENT_CAPABILITIES.filter(
+      (cap) => cap !== "patch_entity_field",
+    ).join(",");
     expect(buildWorkerMetaFields("1.2.3-rc.1")).toEqual({
       protocolVersion: String(CHAT_BRIDGE_PROTOCOL_VERSION),
-      capabilities: CLIENT_CAPABILITIES.join(","),
+      capabilities: workerCaps,
       clientVersion: "1.2.3-rc.1",
     });
     expect(buildWorkerMetaFields("invalid/version")).toEqual({
       protocolVersion: String(CHAT_BRIDGE_PROTOCOL_VERSION),
-      capabilities: CLIENT_CAPABILITIES.join(","),
+      capabilities: workerCaps,
     });
   });
 
