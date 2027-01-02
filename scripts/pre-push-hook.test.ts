@@ -130,7 +130,7 @@ describe("pre-push hook runner", () => {
     expect(result.bunCalled).toContain("scripts/lint-changed.mjs --base");
   });
 
-  test("propagates non-zero exit when real codex-review-stamp --check rejects a legacy or invalid receipt", () => {
+  test("propagates non-zero exit when real codex-review-stamp --check rejects a legacy or invalid receipt", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "codex-pre-push-v1-"));
     try {
       const repoDir = join(tempDir, "repo");
@@ -160,30 +160,38 @@ describe("pre-push hook runner", () => {
       }).trim();
 
       const stampScript = resolve("scripts/codex-review-stamp.mjs");
+      const { REQUIRED_SWEEPS, buildReviewReceipt, writeReviewStamp } =
+        await import("./codex-review-stamp.mjs");
       writeFileSync(
         join(binDir, "bun"),
         `#!/bin/sh\nif [ "$1" = "scripts/lint-changed.mjs" ]; then\n  exit 0\nfi\nif [ "$1" = "scripts/codex-review-stamp.mjs" ]; then\n  shift\n  exec "${process.execPath}" "${stampScript}" "$@"\nfi\nexit 0\n`,
         { mode: 0o755 },
       );
+      const hookEnv = {
+        ...process.env,
+        HOME: tempDir,
+        PATH: `${binDir}${delimiter}${process.env.PATH}`,
+        SKIP_CODEX_REVIEW: "0",
+      };
+      const pushInput = `refs/heads/feature ${head} refs/heads/main ${base}\n`;
+      const stampPath = join(repoDir, ".git", "codex-review-stamp");
 
       // Legacy bare SHA stamp is rejected by v1 --check and hook exits 1
-      writeFileSync(join(repoDir, ".git", "codex-review-stamp"), `${head}\n`);
+      writeFileSync(stampPath, `${head}\n`);
       const legacyResult = spawnSync("sh", [hookPath], {
         cwd: repoDir,
         encoding: "utf8",
-        env: {
-          ...process.env,
-          HOME: tempDir,
-          PATH: `${binDir}${delimiter}${process.env.PATH}`,
-          SKIP_CODEX_REVIEW: "0",
-        },
-        input: `refs/heads/feature ${head} refs/heads/main ${base}\n`,
+        env: hookEnv,
+        input: pushInput,
       });
       expect(legacyResult.status).toBe(1);
+      expect(legacyResult.stderr).toContain(
+        "Missing or invalid local codex-review stamp",
+      );
 
       // Invalid v1 receipt (missing sweep) is also rejected
       writeFileSync(
-        join(repoDir, ".git", "codex-review-stamp"),
+        stampPath,
         JSON.stringify({
           version: 1,
           headSha: head,
@@ -201,15 +209,34 @@ describe("pre-push hook runner", () => {
       const invalidResult = spawnSync("sh", [hookPath], {
         cwd: repoDir,
         encoding: "utf8",
-        env: {
-          ...process.env,
-          HOME: tempDir,
-          PATH: `${binDir}${delimiter}${process.env.PATH}`,
-          SKIP_CODEX_REVIEW: "0",
-        },
-        input: `refs/heads/feature ${head} refs/heads/main ${base}\n`,
+        env: hookEnv,
+        input: pushInput,
       });
       expect(invalidResult.status).toBe(1);
+      expect(invalidResult.stderr).toContain(
+        "Missing or invalid local codex-review stamp",
+      );
+
+      // Valid v1 receipt written via buildReviewReceipt + writeReviewStamp succeeds
+      const validReceipt = buildReviewReceipt({
+        headSha: head,
+        baseRef: "origin/staging",
+        baseSha: base,
+        reviewer: "subagent:codex-reviewer",
+        verdict: "clean",
+        sweeps: [...REQUIRED_SWEEPS],
+        findingsCount: 0,
+        categoriesChecked: ["concurrency"],
+        validation: ["bun run lint:changed"],
+      });
+      writeReviewStamp(validReceipt, stampPath);
+      const validResult = spawnSync("sh", [hookPath], {
+        cwd: repoDir,
+        encoding: "utf8",
+        env: hookEnv,
+        input: pushInput,
+      });
+      expect(validResult.status).toBe(0);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
