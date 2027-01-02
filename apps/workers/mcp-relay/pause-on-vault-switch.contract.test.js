@@ -103,6 +103,34 @@ describe("opening another vault while ChatGPT is connected", () => {
         worker.ctx,
       ),
     ).toMatchObject({ isError: true, body: { status: "unavailable" } });
+    // These can only be handled by the page, and are refused as quickly (#6658).
+    const target = {
+      entityId: id,
+      expectedImageRevision: "a".repeat(64),
+      requestId: "stray-4",
+    };
+    const startedAt = Date.now();
+    for (const [name, args] of [
+      ["detach_entity_image", { ...target, imageId: "img_1" }],
+      ["update_entity_image", { ...target, imageId: "img_1", label: "Stray" }],
+      ["add_entity_image", { ...target, transferId: "t1", role: "other" }],
+    ])
+      expect(await h.callTool(name, args, worker.ctx)).toEqual({
+        isError: true,
+        body: {
+          outcome: "unavailable",
+          code: "vault_paused",
+          message: "Nothing was changed. " + PAUSED_MESSAGE,
+        },
+      });
+    expect(
+      await h.callTool(
+        "get_entity_image_preview",
+        { entityId: id, imageId: "img" },
+        worker.ctx,
+      ),
+    ).toMatchObject({ isError: true, body: { errorCode: "vault_paused" } });
+    expect(Date.now() - startedAt).toBeLessThan(5000);
     expect(worker.changes).toEqual([]);
     await h.cleanup();
     await worker.running;

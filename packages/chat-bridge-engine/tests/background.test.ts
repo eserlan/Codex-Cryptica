@@ -49,6 +49,7 @@ function setup(batches: (object | number)[], start = 0) {
   const state = { saved: share as BackgroundShare | null, time: start };
   let writes = 0;
   let pictures = 0;
+  let pauses = 0;
   const changes: StoredChange[] = [];
   const told: [string, number][] = [];
   const vault = () => ({ entries, texts, isSecret, changes: [...changes] });
@@ -68,6 +69,7 @@ function setup(batches: (object | number)[], start = 0) {
       onStored: async ({ title }, waiting) => void told.push([title, waiting]),
       onWaitingWrite: async () => void writes++,
       onWaitingPicture: async () => void pictures++,
+      onPaused: async () => void pauses++,
       now: () => state.time,
       fetch: async (url, init) => {
         const { key, ...fields } = Object.fromEntries(
@@ -99,6 +101,7 @@ function setup(batches: (object | number)[], start = 0) {
     run,
     writes: () => writes,
     pictures: () => pictures,
+    pauses: () => pauses,
   };
 }
 
@@ -130,6 +133,31 @@ describe("answerInBackground while another vault opens", () => {
       { id: "1", ...paused },
     ]);
     expect(s.changes).toEqual([]);
+  });
+
+  it("refuses what waits for the page, and says so (#6658)", async () => {
+    const s = setup([
+      { reads: [], writes: 1, pictures: 1, forPage: ["1", "2"] },
+    ]);
+    s.state.saved = { ...share, paused: true };
+    await s.run();
+    expect(s.calls.map(({ fields }) => fields)).toEqual([
+      { id: "1", ...paused },
+      { id: "2", ...paused },
+    ]);
+    expect(s.pauses()).toBe(2);
+    expect([s.writes(), s.pictures()]).toEqual([0, 0]);
+  });
+
+  it("leaves those to the page when not paused, and accepts an older relay", async () => {
+    const open = setup([{ reads: [], writes: 1, forPage: ["1"] }]);
+    await open.run();
+    expect([open.calls, open.writes(), open.pauses()]).toEqual([[], 1, 0]);
+
+    const older = setup([{ reads: [], writes: 1 }]);
+    older.state.saved = { ...share, paused: true };
+    await older.run();
+    expect(older.calls).toEqual([]);
   });
 
   it("stops between changes, and says truthfully which one was stored", async () => {

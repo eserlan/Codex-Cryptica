@@ -619,11 +619,16 @@ export async function handleChatPush({
       silent: true,
     });
   const isMultiVault = multiVaultEnabled ?? isBuildMultiVaultEnabled();
-  if (state.share.paused && !isMultiVault)
+  let saysPaused = false;
+  const notifyPaused = async () => {
+    if (saysPaused) return;
+    saysPaused = true;
     await notify(
       `${client} is paused`,
       "Another vault is open. Open the connected one to continue.",
     );
+  };
+  if (state.share.paused && !isMultiVault) await notifyPaused();
   else
     await notify(
       `${client} is reading your vault`,
@@ -682,6 +687,8 @@ export async function handleChatPush({
         waiting === 1,
       );
     },
+    // This worker may have been awake since before the other vault opened.
+    onPaused: notifyPaused,
     onWaitingPicture: () =>
       notify(
         `${client} wants to see a picture`,

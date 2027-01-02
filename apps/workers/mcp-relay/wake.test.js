@@ -99,6 +99,69 @@ describe("waking a phone", () => {
     vi.unstubAllGlobals();
   });
 
+  describe("a change that only the page can make, while paused (#6658)", () => {
+    const paused = { refused: "true", paused: "true" };
+    async function handedOver(more = {}) {
+      const h = await setup();
+      const answer = h.request("detach_entity_image");
+      await tick();
+      await pushed(h.pushes, 1);
+      const { forPage } = await h.take({ changes: "true", ...more });
+      const reply = async (fields) =>
+        (await h.send("/answer", { id: forPage[0], ...fields })).status;
+      return { ...h, answer, reply };
+    }
+
+    it("is refused at once by the worker, and only once", async () => {
+      const { answer, reply, relay } = await handedOver();
+      expect(await reply(paused)).toBe(204);
+      expect((await answer).status).toBe(409);
+      expect(relay.pending.size).toBe(0);
+      expect(await reply(paused)).toBe(404);
+    });
+
+    it("takes no other answer from the worker", async () => {
+      const { answer, reply } = await handedOver();
+      expect(await reply({ text: "saved" })).toBe(404);
+      expect(await reply({ refused: "true" })).toBe(404);
+      expect(await reply({ paused: "true", text: "saved" })).toBe(404);
+      await tick(25_000);
+      expect((await answer).status).toBe(503);
+    });
+
+    it("is not refused once the page has it, as it may be saved", async () => {
+      const { answer, reply, relay } = await handedOver();
+      const [item] = relay.pending.values();
+      const page = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      relay.ctx.getWebSockets().push(page);
+      relay.offer(item, page);
+      // The page is awake, so the relay sends it the change itself.
+      await relay.webSocketMessage(
+        page,
+        JSON.stringify({ id: item.id, refused: true }),
+      );
+      await vi.waitFor(() => expect(page.send).toHaveBeenCalledTimes(2));
+      expect(await reply(paused)).toBe(404);
+      await relay.webSocketMessage(
+        page,
+        JSON.stringify({ id: item.id, text: "saved" }),
+      );
+      expect((await answer).status).toBe(200);
+    });
+
+    it("is not refused if the page gets it during the worker's answer", async () => {
+      const { reply, relay } = await handedOver();
+      const [item] = relay.pending.values();
+      const load = relay.ensureGrantsLoaded.bind(relay);
+      vi.spyOn(relay, "ensureGrantsLoaded").mockImplementationOnce(async () => {
+        item.sent = true;
+        return load();
+      });
+      expect(await reply(paused)).toBe(404);
+      expect(relay.pending.has(item.id)).toBe(true);
+    });
+  });
+
   it("accepts push services only", () => {
     for (const good of [
       address,
@@ -211,7 +274,12 @@ describe("waking a phone", () => {
     const { request, take, send, relay, listening } = await setup();
     const held = request("update_entity");
     await tick();
-    expect(await take()).toEqual({ reads: [], writes: 1, expiresAt });
+    expect(await take()).toEqual({
+      reads: [],
+      writes: 1,
+      forPage: [expect.any(String)],
+      expiresAt,
+    });
     const [id] = relay.pending.keys();
     expect((await send("/answer", { id, text: "saved" })).status).toBe(404);
     // Told already, so the worker waits instead of asking in a loop.
@@ -455,12 +523,14 @@ describe("waking a phone", () => {
       const answer = ask(h);
       await tick(10);
       await pushed(h.pushes, 1);
-      // The worker learns how many are wanted, and nothing about them.
+      // The worker learns how many are wanted, and nothing about them but a
+      // random ID.
       const work = await h.take({ changes: "true" });
       expect(work).toEqual({
         reads: [],
         writes: 0,
         pictures: 1,
+        forPage: [expect.any(String)],
         changes: [],
         expiresAt,
       });

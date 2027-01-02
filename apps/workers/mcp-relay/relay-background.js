@@ -63,13 +63,16 @@ export async function take(relay, body) {
       expiresAt: session.until,
     });
   markHandedOff(workerWrites, pageWrites, pictures);
+  const forPage = [...pageWrites, ...pictures].map(({ id }) => id);
   return Response.json({
     reads: reads.map(describe),
     // Counted once and no more, for writes that must wait for the page.
     writes: pageWrites.length,
-    // Told once too. The worker asks the user to open the app, and never
-    // answers these itself.
+    // Told once too. The worker asks the user to open the app.
     ...(pictures.length > 0 ? { pictures: pictures.length } : {}),
+    // Of both, so that a paused worker can refuse them (#6658). It can do
+    // nothing else with these, see `accept`.
+    ...(forPage.length > 0 ? { forPage } : {}),
     ...(wantsChanges ? { changes: workerWrites.map(describe) } : {}),
     expiresAt: session.until,
   });
@@ -81,13 +84,26 @@ export function asleep(relay) {
   );
 }
 
+/**
+ * Whether the worker may give this answer. One that waits for the page can only
+ * be refused because of a pause, and not after the page has been sent it: the
+ * page may be saving it then.
+ */
+function isWorkersToAnswer(relay, { id, refused, paused }) {
+  const item = relay.pending.get(id);
+  if (!item?.asleep) return false;
+  if (item.taken || READS.has(item.command.name)) return true;
+  return item.told && !item.sent && Boolean(refused) && paused === "true";
+}
+
 export async function accept(relay, session, body) {
   const { id, text, refused, paused } = body;
   const workerMeta = setWorkerMeta(relay, parseClientMeta(body));
   const item = relay.pending.get(id);
-  const isTheirs = item?.taken || READS.has(item?.command.name);
-  if (!item?.asleep || !isTheirs) return empty(404);
+  if (!isWorkersToAnswer(relay, body)) return empty(404);
   const grants = await relay.ensureGrantsLoaded();
+  // Again, because the page may have got it meanwhile.
+  if (!isWorkersToAnswer(relay, body)) return empty(404);
   const status = refusal(session, item, grants);
   const usable = typeof text === "string" && text.length <= MAX_MESSAGE_CHARS;
   if (!status && !refused && !usable) return empty(400);
