@@ -278,14 +278,20 @@ Shared with `AGENTS.md` (read by Claude Code and Codex); keep the two in step.
   1. Type-checking for affected workspaces passes with 0 errors (e.g., `bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error` in `apps/web` or affected workspaces via `bun scripts/affected-workspaces.mjs`).
   2. Changed-file lint passes with 0 errors (`bun run lint:changed` or `bun scripts/lint-changed.mjs`).
   3. Impacted tests pass with 0 errors (`bun run test:changed` or `bun scripts/test-changed.mjs`).
-  4. The changes pass the `codex-review` specialist review.
+  4. Fallow audit passes with 0 introduced findings (`bun run fallow:audit`).
+  5. The changes pass an independent read-only reviewer subagent running `codex-review` (Sweeps `0`–`8`; never self-stamped by the implementer), with the structured v1 receipt recorded via `bun scripts/codex-review-stamp.mjs --reviewer subagent:<id> --report-stdin --base origin/staging` (plus `--sweeps 0,1,2,3,4,5,6,7,8` if `REPORT_JSON` omits `sweeps`).
+  6. `bun scripts/discovery-audit.mjs` passes, if the PR touches a public discovery page.
 - **Pre-PR Invariants Checklist**: Before opening a PR, audit the diff against these recurring review failure modes and include at least one adversarial test for any invariant touched:
   1. **Async & post-`await` state re-checks**: After every `await`, assume active vault, route/component mount state, authorization grants, and queued/pending mutations may have changed. Re-check or bind to a token/epoch before mutating state, clearing queues, or showing errors.
-  2. **Early bounds & linear complexity**: Enforce count, edge, byte-size, and DOM-node caps *before or during* collection/rendering — never after materializing an unbounded snapshot. Avoid O(n²) linear scans inside per-item import/mutation loops; use a lookup map or index.
+  2. **Early bounds & linear complexity**: Enforce count, edge, byte-size, and DOM-node caps _before or during_ collection/rendering — never after materializing an unbounded snapshot. Avoid O(n²) linear scans inside per-item import/mutation loops; use a lookup map or index.
   3. **Scoping & identity normalization**: Key per-vault caches, queues, and outcome histories by `vaultId` (and identity scope where applicable), clear them on vault switch and permanent vault deletion, and do not over-normalize keys (e.g. `.toLowerCase()`) when case-distinct user labels are visibly distinct.
   4. **GM-only privacy & fail-closed durability**: Never expose hidden/GM-only entities, links, or queued text through player projections, guest exports, duplicate-key merges, or unwarned deletion flows. On multi-owner or storage failures, fail closed and roll back atomically without leaving orphaned local state.
   5. **UI, accessibility & Help hygiene**: Verify contrast on disabled/error states, restore keyboard focus when closing modals whose trigger may unmount, delay `URL.revokeObjectURL` past download start, and update in-app Help copy whenever adding user-facing warnings or workflows.
   6. **PR hygiene**: Never hand-write line-count diff stats in the PR body (they drift after follow-up commits).
+  7. **Cross-context critical sections & fail-closed coordination**: Lock the full `read → plan/validate → write` span across every writer to a shared key across `Window ↔ second tab ↔ Service Worker ↔ Web Worker`. When `navigator.locks` or `BroadcastChannel` is unavailable or throws, return `"unknown"` and fail closed (or use a durable cross-tab lock); never fall back to a module-local `Map` or `"not held"` boolean.
+  8. **Multi-stage async buffer & capacity lifetimes**: Attach one continuous cancellation, byte-zeroing, and slot-capacity handle from start across every `await` to terminal `finally` (including rejections and early returns), rather than point-fixing individual `await`s.
+  9. **Injective storage-path encoding**: Never derive storage keys or filenames solely via lossy character replacement (e.g. stripping punctuation or lowercasing). Append a collision-free hash suffix or use reversible escaping, and include a collision test for two distinct inputs that would collide under lossy replacement.
+  10. **Code ↔ Help limit/format parity**: Whenever changing limits, `<` vs `<=` boundaries, MIME types, or refusal reasons, `rg` `apps/web/src/lib/content/help/` and update matching Help copy in the same PR.
 
 ## Recent Changes
 

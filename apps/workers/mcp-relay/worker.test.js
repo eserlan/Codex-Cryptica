@@ -314,6 +314,7 @@ describe("/mcp", () => {
       "export_map_image",
       "audit_vault",
       "analyze_graph",
+      "get_vault_context",
     ]);
     const deniedImg = await legacy("tools/call", {
       name: "add_entity_image",
@@ -419,6 +420,10 @@ describe("/mcp", () => {
       "export_map_image",
       "audit_vault",
       "analyze_graph",
+      "get_vault_context",
+      "list_vaults",
+      "get_active_vault",
+      "switch_vault",
       "update_entity",
       "patch_entity_field",
       "update_entity_labels",
@@ -583,6 +588,7 @@ describe("/mcp", () => {
       "id",
       "add",
       "remove",
+      "vaultId",
     ]);
     const labelsTool = result.tools.find(
       (tool) => tool.name === "update_entity_labels",
@@ -598,6 +604,7 @@ describe("/mcp", () => {
       "id",
       "add",
       "remove",
+      "vaultId",
     ]);
     expect(labelsTool.description).toMatch(/hidden.*revealed/i);
     expect(labelsTool.description).toMatch(/visibility.*hidden/i);
@@ -612,6 +619,7 @@ describe("/mcp", () => {
     expect(Object.keys(moveTool.inputSchema.properties)).toEqual([
       "id",
       "newParentId",
+      "vaultId",
     ]);
     expect(moveTool.inputSchema.properties.newParentId.type).toEqual([
       "string",
@@ -3430,7 +3438,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(25);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(29);
   });
 
   it("limits the password and pairing pages as well", async () => {

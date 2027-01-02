@@ -14,6 +14,7 @@
   import { themeStore } from "#lib/stores/theme.svelte.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import SilhouetteGlyph from "#lib/components/ui/SilhouetteGlyph.svelte";
+  import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
 
   const entity = $derived(modalUIStore.silhouettePickerState.entity);
   const openedFor = $derived.by(() => {
@@ -104,8 +105,19 @@
     image?: string;
     thumbnail?: string;
   };
-  async function uploadPicture(file: File, id: string) {
+  /** Saves the picture, or returns null when it is refused or no longer wanted. */
+  async function uploadPicture(
+    file: File,
+    id: string,
+    valid: () => boolean,
+  ): Promise<Choice | null> {
     if (!file.type.startsWith("image/")) throw new Error("Invalid image");
+    const tooLarge = await checkEntityImageLimits(file);
+    if (!valid()) return null;
+    if (tooLarge) {
+      notificationStore.notify(tooLarge, "error");
+      return null;
+    }
     return vault.saveImageToVault(file, id);
   }
   function canSave() {
@@ -136,11 +148,11 @@
       vault.activeVaultId === vaultId;
     isSaving = true;
     try {
-      if (file) choice = await uploadPicture(file, id);
+      const chosen = file ? await uploadPicture(file, id, valid) : choice;
+      if (!chosen || !valid()) return;
+      await saveChoice(id, chosen);
       if (!valid()) return;
-      await saveChoice(id, choice);
-      if (!valid()) return;
-      finish(choice.image);
+      finish(chosen.image);
     } catch {
       if (valid()) notificationStore.notify("Could not save artwork.", "error");
     } finally {

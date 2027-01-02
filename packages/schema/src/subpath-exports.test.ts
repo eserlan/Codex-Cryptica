@@ -92,6 +92,16 @@ describe("schema subpath exports (#6503 slice 2)", () => {
     expect(bridgeVaultsMod.parseSwitchVaultArgs).toBe(
       bridgeVaultsSrcMod.parseSwitchVaultArgs,
     );
+    expect(bridgeVaultsMod.GET_VAULT_CONTEXT_TOOL_NAME).toBe(
+      "get_vault_context",
+    );
+    expect(bridgeVaultsMod.getVaultContextTool).toBe(
+      bridgeVaultsSrcMod.getVaultContextTool,
+    );
+    expect(typeof bridgeVaultsMod.parseGetVaultContextArgs).toBe("function");
+    expect(bridgeVaultsMod.parseGetVaultContextArgs).toBe(
+      bridgeVaultsSrcMod.parseGetVaultContextArgs,
+    );
     expect(Array.isArray(bridgeVaultsMod.vaultContextTools)).toBe(true);
     expect(typeof bridgeImagesSrcMod.parseImageTransferCommand).toBe(
       "function",

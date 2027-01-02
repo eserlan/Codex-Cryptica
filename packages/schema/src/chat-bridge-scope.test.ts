@@ -159,6 +159,34 @@ describe("chat-bridge-scope (#6701)", () => {
     ).toEqual({ ok: false, errorCode: "invalid_cursor" });
   });
 
+  it("supports get_subgraph scoped cursors and rejects cross-tool or cross-vault reuse", async () => {
+    const subgraphFp = await computeCursorFingerprint(
+      JSON.stringify({ tool: "get_subgraph", roots: ["tavern"], maxDepth: 2 }),
+    );
+    const cursor = encodeScopedCursor({
+      v: 2,
+      vaultId: "vault-a",
+      tool: "get_subgraph",
+      offset: 25,
+      fp: subgraphFp,
+    });
+    expect(
+      decodeScopedCursor(cursor, "vault-a", "get_subgraph", subgraphFp),
+    ).toEqual({ ok: true, offset: 25 });
+    expect(
+      decodeScopedCursor(cursor, "vault-a", "search_entities", subgraphFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+    expect(
+      decodeScopedCursor(cursor, "vault-a", "audit_vault", subgraphFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+    expect(
+      decodeScopedCursor(cursor, "vault-a", "analyze_graph", subgraphFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+    expect(
+      decodeScopedCursor(cursor, "vault-b", "get_subgraph", subgraphFp),
+    ).toEqual({ ok: false, errorCode: "invalid_cursor" });
+  });
+
   it("validates expectedVaultId and RequestEnvelope strictly", () => {
     expect(parseExpectedVaultId("vault-a")).toBe("vault-a");
     expect(parseExpectedVaultId("")).toBeNull();

@@ -26,7 +26,7 @@ TRIAL = "true"
 MAX_NEW_PER_DAY = "200"
 # "false" stops all new connections.
 ACCEPT_NEW = "true"
-MULTI_VAULT_ENABLED = "false"
+MULTI_VAULT_ENABLED = "true"
 # Exact regional Azure storage hosts, comma separated (`*.oaiusercontent.com`
 # subdomains are allowed directly). Add an Azure host only after a real ChatGPT
 # transfer was refused with it as `host` (#6623). Never a pattern.

@@ -24,6 +24,8 @@ import {
   normalizeEntityLabel,
 } from "schema/src/labels";
 import {
+  GET_VAULT_CONTEXT_TOOL_NAME,
+  getVaultContextTool,
   VAULT_CONTEXT_TOOL_NAMES,
   vaultContextTools,
 } from "schema/src/chat-bridge-vaults";
@@ -38,6 +40,7 @@ import {
 } from "./vault-field.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import { dispatchVaultContextTool } from "./vaults.js";
+import { handleGetVaultContextTool } from "./vault-context-discovery.js";
 import {
   updateTool,
   encodeEdit,
@@ -453,6 +456,8 @@ const unavailable = (
   return { isError: true, ...text(message) };
 };
 
+const RELAY_SERVER_VERSION = "0.1.0";
+
 function initialize(params) {
   const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
   return {
@@ -464,7 +469,10 @@ function initialize(params) {
       resources: {},
       extensions: MCP_UI_EXTENSION_CAPABILITY,
     },
-    serverInfo: { name: "codex-cryptica-vault", version: "0.1.0" },
+    serverInfo: {
+      name: "codex-cryptica-vault",
+      version: RELAY_SERVER_VERSION,
+    },
   };
 }
 
@@ -1290,6 +1298,14 @@ async function executeReadTool(env, props, readTool, args, envelope) {
   return { result: await read(env, props, readTool.name, value, envelope) };
 }
 
+async function callVaultContextTool(env, props, name, params) {
+  if (name === GET_VAULT_CONTEXT_TOOL_NAME) {
+    return handleGetVaultContextTool(env, props, params?.arguments);
+  }
+  if (!isMultiVaultEnabled(env)) return failure(-32602, "Unknown tool");
+  return dispatchVaultContextTool(env, props, name, params?.arguments);
+}
+
 async function callReadTool(env, props, readTool, params) {
   let readArgs = params?.arguments;
   let expectedVaultId;
@@ -1331,11 +1347,11 @@ async function callWriteTool(env, props, name, params) {
 
 async function callTool(env, props, params) {
   const name = params?.name;
-  if (VAULT_CONTEXT_TOOL_NAMES.has(name)) {
-    if (!isMultiVaultEnabled(env)) {
-      return failure(-32602, "Unknown tool");
-    }
-    return dispatchVaultContextTool(env, props, name, params?.arguments);
+  if (
+    name === GET_VAULT_CONTEXT_TOOL_NAME ||
+    VAULT_CONTEXT_TOOL_NAMES.has(name)
+  ) {
+    return callVaultContextTool(env, props, name, params);
   }
   const isWrite = WRITE_TOOLS.has(name);
   if (isWrite && !props.canWrite) {
@@ -1354,7 +1370,9 @@ function listTools(env, props) {
         OUTBOUND_EXPORT_TOOLS.has(t.name) ? withExportVaultField(t) : t,
       )
     : tools;
-  const contextTools = isMultiVault ? vaultContextTools : [];
+  const contextTools = isMultiVault
+    ? [getVaultContextTool, ...vaultContextTools]
+    : [getVaultContextTool];
   const writeTools = [
     updateTool,
     patchFieldTool,
@@ -1428,9 +1446,12 @@ export const apiHandler = {
       return Response.json({ jsonrpc: "2.0", id: msg.id, ...tooMany(msg) });
     const canWrite =
       ctx.props.canWrite === true && ctx.auth.scope.includes("vault:write");
+    const oauthScopes = ["vault:read", "vault:write"].filter((scope) =>
+      ctx.auth.scope.includes(scope),
+    );
     const outcome = await dispatch(
       env,
-      { ...ctx.props, canWrite },
+      { ...ctx.props, canWrite, oauthScopes },
       msg.method,
       msg.params,
     );

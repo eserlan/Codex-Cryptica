@@ -3,6 +3,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { isConcurrencyTargetPath } from "./check-concurrency-patterns.mjs";
 
 const LINT_EXTENSIONS = new Set([
   ".js",
@@ -93,6 +94,17 @@ export function filterUiPatternFiles(files, root = process.cwd()) {
       /^(apps|packages)\//.test(normalized) &&
       /\.(svelte|ts)$/.test(normalized) &&
       !/\.(test|spec)\.ts$/.test(normalized) &&
+      existsSync(resolve(root, normalized))
+    );
+  });
+}
+
+/** Changed production files that the concurrency pattern checker should inspect. */
+export function filterConcurrencyPatternFiles(files, root = process.cwd()) {
+  return files.filter((file) => {
+    const normalized = file.replace(/\\/g, "/");
+    return (
+      isConcurrencyTargetPath(normalized) &&
       existsSync(resolve(root, normalized))
     );
   });
@@ -292,7 +304,7 @@ export function runBufferedCommand(label, cmd, args, cwd, onSpawn) {
   });
 }
 
-function addContentLintSteps(steps, changedFiles, base, cwd) {
+function addContentLintSteps(steps, changedFiles, base, head, cwd) {
   const answerFiles = filterAnswerPageFiles(changedFiles, cwd);
   if (answerFiles.length > 0) {
     steps.push({
@@ -302,16 +314,33 @@ function addContentLintSteps(steps, changedFiles, base, cwd) {
     });
   }
   const uiFiles = filterUiPatternFiles(changedFiles, cwd);
+  const concurrencyFiles = filterConcurrencyPatternFiles(changedFiles, cwd);
+  const diffBase =
+    uiFiles.length > 0 || concurrencyFiles.length > 0
+      ? (base ?? resolveGitBase(cwd))
+      : null;
   if (uiFiles.length > 0) {
-    const uiBase = base ?? resolveGitBase(cwd);
     steps.push({
       label: `UI patterns (${uiFiles.length} file(s))`,
       cmd: "bun",
       args: [
         "scripts/check-ui-patterns.mjs",
-        ...(uiBase ? ["--base", uiBase] : []),
+        ...(diffBase ? ["--base", diffBase] : []),
         "--files",
         ...uiFiles,
+      ],
+    });
+  }
+  if (concurrencyFiles.length > 0) {
+    steps.push({
+      label: `Concurrency patterns (${concurrencyFiles.length} file(s))`,
+      cmd: "bun",
+      args: [
+        "scripts/check-concurrency-patterns.mjs",
+        ...(diffBase ? ["--base", diffBase] : []),
+        ...(head && head !== "HEAD" ? ["--head", head] : []),
+        "--files",
+        ...concurrencyFiles,
       ],
     });
   }
@@ -337,6 +366,7 @@ function buildLintSteps({
   formatFiles,
   fix,
   base,
+  head,
   cwd,
 }) {
   const runner = process.platform === "win32" ? "npx.cmd" : "bunx";
@@ -366,7 +396,7 @@ function buildLintSteps({
       args: buildOxfmtArgs(oxfmtFiles, { fix }),
     });
   }
-  addContentLintSteps(steps, changedFiles, base, cwd);
+  addContentLintSteps(steps, changedFiles, base, head, cwd);
   return steps;
 }
 
@@ -397,6 +427,7 @@ export async function runLintChanged({
     formatFiles,
     fix,
     base,
+    head,
     cwd,
   });
 

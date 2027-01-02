@@ -2252,4 +2252,20 @@ describe("storedVault", () => {
       },
     });
   });
+
+  it("enforces ReadNoteOptions.maxBytes on storedVault.readNote using UTF-8 byte length", async () => {
+    const multiByte = "漢".repeat(10); // 30 UTF-8 bytes
+    const vaultSource = storedVault(
+      "v",
+      [{ id: "mb", title: "Multibyte", type: "note" }],
+      new Map([["mb", { content: multiByte, lore: "abc" }]]), // 33 UTF-8 bytes
+      () => false,
+    );
+
+    expect(await vaultSource.readNote("mb")).not.toBeNull();
+    expect(await vaultSource.readNote("mb", { maxBytes: 33 })).not.toBeNull();
+    await expect(vaultSource.readNote("mb", { maxBytes: 32 })).rejects.toThrow(
+      VaultGraphAnalysisLimitError,
+    );
+  });
 });

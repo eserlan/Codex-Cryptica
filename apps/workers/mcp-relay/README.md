@@ -92,6 +92,8 @@ this manual check once against the user's authorised publishing vault:
 
 With `MULTI_VAULT_ENABLED` on, every tool that changes a vault takes a `vaultId` from `list_vaults` (`vault-field.js`), and outbound image export tools (`export_entity_image`, `export_map_image`) accept an optional `vaultId` expected-vault assertion so inline preview exports stay pinned to the previewed vault across vault switches. With it off, the field is not in the tool definitions and is refused.
 
+`get_vault_context` is always available (in both single-vault and multi-vault sessions) to inspect active vault context, granted OAuth scopes, consent state, tab/background runtime readiness, client compatibility, and per-capability availability without revealing ungranted or revoked vaults. Staging deploys with `MULTI_VAULT_ENABLED = "true"`; production stays `"false"` until staging rehearsal completes.
+
 - **One vault connected**: it can be left out. The relay fills it in.
 - **Several connected**: a change without it is refused with `expected_vault_required`. The selected vault belongs to the connection, not to one chat, so another chat may have switched it.
 - **A vault that is not the selected one**: refused with `vault_mismatch`.

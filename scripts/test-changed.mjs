@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, setPriority } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import {
   getChangedFiles,
   parseGateCliArgs,
@@ -10,6 +10,63 @@ import {
 } from "./lint-changed.mjs";
 
 const TEST_EXTENSIONS = [".test.ts", ".spec.ts", ".test.js", ".spec.js"];
+const HELP_CONTENT_PREFIX = "apps/web/src/lib/content/help/";
+const HELP_ENGINE_TESTS_DIR = "packages/help-engine/tests";
+const HELP_REGISTRY_TEST = "apps/web/src/lib/content/help-registry.test.ts";
+const MCP_RELAY_DIR = "apps/workers/mcp-relay";
+
+export function findHelpCorpusTests(filePath, root = process.cwd()) {
+  const normalized = filePath.replace(/\\/g, "/");
+  if (!normalized.startsWith(HELP_CONTENT_PREFIX)) return [];
+
+  const tests = [];
+  const helpTestsDir = resolve(root, HELP_ENGINE_TESTS_DIR);
+  if (existsSync(helpTestsDir)) {
+    for (const entry of readdirSync(helpTestsDir).sort()) {
+      if (entry.endsWith(".test.ts")) {
+        tests.push(`${HELP_ENGINE_TESTS_DIR}/${entry}`);
+      }
+    }
+  }
+  if (existsSync(resolve(root, HELP_REGISTRY_TEST))) {
+    tests.push(HELP_REGISTRY_TEST);
+  }
+  return tests;
+}
+
+export function findDirectoryContractTests(filePath, root = process.cwd()) {
+  const normalized = filePath.replace(/\\/g, "/");
+  if (TEST_EXTENSIONS.some((ext) => normalized.endsWith(ext))) return [];
+
+  const dir = dirname(normalized).replace(/\\/g, "/");
+  const name = basename(normalized);
+
+  let familyPrefix = null;
+  if (dir === MCP_RELAY_DIR && /\.(js|ts|mjs)$/.test(name)) {
+    familyPrefix = "";
+  } else if (
+    /^(apps|packages)\//.test(normalized) &&
+    /\.(ts|js|mjs|cjs|svelte)$/.test(name)
+  ) {
+    const familyMatch = name.match(/^(chat-bridge|cloud-backup)/);
+    if (familyMatch) familyPrefix = familyMatch[1];
+  }
+
+  if (familyPrefix === null) return [];
+  const absDir = resolve(root, dir);
+  if (!existsSync(absDir)) return [];
+
+  const tests = [];
+  for (const entry of readdirSync(absDir).sort()) {
+    if (
+      /\.contract\.test\.(ts|js)$/.test(entry) &&
+      (familyPrefix === "" || entry.startsWith(familyPrefix))
+    ) {
+      tests.push(`${dir}/${entry}`);
+    }
+  }
+  return tests;
+}
 
 export function findCoLocatedTests(filePath, root = process.cwd()) {
   const tests = [];
@@ -23,12 +80,16 @@ export function findCoLocatedTests(filePath, root = process.cwd()) {
     return tests;
   }
 
+  const pushUnique = (candidate) => {
+    if (!tests.includes(candidate)) tests.push(candidate);
+  };
+
   // Check possible co-located test extensions
   const withoutExt = normalized.replace(/\.(svelte|ts|js|tsx|jsx)$/, "");
   for (const ext of TEST_EXTENSIONS) {
     const candidate = `${withoutExt}${ext}`;
     if (existsSync(resolve(root, candidate))) {
-      tests.push(candidate);
+      pushUnique(candidate);
     }
   }
 
@@ -39,11 +100,8 @@ export function findCoLocatedTests(filePath, root = process.cwd()) {
       const candWithoutExt = candDir.replace(/\.(svelte|ts|js|tsx|jsx)$/, "");
       for (const ext of TEST_EXTENSIONS) {
         const candidate = `${candWithoutExt}${ext}`;
-        if (
-          existsSync(resolve(root, candidate)) &&
-          !tests.includes(candidate)
-        ) {
-          tests.push(candidate);
+        if (existsSync(resolve(root, candidate))) {
+          pushUnique(candidate);
         }
       }
     }
@@ -63,7 +121,7 @@ export function findCoLocatedTests(filePath, root = process.cwd()) {
     ]) {
       const candidate = join(dir, pattern).replace(/\\/g, "/");
       if (existsSync(resolve(root, candidate))) {
-        tests.push(candidate);
+        pushUnique(candidate);
       }
     }
   } else if (filename === "+layout.svelte" || filename === "+layout.ts") {
@@ -74,9 +132,16 @@ export function findCoLocatedTests(filePath, root = process.cwd()) {
     ]) {
       const candidate = join(dir, pattern).replace(/\\/g, "/");
       if (existsSync(resolve(root, candidate))) {
-        tests.push(candidate);
+        pushUnique(candidate);
       }
     }
+  }
+
+  for (const candidate of findHelpCorpusTests(normalized, root)) {
+    pushUnique(candidate);
+  }
+  for (const candidate of findDirectoryContractTests(normalized, root)) {
+    pushUnique(candidate);
   }
 
   return tests;
@@ -255,7 +320,7 @@ export async function runTestChanged({
     console.log(`  - ${file}`);
   }
 
-  const workspaceGroups = groupTestsByWorkspace(allTestFiles);
+  const workspaceGroups = groupTestsByWorkspace(allTestFiles, cwd);
   for (const [workspace, files] of workspaceGroups.entries()) {
     console.log(
       `\n🧪 Running tests for ${workspace} (${files.length} test file(s))...`,

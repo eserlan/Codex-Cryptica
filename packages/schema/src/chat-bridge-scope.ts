@@ -42,7 +42,8 @@ export type ScopedCursorTool =
   | "list_entity_images"
   | "audit_vault"
   | "analyze_graph"
-  | "get_entity_field";
+  | "get_entity_field"
+  | "get_subgraph";
 
 /** Opaque base64url cursor bound to vaultId + tool + filter fingerprint (never raw numeric in v2). */
 export interface ScopedCursorPayload {
@@ -65,6 +66,7 @@ const SCOPED_CURSOR_TOOLS = new Set<string>([
   "audit_vault",
   "analyze_graph",
   "get_entity_field",
+  "get_subgraph",
 ]);
 
 function hasControlChars(value: string): boolean {
