@@ -1,5 +1,9 @@
 import { byteLengthBucket } from "./outbound-export.js";
 import { sha256Bytes } from "./outbound-export.js";
+import {
+  isAllowlistedOutboundReason,
+  sanitizeOutboundDiagnostics,
+} from "./outbound-diagnostics.js";
 import { revalidateEnvelope } from "./scope.js";
 
 // Until a client pairs. Nothing is shared yet.
@@ -176,7 +180,8 @@ export function abortedDirectResponse(signal, failJson, hasSocket) {
 export function createTransferTelemetry(kind, envelope, failureFields = {}) {
   const askedAt = Date.now();
   const requestId = crypto.randomUUID();
-  const logTelemetry = (status, hadPage, byteLength = 0, mode) => {
+  const logTelemetry = (status, hadPage, byteLength = 0, mode, reason) => {
+    const safeReason = isAllowlistedOutboundReason(reason) ? reason : undefined;
     console.log({
       request: requestId,
       kind,
@@ -185,19 +190,33 @@ export function createTransferTelemetry(kind, envelope, failureFields = {}) {
       hadPage,
       byteLengthBucket: byteLengthBucket(byteLength),
       ...(mode ? { mode } : {}),
+      ...(safeReason ? { reason: safeReason } : {}),
     });
   };
-  const failJson = (status, errorCode, message, hadPage, mode) => {
-    logTelemetry(status, hadPage, 0, mode);
+  const failJson = (
+    status,
+    errorCode,
+    message,
+    hadPage,
+    mode,
+    extra = undefined,
+  ) => {
+    const safeReason = isAllowlistedOutboundReason(extra?.reason)
+      ? extra.reason
+      : undefined;
+    const safeDiagnostics = sanitizeOutboundDiagnostics(extra?.diagnostics);
+    logTelemetry(status, hadPage, 0, mode, safeReason);
     return Response.json(
       {
         status: "unavailable",
         ...failureFields,
         errorCode,
+        ...(safeReason ? { reason: safeReason } : {}),
         ...(envelope?.contractVersion === 2
           ? { vaultId: envelope.vaultId }
           : {}),
         message,
+        ...(safeDiagnostics ? { diagnostics: safeDiagnostics } : {}),
       },
       { status },
     );

@@ -1,3 +1,4 @@
+import { getSocketMeta } from "./client-meta.js";
 import { EXPORT_UPLOAD_HOLD_MS } from "./outbound-export.js";
 import { isPausedReply, PAUSED } from "./paused.js";
 import {
@@ -16,38 +17,100 @@ export function probeSocket(
   probeCommand = DIRECT_IMAGE_PROBE,
   parseAck = parseDirectProbeAck,
   flagName = "isDirectProbe",
+  options = {},
 ) {
+  const effectiveTimeoutMs =
+    typeof options?.timeoutMs === "number" &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : PROBE_MS;
+  const envelope = options?.envelope ?? null;
+  const responderMeta = getSocketMeta(ws);
+
   return new Promise((resolve) => {
     const id = crypto.randomUUID();
     let settled = false;
-    const finish = (ok, status = 503, errorCode = "tab_offline") => {
+    let timer;
+    const finish = (
+      ok,
+      status = 503,
+      errorCode = "tab_offline",
+      reason = null,
+      extra = {},
+    ) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       relay.pending.delete(id);
-      resolve({ ok, status, errorCode });
+      resolve({
+        ok,
+        status,
+        ...(errorCode ? { errorCode } : {}),
+        ...(reason ? { reason } : {}),
+        ...(extra.tabVisible !== undefined
+          ? { tabVisible: extra.tabVisible }
+          : {}),
+        responderMeta,
+      });
     };
-    const timer = setTimeout(() => finish(false, 503), PROBE_MS);
+    if (ws?.readyState !== undefined && ws.readyState !== 1) {
+      finish(false, 503, "tab_offline", "probe_socket_closed");
+      return;
+    }
+    timer = setTimeout(
+      () => finish(false, 503, "tab_offline", "probe_timeout"),
+      effectiveTimeoutMs,
+    );
     const item = {
       id,
       client,
       command: probeCommand,
+      envelope,
       ws,
       sent: false,
       [flagName]: true,
-      done: (status) => finish(false, status),
+      done: (status) => {
+        const reason =
+          item.failureReason ??
+          (status === PAUSED
+            ? "vault_paused"
+            : status === 410
+              ? null
+              : "probe_socket_closed");
+        finish(
+          false,
+          status,
+          status === PAUSED ? "vault_paused" : "tab_offline",
+          reason,
+        );
+      },
       onProbeAck: (message) => {
         const ack = isPausedReply(message)
-          ? { ok: false, status: PAUSED, errorCode: "vault_paused" }
+          ? {
+              ok: false,
+              status: PAUSED,
+              errorCode: "vault_paused",
+              reason: "vault_paused",
+            }
           : parseAck(message);
-        finish(ack.ok, ack.status, ack.errorCode);
+        finish(ack.ok, ack.status, ack.errorCode, ack.reason ?? null, {
+          tabVisible: ack.tabVisible,
+        });
       },
     };
     relay.pending.set(id, item);
     try {
-      ws.send(JSON.stringify({ type: "read", id, ...probeCommand }));
+      ws.send(
+        JSON.stringify({
+          type: "read",
+          id,
+          ...probeCommand,
+          ...(envelope ? { envelope } : {}),
+        }),
+      );
     } catch {
-      finish(false, 503);
+      finish(false, 503, "tab_offline", "probe_send_failed");
     }
   });
 }
@@ -137,10 +200,20 @@ function sendForegroundOperation(
         clearTimeout(timer);
         relay.pending.delete(id);
         onDone();
-        resolve({ status, text });
+        resolve({
+          status,
+          text,
+          ...(item.failureReason &&
+          status !== 200 &&
+          status !== 410 &&
+          status !== PAUSED
+            ? { reason: item.failureReason }
+            : {}),
+        });
       },
     };
     const timer = setTimeout(() => {
+      item.failureReason = "operation_timeout";
       onTimeout();
       relay.fail(item, 503);
     }, timeoutMs);
@@ -155,6 +228,7 @@ function sendForegroundOperation(
         }),
       );
     } catch {
+      item.failureReason = "probe_send_failed";
       relay.fail(item, 503);
     }
   });

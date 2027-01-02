@@ -7,6 +7,11 @@ import {
 } from "./relay-client.js";
 import { parseOutboundProbeAck } from "./outbound-export.js";
 import {
+  buildOutboundDiagnostics,
+  OUTBOUND_FAILURE_REASONS,
+  parseOutboundProbeAckWithReason,
+} from "./outbound-diagnostics.js";
+import {
   partitionTakeItems,
   parseDirectProbeAck,
   refusal,
@@ -235,6 +240,139 @@ describe("shared transfer telemetry", () => {
       expect(log.mock.calls[0][0].mode).toBe("url");
     } finally {
       log.mockRestore();
+    }
+  });
+
+  it("emits allowlisted reasons and sanitized diagnostics without leaking secrets", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const telemetry = createTransferTelemetry("outbound_preview", {
+        contractVersion: 2,
+        vaultId: "secret-vault-id",
+      });
+      const res = telemetry.failJson(
+        503,
+        "tab_offline",
+        "Probe timed out",
+        true,
+        undefined,
+        {
+          reason: OUTBOUND_FAILURE_REASONS.PROBE_TIMEOUT,
+          diagnostics: buildOutboundDiagnostics({
+            hadSocket: true,
+            socketCount: 1,
+            tabVisible: false,
+            responderMeta: {
+              protocolVersion: 2,
+              clientVersion: "0.42.0+abc",
+              capabilities: ["tab_live_media"],
+            },
+            waitedMs: 25000,
+            secretLeak: "bearer-token-should-be-dropped",
+          }),
+        },
+      );
+      const body = await res.json();
+      expect(body).toEqual({
+        status: "unavailable",
+        errorCode: "tab_offline",
+        reason: "probe_timeout",
+        vaultId: "secret-vault-id",
+        message: "Probe timed out",
+        diagnostics: {
+          hadSocket: true,
+          socketCount: 1,
+          tabVisible: false,
+          responderProtocolVersion: 2,
+          responderClientVersion: "0.42.0+abc",
+          waitedMs: 25000,
+        },
+      });
+      expect(JSON.stringify(body)).not.toContain(
+        "bearer-token-should-be-dropped",
+      );
+      expect(log.mock.calls[0][0].reason).toBe("probe_timeout");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("secret-vault-id");
+
+      // Non-allowlisted reason is dropped from both response and telemetry.
+      const dropped = await telemetry
+        .failJson(503, "tab_offline", "msg", false, "url", {
+          reason: "entity-secret-name",
+        })
+        .json();
+      expect(dropped.reason).toBeUndefined();
+      expect(log.mock.calls[1][0].reason).toBeUndefined();
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe("outbound probe ack classification", () => {
+  it("classifies legacy background tabs, wrong_vault_active, invalid acks, and consent-first ordering", () => {
+    expect(
+      parseOutboundProbeAckWithReason({
+        text: JSON.stringify({
+          tabLive: true,
+          tabVisible: false,
+          outboundImageConsented: true,
+        }),
+      }),
+    ).toEqual({ ok: true, status: 200, tabVisible: false });
+
+    expect(
+      parseOutboundProbeAckWithReason({
+        text: JSON.stringify({
+          visible: false,
+          outboundImageConsented: true,
+        }),
+      }),
+    ).toEqual({
+      ok: false,
+      status: 503,
+      errorCode: "tab_offline",
+      reason: "legacy_background_tab",
+      tabVisible: false,
+    });
+
+    expect(
+      parseOutboundProbeAckWithReason({
+        text: JSON.stringify({
+          wrongVaultActive: true,
+          outboundImageConsented: true,
+        }),
+      }),
+    ).toEqual({
+      ok: false,
+      status: 503,
+      errorCode: "tab_offline",
+      reason: "wrong_vault_active",
+    });
+
+    // Consent false still wins ahead of wrongVaultActive / background state.
+    expect(
+      parseOutboundProbeAckWithReason({
+        text: JSON.stringify({
+          wrongVaultActive: true,
+          visible: false,
+          outboundImageConsented: false,
+        }),
+      }),
+    ).toEqual({
+      ok: false,
+      status: 403,
+      errorCode: "consent_required",
+      reason: "consent_required",
+      tabVisible: false,
+    });
+
+    for (const bad of [undefined, "{", "null", "{}", "[]"]) {
+      expect(parseOutboundProbeAckWithReason({ text: bad })).toEqual({
+        ok: false,
+        status: 503,
+        errorCode: "tab_offline",
+        reason: "invalid_probe_ack",
+      });
     }
   });
 });

@@ -29,6 +29,10 @@ const COMMAND_CAPABILITIES = Object.freeze({
   list_labels: Object.freeze(["list_labels"]),
   get_entity_field: Object.freeze(["get_entity_field"]),
   patch_entity_field: Object.freeze(["patch_entity_field"]),
+  outbound_image: Object.freeze(["tab_live_media"]),
+  get_entity_image_preview: Object.freeze(["tab_live_media"]),
+  get_map_preview: Object.freeze(["tab_live_media"]),
+  export_entity_image: Object.freeze(["tab_live_media"]),
 });
 
 const VALID_RESPONDERS = new Set(["foreground", "background", "none"]);
@@ -40,7 +44,9 @@ const VALID_REASONS = new Set([
 ]);
 
 const socketMetaFallback = new WeakMap();
+const socketConnSeqFallback = new WeakMap();
 const workerMetaByRelay = new WeakMap();
+let nextConnSeq = 1;
 
 function parseProtocolVersion(raw) {
   if (typeof raw === "number") {
@@ -177,9 +183,15 @@ export function compareClientCapability(incoming, existing) {
   return 0;
 }
 
-export function setSocketMeta(ws, meta) {
+export function setSocketMeta(ws, meta, options = {}) {
   const safe = parseClientMeta(meta);
   socketMetaFallback.set(ws, safe);
+  const connSeq =
+    Number.isInteger(options?.connSeq) && options.connSeq > 0
+      ? options.connSeq
+      : nextConnSeq++;
+  if (connSeq >= nextConnSeq) nextConnSeq = connSeq + 1;
+  socketConnSeqFallback.set(ws, connSeq);
   if (typeof ws?.serializeAttachment === "function") {
     try {
       const existing =
@@ -187,12 +199,32 @@ export function setSocketMeta(ws, meta) {
           ? ws.deserializeAttachment()
           : null;
       const base = existing && typeof existing === "object" ? existing : {};
-      ws.serializeAttachment({ ...base, clientMeta: safe });
+      ws.serializeAttachment({ ...base, clientMeta: safe, connSeq });
     } catch {
       // Mock sockets or closed sockets may throw; WeakMap fallback remains valid.
     }
   }
   return safe;
+}
+
+export function getSocketConnSeq(ws) {
+  if (!ws) return 0;
+  if (typeof ws.deserializeAttachment === "function") {
+    try {
+      const attached = ws.deserializeAttachment();
+      if (
+        attached &&
+        typeof attached === "object" &&
+        Number.isInteger(attached.connSeq) &&
+        attached.connSeq > 0
+      ) {
+        return attached.connSeq;
+      }
+    } catch {
+      // Fall through to WeakMap.
+    }
+  }
+  return socketConnSeqFallback.get(ws) ?? 0;
 }
 
 export function getSocketMeta(ws) {

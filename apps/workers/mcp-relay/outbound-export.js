@@ -1,8 +1,15 @@
+// fallow-ignore-file unused-class-member -- Public OutboundExportStore methods are used via relay.outbound in sibling modules.
 import {
   isKnownUnsupportedFormat,
   sanitiseFileName,
   sniffImageMagicBytes,
 } from "./image-fetch.js";
+import {
+  OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+  OUTBOUND_TAB_OFFLINE_MESSAGE,
+  parseOutboundProbeAckWithReason,
+  purgeOutboundForSocket,
+} from "./outbound-diagnostics.js";
 
 const MAX_OUTBOUND_EXPORT_RAW_BYTES = 10 * 1024 * 1024;
 export const MAX_RESOURCE_EXPORT_RAW_BYTES = 48 * 1024;
@@ -18,11 +25,7 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 
 export const OUTBOUND_IMAGE_PROBE = { name: "awake", value: "outbound_image" };
 
-export const OUTBOUND_TAB_OFFLINE_MESSAGE =
-  "Codex Cryptica was not open in a browser tab with the paired vault, so the vault image could not be read or exported. No bytes were stored. The request waits up to 25 seconds for a live tab. Ask the user to keep Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab; on a phone, switch to it briefly), then call this tool again.";
-
-export const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
-  "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again.";
+export { OUTBOUND_CONSENT_REQUIRED_MESSAGE };
 
 const MIME_TO_EXT = {
   "image/png": "png",
@@ -102,25 +105,7 @@ export function parseExportSession(exportId) {
 
 /** Parses the browser's `awake` `outbound_image` probe response. */
 export function parseOutboundProbeAck(message) {
-  if (typeof message?.text !== "string") {
-    return { ok: false, status: 503, errorCode: "tab_offline" };
-  }
-  try {
-    const parsed = JSON.parse(message.text);
-    // First, because an open tab would not help without it.
-    if (parsed?.outboundImageConsented === false) {
-      return { ok: false, status: 403, errorCode: "consent_required" };
-    }
-    if (parsed?.tabLive !== true && parsed?.visible !== true) {
-      return { ok: false, status: 503, errorCode: "tab_offline" };
-    }
-    if (parsed.outboundImageConsented !== true) {
-      return { ok: false, status: 403, errorCode: "consent_required" };
-    }
-    return { ok: true, status: 200 };
-  } catch {
-    return { ok: false, status: 503, errorCode: "tab_offline" };
-  }
+  return parseOutboundProbeAckWithReason(message);
 }
 
 /** Sanitizes a filename to safe ASCII suitable for `Content-Disposition: attachment`. */
@@ -345,6 +330,10 @@ export class OutboundExportStore {
     }
   }
 
+  purgeForSocket(ws, hasOtherSocket) {
+    purgeOutboundForSocket(this, ws, hasOtherSocket);
+  }
+
   reservePendingUpload({
     exportId,
     uploadTokenHash,
@@ -364,6 +353,7 @@ export class OutboundExportStore {
       downloadTokenHash,
       mode,
       ws,
+      ownerWs: ws,
       ...(vaultId ? { vaultId } : {}),
       ...(grantId ? { grantId } : {}),
       ...(envelope ? { envelope } : {}),
@@ -476,6 +466,7 @@ export class OutboundExportStore {
       mimeType: read.mimeType,
       sha256: read.sha256,
       downloadTokenHash: pending.downloadTokenHash,
+      ownerWs: pending.ownerWs ?? null,
       ...(pending.vaultId ? { vaultId: pending.vaultId } : {}),
       ...(pending.grantId ? { grantId: pending.grantId } : {}),
       ...(pending.envelope ? { envelope: pending.envelope } : {}),

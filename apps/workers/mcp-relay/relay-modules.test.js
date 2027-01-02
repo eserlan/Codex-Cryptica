@@ -232,6 +232,91 @@ describe("extracted relay operations", () => {
       expect(waiting.ws).toBeNull();
       expect(waiting.done).not.toHaveBeenCalled();
     });
+    it("does not purge a newer live socket's exports or bump revocationEpoch when an older replaced socket closes", async () => {
+      const { relay, connections } = setup();
+      await pair(relay);
+      const liveSession = await relay.live();
+      const oldWs = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      const newWs = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      sockets.adopt(relay, oldWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      sockets.adopt(relay, newWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      oldWs.readyState = 3;
+
+      relay.outbound.reservePendingUpload({
+        exportId: "ex_old_pending",
+        uploadTokenHash: new Uint8Array([1]),
+        downloadTokenHash: new Uint8Array([2]),
+        mode: "url",
+        ws: oldWs,
+      });
+      relay.outbound.reservePendingUpload({
+        exportId: "ex_new_pending",
+        uploadTokenHash: new Uint8Array([3]),
+        downloadTokenHash: new Uint8Array([4]),
+        mode: "url",
+        ws: newWs,
+      });
+      const newBytes = new Uint8Array([9, 8, 7]);
+      relay.outbound.stagedExports.set("ex_new_staged", {
+        bytes: newBytes,
+        byteLength: 3,
+        ownerWs: newWs,
+        timer: setTimeout(() => {}, 60_000),
+      });
+      relay.outbound.stagedExportBytes = 3;
+
+      const epochBefore = relay.outbound.revocationEpoch;
+      sockets.release(relay, oldWs);
+
+      expect(relay.outbound.revocationEpoch).toBe(epochBefore);
+      expect(relay.outbound.pendingExportUploads.has("ex_old_pending")).toBe(
+        false,
+      );
+      expect(relay.outbound.pendingExportUploads.has("ex_new_pending")).toBe(
+        true,
+      );
+      expect(relay.outbound.stagedExports.has("ex_new_staged")).toBe(true);
+      expect([...newBytes]).toEqual([9, 8, 7]);
+
+      // When the active (sole remaining live) socket closes, its exports purge and epoch bumps.
+      connections.splice(connections.indexOf(oldWs), 1);
+      sockets.release(relay, newWs);
+      expect(relay.outbound.revocationEpoch).toBe(epochBefore + 1);
+      expect(relay.outbound.pendingExportUploads.size).toBe(0);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      expect([...newBytes]).toEqual([0, 0, 0]);
+    });
+    it("prefers the newest open tab_live_media socket and falls back to the newest open legacy socket", async () => {
+      const { relay, connections } = setup();
+      await pair(relay);
+      const liveSession = await relay.live();
+      const legacy1 = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      const legacy2 = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      sockets.adopt(relay, legacy1, liveSession, { protocolVersion: 0 });
+      // Simulate legacy1 still present in list while legacy2 connects.
+      connections.push(legacy1);
+      legacy1.readyState = 1;
+      sockets.adopt(relay, legacy2, liveSession, { protocolVersion: 0 });
+      connections.push(legacy1);
+      legacy1.readyState = 1;
+      expect(sockets.socket(relay, "outbound_image")).toBe(legacy2);
+
+      const mediaWs = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      sockets.adopt(relay, mediaWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      connections.push(legacy2);
+      legacy2.readyState = 1;
+      expect(sockets.socket(relay, "outbound_image")).toBe(mediaWs);
+      expect(sockets.socket(relay)).toBe(mediaWs);
+    });
   });
 
   describe("direct buffers", () => {
@@ -288,22 +373,62 @@ describe("extracted relay operations", () => {
       expect(relay.pending.size).toBe(0);
       expect(vi.getTimerCount()).toBe(0);
     });
-    it("ends probes when a socket cannot send", async () => {
+    it("ends probes with distinct reasons for send failure, closed socket, and timeout", async () => {
       const { relay } = setup();
-      expect(
-        (
-          await foreground.probeSocket(
-            relay,
-            {
-              send() {
-                throw new Error("closed");
-              },
-            },
-            client.id,
-          )
-        ).status,
-      ).toBe(503);
+      const sendFailed = await foreground.probeSocket(
+        relay,
+        {
+          send() {
+            throw new Error("closed");
+          },
+        },
+        client.id,
+      );
+      expect(sendFailed.status).toBe(503);
+      expect(sendFailed.reason).toBe("probe_send_failed");
       expect(relay.pending.size).toBe(0);
+
+      const closedWs = await foreground.probeSocket(
+        relay,
+        { readyState: 3, send: vi.fn() },
+        client.id,
+      );
+      expect(closedWs.status).toBe(503);
+      expect(closedWs.reason).toBe("probe_socket_closed");
+
+      const slowWs = { readyState: 1, send: vi.fn() };
+      const probePromise = foreground.probeSocket(
+        relay,
+        slowWs,
+        client.id,
+        undefined,
+        undefined,
+        "isOutboundProbe",
+        { timeoutMs: 400, envelope: { contractVersion: 2, vaultId: "v-1" } },
+      );
+      expect(JSON.parse(slowWs.send.mock.calls[0][0]).envelope).toEqual({
+        contractVersion: 2,
+        vaultId: "v-1",
+      });
+      await vi.advanceTimersByTimeAsync(400);
+      const timedOut = await probePromise;
+      expect(timedOut.status).toBe(503);
+      expect(timedOut.reason).toBe("probe_timeout");
+      expect(relay.pending.size).toBe(0);
+
+      const midCloseWs = { readyState: 1, send: vi.fn() };
+      const midClosePromise = foreground.probeSocket(
+        relay,
+        midCloseWs,
+        client.id,
+        undefined,
+        undefined,
+        "isOutboundProbe",
+      );
+      sockets.release(relay, midCloseWs);
+      const midClosed = await midClosePromise;
+      expect(midClosed.status).toBe(503);
+      expect(midClosed.reason).toBe("probe_socket_closed");
     });
   });
 
@@ -341,6 +466,32 @@ describe("extracted relay operations", () => {
           .status,
       ).toBe(503);
     });
+    it("labels 15s upload/operation timeouts with operation_timeout and hadSocket: true", async () => {
+      const { relay, connections } = setup();
+      connections.push({ readyState: 1 });
+      const telemetry = vi.fn();
+      const res = page.finishOutboundOutcome(
+        relay,
+        { status: 503, text: null, reason: "operation_timeout" },
+        telemetry,
+        "url",
+        null,
+        { startedAt: Date.now() - 15_000 },
+      );
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body.reason).toBe("operation_timeout");
+      expect(body.diagnostics.hadSocket).toBe(true);
+      expect(body.diagnostics.waitedMs).toBe(15_000);
+      expect(body.message).not.toContain("was not open");
+      expect(telemetry).toHaveBeenCalledWith(
+        503,
+        true,
+        0,
+        "url",
+        "operation_timeout",
+      );
+    });
   });
 
   describe("outbound export finalization", () => {
@@ -363,8 +514,8 @@ describe("extracted relay operations", () => {
       expect((await response.json()).blob).toBe("AQID");
       expect([...bytes]).toEqual([0, 0, 0]);
     });
-    it("refuses an expired staged export", () => {
-      const { relay } = setup();
+    it("refuses a missing staged export with no_socket when offline and export_purged when a socket is live", () => {
+      const { relay, connections } = setup();
       const failJson = vi.fn(() => new Response(null, { status: 503 }));
       expect(
         exports.finalizeResourceExport(
@@ -381,6 +532,40 @@ describe("extracted relay operations", () => {
         expect.any(String),
         false,
         "resource",
+        expect.objectContaining({
+          reason: "no_socket",
+          diagnostics: expect.objectContaining({
+            hadSocket: false,
+            socketCount: 0,
+          }),
+        }),
+      );
+
+      connections.push({ readyState: 1 });
+      failJson.mockClear();
+      expect(
+        exports.finalizeUrlExport(
+          relay,
+          "purged",
+          "tok",
+          {},
+          {},
+          { logTelemetry: vi.fn(), failJson },
+        ).status,
+      ).toBe(503);
+      expect(failJson).toHaveBeenCalledWith(
+        503,
+        "tab_offline",
+        expect.any(String),
+        true,
+        "url",
+        expect.objectContaining({
+          reason: "export_purged",
+          diagnostics: expect.objectContaining({
+            hadSocket: true,
+            socketCount: 1,
+          }),
+        }),
       );
     });
   });
@@ -463,7 +648,11 @@ describe.each(["direct", "outbound"])(
       const ws = { readyState: 1, send: vi.fn() };
       const result = start(relay, ws);
       await vi.runAllTimersAsync();
-      expect(await result).toEqual({ status: 503, text: null });
+      expect(await result).toEqual({
+        status: 503,
+        text: null,
+        reason: "operation_timeout",
+      });
       expect(relay.pending.size).toBe(0);
       expect(JSON.parse(ws.send.mock.calls[1][0]).type).toBe(
         kind === "direct" ? "cancel_direct_transfer" : "cancel_outbound_export",
