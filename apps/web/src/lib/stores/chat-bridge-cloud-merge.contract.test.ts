@@ -14,6 +14,7 @@ vi.mock("#lib/stores/online.svelte.js", () => ({
 
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "#lib/config/chat-bridge.js";
 import { entityDb } from "#lib/utils/entity-db.js";
+import { withPendingChangesLock } from "./chat-bridge-changes-lock";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultWriter } from "./chat-bridge-write";
 import { CloudBackupBaseStore, memoryBaseStorage } from "./cloud-backup-base";
@@ -1038,5 +1039,48 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(h.entities.king.title).toBe("High King");
     expect(h.entities.king.content).toBe("New chat edit.");
     expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+  });
+
+  it("fails closed without mutating local entities when requireCrossContext is enabled and navigator.locks is unavailable", async () => {
+    const originalLocks = Object.getOwnPropertyDescriptor(
+      globalThis.navigator,
+      "locks",
+    );
+    delete (globalThis.navigator as { locks?: unknown }).locks;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const h = await setupHarness(
+        {
+          id: "king",
+          title: "High King",
+          type: "character",
+          content: "Old.",
+          lore: "Secret.",
+        },
+        {
+          withPendingChangesLock: (vaultId, work) =>
+            withPendingChangesLock(vaultId, work, {
+              requireCrossContext: true,
+            }),
+        },
+      );
+      const outcome = await h.pulls.pullForPush();
+      expect(outcome).toEqual({
+        kind: "failed",
+        error:
+          "Cannot safely pull cloud changes in this browser without Web Locks coordination.",
+      });
+      expect(warn).toHaveBeenCalledWith(
+        "[CloudBackup] Web Locks unavailable; aborting pull to preserve cross-context serialization",
+      );
+      expect(h.order).not.toContain("apply");
+      expect(h.entities.king).toBeDefined();
+      expect(h.notifyDeletes).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      if (originalLocks) {
+        Object.defineProperty(globalThis.navigator, "locks", originalLocks);
+      }
+    }
   });
 });

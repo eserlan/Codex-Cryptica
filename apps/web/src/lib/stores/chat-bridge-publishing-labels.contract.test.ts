@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CHAT_BRIDGE_CHANGES_PREFIX } from "../config/chat-bridge";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import { entityDb } from "../utils/entity-db";
 import {
   bgGet,
@@ -287,8 +288,14 @@ describe("publishing vault label acceptance (background SW & reconciliation)", (
       )
     )?.value ?? [];
 
-  beforeEach(seedBackgroundVault);
+  let restoreLocks: (() => void) | undefined;
+  beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
+    await seedBackgroundVault();
+  });
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });
 

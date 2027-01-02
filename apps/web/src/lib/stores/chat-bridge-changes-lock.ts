@@ -39,15 +39,47 @@ export function withLocalPendingChangesLock<T>(
   );
 }
 
+class CrossContextLockUnavailableError extends Error {
+  readonly code = "cross_context_lock_unavailable" as const;
+  readonly vaultId: string;
+
+  constructor(vaultId: string) {
+    super(`Cross-context Web Locks are unavailable for vault "${vaultId}".`);
+    this.name = "CrossContextLockUnavailableError";
+    this.vaultId = vaultId;
+  }
+}
+
+export function isCrossContextLockUnavailableError(
+  error: unknown,
+): error is CrossContextLockUnavailableError {
+  return (
+    error instanceof CrossContextLockUnavailableError ||
+    (typeof error === "object" &&
+      error !== null &&
+      (error as { code?: unknown }).code === "cross_context_lock_unavailable")
+  );
+}
+
+export interface PendingChangesLockOptions extends VaultWriteLockOptions {
+  /**
+   * When true, fails closed with `CrossContextLockUnavailableError` instead of
+   * falling back to the module-local queue when Web Locks are unavailable.
+   */
+  requireCrossContext?: boolean;
+}
+
 /**
  * Waits for the per-vault pending-changes lock across tabs (Web Locks) and
  * within the current tab (fallback queue) with a bounded timeout. Throws
- * `VaultWriteLockTimeoutError` if the lock cannot be acquired in time.
+ * `VaultWriteLockTimeoutError` if the lock cannot be acquired in time, or
+ * `CrossContextLockUnavailableError` when `requireCrossContext` is true and
+ * Web Locks are unavailable.
  */
 export function withPendingChangesLock<T>(
   vaultId: string,
   work: () => Promise<T>,
-  options: VaultWriteLockOptions = {},
+  options: PendingChangesLockOptions = {},
 ): Promise<T> {
   const trimmed = vaultId.trim();
   if (!trimmed) {
@@ -66,6 +98,9 @@ export function withPendingChangesLock<T>(
   const locks = resolveWebLocks(options.locks);
   if (locks && typeof locks.request === "function") {
     return withWebLockByName(locks, lockName, trimmed, runLocal, timeoutMs);
+  }
+  if (options.requireCrossContext) {
+    return Promise.reject(new CrossContextLockUnavailableError(trimmed));
   }
   return runLocal();
 }

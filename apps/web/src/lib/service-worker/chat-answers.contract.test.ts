@@ -22,6 +22,7 @@ import {
 import { UIPersistence } from "../stores/ui/persistence";
 import type { LocalEntity } from "../stores/vault/types";
 import { entityDb } from "../utils/entity-db";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import {
   createChatAnswerVaultHandlers,
   handleChatNotificationClick,
@@ -102,7 +103,9 @@ function setup(
 }
 
 describe("ChatGPT answers from the service worker", () => {
+  let restoreLocks: (() => void) | undefined;
   beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
     await cacheService.set(
       "vault-a:king.md",
       1,
@@ -128,6 +131,8 @@ describe("ChatGPT answers from the service worker", () => {
     );
   });
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });
 
@@ -2469,84 +2474,25 @@ describe("ChatGPT answers from the service worker", () => {
   });
 
   describe("Pending-changes Web Lock serialization", () => {
-    let originalLocksDescriptor: PropertyDescriptor | undefined;
+    let restoreInnerLocks: (() => void) | undefined;
 
-    const installFakeWebLocks = (opts?: {
-      onRequest?: (name: string, options?: LockOptions) => void;
-      abortOnRequest?: boolean;
-    }) => {
-      const queues = new Map<string, Promise<void>>();
-      const held = new Set<string>();
-      const requestedNames: string[] = [];
-
-      const request = vi.fn(
-        async <T>(
-          name: string,
-          optionsOrCallback: LockOptions | ((lock: Lock | null) => Promise<T>),
-          maybeCallback?: (lock: Lock | null) => Promise<T>,
-        ): Promise<T> => {
-          const lockOptions =
-            typeof optionsOrCallback === "function"
-              ? undefined
-              : optionsOrCallback;
-          const callback =
-            typeof optionsOrCallback === "function"
-              ? optionsOrCallback
-              : maybeCallback!;
-          requestedNames.push(name);
-          opts?.onRequest?.(name, lockOptions);
-          if (opts?.abortOnRequest) {
-            throw new DOMException("Lock request aborted", "AbortError");
-          }
-          const prev = queues.get(name) ?? Promise.resolve();
-          let release!: () => void;
-          const current = new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          queues.set(name, current);
-          await prev;
-          held.add(name);
-          try {
-            return await callback({ name, mode: "exclusive" } as Lock);
-          } finally {
-            held.delete(name);
-            if (queues.get(name) === current) queues.delete(name);
-            release();
-          }
-        },
-      );
-
-      Object.defineProperty(globalThis.navigator, "locks", {
-        configurable: true,
-        value: { request },
-      });
-      return { request, held, requestedNames };
+    const useLocks = (opts?: { abortOnRequest?: boolean }) => {
+      restoreInnerLocks?.();
+      const handle = installFakeWebLocks(opts);
+      restoreInnerLocks = handle.restore;
+      return handle;
     };
 
-    beforeEach(() => {
-      originalLocksDescriptor = Object.getOwnPropertyDescriptor(
-        globalThis.navigator,
-        "locks",
-      );
-    });
-
     afterEach(async () => {
-      if (originalLocksDescriptor) {
-        Object.defineProperty(
-          globalThis.navigator,
-          "locks",
-          originalLocksDescriptor,
-        );
-      } else {
-        delete (globalThis.navigator as { locks?: unknown }).locks;
-      }
+      restoreInnerLocks?.();
+      restoreInnerLocks = undefined;
       const db = await getDB();
       await db.clear("vaults");
       await db.clear("settings");
     });
 
-    it("serializes SW queue append behind withPendingChangesLock(vaultId)", async () => {
-      const locks = installFakeWebLocks();
+    it("serializes SW openVault, planning, and queue append behind withPendingChangesLock(vaultId)", async () => {
+      const locks = useLocks();
       await allow();
       const { withPendingChangesLock } =
         await import("../stores/chat-bridge-changes-lock");
@@ -2596,8 +2542,97 @@ describe("ChatGPT answers from the service worker", () => {
       ]);
     });
 
+    it("waits for a cloud pull that deletes an entity before reading/planning, avoiding stranded edits", async () => {
+      const locks = useLocks();
+      await allow();
+      const before = setup([{ name: "get_entity", value: "king" }]);
+      await before.push();
+      const { revision } = JSON.parse(before.sent[0].text);
+      // Reset recorded requests so the assertion below tracks only this race.
+      locks.requestedNames.length = 0;
+
+      const { withPendingChangesLock } =
+        await import("../stores/chat-bridge-changes-lock");
+
+      let pullEntered!: () => void;
+      let releasePull!: () => void;
+      const pullEnteredPromise = new Promise<void>((resolve) => {
+        pullEntered = resolve;
+      });
+      const pullHolder = withPendingChangesLock("vault-a", async () => {
+        pullEntered();
+        await new Promise<void>((resolve) => {
+          releasePull = resolve;
+        });
+        // Simulate cloud pull deleting "king" while holding the lock.
+        await entityDb.graphEntities.delete(["vault-a", "king"]);
+        await entityDb.entityContent.delete(["vault-a", "king"]);
+        expect(
+          await entityDb.graphEntities.get(["vault-a", "king"]),
+        ).toBeUndefined();
+        expect(
+          await entityDb.entityContent.get(["vault-a", "king"]),
+        ).toBeUndefined();
+      });
+      await pullEnteredPromise;
+
+      const race = setup([], 200, [
+        {
+          name: "update_entity",
+          value: JSON.stringify({
+            id: "king",
+            revision,
+            requestId: "stale-edit-after-pull-delete",
+            field: "content",
+            body: "Should not be stored.",
+          }),
+        },
+        {
+          name: "create_relationship",
+          value: JSON.stringify({
+            requestId: "stale-link-after-pull-delete",
+            sourceId: "duke",
+            targetId: "king",
+            relation: "loyal to",
+          }),
+        },
+        {
+          name: "create_entity",
+          value: JSON.stringify({
+            requestId: "stale-child-after-pull-delete",
+            title: "Orphan Tower",
+            parentId: "king",
+          }),
+        },
+      ]);
+      const pushPromise = race.push();
+
+      await vi.waitFor(() => {
+        expect(locks.requestedNames).toEqual([
+          "codex-chat-bridge-changes:vault-a",
+          "codex-chat-bridge-changes:vault-a",
+        ]);
+      });
+      expect(await waiting("vault-a")).toBeUndefined();
+      expect(race.sent).toEqual([]);
+
+      releasePull();
+      await pullHolder;
+      await pushPromise;
+
+      expect(await waiting("vault-a")).toBeUndefined();
+      expect(race.sent).toHaveLength(3);
+      for (const reply of race.sent) {
+        const parsed = JSON.parse(reply.text);
+        expect(parsed.status).not.toBe("stored");
+      }
+      expect(JSON.parse(race.sent[0].text)).toMatchObject({
+        status: "conflict",
+      });
+    });
+
     it("does not append to a vault deleted while SW waits for the lock (single-vault and multi-vault)", async () => {
-      const locks = installFakeWebLocks();
+      const locks = useLocks();
       const { withPendingChangesLock } =
         await import("../stores/chat-bridge-changes-lock");
 
@@ -2757,7 +2792,7 @@ describe("ChatGPT answers from the service worker", () => {
     });
 
     it("fails cleanly without a stored ack when acquiring the pending-changes lock times out", async () => {
-      installFakeWebLocks({ abortOnRequest: true });
+      useLocks({ abortOnRequest: true });
       await allow();
 
       const { sent, push } = setup([], 200, [
@@ -2774,6 +2809,55 @@ describe("ChatGPT answers from the service worker", () => {
       expect(await waiting("vault-a")).toBeUndefined();
       expect(sent).toMatchObject([{ key: "k1", id: "w0", refused: "true" }]);
       expect(sent[0].text).toBeUndefined();
+    });
+
+    it("fails closed without a stored ack when navigator.locks is unavailable", async () => {
+      const originalLocks = Object.getOwnPropertyDescriptor(
+        globalThis.navigator,
+        "locks",
+      );
+      delete (globalThis.navigator as { locks?: unknown }).locks;
+      try {
+        await allow();
+        const { sent, push } = setup([], 200, [
+          {
+            name: "create_entity",
+            value: JSON.stringify({
+              requestId: "sw-no-locks-1",
+              title: "Blocked Without Web Locks",
+            }),
+          },
+        ]);
+        await push();
+
+        expect(await waiting("vault-a")).toBeUndefined();
+        expect(sent).toMatchObject([{ key: "k1", id: "w0", refused: "true" }]);
+        expect(sent[0].text).toBeUndefined();
+
+        const handlers = createChatAnswerVaultHandlers();
+        const directRes = await handlers.addChange(
+          share,
+          {
+            kind: "entry",
+            requestId: "sw-no-locks-direct",
+            payload: "{}",
+            title: "Blocked Direct",
+            id: "blocked-direct",
+            command: {
+              name: "create_entity",
+              requestId: "sw-no-locks-direct",
+              title: "Blocked Direct",
+            },
+          },
+          [],
+        );
+        expect(directRes).toBe("ended");
+        expect(await waiting("vault-a")).toBeUndefined();
+      } finally {
+        if (originalLocks) {
+          Object.defineProperty(globalThis.navigator, "locks", originalLocks);
+        }
+      }
     });
   });
 });

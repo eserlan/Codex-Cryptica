@@ -36,7 +36,10 @@ import type {
   GraphEntityRecord,
 } from "../utils/entity-db";
 import { isVaultWriteLockTimeoutError } from "#lib/services/chat-bridge-vault-lock.js";
-import { withPendingChangesLock } from "#lib/stores/chat-bridge-changes-lock.js";
+import {
+  isCrossContextLockUnavailableError,
+  withPendingChangesLock,
+} from "#lib/stores/chat-bridge-changes-lock.js";
 import { isVaultAppPath } from "./routing";
 
 /** What the page stores while it lets this worker answer for it. */
@@ -346,7 +349,7 @@ export type BackgroundVaultHandlersOptions = Pick<
  * any authorised `envelope.vaultId` while verifying `CHAT_BRIDGE_GRANTS_KEY`,
  * `aiDisabled === false`, and vault existence in `CodexCryptica.vaults`.
  */
-export function createChatAnswerVaultHandlers(
+function createChatAnswerVaultAccess(
   options: BackgroundVaultHandlersOptions = {},
 ) {
   const multiVaultEnabled =
@@ -434,8 +437,21 @@ export function createChatAnswerVaultHandlers(
     };
   }
 
-  /** One locked critical section and transaction, so page pulls/deletes cannot race appends. */
-  async function addChange(
+  /** Serializes read, plan, and append across window and worker without fallback maps. */
+  function withStoreLock<T>(
+    vaultId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    if (!vaultId?.trim()) {
+      throw new Error("vaultId is required for pending-changes locking.");
+    }
+    return withPendingChangesLock(vaultId, work, {
+      requireCrossContext: true,
+    });
+  }
+
+  /** Must run while holding `withStoreLock(targetVaultId)` (Web Locks are not reentrant). */
+  async function addChangeUnlocked(
     { key, grant: { vaultId: shareVaultId } }: BackgroundShare,
     change: StoredChange,
     seen: StoredChange[],
@@ -450,66 +466,95 @@ export function createChatAnswerVaultHandlers(
     if (change.vaultId !== undefined && change.vaultId !== targetVaultId) {
       return "ended";
     }
+    if (
+      (multiVaultEnabled || options.vaultExists !== undefined) &&
+      !(await vaultExists(targetVaultId))
+    ) {
+      return "ended";
+    }
 
-    try {
-      return await withPendingChangesLock(targetVaultId, async () => {
-        if (
-          (multiVaultEnabled || options.vaultExists !== undefined) &&
-          !(await vaultExists(targetVaultId))
-        ) {
-          return "ended";
-        }
-
-        const result = await withEntryDb(async (db): Promise<AddResult> => {
-          const { store, done } = db.transaction("appSettings", "readwrite");
-          const row = CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId;
-          const [share, saved, disabled, grantsRow] = await Promise.all([
-            store.get(CHAT_BRIDGE_BACKGROUND_KEY),
-            store.get(row),
-            store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
-            store.get(CHAT_BRIDGE_GRANTS_KEY),
-          ]);
-          const waiting = changesIn(saved);
-          if (
-            disabled?.value !== false ||
-            share?.value?.key !== key ||
-            !hasValidActiveGrant(
-              grantsRow,
-              share.value,
-              Date.now(),
-              true,
-              envelope,
-              multiVaultEnabled,
-            )
-          )
-            return "ended";
-          // In single-vault mode, another vault being open pauses background writes.
-          if (!multiVaultEnabled && share.value.paused) return "ended";
-          if (!sameChanges(waiting, seen)) return "changed";
-          if (waiting.length >= MAX_STORED_CHANGES) return "full";
-          await store.put({
-            key: row,
-            value: [
-              ...waiting,
-              share.value.client
-                ? { ...change, client: share.value.client }
-                : change,
-            ],
-            updatedAt: Date.now(),
-          });
-          await done;
-          return "added";
-        });
-        return result ?? "ended";
+    const result = await withEntryDb(async (db): Promise<AddResult> => {
+      const { store, done } = db.transaction("appSettings", "readwrite");
+      const row = CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId;
+      const [share, saved, disabled, grantsRow] = await Promise.all([
+        store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+        store.get(row),
+        store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+        store.get(CHAT_BRIDGE_GRANTS_KEY),
+      ]);
+      const waiting = changesIn(saved);
+      if (
+        disabled?.value !== false ||
+        share?.value?.key !== key ||
+        !hasValidActiveGrant(
+          grantsRow,
+          share.value,
+          Date.now(),
+          true,
+          envelope,
+          multiVaultEnabled,
+        )
+      )
+        return "ended";
+      // In single-vault mode, another vault being open pauses background writes.
+      if (!multiVaultEnabled && share.value.paused) return "ended";
+      if (!sameChanges(waiting, seen)) return "changed";
+      if (waiting.length >= MAX_STORED_CHANGES) return "full";
+      await store.put({
+        key: row,
+        value: [
+          ...waiting,
+          share.value.client
+            ? { ...change, client: share.value.client }
+            : change,
+        ],
+        updatedAt: Date.now(),
       });
+      await done;
+      return "added";
+    });
+    return result ?? "ended";
+  }
+
+  /** Locked single-call append for direct callers outside `BackgroundRun.store`. */
+  async function addChange(
+    share: BackgroundShare,
+    change: StoredChange,
+    seen: StoredChange[],
+    envelope?: RequestEnvelope,
+  ): Promise<AddResult> {
+    const targetVaultId =
+      multiVaultEnabled && envelope?.vaultId
+        ? envelope.vaultId
+        : share.grant.vaultId;
+    if (!targetVaultId?.trim()) {
+      return "ended";
+    }
+    if (change.vaultId !== undefined && change.vaultId !== targetVaultId) {
+      return "ended";
+    }
+    try {
+      return await withStoreLock(targetVaultId, () =>
+        addChangeUnlocked(share, change, seen, envelope),
+      );
     } catch (error) {
-      if (isVaultWriteLockTimeoutError(error)) {
+      if (
+        isVaultWriteLockTimeoutError(error) ||
+        isCrossContextLockUnavailableError(error)
+      ) {
         return "ended";
       }
       throw error;
     }
   }
 
+  return { openVault, addChange, addChangeUnlocked, withStoreLock };
+}
+
+export function createChatAnswerVaultHandlers(
+  options: BackgroundVaultHandlersOptions = {},
+) {
+  const { openVault, addChange } = createChatAnswerVaultAccess(options);
   return { openVault, addChange };
 }
 
@@ -590,11 +635,12 @@ export async function handleChatPush({
   };
   const appOrigin = sw.registration?.scope ?? sw.location?.origin;
 
-  const { openVault, addChange } = createChatAnswerVaultHandlers({
-    multiVaultEnabled: isMultiVault,
-    vaultExists,
-    getVaultVisibility,
-  });
+  const { openVault, addChangeUnlocked, withStoreLock } =
+    createChatAnswerVaultAccess({
+      multiVaultEnabled: isMultiVault,
+      vaultExists,
+      getVaultVisibility,
+    });
 
   await answerInBackground({
     loadShare,
@@ -602,7 +648,8 @@ export async function handleChatPush({
     forgetShare,
     renewShare,
     openVault,
-    addChange,
+    addChange: addChangeUnlocked,
+    withStoreLock,
     fetch,
     appOrigin,
     clientVersion:

@@ -23,6 +23,7 @@ import {
   tryAcquirePendingChangesLock,
   withLocalPendingChangesLock,
   withPendingChangesLock,
+  type PendingChangesLockOptions,
 } from "./chat-bridge-changes-lock";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
@@ -367,8 +368,12 @@ export class ChatBridgeChanges {
    * Acquires the per-vault serialization lock shared with `save`, `add`, and
    * `useTheirs` (waiting with a bounded timeout). Rejects on lock timeout.
    */
-  withPendingLock<T>(vaultId: string, work: () => Promise<T>): Promise<T> {
-    return withPendingChangesLock(vaultId, work);
+  withPendingLock<T>(
+    vaultId: string,
+    work: () => Promise<T>,
+    options?: PendingChangesLockOptions,
+  ): Promise<T> {
+    return withPendingChangesLock(vaultId, work, options);
   }
 
   /**

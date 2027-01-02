@@ -12,6 +12,7 @@ import {
 import { entityDb } from "../utils/entity-db";
 import { cacheService } from "../services/cache.svelte";
 import { handleChatPush } from "../service-worker/chat-answers";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import { createVaultNoteSource } from "./chat-bridge.svelte";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
@@ -551,7 +552,9 @@ describe("alias & rename continuity acceptance (foreground bridge)", () => {
 });
 
 describe("alias & rename continuity acceptance (background SW & reconciliation)", () => {
+  let restoreLocks: (() => void) | undefined;
   beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
     await entityDb.graphEntities.clear();
     await entityDb.entityContent.clear();
     await entityDb.appSettings.clear();
@@ -559,6 +562,8 @@ describe("alias & rename continuity acceptance (background SW & reconciliation)"
   });
 
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     await entityDb.graphEntities.clear();
     await entityDb.entityContent.clear();
     await entityDb.appSettings.clear();

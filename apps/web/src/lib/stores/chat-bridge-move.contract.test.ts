@@ -9,6 +9,7 @@ import {
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import { entityDb } from "../utils/entity-db";
 import { createVaultNoteSource } from "./chat-bridge.svelte";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
@@ -271,8 +272,14 @@ const waiting = async () =>
     ?.value ?? [];
 
 describe("move_entity cross-layer contract", () => {
-  beforeEach(seedIndexedDbVault);
+  let restoreLocks: (() => void) | undefined;
+  beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
+    await seedIndexedDbVault();
+  });
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });
 

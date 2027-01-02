@@ -30,6 +30,7 @@ import { collectAssetPaths } from "#lib/services/cloud-backup-payload.js";
 import { planPull, planWholePull } from "./cloud-backup-pull-plan";
 import type { WholeKind } from "./cloud-backup-base";
 import type { CloudBackupMediaCache } from "./cloud-backup-media-cache";
+import { isCrossContextLockUnavailableError } from "./chat-bridge-changes-lock";
 
 export type PullOutcome =
   | { kind: "done" }
@@ -276,10 +277,21 @@ export class CloudBackupPulls {
     try {
       outcome = await this.execute(vaultId);
     } catch (error) {
-      outcome = {
-        kind: "failed",
-        error: error instanceof Error ? error.message : "Pull failed.",
-      };
+      if (isCrossContextLockUnavailableError(error)) {
+        console.warn(
+          "[CloudBackup] Web Locks unavailable; aborting pull to preserve cross-context serialization",
+        );
+        outcome = {
+          kind: "failed",
+          error:
+            "Cannot safely pull cloud changes in this browser without Web Locks coordination.",
+        };
+      } else {
+        outcome = {
+          kind: "failed",
+          error: error instanceof Error ? error.message : "Pull failed.",
+        };
+      }
     } finally {
       this.running = false;
     }

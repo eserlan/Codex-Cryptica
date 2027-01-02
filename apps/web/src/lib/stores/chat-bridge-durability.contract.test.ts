@@ -9,6 +9,7 @@ import {
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import { entityDb } from "../utils/entity-db";
 import {
   changeIdentityKey,
@@ -195,13 +196,17 @@ const share = (canWrite?: boolean) => ({
 });
 
 describe("changes answered with stored are never lost (#6746)", () => {
+  let restoreLocks: (() => void) | undefined;
   beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
     for (const entry of Object.values(people()))
       await cacheService.set(`a:${entry.id}.md`, 1, entry);
     await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
     await put(CHAT_BRIDGE_BACKGROUND_KEY, share(true));
   });
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     for (const store of grantStores.splice(0)) store.dispose();
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });

@@ -765,7 +765,9 @@ export function configureCloudBackup(): void {
     withPendingChangesLock: (vaultId, work) =>
       import("#lib/stores/chat-bridge-changes.svelte.js").then(
         ({ chatBridgeChanges }) =>
-          chatBridgeChanges.withPendingLock(vaultId, work),
+          chatBridgeChanges.withPendingLock(vaultId, work, {
+            requireCrossContext: true,
+          }),
       ),
     readPendingEntityIds: (vaultId) =>
       import("#lib/stores/chat-bridge-changes.svelte.js").then(
