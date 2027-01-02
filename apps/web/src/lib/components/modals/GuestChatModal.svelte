@@ -11,6 +11,7 @@
 </script>
 
 {#if guestChatStore.showChatModal}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="fixed inset-0 z-[100] flex items-center justify-center p-0 md:p-8"
     transition:fade={{ duration: 300 }}
@@ -29,7 +30,6 @@
       class="w-full md:max-w-5xl h-full md:h-[80vh] shadow-2xl overflow-hidden relative rounded-2xl flex flex-col"
       style:box-shadow="var(--theme-glow)"
       transition:fly={{ y: 50, duration: 400, easing: quintOut }}
-      onclick={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-label="Guest Character Chat"

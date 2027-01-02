@@ -383,7 +383,3 @@
     />
   {/each}
 {/snippet}
-
-<style>
-  @reference "../../../app.css";
-</style>

@@ -49,6 +49,7 @@
   const pendingTrade = field.tradeLog?.find(
     (entry) => entry.status === "pending" && entry.rowId === row.rowId,
   );
+  // svelte-ignore state_referenced_locally
   const tradeId = pendingTrade?.tradeId ?? `trade-${idGenerator.uuid()}`;
 
   // svelte-ignore state_referenced_locally

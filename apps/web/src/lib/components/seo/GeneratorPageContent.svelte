@@ -319,14 +319,16 @@
 
   let activeTheme = $state(
     _initialHandoff.handoffTheme ||
-      resolveInitialActiveTheme({
-        urlHubTheme: _initialUrlHubTheme,
-        publicThemeId: _initialPublicThemeId,
-        slug: _initialSlug,
-        persistence,
-        browser: Boolean(browser),
-        fallbackTheme: FACTION_THEMES[0],
-      }),
+      untrack(() =>
+        resolveInitialActiveTheme({
+          urlHubTheme: _initialUrlHubTheme,
+          publicThemeId: _initialPublicThemeId,
+          slug: _initialSlug,
+          persistence,
+          browser: Boolean(browser),
+          fallbackTheme: FACTION_THEMES[0],
+        }),
+      ),
   );
   const setupRecovery = untrack(() =>
     browser
@@ -348,7 +350,9 @@
   }
   const setupRecoveryOutput = setupRecovery?.output ?? null;
   const setupRecoveryUseAI = setupRecovery?.useAI ?? true;
-  const setupRecoveryPath = setupRecovery ? meta.canonicalPath : undefined;
+  const setupRecoveryPath = setupRecovery
+    ? untrack(() => meta.canonicalPath)
+    : undefined;
   const setupRecoveryOutputForPath = $derived(
     meta.canonicalPath === setupRecoveryPath ? setupRecoveryOutput : null,
   );
@@ -362,7 +366,7 @@
   ) {
     forms.oneShot.genre = resolveOneShotGenre(
       _initialSlug,
-      activeTheme,
+      untrack(() => activeTheme),
       FACTION_THEMES,
       forms.oneShot.genre,
     );

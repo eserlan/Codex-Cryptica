@@ -129,6 +129,7 @@
 </script>
 
 {#if modalUIStore.readModeNodeId}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="fixed inset-0 z-[60] flex items-center justify-center p-4"
     onkeydown={(e) => e.key === "Escape" && close()}
@@ -148,7 +149,6 @@
       aria-labelledby="read-mode-title"
       tabindex="-1"
       use:focusTrap
-      onclick={(e) => e.stopPropagation()}
     >
       <!-- Header -->
       <div

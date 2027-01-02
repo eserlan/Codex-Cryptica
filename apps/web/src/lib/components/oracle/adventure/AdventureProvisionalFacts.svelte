@@ -521,18 +521,19 @@
       onclick={closeReview}
     ></button>
     <!-- fallow-ignore-next-line css-broken-reference -->
-    <aside
+    <div
       bind:this={reviewPanel}
       id="adventure-discoveries-review"
       class="absolute inset-0 z-10 flex min-h-0 w-full flex-col overflow-hidden bg-theme-surface shadow-2xl sm:inset-y-0 sm:left-auto sm:right-0 sm:max-w-lg sm:border-l sm:border-theme-border"
       role="dialog"
       aria-modal="true"
       aria-labelledby="adventure-new-entities"
+      tabindex="-1"
       onkeydown={(event) => {
         if (reviewPanel) containTab(event, reviewPanel);
       }}
     >
       {@render reviewBody()}
-    </aside>
+    </div>
   </div>
 {/if}
