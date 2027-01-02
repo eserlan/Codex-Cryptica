@@ -26,6 +26,8 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set([
   "list_entity_images",
   "list_entity_maps",
   "get_map_preview",
+  "export_map_image",
+  "stage_map_image_export",
   "audit_vault",
   "analyze_graph",
   "get_image_transfer_status",

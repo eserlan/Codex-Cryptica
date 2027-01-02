@@ -58,19 +58,36 @@ async function connect(
     ...over,
   };
   const state = { consent: true, front: true };
+  const uploads: Array<{
+    url: string;
+    headers: Record<string, string>;
+    bytes: Uint8Array;
+  }> = [];
   const readBlob = vi.fn(async (_path: string[]) => new Blob([png(1000, 500)]));
   const socket = new FakeSocket();
   const connection = new ChatBridgeConnection({
     relayUrl: "https://relay.example",
     source: createVaultNoteSource(vault as never, () => false),
     createSocket: () => socket,
-    fetch: async () =>
-      Response.json({
+    fetch: async (url, init) => {
+      if (url.includes("/outbound/")) {
+        const body = init.body as Uint8Array;
+        const copy = new Uint8Array(body.byteLength);
+        copy.set(body);
+        uploads.push({
+          url,
+          headers: init.headers as Record<string, string>,
+          bytes: copy,
+        });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return Response.json({
         browserKey: "k",
         pairingCode: "ABCDEFGH",
         codeExpiresAt: Date.now() + 60_000,
         expiresAt: Date.now() + 600_000,
-      }),
+      });
+    },
     isForeground: () => state.front,
     // A read-only grant: anything treated as a change is refused.
     isGrantAllowed: (_share, write) => !write,
@@ -103,7 +120,7 @@ async function connect(
     await vi.waitFor(() => expect(found()).toBeTruthy());
     return found().text ? JSON.parse(found().text) : found();
   };
-  return { ask, state, vault, readBlob };
+  return { ask, state, vault, readBlob, uploads };
 }
 
 describe("map reads through the app and the bridge", () => {
@@ -178,5 +195,121 @@ describe("map reads through the app and the bridge", () => {
       );
       expect(readBlob).not.toHaveBeenCalled();
     }
+  });
+
+  it("stages the original full-resolution map background bytes without mutating vault state or leaking pins/fog", async () => {
+    const exportId = `ex_${"a".repeat(32)}_${"b".repeat(32)}`;
+    const uploadToken = "c".repeat(64);
+    const sourceBytes = png(4131, 4060);
+    const mapWithSecrets = record({
+      dimensions: { width: 4131, height: 4060 },
+      playerVisible: true,
+      pins: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          mapId: "22222222-2222-4222-8222-222222222222",
+          entityId: "secret-stash",
+          coordinates: { x: 42, y: -18 },
+          visuals: {},
+        },
+      ],
+      fogOfWar: { maskPath: "maps/fog-secret.png" },
+    });
+    const mapSnapshotBefore = structuredClone(mapWithSecrets);
+    const { ask, readBlob, uploads, vault } = await connect(mapWithSecrets);
+    readBlob.mockImplementation(async () => new Blob([sourceBytes]));
+
+    const { maps } = await ask("list_entity_maps", { entityId: "mill" });
+    const [listed] = maps;
+
+    const staged = await ask("stage_map_image_export", {
+      mapId: listed.mapId,
+      expectedRevision: listed.revision,
+      exportId,
+      uploadToken,
+      mode: "url",
+    });
+
+    expect(uploads).toHaveLength(1);
+    expect(Array.from(uploads[0].bytes)).toEqual(Array.from(sourceBytes));
+    expect(staged).toMatchObject({
+      status: "staged",
+      exportId,
+      mapId: "map-mill",
+      name: "Mill plan",
+      revision: listed.revision,
+      hiddenFromPlayers: false,
+      mimeType: "image/png",
+      width: 4131,
+      height: 4060,
+      byteLength: sourceBytes.byteLength,
+      mode: "url",
+      coordinateSpace: {
+        calibrated: true,
+        origin: { x: 0, y: 0 },
+        topLeft: { x: -2065.5, y: -2030 },
+        bottomRight: { x: 2065.5, y: 2030 },
+        extent: { width: 4131, height: 4060 },
+        pixelToMapScale: { x: 1, y: 1 },
+        physicalScaleCalibrated: false,
+      },
+    });
+    const serialized = JSON.stringify(staged);
+    expect(serialized).not.toContain("maps/");
+    expect(serialized).not.toContain("secret-stash");
+    expect(serialized).not.toContain("fog-secret");
+    expect(vault.maps["map-mill"]).toEqual(mapSnapshotBefore);
+
+    // Preview remains independently available alongside full-resolution export.
+    const preview = await ask("get_map_preview", {
+      mapId: listed.mapId,
+      expectedRevision: listed.revision,
+    });
+    expect(preview).toMatchObject({
+      status: "ok",
+      width: 512,
+      height: 256,
+      sourceWidth: 4131,
+      sourceHeight: 4060,
+    });
+  });
+
+  it("reports uncalibrated coordinateSpace when map dimensions are not yet recorded and propagates hidden parent entity visibility", async () => {
+    const exportId = `ex_${"d".repeat(32)}_${"e".repeat(32)}`;
+    const uploadToken = "f".repeat(64);
+    const hiddenMill = {
+      ...mill,
+      visibility: "hidden",
+      hidden: true,
+    } as Entity;
+    const unmeasuredMap = record({
+      dimensions: { width: 0, height: 0 },
+      playerVisible: true,
+    });
+    const { ask } = await connect(unmeasuredMap, {
+      entities: { mill: hiddenMill },
+      allEntities: [hiddenMill],
+      readFullEntity: async (id: string) => (id === "mill" ? hiddenMill : null),
+    });
+
+    const staged = await ask("stage_map_image_export", {
+      mapId: "map-mill",
+      exportId,
+      uploadToken,
+      mode: "resource",
+    });
+
+    expect(staged).toMatchObject({
+      status: "staged",
+      mapId: "map-mill",
+      hiddenFromPlayers: true,
+      width: 1000,
+      height: 500,
+      mode: "resource",
+      coordinateSpace: {
+        calibrated: false,
+        physicalScaleCalibrated: false,
+      },
+    });
   });
 });
