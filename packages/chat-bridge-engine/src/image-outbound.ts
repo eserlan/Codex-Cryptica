@@ -17,6 +17,7 @@ import {
   validateImageIntakeBytes,
   type ValidatedImageMeta,
 } from "./image-validation";
+import { OUTBOUND_TAB_OFFLINE_MESSAGE } from "./outbound-readiness";
 import type {
   EncodedPreviewImage,
   NoteSource,
@@ -28,9 +29,6 @@ import type {
 
 const OUTBOUND_CONSENT_REQUIRED_MESSAGE =
   "Images are not included in this connection. Ask the user to choose Disconnect in Settings -> AI in Codex Cryptica and connect again.";
-
-const OUTBOUND_TAB_OFFLINE_MESSAGE =
-  "Codex Cryptica is not open in a browser tab with the paired vault, so the vault image could not be read or exported. Ask the user to open Codex Cryptica and retry.";
 
 type PreviewErrorCode = OutboundImageErrorCode | MapReadErrorCode;
 

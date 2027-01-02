@@ -23,6 +23,10 @@ import {
   buildHandlerErrorReply,
   makeClientDiagnostics,
 } from "./capabilities";
+import {
+  buildImageReadinessAck,
+  resolveScopedImageProbeReply,
+} from "./outbound-readiness";
 import { isEnvelopeCurrent, type ScopeContext } from "./scope";
 import {
   answerVaultAvailabilityProbe,
@@ -31,6 +35,7 @@ import {
 import type {
   BridgeCommand,
   BridgeDependencies,
+  BridgeEndDetail,
   BridgeEndReason,
   BridgeSocket,
   BridgeState,
@@ -99,6 +104,22 @@ const END_REASONS: Record<string, BridgeEndReason> = {
   Revoked: "ended-elsewhere",
 };
 
+const ALLOWED_END_DETAILS: ReadonlySet<BridgeEndDetail> = new Set([
+  "newer_client_active",
+]);
+
+function sanitizeEndDetail(
+  reason: BridgeEndReason,
+  detail: unknown,
+): BridgeEndDetail | undefined {
+  if (reason !== "opened-elsewhere" || typeof detail !== "string") {
+    return undefined;
+  }
+  return ALLOWED_END_DETAILS.has(detail as BridgeEndDetail)
+    ? (detail as BridgeEndDetail)
+    : undefined;
+}
+
 interface RelayMessage {
   type?: string;
   id?: string;
@@ -114,6 +135,7 @@ interface RelayMessage {
   /** The relay answers pings, so silence means that the line is dead. */
   pings?: boolean;
   reason?: string;
+  detail?: string;
   transferId?: string;
   exportId?: string;
 }
@@ -497,9 +519,10 @@ export class ChatBridgeConnection {
       attempt.drops = 0;
       this.renew(attempt, message.expiresAt);
       this.setPermissions(attempt, message);
-    } else if (message?.type === "ended")
-      this.stop(END_REASONS[message.reason ?? ""] ?? "disconnected");
-    else if (message?.type === "cancel_direct_transfer")
+    } else if (message?.type === "ended") {
+      const endReason = END_REASONS[message.reason ?? ""] ?? "disconnected";
+      this.stop(endReason, sanitizeEndDetail(endReason, message.detail));
+    } else if (message?.type === "cancel_direct_transfer")
       this.cancelDirectTransfer(attempt, message.transferId);
     else if (message?.type === "cancel_outbound_export")
       this.cancelOutboundExport(attempt, message.exportId);
@@ -615,7 +638,12 @@ export class ChatBridgeConnection {
       return this.dispatchVaultAvailability(attempt, command.value);
     }
 
-    const outboundReply = this.dispatchOutboundImage(attempt, command, current);
+    const outboundReply = this.dispatchOutboundImage(
+      attempt,
+      command,
+      current,
+      grant,
+    );
     if (outboundReply !== undefined) return outboundReply;
 
     const transferReply = this.dispatchImageTransfer(attempt, command, current);
@@ -706,6 +734,7 @@ export class ChatBridgeConnection {
     attempt: Attempt,
     { name, value, envelope }: BridgeCommand,
     current: () => boolean,
+    grant: ShareGrant = attempt.share.grant,
   ): Promise<string | null> | undefined {
     if (!attempt.hasClient) return undefined;
     if (
@@ -729,7 +758,10 @@ export class ChatBridgeConnection {
     attempt.activeOutboundExports.set(controller, exportId);
     const sharedDeps = {
       source: this.deps.source,
-      getGrant: () => attempt.share.grant,
+      getGrant: () =>
+        grant.vaultId === attempt.share.grant.vaultId
+          ? attempt.share.grant
+          : grant,
       now: this.now,
       current,
       isConsentAllowed: () => this.isOutboundImageExportAllowed(),
@@ -853,21 +885,28 @@ export class ChatBridgeConnection {
 
   /** Whether an image could be handed over now, for a probe that asks. */
   private imageReadiness(kind: string): object | null {
-    if (kind === "direct_image")
-      return {
-        visible: true,
-        tabLive: true,
-        tabVisible: this.isForeground(),
-        directTransferConsented: this.isDirectImageTransferAllowed(),
-      };
-    if (kind === "outbound_image")
-      return {
-        visible: true,
-        tabLive: true,
-        tabVisible: this.isForeground(),
-        outboundImageConsented: this.isOutboundImageExportAllowed(),
-      };
-    return null;
+    return buildImageReadinessAck(kind, {
+      tabVisible: this.isForeground(),
+      directTransferConsented: this.isDirectImageTransferAllowed(),
+      outboundImageConsented: this.isOutboundImageExportAllowed(),
+    });
+  }
+
+  private scopedImageReadiness(
+    attempt: Attempt,
+    kind: string,
+    envelope: RequestEnvelope,
+  ): object | null {
+    return resolveScopedImageProbeReply({
+      kind,
+      envelope,
+      activeVaultId: this.deps.source.activeVaultId(),
+      authorisedVaultIds: this.authorisedVaultIdsFor(attempt),
+      now: this.now(),
+      tabVisible: this.isForeground(),
+      directTransferConsented: this.isDirectImageTransferAllowed(),
+      outboundImageConsented: this.isOutboundImageExportAllowed(),
+    });
   }
 
   private isLive(attempt: Attempt, socket: BridgeSocket): boolean {
@@ -960,7 +999,10 @@ export class ChatBridgeConnection {
     envelope?: RequestEnvelope,
   ): object | null {
     if (envelope?.contractVersion === 2 && this.deps.vaultAccess) {
-      this.hasExpired(attempt);
+      if (this.hasExpired(attempt)) return null;
+      if (name === "awake") {
+        return this.scopedImageReadiness(attempt, value, envelope);
+      }
       return null;
     }
     if (!this.canUseVault(attempt)) return PAUSED;
@@ -1347,6 +1389,14 @@ export class ChatBridgeConnection {
       );
     }
 
+    if (command.name === "awake") {
+      return (
+        this.scopedImageReadiness(attempt, command.value, envelope) ?? {
+          refused: true,
+        }
+      );
+    }
+
     const foregroundOp = FOREGROUND_ONLY_IMAGE_OPS[command.name];
     if (foregroundOp) {
       return {
@@ -1371,7 +1421,7 @@ export class ChatBridgeConnection {
     );
   }
 
-  private stop(reason: BridgeEndReason): void {
+  private stop(reason: BridgeEndReason, detail?: BridgeEndDetail): void {
     this.starts++;
     const attempt = this.attempt;
     this.attempt = null;
@@ -1391,11 +1441,17 @@ export class ChatBridgeConnection {
         this.revoke(attempt.share.key);
       attempt.socket?.close();
     }
-    if (attempt || this.current.status === "connecting") this.fail(reason);
+    if (attempt || this.current.status === "connecting")
+      this.fail(reason, detail);
   }
 
-  private fail(endReason: BridgeEndReason): void {
-    this.update({ ...OFF, status: "ended", endReason });
+  private fail(endReason: BridgeEndReason, endDetail?: BridgeEndDetail): void {
+    this.update({
+      ...OFF,
+      status: "ended",
+      endReason,
+      ...(endDetail ? { endDetail } : {}),
+    });
   }
 
   /** Best effort: closing the socket already stops every read. */
