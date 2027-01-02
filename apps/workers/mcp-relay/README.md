@@ -127,6 +127,50 @@ Read-write grants (`vault:read` + `vault:write`, `16` tools) expose `move_entity
   3. On a disposable staging vault, seed _Ashford_, _Winebridge District_ inside _Ashford_, _The Crooked Copper_ (with nested tavern child, artwork, labels, GM lore, and an explicit `located_in` edge), and _Malkin's Stables_ inside _Ashford_.
   4. Move _The Crooked Copper_ and _Malkin's Stables_ into `winebridge`, reload the vault, and verify Explorer tree, graph, `parentId`, preserved child/artwork/labels/lore/`located_in`, root move on a root-file entry, cycle/subdirectory refusal, and RO refusal. Record redacted results on `#6643`.
 
+## Changing and removing relationships (#6873)
+
+`update_relationship` and `delete_relationship` are for read-write grants. `list_relationships` is a read, so every grant has it.
+
+- **Naming a link**: every link in `get_entity` and `list_relationships` has an `edgeId` and its own `revision`, the same from either end. Two links between the same entries have different IDs. `sourceId` is the entry that holds the link: the one you read when `direction` is `to`, the other one when it is `from`.
+
+```json
+{
+  "requestId": "a-fresh-id",
+  "sourceId": "king",
+  "targetId": "duke",
+  "edgeId": "e_0123456789abcdef",
+  "revision": "0123456789abcdef",
+  "label": "Rival"
+}
+```
+
+- **What can change**: `relation`, `label` (`null` removes it) and `hidden`. An update needs at least one. `delete_relationship` takes none of them.
+- **New tokens**: a new relation or label gives the link a new `edgeId`. The answer to an update has the tokens for the next change.
+- **Unlike `move_entity`**, both ask for `revision` and `requestId`. The revision counts identical links, so a repeated delete cannot remove the next copy.
+- **Limits**: `get_entity` lists as many links as fit in 20,000 characters and gives the rest as `connectionsOmitted`. `list_relationships` has pages of that size: send `nextOffset` back as `offset`. With `otherId` it lists only the links between two entries.
+- **Not covered**: reversing a link, family relations as a new `relation`, and what an entry is inside (`move_entity`).
+
+| `reason`                 | `status`   | Meaning                                                     |
+| ------------------------ | ---------- | ----------------------------------------------------------- |
+| `missing_relationship`   | `conflict` | No link has that `edgeId`. It was changed or removed.       |
+| `stale_revision`         | `conflict` | The link changed since it was read.                         |
+| `duplicate_relationship` | `conflict` | The entries already have that link.                         |
+| `gm_only`                | `invalid`  | The link is for the GM only, and only the user can show it. |
+| `missing_entity`         | `invalid`  | The source entry does not exist.                            |
+
+`editing` means that the user has the entry open in an editor. `unknown` means that the change may have been saved: read the links again. Arguments of the wrong shape get `-32602` and never reach the app.
+
+**Deploy order**: the app first, then the relay. An app without these commands answers `app_outdated` to a change. Afterwards, refresh the connector in the chat app, as it keeps the old tool list.
+
+**Staging check (#6873)**, on a disposable vault with two links between the same entries:
+
+1. Change the label of one and hide it. Check that the other is the same, and that `analyze_graph` shows the change.
+2. Remove it, then send the same removal with a new `requestId`. It is refused, and the other link stays.
+3. Change a link in the app between the read and the update. The answer is `conflict`.
+4. Close the app, change a link, and open the app again. The change is there.
+5. Connect read-only. Only `list_relationships` is offered.
+6. Put redacted results on #6873.
+
 ## MCP image attachments and management (#6590)
 
 Read-write grants (`vault:read` + `vault:write`, 13 tools) expose five image tools alongside `get_entity` summaries (`hasImage`, `imageCount`, optional `hiddenImageCount`); read-only grants (`vault:read`) expose only `list_entity_images` and `get_image_transfer_status` and return `-32602 "Unknown tool"` on write calls.

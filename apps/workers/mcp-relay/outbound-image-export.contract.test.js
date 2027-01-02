@@ -312,7 +312,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     try {
       // 1. tools/list includes all readOnly outbound tools (25 total)
       const list = await callMcp(bearer, "tools/list", {});
-      expect(list.result.tools).toHaveLength(30);
+      expect(list.result.tools).toHaveLength(33);
       for (const name of [
         "get_entity_image_preview",
         "export_entity_image",
@@ -787,7 +787,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         },
       );
       const roTools = (await roListRes.json()).result.tools;
-      expect(roTools).toHaveLength(15);
+      expect(roTools).toHaveLength(16);
       expect(roTools.map((t) => t.name)).toEqual(
         expect.arrayContaining([
           "get_entity_image_preview",

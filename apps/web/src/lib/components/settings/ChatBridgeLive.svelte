@@ -96,7 +96,7 @@
     {expiresAtLabel}. Each use moves that date forward.
     {#if connection.canWrite}
       <span class="block">
-        New entries, relationships and edits to entries and GM-only lore are
+        New entries and changes to entries, relationships and GM-only lore are
         saved immediately.
       </span>
     {/if}

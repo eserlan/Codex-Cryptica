@@ -92,3 +92,81 @@ export function parseRelationshipCommand(
   if (name === "update_relationship" && !changes) return null;
   return { ...args, name } as RelationshipCommand;
 }
+
+const key = { type: "string", minLength: 1, maxLength: MAX_KEY_CHARS };
+const hints = {
+  readOnlyHint: false,
+  // They replace or remove what was there.
+  destructiveHint: true,
+  openWorldHint: false,
+};
+const target = {
+  requestId: {
+    ...key,
+    description: "A fresh ID for this change. Use it again only to repeat it.",
+  },
+  sourceId: {
+    ...key,
+    description:
+      'The entry that holds the link. With direction "to" that is the entry you read, with "from" the other one.',
+  },
+  targetId: { ...key, description: "The entry at the other end of the link." },
+  edgeId: {
+    type: "string",
+    pattern: EDGE_ID_RE.source,
+    description: "The link's edgeId from get_entity or list_relationships.",
+  },
+  revision: {
+    type: "string",
+    pattern: EDGE_REVISION_RE.source,
+    description:
+      "The link's own revision, next to its edgeId. Not the entry's revision.",
+  },
+};
+const guidance =
+  " Every other link stays as it is, also between the same entries. Saves immediately. Only saved or stored confirms success. Stored means it is safe on the device and joins the vault when the user opens Codex Cryptica, so do not send it again. On conflict or uncertainty, read the links again before trying once more.";
+
+export const relationshipTools = [
+  {
+    name: "update_relationship",
+    title: "Change relationship",
+    description:
+      "Change the relation, label or visibility of one existing link, named by its edgeId and revision. Send only what changes. Returns the link's new edgeId and revision for a later change. It cannot reverse a link, change what an entry is inside (use move_entity) or show a GM-only link to players." +
+      guidance,
+    annotations: hints,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: REQUIRED,
+      properties: {
+        ...target,
+        relation: { type: "string", enum: RELATIONSHIP_TYPES },
+        label: {
+          type: ["string", "null"],
+          minLength: 1,
+          maxLength: MAX_RELATIONSHIP_LABEL_CHARS,
+          description: "The new label, or null to remove it.",
+        },
+        hidden: {
+          type: "boolean",
+          description:
+            "True hides the link from players. False shows it to them, so use it only when the user asks.",
+        },
+      },
+    },
+  },
+  {
+    name: "delete_relationship",
+    title: "Remove relationship",
+    description:
+      "Remove one existing link, named by its edgeId and revision. Both entries stay. It cannot take an entry out of the one it is inside (use move_entity)." +
+      guidance,
+    annotations: hints,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: REQUIRED,
+      properties: target,
+    },
+  },
+];

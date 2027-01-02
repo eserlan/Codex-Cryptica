@@ -105,6 +105,7 @@ try {
     [
       "search_entities",
       "get_entity",
+      "list_relationships",
       "list_labels",
       "list_entity_images",
       "get_image_transfer_status",
@@ -122,6 +123,8 @@ try {
       "move_entity",
       "create_entity",
       "create_relationship",
+      "update_relationship",
+      "delete_relationship",
       "request_image_transfer",
       "add_entity_image",
       "update_entity_image",

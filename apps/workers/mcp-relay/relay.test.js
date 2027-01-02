@@ -485,6 +485,11 @@ describe("a write the tab did not report on", () => {
       command: { name: "get_subgraph", value: '{"roots":["tavern"]}' },
     });
     expect(subgraphAllowed.status).toBe(200);
+    const linksAllowed = await send("/read", {
+      client: chatgpt.id,
+      command: { name: "list_relationships", value: '{"id":"tavern"}' },
+    });
+    expect(linksAllowed.status).toBe(200);
     expect(tab.asked.map((m) => m.name)).toEqual([
       "list_labels",
       "search_entities",
@@ -492,6 +497,7 @@ describe("a write the tab did not report on", () => {
       "audit_vault",
       "analyze_graph",
       "get_subgraph",
+      "list_relationships",
     ]);
 
     for (const name of [
@@ -499,6 +505,8 @@ describe("a write the tab did not report on", () => {
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
+      "update_relationship",
+      "delete_relationship",
     ]) {
       const denied = await send("/read", {
         client: chatgpt.id,

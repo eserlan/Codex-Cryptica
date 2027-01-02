@@ -66,8 +66,8 @@
       )}. Your vault stays in this browser.
     </li>
     <li>
-      {client} can create entries and relationships, and rename, move or edit entries
-      and GM-only lore.
+      {client} can create, change or remove relationships, and create, rename, move
+      or edit entries and GM-only lore.
     </li>
     <li>
       {client} can see and download your images and add new ones, but only while Codex

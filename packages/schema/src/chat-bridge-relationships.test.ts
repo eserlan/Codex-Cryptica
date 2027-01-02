@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { parseRelationshipCommand } from "./chat-bridge-relationships";
+import {
+  parseRelationshipCommand,
+  relationshipTools,
+} from "./chat-bridge-relationships";
 
 const target = {
   requestId: "req",
@@ -62,4 +65,28 @@ describe("parseRelationshipCommand", () => {
     for (const args of [null, [], "text"]) expect(remove(args)).toBeNull();
     expect(parseRelationshipCommand("constructor", target)).toBeNull();
   });
+});
+
+describe("relationshipTools", () => {
+  it.each(relationshipTools)(
+    "$name describes exactly what the parser accepts",
+    ({ name, inputSchema }) => {
+      const values: Record<string, unknown> = {
+        ...target,
+        relation: "enemy",
+        label: null,
+        hidden: true,
+      };
+      const named = Object.keys(inputSchema.properties);
+      const args = Object.fromEntries(named.map((key) => [key, values[key]]));
+      expect(parseRelationshipCommand(name, args)).toEqual({ ...args, name });
+      for (const key of inputSchema.required) {
+        const { [key]: _, ...others } = args;
+        expect(parseRelationshipCommand(name, others)).toBeNull();
+      }
+      const extra = { ...args, expectedVaultId: "a" };
+      expect(named).not.toContain("expectedVaultId");
+      expect(parseRelationshipCommand(name, extra)).not.toBeNull();
+    },
+  );
 });

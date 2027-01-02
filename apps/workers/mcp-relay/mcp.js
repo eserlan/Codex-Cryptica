@@ -53,6 +53,11 @@ import {
 } from "./update.js";
 import { moveEntityTool, encodeMove } from "./move.js";
 import {
+  relationshipEncoders,
+  relationshipReadTools,
+  relationshipWriteTools,
+} from "./relationship-tools.js";
+import {
   encodeMapRead,
   encodeSetMapImage,
   isMapRead,
@@ -236,7 +241,7 @@ const getEntityTool = {
   name: "get_entity",
   title: "Get entry",
   description:
-    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Returns normalised, deduplicated aliases (capped at 16, with optional aliasesOmitted). parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
+    'Read one entry of the connected Codex Cryptica vault and its connections, by its ID from search_entities or from another entry\'s connections. Returns normalised, deduplicated aliases (capped at 16, with optional aliasesOmitted). parentId is the canonical parent entity ID or null at root (separate from explicit located_in connections). Direction "to" means this entry holds the relation to the other, "from" the reverse. Each link has its own edgeId and revision for update_relationship and delete_relationship; when connectionsOmitted is there, list_relationships has the rest. text is the entry\'s main text, which update_entity calls the content field. hasImage, imageCount, and optional hiddenImageCount summarize attached images (call list_entity_images for attachment metadata). gmOnlyLore and anything marked hiddenFromPlayers are secrets the players must not learn',
   annotations: {
     readOnlyHint: true,
     openWorldHint: false,
@@ -384,6 +389,7 @@ const listEntityImagesTool = {
 const tools = [
   searchEntitiesTool,
   getEntityTool,
+  ...relationshipReadTools,
   getEntityFieldTool,
   listLabelsTool,
   listEntityImagesTool,
@@ -858,6 +864,7 @@ const WRITE_TOOLS = new Set([
   updateAliasesTool.name,
   moveEntityTool.name,
   ...creationTools.map((t) => t.name),
+  ...relationshipWriteTools.map((t) => t.name),
   ...imageTransferWriteTools.map((t) => t.name),
   ...addImageWriteTools.map((t) => t.name),
   ...imageManageWriteTools.map((t) => t.name),
@@ -873,6 +880,7 @@ const WRITE_ENCODERS = new Map([
   [updateLabelsTool.name, encodeLabelEdit],
   [updateAliasesTool.name, encodeAliasEdit],
   [moveEntityTool.name, encodeMove],
+  ...relationshipEncoders,
   ["add_entity_image", jsonEncoder(parseAddEntityImage)],
   ["update_entity_image", jsonEncoder(parseUpdateEntityImage)],
   ["detach_entity_image", jsonEncoder(parseDetachEntityImage)],
@@ -1386,6 +1394,7 @@ function listTools(env, props) {
     updateAliasesTool,
     moveEntityTool,
     ...creationTools,
+    ...relationshipWriteTools,
     ...imageTransferWriteTools,
     ...addImageWriteTools,
     ...imageManageWriteTools,
