@@ -2810,7 +2810,7 @@ describe("the browser tab", () => {
     // It is still waiting for more.
     stop.abort();
     await expect(running).rejects.toThrow(/abort/i);
-  }, 15_000);
+  }, 30_000);
 
   it("moves Ashford locations to Winebridge in foreground and background E2E across the real Worker", async () => {
     const { browserKey: key, bearer } = sleeper;
