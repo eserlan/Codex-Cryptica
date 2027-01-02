@@ -8,8 +8,10 @@ import { parseGrantRegistryState } from "schema";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_CHANNEL,
   CHAT_BRIDGE_GRANTS_KEY,
+  CHAT_BRIDGE_RECEIPTS_PREFIX,
   CHAT_BRIDGE_RELAY_URL,
 } from "#lib/config/chat-bridge.js";
 import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js";
@@ -279,6 +281,9 @@ export class ChatBridgeBackground {
       if (savedMatchKey) {
         await this.deps.table.delete(CHAT_BRIDGE_BACKGROUND_KEY);
       }
+      // Remove any waiting chat-bridge changes and receipts for this vault, even if it had no share.
+      await this.deps.table.delete(CHAT_BRIDGE_CHANGES_PREFIX + vaultId);
+      await this.deps.table.delete(CHAT_BRIDGE_RECEIPTS_PREFIX + vaultId);
     });
 
     for (const sync of pendingSyncs) {

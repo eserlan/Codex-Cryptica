@@ -9,6 +9,10 @@
    * under its complexity budget.
    */
   import { cloudBackupStore } from "#lib/stores/cloud-backup.svelte.js";
+  import {
+    checkPendingChangesBeforeAction,
+    createVaultActionGuard,
+  } from "#lib/stores/pending-changes-gate.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
   import { parseRecoveryKey } from "@codex/cloud-backup-sync";
 
@@ -17,15 +21,20 @@
     vaultId: string;
     /** Local name, so the adopted backup lists under a familiar title. */
     vaultName?: string;
+    /** Live active vault reader to detect switches during async dialogs. */
+    activeVaultId?: () => string | null;
   }
 
-  const { vaultId, vaultName }: Props = $props();
+  const { vaultId, vaultName, activeVaultId }: Props = $props();
 
   let showAttach = $state(false);
   let attachKey = $state("");
   let busy = $state(false);
+  let actionError = $state<string | null>(null);
 
   async function runAttach() {
+    if (busy) return;
+    actionError = null;
     const parsed = parseRecoveryKey(attachKey);
     if (!parsed) {
       notificationStore.notify(
@@ -34,14 +43,51 @@
       );
       return;
     }
+    const targetVaultId = vaultId;
+    const targetVaultName = vaultName;
+    const reportError = (message: string) => {
+      actionError = message;
+      notificationStore.notify(message, "error");
+    };
+    const guard = createVaultActionGuard({
+      vaultId: targetVaultId,
+      vaultName: targetVaultName,
+      getPropVaultId: () => vaultId,
+      getActiveVaultId: activeVaultId,
+      onError: reportError,
+    });
     busy = true;
     let ok: boolean;
     try {
+      let gate: Awaited<ReturnType<typeof checkPendingChangesBeforeAction>>;
+      try {
+        gate = await checkPendingChangesBeforeAction(targetVaultId);
+      } catch (error) {
+        console.error("[CloudBackup] Pending-changes preflight failed", error);
+        reportError(
+          "Could not check for waiting chat-app changes. Try again before attaching to a backup.",
+        );
+        return;
+      }
+      if (gate.needsConfirmation) {
+        const countText =
+          gate.remaining === 1
+            ? "1 chat-app change is"
+            : `${gate.remaining} chat-app changes are`;
+        const confirmed = await notificationStore.confirm({
+          title: "Waiting Chat-App Changes",
+          message: `${countText} still waiting to be saved for ${guard.label}. Review them in Settings → AI first, or continue and leave them waiting.`,
+          confirmLabel: "Continue and leave them waiting",
+          cancelLabel: "Cancel",
+        });
+        if (!confirmed) return;
+      }
+      if (guard.abortIfChanged("Attaching to the backup")) return;
       ok = await cloudBackupStore.attachToExistingBackup(
-        vaultId,
+        targetVaultId,
         parsed.backupId,
         parsed.ownerCode,
-        vaultName,
+        targetVaultName,
       );
     } finally {
       busy = false;
@@ -79,6 +125,12 @@
       starting a second one. The next save replaces the cloud copy with what is
       here.
     </p>
+    <p
+      class="border border-theme-danger/40 bg-theme-danger/10 px-3 py-2 text-xs text-theme-text empty:hidden"
+      role="alert"
+    >
+      {actionError ?? ""}
+    </p>
     <label class="flex flex-col gap-1 text-xs text-theme-muted">
       Recovery key
       <input
@@ -91,7 +143,9 @@
       type="button"
       onclick={runAttach}
       disabled={busy || !attachKey.trim()}
-      class="self-start bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-bg disabled:opacity-50"
+      class={busy || !attachKey.trim()
+        ? "self-start cursor-not-allowed border border-theme-text/70 bg-theme-surface px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-text"
+        : "self-start border border-transparent bg-theme-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-theme-on-primary"}
     >
       Attach to this backup
     </button>

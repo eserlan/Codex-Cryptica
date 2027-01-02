@@ -189,7 +189,7 @@ export interface ChatBridgeStoreDependencies {
   /** Saves what the service worker stores while the page sleeps. */
   changes: Pick<typeof chatBridgeChanges, "start"> & {
     save?: () => Promise<void>;
-    settle?: () => Promise<void>;
+    settle?: () => Promise<unknown>;
   };
   /** Runs once a vault is open and readable. Returns a cancel function. */
   whenVaultReady: (listener: () => void) => () => void;
@@ -762,7 +762,9 @@ export class ChatBridgeStore {
       relayUrl: CHAT_BRIDGE_RELAY_URL,
       clientVersion:
         typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : undefined,
-      beforeReply: async () => this.deps.changes.settle?.(),
+      beforeReply: async () => {
+        await this.deps.changes.settle?.();
+      },
       source: this.deps.source,
       vaultAccess: this.vaultAccessProvider,
       getAuthorisedVaultIds: () => {

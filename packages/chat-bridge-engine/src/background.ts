@@ -80,6 +80,8 @@ export interface BackgroundDependencies {
     seen: StoredChange[],
     envelope?: RequestEnvelope,
   ): Promise<AddResult>;
+  /** Optional exclusive lock wrapping openVault, planning, and addChange in `store`. */
+  withStoreLock?: <T>(vaultId: string, work: () => Promise<T>) => Promise<T>;
   /** A change is stored, and so many are waiting for the page in all. */
   onStored(change: StoredChange, waiting: number): Promise<void>;
   /** A change is waiting at a relay that leaves it to the page. */
@@ -632,26 +634,36 @@ class BackgroundRun {
             scope: envelope.scope,
           }
         : share.grant;
-    // An error means that it was not stored, which is what a refusal says.
-    const answer = await storeChange(
-      command,
-      {
-        open: async () => {
-          const vault = await openVault(share, envelope);
-          if (vault.aiDisabled) throw new Error("AI disabled");
-          if (!this.multiVaultEnabled && (await this.isPaused(share)))
-            throw new Error("Paused");
-          return vault;
+    const targetVaultId =
+      this.multiVaultEnabled && envelope?.vaultId
+        ? envelope.vaultId
+        : share.grant.vaultId;
+    const runStore = () =>
+      storeChange(
+        command,
+        {
+          open: async () => {
+            const vault = await openVault(share, envelope);
+            if (vault.aiDisabled) throw new Error("AI disabled");
+            if (!this.multiVaultEnabled && (await this.isPaused(share)))
+              throw new Error("Paused");
+            return vault;
+          },
+          add: (change, seen) => addChange(share, change, seen, envelope),
         },
-        add: (change, seen) => addChange(share, change, seen, envelope),
-      },
-      {
-        now: this.now,
-        appOrigin,
-        grant: effectiveGrant,
-        envelope,
-        sessionKey: share.key,
-      },
+        {
+          now: this.now,
+          appOrigin,
+          grant: effectiveGrant,
+          envelope,
+          sessionKey: share.key,
+        },
+      );
+    // An error means that it was not stored, which is what a refusal says.
+    const answer = await (
+      this.deps.withStoreLock
+        ? this.deps.withStoreLock(targetVaultId, runStore)
+        : runStore()
     ).catch(() => null);
     if (await this.isDisabled()) return;
     if (!answer && !this.multiVaultEnabled && (await this.isPaused(share)))

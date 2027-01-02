@@ -3,6 +3,12 @@
   import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
   import type { VaultRecord } from "#lib/utils/idb.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+  import {
+    checkPendingChangesBeforeAction,
+    countPendingChangesForVault,
+  } from "#lib/stores/pending-changes-gate.js";
+  import { isVaultWriteLockTimeoutError } from "#lib/services/chat-bridge-vault-lock.js";
+  import { withPendingChangesLock } from "#lib/stores/chat-bridge-changes-lock.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import ModalShell from "#lib/components/ui/ModalShell.svelte";
   import {
@@ -126,13 +132,31 @@
   };
 
   const handleSwitch = async (id: string) => {
-    if (id === vaultRegistry.activeVaultId) return;
+    if (isLoading || id === vaultRegistry.activeVaultId) return;
     isLoading = true;
     try {
+      const currentId = vaultRegistry.activeVaultId;
+      if (currentId) {
+        const gate = await checkPendingChangesBeforeAction(currentId);
+        if (gate.needsConfirmation) {
+          const countText =
+            gate.remaining === 1
+              ? "1 chat-app change is"
+              : `${gate.remaining} chat-app changes are`;
+          notificationStore.notify(
+            `${countText} still waiting in the previous vault. Review them in Settings → AI when you return.`,
+            "info",
+          );
+        }
+      }
       await vault.switchVault(id);
       onClose();
     } catch (e) {
       console.error(e);
+      notificationStore.notify(
+        "Could not switch vaults. Please try again.",
+        "error",
+      );
     } finally {
       isLoading = false;
     }
@@ -151,27 +175,79 @@
     }
   };
 
+  const deleteVaultMessage = (
+    vaultName: string,
+    pendingCount: number,
+    isActive: boolean,
+  ): string => {
+    const saveInstruction = isActive
+      ? "To keep a copy first, cancel and use Save a copy under Settings → AI."
+      : `To keep a copy first, cancel, open "${vaultName}" first, and use Save a copy under Settings → AI.`;
+    const pendingWarning =
+      pendingCount > 0
+        ? ` ${pendingCount === 1 ? "1 waiting chat-app change" : `${pendingCount} waiting chat-app changes`} for this vault will also be deleted. Queued changes may include GM-only notes. ${saveInstruction}`
+        : "";
+    return `Are you sure you want to permanently delete "${vaultName}" and all its files?${pendingWarning} This action cannot be undone.`;
+  };
+
   const handleDelete = async (id: string) => {
+    if (isLoading) return;
     const v = vaultRegistry.availableVaults.find((v) => v.id === id);
     if (!v) return;
 
-    const confirmed = await notificationStore.confirm({
-      title: "Delete Vault",
-      message: `Are you sure you want to permanently delete "${v.name}" and all its files? This action cannot be undone.`,
-      confirmLabel: "Delete Forever",
-      cancelLabel: "Cancel",
-      isDangerous: true,
-    });
+    isLoading = true;
+    try {
+      const gate = await checkPendingChangesBeforeAction(id);
+      let shownCount = gate.remaining;
 
-    if (confirmed) {
-      isLoading = true;
-      try {
-        await vault.deleteVault(id);
-      } catch (e) {
-        console.error(e);
-      } finally {
-        isLoading = false;
+      const confirmDelete = (count: number) =>
+        notificationStore.confirm({
+          title: "Delete Vault",
+          message: deleteVaultMessage(
+            v.name,
+            count,
+            id === vaultRegistry.activeVaultId,
+          ),
+          confirmLabel: "Delete Forever",
+          cancelLabel: "Cancel",
+          isDangerous: true,
+        });
+
+      let confirmed = await confirmDelete(shownCount);
+      while (confirmed) {
+        const outcome = await withPendingChangesLock(id, async () => {
+          const latestCount = await countPendingChangesForVault(id);
+          if (latestCount !== shownCount) {
+            return { reconfirmCount: latestCount };
+          }
+          await vault.deleteVault(id);
+          // Finish queue, receipt, and share/grant cleanup before releasing the lock.
+          try {
+            const { ChatBridgeBackground } =
+              await import("#lib/services/chat-bridge-background.js");
+            await new ChatBridgeBackground().vaultDeleted(id);
+          } catch (cleanupError) {
+            console.warn(
+              "[VaultSwitcherModal] Could not complete chat-bridge cleanup after deleting vault",
+              cleanupError,
+            );
+          }
+          return { reconfirmCount: null };
+        });
+        if (outcome.reconfirmCount === null) break;
+        shownCount = outcome.reconfirmCount;
+        confirmed = await confirmDelete(shownCount);
       }
+    } catch (e) {
+      console.error(e);
+      notificationStore.notify(
+        isVaultWriteLockTimeoutError(e)
+          ? "Could not delete the vault because chat-app changes are still busy. Please try again."
+          : "Could not delete the vault. Please try again.",
+        "error",
+      );
+    } finally {
+      isLoading = false;
     }
   };
 

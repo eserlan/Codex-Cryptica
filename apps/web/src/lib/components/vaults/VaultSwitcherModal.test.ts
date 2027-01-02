@@ -8,6 +8,9 @@ import { vaultRegistry } from "#lib/stores/vault-registry.svelte.js";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 
 const {
+  backgroundVaultDeletedMock,
+  checkGateMock,
+  countPendingMock,
   confirmMock,
   createVaultMock,
   deleteVaultMock,
@@ -17,6 +20,12 @@ const {
   writeFolderFilesToVaultMock,
   vaultRegistryMock,
 } = vi.hoisted(() => ({
+  backgroundVaultDeletedMock: vi.fn(async (_vaultId: string) => undefined),
+  checkGateMock: vi.fn(async (_vaultId: string) => ({
+    remaining: 0,
+    needsConfirmation: false,
+  })),
+  countPendingMock: vi.fn(async (_vaultId: string) => 0),
   confirmMock: vi.fn(async () => false),
   createVaultMock: vi.fn(async () => "vault-1"),
   deleteVaultMock: vi.fn(async () => undefined),
@@ -40,6 +49,12 @@ const {
     activeVaultId: null as string | null,
     renameVault: vi.fn(async () => undefined),
     deleteVault: vi.fn(async () => undefined),
+  },
+}));
+
+vi.mock("#lib/services/chat-bridge-background.js", () => ({
+  ChatBridgeBackground: class {
+    vaultDeleted = backgroundVaultDeletedMock;
   },
 }));
 
@@ -91,6 +106,17 @@ vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   },
 }));
 
+vi.mock("#lib/stores/pending-changes-gate.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("#lib/stores/pending-changes-gate.js")
+  >("#lib/stores/pending-changes-gate.js");
+  return {
+    ...actual,
+    checkPendingChangesBeforeAction: checkGateMock,
+    countPendingChangesForVault: countPendingMock,
+  };
+});
+
 vi.mock("#lib/stores/ui/modal-ui.svelte.js", async () => {
   const actual = await vi.importActual<
     typeof import("#lib/stores/ui/modal-ui.svelte.js")
@@ -101,6 +127,12 @@ vi.mock("#lib/stores/ui/modal-ui.svelte.js", async () => {
 describe("VaultSwitcherModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    backgroundVaultDeletedMock.mockReset();
+    backgroundVaultDeletedMock.mockResolvedValue(undefined);
+    checkGateMock.mockReset();
+    checkGateMock.mockResolvedValue({ remaining: 0, needsConfirmation: false });
+    countPendingMock.mockReset();
+    countPendingMock.mockResolvedValue(0);
     vaultRegistry.availableVaults = [];
     vaultRegistry.activeVaultId = null;
     modalUIStore.vaultSwitcherIntent = null;
@@ -298,7 +330,7 @@ describe("VaultSwitcherModal", () => {
     const button = screen.getByRole("button", { name: "Delete Old Vault" });
 
     await fireEvent.click(button);
-    expect(confirmMock).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledOnce());
     expect(deleteVaultMock).not.toHaveBeenCalled();
 
     confirmMock.mockResolvedValueOnce(true);
@@ -306,6 +338,101 @@ describe("VaultSwitcherModal", () => {
     await waitFor(() =>
       expect(deleteVaultMock).toHaveBeenCalledWith("old-vault"),
     );
+  });
+
+  it("warns about GM-only notes and Settings → AI Save a copy when pending changes exist", async () => {
+    vaultRegistry.availableVaults = [
+      {
+        id: "old-vault",
+        name: "Old Vault",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 0,
+      },
+    ];
+    vaultRegistry.activeVaultId = "active-vault";
+    checkGateMock.mockResolvedValueOnce({
+      remaining: 2,
+      needsConfirmation: true,
+    });
+    confirmMock.mockResolvedValueOnce(false);
+    renderModal();
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete Old Vault" }),
+    );
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledOnce());
+    const message = (
+      confirmMock.mock.calls[0] as unknown as [{ message: string }]
+    )[0].message;
+    expect(message).toContain("2 waiting chat-app changes");
+    expect(message).toContain("GM-only");
+    expect(message).toContain('open "Old Vault" first');
+    expect(message).toContain("Save a copy");
+    expect(message).toContain("Settings → AI");
+    expect(deleteVaultMock).not.toHaveBeenCalled();
+  });
+
+  it("re-prompts with the updated count when a background change arrives during delete confirmation", async () => {
+    vaultRegistry.availableVaults = [
+      {
+        id: "old-vault",
+        name: "Old Vault",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 0,
+      },
+    ];
+    vaultRegistry.activeVaultId = "active-vault";
+    checkGateMock.mockResolvedValueOnce({
+      remaining: 0,
+      needsConfirmation: false,
+    });
+    let liveCount = 0;
+    countPendingMock.mockImplementation(async () => liveCount);
+    confirmMock
+      .mockImplementationOnce(async () => {
+        liveCount = 1;
+        return true;
+      })
+      .mockResolvedValueOnce(false);
+
+    renderModal();
+    const deleteButton = screen.getByRole("button", {
+      name: "Delete Old Vault",
+    });
+
+    await fireEvent.click(deleteButton);
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(2));
+    const secondMessage = (
+      confirmMock.mock.calls[1] as unknown as [{ message: string }]
+    )[0].message;
+    expect(secondMessage).toContain("1 waiting chat-app change");
+    expect(secondMessage).toContain("GM-only");
+    expect(secondMessage).toContain("Save a copy");
+    expect(secondMessage).toContain("Settings → AI");
+    expect(deleteVaultMock).not.toHaveBeenCalled();
+
+    checkGateMock.mockResolvedValueOnce({
+      remaining: 1,
+      needsConfirmation: true,
+    });
+    confirmMock
+      .mockImplementationOnce(async () => {
+        liveCount = 2;
+        return true;
+      })
+      .mockResolvedValueOnce(true);
+
+    await fireEvent.click(deleteButton);
+    await waitFor(() =>
+      expect(deleteVaultMock).toHaveBeenCalledWith("old-vault"),
+    );
+    expect(confirmMock).toHaveBeenCalledTimes(4);
+    expect(
+      (confirmMock.mock.calls[3] as unknown as [{ message: string }])[0]
+        .message,
+    ).toContain("2 waiting chat-app changes");
   });
 
   it("triggers Quick Start (mounted once, globally) via the shared modalUIStore flag instead of a local duplicate", async () => {
@@ -446,5 +573,202 @@ describe("VaultSwitcherModal", () => {
         true,
       ),
     );
+  });
+
+  describe("pending-changes Web Lock on vault deletion", () => {
+    const installFakeWebLocks = (opts?: { abortOnRequest?: boolean }) => {
+      const held = new Set<string>();
+      const requested: string[] = [];
+      const originalDescriptor = Object.getOwnPropertyDescriptor(
+        navigator,
+        "locks",
+      );
+
+      const request = vi.fn(
+        async <T>(
+          name: string,
+          optionsOrCallback: LockOptions | ((lock: Lock | null) => Promise<T>),
+          maybeCallback?: (lock: Lock | null) => Promise<T>,
+        ): Promise<T> => {
+          const callback =
+            typeof optionsOrCallback === "function"
+              ? optionsOrCallback
+              : maybeCallback!;
+          requested.push(name);
+          if (opts?.abortOnRequest) {
+            throw new DOMException("Lock request aborted", "AbortError");
+          }
+          held.add(name);
+          try {
+            return await callback({ name, mode: "exclusive" } as Lock);
+          } finally {
+            held.delete(name);
+          }
+        },
+      );
+
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: { request },
+      });
+
+      const restore = () => {
+        if (originalDescriptor) {
+          Object.defineProperty(navigator, "locks", originalDescriptor);
+        } else {
+          delete (navigator as { locks?: unknown }).locks;
+        }
+      };
+
+      return { held, requested, request, restore };
+    };
+
+    it("holds withPendingChangesLock(id) across final count check, deleteVault, and chat-bridge cleanup", async () => {
+      const locks = installFakeWebLocks();
+      try {
+        vaultRegistry.availableVaults = [
+          {
+            id: "old-vault",
+            name: "Old Vault",
+            createdAt: 1,
+            lastOpenedAt: 1,
+            entityCount: 0,
+          },
+        ];
+        vaultRegistry.activeVaultId = "active-vault";
+        const lockKey = "codex-chat-bridge-changes:old-vault";
+        const heldAtStep: Record<string, boolean> = {};
+
+        confirmMock.mockResolvedValueOnce(true);
+        countPendingMock.mockImplementationOnce(async () => {
+          heldAtStep.count = locks.held.has(lockKey);
+          return 0;
+        });
+        deleteVaultMock.mockImplementationOnce(async () => {
+          heldAtStep.delete = locks.held.has(lockKey);
+        });
+        backgroundVaultDeletedMock.mockImplementationOnce(async () => {
+          heldAtStep.cleanup = locks.held.has(lockKey);
+        });
+
+        renderModal();
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Delete Old Vault" }),
+        );
+
+        await waitFor(() =>
+          expect(backgroundVaultDeletedMock).toHaveBeenCalledWith("old-vault"),
+        );
+        expect(locks.requested).toEqual([lockKey]);
+        expect(heldAtStep).toEqual({
+          count: true,
+          delete: true,
+          cleanup: true,
+        });
+        expect(locks.held.size).toBe(0);
+      } finally {
+        locks.restore();
+      }
+    });
+
+    it("releases withPendingChangesLock(id) before showing the re-confirmation modal when count changed", async () => {
+      const locks = installFakeWebLocks();
+      try {
+        vaultRegistry.availableVaults = [
+          {
+            id: "old-vault",
+            name: "Old Vault",
+            createdAt: 1,
+            lastOpenedAt: 1,
+            entityCount: 0,
+          },
+        ];
+        vaultRegistry.activeVaultId = "active-vault";
+        const lockKey = "codex-chat-bridge-changes:old-vault";
+        const lockEvents: string[] = [];
+
+        checkGateMock.mockResolvedValueOnce({
+          remaining: 0,
+          needsConfirmation: false,
+        });
+        countPendingMock
+          .mockImplementationOnce(async () => {
+            lockEvents.push(`count1:${locks.held.has(lockKey)}`);
+            return 1;
+          })
+          .mockImplementationOnce(async () => {
+            lockEvents.push(`count2:${locks.held.has(lockKey)}`);
+            return 1;
+          });
+        confirmMock
+          .mockImplementationOnce(async () => {
+            lockEvents.push(`confirm1:${locks.held.has(lockKey)}`);
+            return true;
+          })
+          .mockImplementationOnce(async () => {
+            lockEvents.push(`confirm2:${locks.held.has(lockKey)}`);
+            return true;
+          });
+        deleteVaultMock.mockImplementationOnce(async () => {
+          lockEvents.push(`delete:${locks.held.has(lockKey)}`);
+        });
+
+        renderModal();
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Delete Old Vault" }),
+        );
+
+        await waitFor(() =>
+          expect(deleteVaultMock).toHaveBeenCalledWith("old-vault"),
+        );
+        expect(lockEvents).toEqual([
+          "confirm1:false",
+          "count1:true",
+          "confirm2:false",
+          "count2:true",
+          "delete:true",
+        ]);
+        expect(locks.requested).toEqual([lockKey, lockKey]);
+        expect(locks.held.size).toBe(0);
+      } finally {
+        locks.restore();
+      }
+    });
+
+    it("aborts deletion and shows an error toast when acquiring withPendingChangesLock times out", async () => {
+      const locks = installFakeWebLocks({ abortOnRequest: true });
+      const { notificationStore } =
+        await import("#lib/stores/ui/notification.svelte.js");
+      try {
+        vaultRegistry.availableVaults = [
+          {
+            id: "old-vault",
+            name: "Old Vault",
+            createdAt: 1,
+            lastOpenedAt: 1,
+            entityCount: 0,
+          },
+        ];
+        vaultRegistry.activeVaultId = "active-vault";
+        confirmMock.mockResolvedValueOnce(true);
+
+        renderModal();
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Delete Old Vault" }),
+        );
+
+        await waitFor(() =>
+          expect(notificationStore.notify).toHaveBeenCalledWith(
+            expect.stringContaining("Could not delete the vault"),
+            "error",
+          ),
+        );
+        expect(countPendingMock).not.toHaveBeenCalled();
+        expect(deleteVaultMock).not.toHaveBeenCalled();
+        expect(backgroundVaultDeletedMock).not.toHaveBeenCalled();
+      } finally {
+        locks.restore();
+      }
+    });
   });
 });

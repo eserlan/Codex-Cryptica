@@ -186,6 +186,17 @@ export interface CloudBackupRemoteDeps {
   newWholeId: () => string;
 }
 
+export type FlushPendingChangesResult =
+  | {
+      drained: boolean;
+      known: true;
+      pendingEntityIds: ReadonlySet<string>;
+    }
+  | {
+      drained: false;
+      known: false;
+    };
+
 export interface CloudBackupDeps {
   runtime: CloudBackupRuntime;
   /**
@@ -203,6 +214,31 @@ export interface CloudBackupDeps {
   artworkScope?: ArtworkBackupScope;
   artworkConsent?: CloudBackupArtworkConsent;
   activeVaultId: () => string | null;
+  /**
+   * Optional hook to save waiting chat-bridge changes for `vaultId` before a
+   * cloud pull. Returns `known: true` with an authoritative `pendingEntityIds`
+   * snapshot when safe to continue merging (protecting those IDs from remote
+   * tombstone or resync deletion), or `known: false` (or rejects) when pending
+   * IDs could not be verified, which aborts the pull.
+   */
+  flushPendingChanges?: (vaultId: string) => Promise<FlushPendingChangesResult>;
+  /**
+   * Optional per-vault serialization lock shared with chat-bridge queue writes
+   * so the pull's fresh read, plan, and apply cannot interleave with delayed
+   * queue commits. Waits with a bounded timeout and rejects on timeout.
+   */
+  withPendingChangesLock?: <T>(
+    vaultId: string,
+    work: () => Promise<T>,
+  ) => Promise<T>;
+  /**
+   * Optional read-only snapshot of pending chat-bridge entity IDs for
+   * `vaultId`, invoked inside `withPendingChangesLock` without starting a
+   * save. Returns `null` (or rejects) when pending IDs cannot be verified.
+   */
+  readPendingEntityIds?: (
+    vaultId: string,
+  ) => Promise<ReadonlySet<string> | null>;
   /**
    * Vault-writing side of restore. Injected rather than imported so this store
    * has no direct dependency on the vault store, and so tests can assert the

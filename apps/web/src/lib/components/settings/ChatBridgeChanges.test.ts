@@ -2,7 +2,11 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { changeIdentityKey, type StoredChange } from "chat-bridge-engine";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const downloadText = vi.hoisted(() => vi.fn());
+vi.mock("#lib/utils/download.js", () => ({ downloadText }));
+
 import ChatBridgeChanges from "./ChatBridgeChanges.svelte";
 
 const edit: StoredChange = {
@@ -114,11 +118,19 @@ const moveChange: StoredChange = {
 
 function setup(
   problems: StoredChange[],
-  {
-    waiting = 0,
-    saving = "",
-  }: { waiting?: number; saving?: string | StoredChange[] } = {},
+  options: {
+    waiting?: number;
+    pending?: StoredChange[];
+    saving?: string | StoredChange[];
+    pendingVaultId?: string | null;
+    activeVaultId?: string | null;
+  } = {},
 ) {
+  const { waiting = 0, pending = problems, saving = "" } = options;
+  const pendingVaultId =
+    "pendingVaultId" in options ? options.pendingVaultId : "vault-a";
+  const activeVaultId =
+    "activeVaultId" in options ? options.activeVaultId : "vault-a";
   const savingKeys = new Set(
     typeof saving === "string"
       ? saving
@@ -127,6 +139,8 @@ function setup(
       : saving.map((c) => changeIdentityKey(c.requestId, c.grantId)),
   );
   const changes = {
+    pending,
+    pendingVaultId,
     problems,
     waiting,
     saving: savingKeys,
@@ -138,11 +152,17 @@ function setup(
     discard: vi.fn(async () => {}),
   };
   const writeText = vi.fn(async (_: string) => {});
-  render(ChatBridgeChanges, { props: { changes, clipboard: { writeText } } });
+  render(ChatBridgeChanges, {
+    props: { changes, clipboard: { writeText }, activeVaultId },
+  });
   const click = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name }));
   return { changes, writeText, click };
 }
+
+beforeEach(() => {
+  downloadText.mockClear();
+});
 
 describe("ChatBridgeChanges", () => {
   it("takes no space when nothing needs the user", () => {
@@ -150,10 +170,138 @@ describe("ChatBridgeChanges", () => {
     expect(screen.queryByRole("heading")).toBeNull();
   });
 
-  it("counts what still waits, also when nothing needs the user", () => {
+  it("counts what still waits and exposes Save a copy even when nothing needs the user", () => {
     setup([], { waiting: 3 });
     expect(screen.getByText(/3 changes from your chat app are/)).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /Replace|Apply|Add|Discard|Try again/,
+      }),
+    ).toBeNull();
+    const saveBtn = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save a copy",
+    });
+    expect(saveBtn.disabled).toBe(true);
+  });
+
+  it("shows Save a copy with GM-only warning and exports waiting-only changes", async () => {
+    const waitingEdit: StoredChange = {
+      ...edit,
+      requestId: "w-1",
+      title: "Harbour Watch",
+      problem: undefined,
+      edit: {
+        ...edit.edit,
+        requestId: "w-1",
+        field: "content",
+        body: "Queued harbour update.",
+      },
+    };
+    const { click } = setup([], { waiting: 1, pending: [waitingEdit] });
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.getByText(/1 change from your chat app is/)).toBeTruthy();
+    expect(
+      screen.getByText(/Warning: a saved copy may include GM-only lore/),
+    ).toBeTruthy();
+    const saveBtn = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save a copy",
+    });
+    expect(saveBtn.disabled).toBe(false);
+
+    await click("Save a copy");
+    expect(downloadText).toHaveBeenCalledTimes(1);
+    expect(downloadText).toHaveBeenCalledWith(
+      expect.stringContaining("Status: waiting"),
+      "codex-cryptica-waiting-changes.txt",
+      "text/plain",
+    );
+    const exported = downloadText.mock.calls[0][0] as string;
+    expect(exported).toContain("Harbour Watch");
+    expect(exported).toContain("Queued harbour update.");
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((el) =>
+          /Saved a local copy\. Warning:/.test(el.textContent ?? ""),
+        ),
+    ).toBe(true);
+  });
+
+  it("exports both waiting and held changes when both are present", async () => {
+    const waitingEdit: StoredChange = {
+      ...edit,
+      requestId: "w-2",
+      title: "Dockmaster",
+      problem: undefined,
+      edit: {
+        ...edit.edit,
+        requestId: "w-2",
+        field: "content",
+        body: "Waiting dock note.",
+      },
+    };
+    const { click } = setup([edit], {
+      waiting: 1,
+      pending: [waitingEdit, edit],
+    });
+
+    await click("Save a copy");
+    expect(downloadText).toHaveBeenCalledTimes(1);
+    const exported = downloadText.mock.calls[0][0] as string;
+    expect(exported).toContain("Dockmaster");
+    expect(exported).toContain("Waiting dock note.");
+    expect(exported).toContain("Status: waiting");
+    expect(exported).toContain("King");
+    expect(exported).toContain("Their lore");
+    expect(exported).toContain("Status: conflict");
+  });
+
+  it("disables Save a copy and refuses to download when pendingVaultId does not match activeVaultId", async () => {
+    const { click } = setup([edit], {
+      waiting: 0,
+      pending: [edit],
+      pendingVaultId: "vault-b",
+      activeVaultId: "vault-a",
+    });
+    const saveBtn = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save a copy",
+    });
+    expect(saveBtn.disabled).toBe(true);
+    await click("Save a copy");
+    expect(downloadText).not.toHaveBeenCalled();
+
+    cleanup();
+    setup([], {
+      waiting: 0,
+      pending: [edit],
+      pendingVaultId: "vault-b",
+      activeVaultId: "vault-a",
+    });
+    expect(screen.queryByRole("button", { name: "Save a copy" })).toBeNull();
+    expect(downloadText).not.toHaveBeenCalled();
+  });
+
+  it("disables Save a copy when pendingVaultId is null/undefined or activeVaultId is null", async () => {
+    setup([edit], { pendingVaultId: null, activeVaultId: "vault-a" });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save a copy" })
+        .disabled,
+    ).toBe(true);
+
+    cleanup();
+    setup([edit], { pendingVaultId: undefined, activeVaultId: "vault-a" });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save a copy" })
+        .disabled,
+    ).toBe(true);
+
+    cleanup();
+    setup([edit], { pendingVaultId: "vault-a", activeVaultId: null });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save a copy" })
+        .disabled,
+    ).toBe(true);
   });
 
   it("offers no way to discard or add a change that is being added", () => {

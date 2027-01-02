@@ -293,6 +293,174 @@ describe("pull, merge and retry", () => {
     expect((await h.dirty.snapshot("v-1")).length).toBe(1);
   });
 
+  it("logs a warning and still rebases when flushPendingChanges reports drained: false with known snapshot", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const flushPendingChanges = vi.fn(async () => ({
+      drained: false,
+      known: true as const,
+      pendingEntityIds: new Set<string>(),
+    }));
+    const h = await setup(
+      {
+        delta: [DIVERGED],
+        changes: [NO_CHANGES, feed(2, [e("b", "Remote B")])],
+      },
+      {},
+      { flushPendingChanges },
+    );
+    await h.start();
+    h.local.set("a", e("a", "A", { content: "mine" }));
+    await h.base.recordSent("v-1", [e("a", "A")], []);
+
+    await h.store.recordLocalChange("v-1", { kind: "entity", ids: ["a"] });
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(flushPendingChanges).toHaveBeenCalledWith("v-1");
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+    );
+    expect(h.count("delta")).toBe(2);
+    expect(h.count("changes")).toBe(1);
+    expect(h.local.get("b")?.title).toBe("Remote B");
+    expect(h.store.autoState).toBe("saved");
+    expect(await h.dirty.snapshot("v-1")).toEqual([]);
+    warn.mockRestore();
+  });
+
+  it("aborts pull without reading the feed or deleting local entities when flushPendingChanges returns known: false", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notifyDeletes = vi.fn();
+    const tomb = {
+      id: "a",
+      rev: 2,
+      deletedBy: "Mara",
+      deletedAt: "2026-09-01T00:00:00.000Z",
+      title: "Protected A",
+    };
+    const flushPendingChanges = vi.fn(async () => ({
+      drained: false as const,
+      known: false as const,
+    }));
+    const h = await setup(
+      { changes: [feed(2, [e("c", "Remote C")], [tomb])] },
+      {},
+      { notifyDeletes, flushPendingChanges },
+    );
+    h.local.set("a", e("a", "Protected A"));
+    await h.base.recordSent("v-1", [e("a", "Protected A")], []);
+
+    await h.store.hydrate("v-1");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(flushPendingChanges).toHaveBeenCalledWith("v-1");
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes could not be verified before pull; aborting pull",
+    );
+    expect(h.count("status")).toBe(0);
+    expect(h.count("changes")).toBe(0);
+    expect(h.local.has("a")).toBe(true);
+    expect(h.local.has("c")).toBe(false);
+    expect((await h.record())?.revision).toBe(1);
+    expect(notifyDeletes).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("aborts pull without leaking secrets when flushPendingChanges throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notifyDeletes = vi.fn();
+    const tomb = {
+      id: "a",
+      rev: 2,
+      deletedBy: "Mara",
+      deletedAt: "2026-09-01T00:00:00.000Z",
+      title: "Protected A",
+    };
+    const flushPendingChanges = vi.fn(async () => {
+      throw new Error("secret-queue-token");
+    });
+    const h = await setup(
+      { changes: [feed(2, [], [tomb])] },
+      {},
+      { notifyDeletes, flushPendingChanges },
+    );
+    h.local.set("a", e("a", "Protected A"));
+    await h.base.recordSent("v-1", [e("a", "Protected A")], []);
+
+    await h.store.hydrate("v-1");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(flushPendingChanges).toHaveBeenCalledWith("v-1");
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes failed to verify before pull; aborting pull",
+    );
+    expect(h.count("status")).toBe(0);
+    expect(h.count("changes")).toBe(0);
+    expect(h.local.has("a")).toBe(true);
+    expect((await h.record())?.revision).toBe(1);
+    expect(notifyDeletes).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("protects pendingEntityIds from remote tombstones while still merging unrelated updates and advancing revision", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notifyDeletes = vi.fn();
+    const tomb = (id: string, title: string) => ({
+      id,
+      rev: 2,
+      deletedBy: "Mara",
+      deletedAt: "2026-09-01T00:00:00.000Z",
+      title,
+    });
+    const flushPendingChanges = vi.fn(async () => ({
+      drained: false,
+      known: true as const,
+      pendingEntityIds: new Set(["a"]),
+    }));
+    const h = await setup(
+      {
+        changes: [
+          feed(
+            2,
+            [e("c", "Remote C")],
+            [tomb("a", "Protected A"), tomb("b", "Deleted B")],
+          ),
+        ],
+      },
+      {},
+      {
+        notifyDeletes,
+        flushPendingChanges,
+      },
+    );
+    h.local.set("a", e("a", "Protected A"));
+    h.local.set("b", e("b", "Deleted B"));
+    await h.base.recordSent(
+      "v-1",
+      [e("a", "Protected A"), e("b", "Deleted B")],
+      [],
+    );
+
+    await h.store.hydrate("v-1");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(flushPendingChanges).toHaveBeenCalledWith("v-1");
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+    );
+    expect(h.local.has("a")).toBe(true);
+    expect(await h.base.get("v-1", "a")).toMatchObject({
+      title: "Protected A",
+    });
+    expect(h.local.has("b")).toBe(false);
+    expect(await h.base.get("v-1", "b")).toBeUndefined();
+    expect(h.local.get("c")?.title).toBe("Remote C");
+    expect((await h.record())?.revision).toBe(2);
+    expect(notifyDeletes).toHaveBeenCalledWith("v-1", [
+      expect.objectContaining({ id: "b" }),
+    ]);
+    warn.mockRestore();
+  });
+
   it("loads the bundle on resync and keeps a local-only entity", async () => {
     const h = await setup({
       changes: [ok({ status: "resync", revision: 5 })],

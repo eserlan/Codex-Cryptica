@@ -36,6 +36,8 @@ export function planPull(input: {
   newId: () => string;
   /** Names the local side of a conflict copy; "this device" by default. */
   copyAuthorName?: string;
+  /** Entity IDs that must not be deleted (e.g. targets of queued chat-bridge edits). */
+  protectedDeleteIds?: ReadonlySet<string>;
 }): PullPlan {
   const { mine } = input;
   const result = mergeEntities(
@@ -58,7 +60,9 @@ export function planPull(input: {
     if (!local) creates.push(merged);
     else if (!equalContent(local, merged)) updates.push(merged);
   }
-  const deletes = result.deletes.filter((id) => mine[id]);
+  const deletes = result.deletes.filter(
+    (id) => mine[id] && !input.protectedDeleteIds?.has(id),
+  );
   const changed = new Set([...updates, ...creates].map((entity) => entity.id));
   for (const id of deletes) changed.add(id);
   const copies = result.summary.copies.map(

@@ -35,6 +35,11 @@ import type {
   EntityContentRecord,
   GraphEntityRecord,
 } from "../utils/entity-db";
+import { isVaultWriteLockTimeoutError } from "#lib/services/chat-bridge-vault-lock.js";
+import {
+  isCrossContextLockUnavailableError,
+  withPendingChangesLock,
+} from "#lib/stores/chat-bridge-changes-lock.js";
 import { isVaultAppPath } from "./routing";
 
 /** What the page stores while it lets this worker answer for it. */
@@ -344,7 +349,7 @@ export type BackgroundVaultHandlersOptions = Pick<
  * any authorised `envelope.vaultId` while verifying `CHAT_BRIDGE_GRANTS_KEY`,
  * `aiDisabled === false`, and vault existence in `CodexCryptica.vaults`.
  */
-export function createChatAnswerVaultHandlers(
+function createChatAnswerVaultAccess(
   options: BackgroundVaultHandlersOptions = {},
 ) {
   const multiVaultEnabled =
@@ -432,8 +437,21 @@ export function createChatAnswerVaultHandlers(
     };
   }
 
-  /** One transaction, so that Disconnect or the page can never come between. */
-  async function addChange(
+  /** Serializes read, plan, and append across window and worker without fallback maps. */
+  function withStoreLock<T>(
+    vaultId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    if (!vaultId?.trim()) {
+      throw new Error("vaultId is required for pending-changes locking.");
+    }
+    return withPendingChangesLock(vaultId, work, {
+      requireCrossContext: true,
+    });
+  }
+
+  /** Must run while holding `withStoreLock(targetVaultId)` (Web Locks are not reentrant). */
+  async function addChangeUnlocked(
     { key, grant: { vaultId: shareVaultId } }: BackgroundShare,
     change: StoredChange,
     seen: StoredChange[],
@@ -442,10 +460,16 @@ export function createChatAnswerVaultHandlers(
     const targetVaultId =
       multiVaultEnabled && envelope?.vaultId ? envelope.vaultId : shareVaultId;
 
+    if (!targetVaultId?.trim()) {
+      return "ended";
+    }
     if (change.vaultId !== undefined && change.vaultId !== targetVaultId) {
       return "ended";
     }
-    if (multiVaultEnabled && !(await vaultExists(targetVaultId))) {
+    if (
+      (multiVaultEnabled || options.vaultExists !== undefined) &&
+      !(await vaultExists(targetVaultId))
+    ) {
       return "ended";
     }
 
@@ -492,6 +516,45 @@ export function createChatAnswerVaultHandlers(
     return result ?? "ended";
   }
 
+  /** Locked single-call append for direct callers outside `BackgroundRun.store`. */
+  async function addChange(
+    share: BackgroundShare,
+    change: StoredChange,
+    seen: StoredChange[],
+    envelope?: RequestEnvelope,
+  ): Promise<AddResult> {
+    const targetVaultId =
+      multiVaultEnabled && envelope?.vaultId
+        ? envelope.vaultId
+        : share.grant.vaultId;
+    if (!targetVaultId?.trim()) {
+      return "ended";
+    }
+    if (change.vaultId !== undefined && change.vaultId !== targetVaultId) {
+      return "ended";
+    }
+    try {
+      return await withStoreLock(targetVaultId, () =>
+        addChangeUnlocked(share, change, seen, envelope),
+      );
+    } catch (error) {
+      if (
+        isVaultWriteLockTimeoutError(error) ||
+        isCrossContextLockUnavailableError(error)
+      ) {
+        return "ended";
+      }
+      throw error;
+    }
+  }
+
+  return { openVault, addChange, addChangeUnlocked, withStoreLock };
+}
+
+export function createChatAnswerVaultHandlers(
+  options: BackgroundVaultHandlersOptions = {},
+) {
+  const { openVault, addChange } = createChatAnswerVaultAccess(options);
   return { openVault, addChange };
 }
 
@@ -572,11 +635,12 @@ export async function handleChatPush({
   };
   const appOrigin = sw.registration?.scope ?? sw.location?.origin;
 
-  const { openVault, addChange } = createChatAnswerVaultHandlers({
-    multiVaultEnabled: isMultiVault,
-    vaultExists,
-    getVaultVisibility,
-  });
+  const { openVault, addChangeUnlocked, withStoreLock } =
+    createChatAnswerVaultAccess({
+      multiVaultEnabled: isMultiVault,
+      vaultExists,
+      getVaultVisibility,
+    });
 
   await answerInBackground({
     loadShare,
@@ -584,7 +648,8 @@ export async function handleChatPush({
     forgetShare,
     renewShare,
     openVault,
-    addChange,
+    addChange: addChangeUnlocked,
+    withStoreLock,
     fetch,
     appOrigin,
     clientVersion:

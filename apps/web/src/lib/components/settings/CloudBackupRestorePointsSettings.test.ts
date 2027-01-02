@@ -20,20 +20,46 @@ const rollback = vi.hoisted(() => ({
   preview: vi.fn(),
   rollBack: vi.fn(async () => {}),
 }));
+const checkGate = vi.hoisted(() =>
+  vi.fn(async (_vaultId: string) => ({
+    remaining: 0,
+    needsConfirmation: false,
+  })),
+);
 vi.mock("#lib/stores/cloud-backup.svelte.js", () => ({
   cloudBackupStore: { rollback },
 }));
+vi.mock("#lib/stores/pending-changes-gate.js", async () => {
+  const actual = await vi.importActual<
+    typeof import("#lib/stores/pending-changes-gate.js")
+  >("#lib/stores/pending-changes-gate.js");
+  return { ...actual, checkPendingChangesBeforeAction: checkGate };
+});
 
 import CloudBackupRestorePointsSettings from "./CloudBackupRestorePointsSettings.svelte";
 
 const confirm = vi.fn();
+const onError = vi.fn();
 
-function show() {
-  render(CloudBackupRestorePointsSettings, { vaultId: "v1", confirm });
+function show(
+  overrides: {
+    vaultId?: string;
+    vaultName?: string;
+    activeVaultId?: () => string | null;
+    onError?: (message: string) => void;
+  } = {},
+) {
+  return render(CloudBackupRestorePointsSettings, {
+    vaultId: "v1",
+    confirm,
+    onError,
+    ...overrides,
+  });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  checkGate.mockResolvedValue({ remaining: 0, needsConfirmation: false });
   Object.assign(rollback, {
     points: [{ date: "2026-11-01", revision: 4, entityCount: 9 }],
     loadState: "ready",
@@ -137,7 +163,11 @@ describe("CloudBackupRestorePointsSettings", () => {
   ])("shows %s as an alert", (outcome, text) => {
     rollback.result = { outcome, date: "2026-11-01" };
     show();
-    expect(screen.getByRole("alert").textContent).toBe(text);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(text);
+    expect(alert.className).toContain("text-theme-text");
+    expect(alert.className).toContain("bg-theme-danger/10");
+    expect(alert.className).toContain("border-theme-danger/40");
   });
 
   it("explains a failed list and an empty list", () => {
@@ -206,5 +236,126 @@ describe("CloudBackupRestorePointsSettings", () => {
         ?.querySelector('[aria-hidden="true"]')
         ?.classList.contains("text-theme-text"),
     ).toBe(true);
+  });
+
+  it("includes the target vault name or ID in the rollback confirmation copy", async () => {
+    rollback.preview.mockResolvedValueOnce({
+      revision: 7,
+      changed: 1,
+      returning: 0,
+      trashed: 0,
+    });
+    confirm.mockResolvedValueOnce(false);
+    show({ vaultName: "Saltmere" });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Roll back to this day" }),
+    );
+    await waitFor(() => expect(confirm).toHaveBeenCalled());
+    expect(confirm.mock.calls[0][0].message).toContain(
+      'Roll back "Saltmere" to',
+    );
+  });
+
+  it("aborts and displays an alert when the pending-changes preflight fails", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    checkGate.mockRejectedValueOnce(new Error("IndexedDB unavailable"));
+    show();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Roll back to this day" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Could not check for waiting chat-app changes.",
+      ),
+    );
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining("Could not check for waiting chat-app changes."),
+    );
+    expect(rollback.preview).not.toHaveBeenCalled();
+    expect(rollback.rollBack).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it("aborts before preview and alerts if the active vault changes during confirmation", async () => {
+    let liveVaultId = "v1";
+    checkGate.mockResolvedValueOnce({ remaining: 2, needsConfirmation: true });
+    confirm.mockImplementationOnce(async () => {
+      liveVaultId = "v2";
+      return true;
+    });
+    show({ vaultName: "Saltmere", activeVaultId: () => liveVaultId });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Roll back to this day" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        'The active vault changed from "Saltmere". Rollback was cancelled.',
+      ),
+    );
+    expect(onError).toHaveBeenCalledWith(
+      'The active vault changed from "Saltmere". Rollback was cancelled.',
+    );
+    expect(rollback.preview).not.toHaveBeenCalled();
+    expect(rollback.rollBack).not.toHaveBeenCalled();
+  });
+
+  it("aborts after preview if the active vault changes during preview", async () => {
+    let liveVaultId = "v1";
+    rollback.preview.mockImplementationOnce(async () => {
+      liveVaultId = "v2";
+      return null;
+    });
+    show({ vaultName: "Saltmere", activeVaultId: () => liveVaultId });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Roll back to this day" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        'The active vault changed from "Saltmere". Rollback was cancelled.',
+      ),
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(rollback.rollBack).not.toHaveBeenCalled();
+  });
+
+  it("aborts before commit and alerts if the active vault changes during rollback confirmation", async () => {
+    let liveVaultId = "v1";
+    rollback.preview.mockResolvedValueOnce({
+      revision: 7,
+      changed: 2,
+      returning: 0,
+      trashed: 1,
+    });
+    confirm.mockImplementationOnce(async () => {
+      liveVaultId = "v2";
+      return true;
+    });
+    show({ vaultName: "Saltmere", activeVaultId: () => liveVaultId });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Roll back to this day" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        'The active vault changed from "Saltmere". Rollback was cancelled.',
+      ),
+    );
+    expect(onError).toHaveBeenCalledWith(
+      'The active vault changed from "Saltmere". Rollback was cancelled.',
+    );
+    expect(rollback.rollBack).not.toHaveBeenCalled();
+  });
+
+  it("uses semantic high-contrast disabled styles without disabled:opacity-50 on both action buttons", () => {
+    show();
+    for (const name of ["Roll back to this day", "Refresh restore points"]) {
+      const btn = screen.getByRole("button", { name });
+      expect(btn.className).not.toContain("disabled:opacity-50");
+      expect(btn.className).toContain("disabled:cursor-not-allowed");
+      expect(btn.className).toContain("disabled:border-theme-border");
+      expect(btn.className).toContain("disabled:bg-theme-surface");
+      expect(btn.className).toContain("disabled:text-theme-text");
+      expect(btn.className).toContain("enabled:hover:text-theme-text");
+      expect(btn.className).not.toMatch(/(?<!enabled:)hover:text-theme-text/);
+    }
   });
 });

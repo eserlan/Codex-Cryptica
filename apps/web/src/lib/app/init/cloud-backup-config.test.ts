@@ -330,4 +330,28 @@ describe("cloud backup configuration", () => {
       debug.mockRestore();
     }
   });
+
+  it("configures withPendingChangesLock to require cross-context Web Locks", async () => {
+    const withPendingLock = vi.fn(
+      async (_vaultId: string, work: () => Promise<string>) => work(),
+    );
+    vi.doMock("#lib/stores/chat-bridge-changes.svelte.js", () => ({
+      chatBridgeChanges: { withPendingLock },
+    }));
+    try {
+      const deps = configured();
+      const result = await deps.withPendingChangesLock!(
+        "vault-1",
+        async () => "ok",
+      );
+      expect(result).toBe("ok");
+      expect(withPendingLock).toHaveBeenCalledWith(
+        "vault-1",
+        expect.any(Function),
+        { requireCrossContext: true },
+      );
+    } finally {
+      vi.doUnmock("#lib/stores/chat-bridge-changes.svelte.js");
+    }
+  });
 });

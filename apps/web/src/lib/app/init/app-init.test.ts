@@ -54,15 +54,31 @@ vi.mock("#lib/stores/timeline.svelte.js", () => ({
   },
 }));
 
-const waitingChanges = vi.hoisted(() => ({ count: 0, start: vi.fn() }));
+const waitingChanges = vi.hoisted(() => ({
+  count: 0,
+  start: vi.fn(),
+  clearForVault: vi.fn(),
+  deleteKey: vi.fn(async () => {}),
+  pendingVaultId: null as string | null,
+}));
 vi.mock("#lib/utils/entity-db.js", async (original) => {
   const real = await original<typeof import("#lib/utils/entity-db.js")>();
   const count = async () => waitingChanges.count;
-  const appSettings = { where: () => ({ startsWith: () => ({ count }) }) };
+  const appSettings = {
+    where: () => ({ startsWith: () => ({ count }) }),
+    delete: waitingChanges.deleteKey,
+  };
   return { ...real, entityDb: { ...real.entityDb, appSettings } };
 });
 vi.mock("#lib/stores/chat-bridge-changes.svelte.js", () => ({
-  chatBridgeChanges: { start: waitingChanges.start, stop: vi.fn() },
+  chatBridgeChanges: {
+    start: waitingChanges.start,
+    stop: vi.fn(),
+    clearForVault: waitingChanges.clearForVault,
+    get pendingVaultId() {
+      return waitingChanges.pendingVaultId;
+    },
+  },
 }));
 
 const resumeChatBridge = vi.hoisted(() => vi.fn(() => () => {}));
@@ -246,6 +262,41 @@ describe("app-init", () => {
       await vi.waitFor(() =>
         expect(waitingChanges.start).toHaveBeenCalledOnce(),
       );
+    });
+
+    it("clears cached chat-bridge pending state synchronously on VAULT_DELETED and stale vault-switched", async () => {
+      const { vaultEventBus } =
+        await import("#lib/stores/vault/events.svelte.js");
+      waitingChanges.count = 1;
+      waitingChanges.pendingVaultId = "vault-old";
+      listenersCleanup.push(() => {
+        waitingChanges.count = 0;
+        waitingChanges.pendingVaultId = null;
+      });
+      listenersCleanup.push(initializeGlobalListeners(null));
+      await vi.waitFor(() =>
+        expect(waitingChanges.start).toHaveBeenCalledOnce(),
+      );
+
+      vaultEventBus.emit({ type: "VAULT_DELETED", vaultId: "vault-old" });
+      expect(waitingChanges.clearForVault).toHaveBeenCalledWith("vault-old");
+      expect(waitingChanges.deleteKey).toHaveBeenCalledWith(
+        expect.stringContaining("vault-old"),
+      );
+
+      waitingChanges.clearForVault.mockClear();
+      const spy = vi
+        .spyOn(vault, "activeVaultId", "get")
+        .mockReturnValue("vault-new");
+      window.dispatchEvent(new CustomEvent("vault-switched"));
+      expect(waitingChanges.clearForVault).toHaveBeenCalledWith();
+
+      // When the loaded cache already matches the active vault, leave it alone.
+      waitingChanges.clearForVault.mockClear();
+      waitingChanges.pendingVaultId = "vault-new";
+      window.dispatchEvent(new CustomEvent("vault-switched"));
+      expect(waitingChanges.clearForVault).not.toHaveBeenCalled();
+      spy.mockRestore();
     });
 
     it("should lazy-load calendar handling for vault-switched event", async () => {

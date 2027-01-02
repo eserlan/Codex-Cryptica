@@ -9,6 +9,7 @@ import {
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import { entityDb } from "../utils/entity-db";
 import {
   changeIdentityKey,
@@ -195,13 +196,17 @@ const share = (canWrite?: boolean) => ({
 });
 
 describe("changes answered with stored are never lost (#6746)", () => {
+  let restoreLocks: (() => void) | undefined;
   beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
     for (const entry of Object.values(people()))
       await cacheService.set(`a:${entry.id}.md`, 1, entry);
     await put(CHAT_BRIDGE_AI_DISABLED_KEY, false);
     await put(CHAT_BRIDGE_BACKGROUND_KEY, share(true));
   });
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     for (const store of grantStores.splice(0)) store.dispose();
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });
@@ -271,6 +276,8 @@ describe("changes answered with stored are never lost (#6746)", () => {
     expect(smiths(entities)).toEqual([IDS[1]]);
     expect(page.waiting).toBe(2);
     expect(page.problems).toEqual([]);
+    expect(page.pending).toHaveLength(2);
+    expect(page.pending.every((c) => !c.problem)).toBe(true);
 
     editing.clear();
     notes.updateEntity.mockClear();
@@ -282,7 +289,7 @@ describe("changes answered with stored are never lost (#6746)", () => {
       "elder",
     ]);
     expect(notes.updateEntity).toHaveBeenCalledTimes(2);
-    expect([page.waiting, await waiting()]).toEqual([0, []]);
+    expect([page.waiting, page.pending, await waiting()]).toEqual([0, [], []]);
   });
 
   it("tries again when another tab was saving", async () => {
@@ -312,16 +319,28 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await storeLabel(IDS[0]);
       const { page, entities } = openPage();
       void page.save();
-      await page.settle();
+      expect(await page.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set(),
+      });
       expect(smiths(entities)).toEqual([IDS[0]]);
       await storeLabel(IDS[1]);
-      await page.settle();
+      expect(await page.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set(),
+      });
       expect(smiths(entities)).toEqual([IDS[0], IDS[1]]);
     });
 
     it("does not take the lock when nothing waits", async () => {
       const alone = vi.fn(async (run: () => Promise<void>) => run());
-      await openPage(alone).page.settle();
+      expect(await openPage(alone).page.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set(),
+      });
       expect(alone).not.toHaveBeenCalled();
     });
 
@@ -334,16 +353,22 @@ describe("changes answered with stored are never lost (#6746)", () => {
         new Promise<void>((resolve) => (finish = resolve)),
       );
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let settledResult;
       try {
         const settled = page.settle();
         await vi.waitFor(() =>
           expect(notes.loadEntityContent).toHaveBeenCalled(),
         );
         vi.advanceTimersByTime(2_000);
-        await settled;
+        settledResult = await settled;
       } finally {
         vi.useRealTimers();
       }
+      expect(settledResult).toEqual({
+        drained: false,
+        known: true,
+        pendingEntityIds: new Set([IDS[0]]),
+      });
       expect([smiths(entities), await waiting()]).toMatchObject([
         [],
         [{ requestId: `smith-${IDS[0]}` }],
@@ -351,6 +376,286 @@ describe("changes answered with stored are never lost (#6746)", () => {
       finish();
       await page.save();
       expect(smiths(entities)).toEqual([IDS[0]]);
+    });
+
+    it("reports drained: false when another tab holds the lock and drained: true when only held changes remain", async () => {
+      await pair(openGrants(), KEY);
+      await storeLabel(IDS[0]);
+      const { page: busyPage } = openPage(async () => {});
+      expect(await busyPage.settle()).toEqual({
+        drained: false,
+        known: true,
+        pendingEntityIds: new Set([IDS[0]]),
+      });
+
+      await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+      const { page: heldPage } = openPage();
+      await heldPage.save();
+      expect(heldPage.problems).toHaveLength(1);
+      expect(await heldPage.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set([IDS[0]]),
+      });
+    });
+
+    it("returns known: false when targetVaultId mismatches, initial queue read rejects/times out, or active vault switches during settlement", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { page: mismatchPage } = openPage();
+      expect(await mismatchPage.settle("other")).toEqual({
+        drained: false,
+        known: false,
+      });
+
+      const originalGet = entityDb.appSettings.get.bind(entityDb.appSettings);
+      const getSpy = vi.spyOn(entityDb.appSettings, "get");
+      try {
+        // Initial queue read rejects.
+        getSpy.mockRejectedValueOnce(new Error("idb read failed"));
+        const { page: rejectPage } = openPage();
+        expect(await rejectPage.settle("a")).toEqual({
+          drained: false,
+          known: false,
+        });
+
+        // Initial queue read times out before resolving.
+        let releaseInitial!: (value: unknown) => void;
+        let initialReadStarted = false;
+        getSpy.mockImplementationOnce(() => {
+          initialReadStarted = true;
+          return new Promise((resolve) => {
+            releaseInitial = resolve;
+          }) as never;
+        });
+        const { page: timeoutPage } = openPage();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        let timedOutResult;
+        try {
+          const settled = timeoutPage.settle("a");
+          await vi.waitFor(() => expect(initialReadStarted).toBe(true));
+          vi.advanceTimersByTime(2_000);
+          timedOutResult = await settled;
+        } finally {
+          vi.useRealTimers();
+        }
+        releaseInitial(undefined);
+        expect(timedOutResult).toEqual({
+          drained: false,
+          known: false,
+        });
+
+        // Active vault switches during initial queue read.
+        let releaseSwitchRead!: (value: unknown) => void;
+        let switchReadStarted = false;
+        getSpy.mockImplementationOnce(() => {
+          switchReadStarted = true;
+          return new Promise((resolve) => {
+            releaseSwitchRead = resolve;
+          }) as never;
+        });
+        const { page: switchOnReadPage, notes: switchOnReadNotes } = openPage();
+        const switchOnReadPromise = switchOnReadPage.settle("a");
+        await vi.waitFor(() => expect(switchReadStarted).toBe(true));
+        switchOnReadNotes.activeVaultId = "b";
+        releaseSwitchRead(undefined);
+        expect(await switchOnReadPromise).toEqual({
+          drained: false,
+          known: false,
+        });
+
+        // Active vault switches during save after authoritative initial read.
+        getSpy.mockImplementation(originalGet);
+        await pair(openGrants(), KEY);
+        await storeLabel(IDS[0]);
+        const { page: switchOnSavePage, notes: switchOnSaveNotes } = openPage();
+        let releaseLoad!: () => void;
+        switchOnSaveNotes.loadEntityContent.mockReturnValueOnce(
+          new Promise<void>((resolve) => {
+            releaseLoad = resolve;
+          }),
+        );
+        const switchOnSavePromise = switchOnSavePage.settle("a");
+        await vi.waitFor(() =>
+          expect(switchOnSaveNotes.loadEntityContent).toHaveBeenCalled(),
+        );
+        switchOnSaveNotes.activeVaultId = "b";
+        releaseLoad();
+        expect(await switchOnSavePromise).toEqual({
+          drained: false,
+          known: false,
+        });
+      } finally {
+        getSpy.mockRestore();
+        warn.mockRestore();
+      }
+    });
+
+    it("collects pendingEntityIds for move, entry, link, and image-transfer while skipping other-vault items", async () => {
+      const queue: StoredChange[] = [
+        {
+          kind: "move",
+          requestId: "mv-1",
+          payload: "",
+          title: "Moved",
+          vaultId: "a",
+          problem: "conflict",
+          before: {
+            id: "ent-move",
+            title: "Moved",
+            content: "",
+            labels: [],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "ent-move",
+            newParentId: "ent-parent",
+            revision: "r",
+            requestId: "mv-1",
+          },
+          oldParentId: null,
+          newParentId: "ent-parent",
+        },
+        {
+          kind: "entry",
+          requestId: "en-1",
+          payload: "",
+          title: "Created",
+          vaultId: "a",
+          problem: "ended",
+          id: "ent-new",
+          command: {
+            name: "create_entity",
+            requestId: "en-1",
+            title: "Created",
+            parentId: "ent-folder",
+          },
+        },
+        {
+          kind: "link",
+          requestId: "lk-1",
+          payload: "",
+          title: "Linked",
+          vaultId: "a",
+          problem: "ended",
+          command: {
+            name: "create_relationship",
+            requestId: "lk-1",
+            sourceId: "ent-src",
+            targetId: "ent-dst",
+            relation: "ally",
+          },
+        },
+        {
+          kind: "image-transfer",
+          requestId: "im-1",
+          payload: "",
+          title: "Portrait",
+          vaultId: "a",
+          problem: "failed",
+          transferId: "tx-1",
+          expiresAt: Date.now() + 60_000,
+          command: {
+            requestId: "im-1",
+            entityId: "ent-img",
+            intent: "add",
+          },
+        },
+        {
+          kind: "edit",
+          requestId: "ov-1",
+          payload: "",
+          title: "Other Vault",
+          vaultId: "b",
+          problem: "other-vault",
+          before: {
+            id: "ent-other",
+            title: "Other Vault",
+            content: "",
+            labels: [],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "ent-other",
+            revision: "r",
+            requestId: "ov-1",
+            field: "content",
+            body: "No",
+          },
+        },
+      ];
+      await put(CHAT_BRIDGE_CHANGES_PREFIX + "a", queue);
+      const { page } = openPage();
+      const result = await page.settle();
+      expect(result).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set([
+          "ent-move",
+          "ent-parent",
+          "ent-new",
+          "ent-folder",
+          "ent-src",
+          "ent-dst",
+          "ent-img",
+        ]),
+      });
+    });
+
+    it("scopes pendingVaultId and clears synchronously on clearForVault without exposing stale GM-only loads", async () => {
+      await storeLabel(IDS[0]);
+      await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+      const { page } = openPage();
+      await page.save();
+
+      expect(page.pendingVaultId).toBe("a");
+      expect(page.pending).toHaveLength(1);
+      expect(page.problems).toHaveLength(1);
+
+      // Clearing an unrelated vault leaves vault "a" intact.
+      page.clearForVault("b");
+      expect(page.pendingVaultId).toBe("a");
+      expect(page.pending).toHaveLength(1);
+
+      // Clearing vault "a" resets all pending state synchronously.
+      page.clearForVault("a");
+      expect([
+        page.pendingVaultId,
+        page.pending,
+        page.problems,
+        page.waiting,
+      ]).toEqual([null, [], [], 0]);
+
+      // An in-flight show("a") invalidated by clearForVault() must not repopulate pending.
+      const originalGet = entityDb.appSettings.get.bind(entityDb.appSettings);
+      let releaseRead!: (value: unknown) => void;
+      const getSpy = vi
+        .spyOn(entityDb.appSettings, "get")
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseRead = resolve;
+            }) as never,
+        )
+        .mockImplementation(originalGet);
+      const showPromise = (
+        page as unknown as { show: (v: string) => Promise<void> }
+      ).show("a");
+      page.clearForVault("a");
+      releaseRead({
+        key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+        value: [{ requestId: "stale", problem: "ended" }],
+      });
+      await showPromise;
+      getSpy.mockRestore();
+
+      expect([
+        page.pendingVaultId,
+        page.pending,
+        page.problems,
+        page.waiting,
+      ]).toEqual([null, [], [], 0]);
     });
   });
 

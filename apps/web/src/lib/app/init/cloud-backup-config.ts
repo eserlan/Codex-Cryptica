@@ -758,6 +758,22 @@ export function configureCloudBackup(): void {
     readLocalFile,
     isLocalFileMissing,
     notify: (message) => notificationStore.notify(message, "info"),
+    flushPendingChanges: (vaultId) =>
+      import("#lib/stores/chat-bridge-changes.svelte.js").then(
+        ({ chatBridgeChanges }) => chatBridgeChanges.settle(vaultId),
+      ),
+    withPendingChangesLock: (vaultId, work) =>
+      import("#lib/stores/chat-bridge-changes.svelte.js").then(
+        ({ chatBridgeChanges }) =>
+          chatBridgeChanges.withPendingLock(vaultId, work, {
+            requireCrossContext: true,
+          }),
+      ),
+    readPendingEntityIds: (vaultId) =>
+      import("#lib/stores/chat-bridge-changes.svelte.js").then(
+        ({ chatBridgeChanges }) =>
+          chatBridgeChanges.readPendingEntityIds(vaultId),
+      ),
     displayName: () => sharedVaultIdentity.displayName(),
     notifyDeletes: (vaultId, tombstones) =>
       notificationStore.notify(deleteNoticeText(tombstones), "info", false, {

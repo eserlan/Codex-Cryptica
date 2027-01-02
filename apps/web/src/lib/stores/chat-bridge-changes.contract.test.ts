@@ -8,6 +8,7 @@ import {
 } from "../config/chat-bridge";
 import { handleChatPush } from "../service-worker/chat-answers";
 import { cacheService } from "../services/cache.svelte";
+import { installFakeWebLocks } from "../../tests/mocks/web-locks";
 import { entityDb } from "../utils/entity-db";
 import { ChatBridgeChanges } from "./chat-bridge-changes.svelte";
 import { vaultCreator } from "./chat-bridge-create";
@@ -144,7 +145,9 @@ function openPage() {
 }
 
 describe("changes from ChatGPT that waited for the page", () => {
+  let restoreLocks: (() => void) | undefined;
   beforeEach(async () => {
+    restoreLocks = installFakeWebLocks().restore;
     const king = createEntity(
       "King",
       "character",
@@ -171,6 +174,8 @@ describe("changes from ChatGPT that waited for the page", () => {
     });
   });
   afterEach(async () => {
+    restoreLocks?.();
+    restoreLocks = undefined;
     vi.useRealTimers();
     await Promise.all(entityDb.tables.map((table) => table.clear()));
   });

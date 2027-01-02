@@ -38,7 +38,14 @@ export function isVaultWriteLockTimeoutError(
 
 const fallbackLocks = new Map<string, Promise<void>>();
 
-function resolveLocks(
+export function normalizeLockTimeout(rawTimeout?: number): number {
+  const timeout = rawTimeout ?? DEFAULT_VAULT_WRITE_LOCK_TIMEOUT_MS;
+  return Number.isFinite(timeout) && timeout >= 0
+    ? timeout
+    : DEFAULT_VAULT_WRITE_LOCK_TIMEOUT_MS;
+}
+
+export function resolveWebLocks(
   override?: Pick<LockManager, "request"> | null,
 ): Pick<LockManager, "request"> | undefined {
   if (override !== undefined) return override ?? undefined;
@@ -47,8 +54,13 @@ function resolveLocks(
     : undefined;
 }
 
-async function withWebLock<T>(
+export function isFallbackQueueLockHeld(lockName: string): boolean {
+  return fallbackLocks.has(lockName);
+}
+
+export async function withWebLockByName<T>(
   locks: Pick<LockManager, "request">,
+  lockName: string,
   vaultId: string,
   fn: () => Promise<T>,
   timeoutMs: number,
@@ -68,21 +80,17 @@ async function withWebLock<T>(
   });
 
   const requestPromise = locks
-    .request(
-      vaultWriteLockName(vaultId),
-      { signal: controller.signal },
-      async () => {
-        if (timedOut) {
-          throw new VaultWriteLockTimeoutError(vaultId, timeoutMs);
-        }
-        acquired = true;
-        if (timer !== undefined) {
-          clearTimeout(timer);
-          timer = undefined;
-        }
-        return await fn();
-      },
-    )
+    .request(lockName, { signal: controller.signal }, async () => {
+      if (timedOut) {
+        throw new VaultWriteLockTimeoutError(vaultId, timeoutMs);
+      }
+      acquired = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      return await fn();
+    })
     .catch((err) => {
       if (
         timedOut ||
@@ -107,23 +115,24 @@ async function withWebLock<T>(
   }
 }
 
-async function withFallbackQueueLock<T>(
+export async function withFallbackQueueLockByName<T>(
+  lockName: string,
   vaultId: string,
   fn: () => Promise<T>,
   timeoutMs: number,
 ): Promise<T> {
-  const previous = fallbackLocks.get(vaultId) ?? Promise.resolve();
+  const previous = fallbackLocks.get(lockName) ?? Promise.resolve();
   let settleTail!: () => void;
   const currentTail = new Promise<void>((resolve) => {
     settleTail = resolve;
   });
   const releaseTail = () => {
-    if (fallbackLocks.get(vaultId) === currentTail) {
-      fallbackLocks.delete(vaultId);
+    if (fallbackLocks.get(lockName) === currentTail) {
+      fallbackLocks.delete(lockName);
     }
     settleTail();
   };
-  fallbackLocks.set(vaultId, currentTail);
+  fallbackLocks.set(lockName, currentTail);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
@@ -174,15 +183,11 @@ export async function withVaultWriteLock<T>(
   if (!trimmed) {
     throw new Error("vaultId is required for write locking.");
   }
-  const rawTimeout = options.timeoutMs ?? DEFAULT_VAULT_WRITE_LOCK_TIMEOUT_MS;
-  const timeoutMs =
-    Number.isFinite(rawTimeout) && rawTimeout >= 0
-      ? rawTimeout
-      : DEFAULT_VAULT_WRITE_LOCK_TIMEOUT_MS;
-
-  const locks = resolveLocks(options.locks);
+  const timeoutMs = normalizeLockTimeout(options.timeoutMs);
+  const lockName = vaultWriteLockName(trimmed);
+  const locks = resolveWebLocks(options.locks);
   if (locks && typeof locks.request === "function") {
-    return withWebLock(locks, trimmed, fn, timeoutMs);
+    return withWebLockByName(locks, lockName, trimmed, fn, timeoutMs);
   }
-  return withFallbackQueueLock(trimmed, fn, timeoutMs);
+  return withFallbackQueueLockByName(lockName, trimmed, fn, timeoutMs);
 }

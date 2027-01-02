@@ -5,13 +5,23 @@
    * the trash.
    */
   import { cloudBackupStore } from "#lib/stores/cloud-backup.svelte.js";
+  import {
+    checkPendingChangesBeforeAction,
+    createVaultActionGuard,
+  } from "#lib/stores/pending-changes-gate.js";
   import { trashEvictionNotice } from "#lib/stores/cloud-backup-types.js";
 
   let {
     vaultId,
+    vaultName,
+    activeVaultId,
+    onError,
     confirm,
   }: {
     vaultId: string;
+    vaultName?: string;
+    activeVaultId?: () => string | null;
+    onError?: (message: string) => void;
     confirm: (options: {
       title: string;
       message: string;
@@ -81,31 +91,81 @@
     return trashEvictionNotice(result.trashEvicted);
   });
 
+  let checking = $state(false);
+  let actionError = $state<string | null>(null);
+
   async function start(date: string) {
-    const counts = await rollback.preview(vaultId, date);
-    if (!counts) return;
-    const evictionWarning = counts.trashEvicted
-      ? ` This will push the shared trash past its 50 MB limit and remove restorable content early from ${plural(counts.trashEvicted.evictedCount, "older trash item", "older trash items")}.`
-      : "";
-    const message =
-      `${plural(counts.changed, "item", "items")} will change, ` +
-      `${counts.returning} will come back from the trash and ` +
-      `${counts.trashed} will go to the trash. ` +
-      "Everyone in the group gets these changes when they next sync. " +
-      "Anything sent to the trash can be restored for up to 30 days, subject to the 50 MB trash limit." +
-      evictionWarning;
-    const accepted = await confirm({
-      title: `Roll back to ${dayLabel(date)}?`,
-      message,
-      confirmLabel: "Roll back",
-      cancelLabel: "Cancel",
-      isDangerous: true,
+    if (!vaultId || checking || rollback.busyDate !== null) return;
+    const targetVaultId = vaultId;
+    const reportError = (message: string) => {
+      actionError = message;
+      onError?.(message);
+    };
+    const guard = createVaultActionGuard({
+      vaultId: targetVaultId,
+      vaultName,
+      getPropVaultId: () => vaultId,
+      getActiveVaultId: activeVaultId,
+      onError: reportError,
     });
-    if (accepted) await rollback.rollBack(vaultId, date, counts.revision);
+
+    actionError = null;
+    checking = true;
+    try {
+      let gate: Awaited<ReturnType<typeof checkPendingChangesBeforeAction>>;
+      try {
+        gate = await checkPendingChangesBeforeAction(targetVaultId);
+      } catch (error) {
+        console.error("[CloudBackup] Pending-changes preflight failed", error);
+        reportError(
+          "Could not check for waiting chat-app changes. Rollback was cancelled; try again.",
+        );
+        return;
+      }
+      if (gate.needsConfirmation) {
+        const countText =
+          gate.remaining === 1
+            ? "1 chat-app change is"
+            : `${gate.remaining} chat-app changes are`;
+        const proceed = await confirm({
+          title: "Waiting Chat-App Changes",
+          message: `${countText} still waiting to be saved for ${guard.label}. Review them in Settings → AI first, or continue and leave them waiting.`,
+          confirmLabel: "Continue and leave them waiting",
+          cancelLabel: "Cancel",
+          isDangerous: false,
+        });
+        if (!proceed) return;
+      }
+      if (guard.abortIfChanged("Rollback")) return;
+      const counts = await rollback.preview(targetVaultId, date);
+      if (guard.abortIfChanged("Rollback") || !counts) return;
+      const evictionWarning = counts.trashEvicted
+        ? ` This will push the shared trash past its 50 MB limit and remove restorable content early from ${plural(counts.trashEvicted.evictedCount, "older trash item", "older trash items")}.`
+        : "";
+      const message =
+        `Roll back ${guard.label} to ${dayLabel(date)}. ` +
+        `${plural(counts.changed, "item", "items")} will change, ` +
+        `${counts.returning} will come back from the trash and ` +
+        `${counts.trashed} will go to the trash. ` +
+        "Everyone in the group gets these changes when they next sync. " +
+        "Anything sent to the trash can be restored for up to 30 days, subject to the 50 MB trash limit." +
+        evictionWarning;
+      const accepted = await confirm({
+        title: `Roll back to ${dayLabel(date)}?`,
+        message,
+        confirmLabel: "Roll back",
+        cancelLabel: "Cancel",
+        isDangerous: true,
+      });
+      if (!accepted || guard.abortIfChanged("Rollback")) return;
+      await rollback.rollBack(targetVaultId, date, counts.revision);
+    } finally {
+      checking = false;
+    }
   }
 
   const buttonClass =
-    "min-h-11 border border-theme-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-colors hover:text-theme-text disabled:opacity-50";
+    "min-h-11 border border-theme-border px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-theme-text transition-colors enabled:hover:text-theme-text disabled:cursor-not-allowed disabled:border-theme-border disabled:bg-theme-surface disabled:text-theme-text";
 </script>
 
 {#snippet row(point: { date: string; entityCount: number })}
@@ -119,7 +179,7 @@
     <button
       type="button"
       class={buttonClass}
-      disabled={rollback.busyDate !== null}
+      disabled={checking || rollback.busyDate !== null}
       onclick={() => start(point.date)}
     >
       {rollback.busyDate === point.date ? "Working…" : "Roll back to this day"}
@@ -163,8 +223,11 @@
         </div>
       {/if}
     </div>
-    <p class="mt-2 text-theme-danger empty:hidden" role="alert">
-      {errorText ?? listError ?? ""}
+    <p
+      class="mt-2 rounded-lg border border-theme-danger/40 bg-theme-danger/10 px-3 py-2 text-xs text-theme-text empty:hidden"
+      role="alert"
+    >
+      {actionError ?? errorText ?? listError ?? ""}
     </p>
 
     {#if empty}

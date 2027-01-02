@@ -5,13 +5,18 @@
     chatBridgeChanges,
     type ChatBridgeChanges,
   } from "#lib/stores/chat-bridge-changes.svelte.js";
+  import { formatPendingChangesExport } from "#lib/stores/pending-changes-gate.js";
+  import { vault as defaultVault } from "#lib/stores/vault.svelte.js";
+  import { downloadText } from "#lib/utils/download.js";
 
   let {
     changes = chatBridgeChanges,
     clipboard = navigator.clipboard,
+    activeVaultId,
   }: {
     changes?: Pick<
       ChatBridgeChanges,
+      | "pending"
       | "problems"
       | "waiting"
       | "saving"
@@ -20,12 +25,14 @@
       | "useTheirs"
       | "tryAgain"
       | "discard"
-    > & {
-      isCommitting?: (
-        change: Pick<StoredChange, "requestId" | "grantId">,
-      ) => boolean;
-    };
+    > &
+      Partial<Pick<ChatBridgeChanges, "pendingVaultId">> & {
+        isCommitting?: (
+          change: Pick<StoredChange, "requestId" | "grantId">,
+        ) => boolean;
+      };
     clipboard?: Pick<Clipboard, "writeText">;
+    activeVaultId?: string | null;
   } = $props();
 
   const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
@@ -192,7 +199,60 @@
       copied = "Could not copy. Select the text and copy it yourself.";
     }
   }
+
+  const resolvedVaultId = $derived(
+    activeVaultId === undefined
+      ? (defaultVault.activeVaultId ?? null)
+      : activeVaultId,
+  );
+  const pendingMatchesActiveVault = $derived(
+    resolvedVaultId !== null && changes.pendingVaultId === resolvedVaultId,
+  );
+  const scopedPending = $derived(
+    pendingMatchesActiveVault ? changes.pending : [],
+  );
+  const exportPreview = $derived(formatPendingChangesExport(scopedPending));
+  const hasPending = $derived(
+    changes.waiting + changes.problems.length > 0 || scopedPending.length > 0,
+  );
+  const gmOnlyExportNote = $derived(
+    exportPreview.hasGmOnly
+      ? "Warning: a saved copy may include GM-only lore, hidden entries, or hidden relationships. Keep it away from players."
+      : "",
+  );
+
+  function saveCopy() {
+    if (!pendingMatchesActiveVault) return;
+    const { text, hasGmOnly } = exportPreview;
+    if (!text) return;
+    downloadText(text, "codex-cryptica-waiting-changes.txt", "text/plain");
+    copied = hasGmOnly
+      ? "Saved a local copy. Warning: this file may include GM-only secrets — keep it away from players."
+      : "Saved a local copy.";
+  }
 </script>
+
+{#snippet saveCopyButton()}
+  <button
+    type="button"
+    class={button}
+    disabled={!exportPreview.text}
+    onclick={saveCopy}
+  >
+    Save a copy
+  </button>
+{/snippet}
+
+{#snippet copyStatus()}
+  <p
+    class="text-xs empty:hidden {copyError
+      ? 'text-chrome-danger'
+      : 'text-chrome-muted'}"
+    role={copyError ? "alert" : "status"}
+  >
+    {copied}
+  </p>
+{/snippet}
 
 <!-- fallow-ignore-next-line complexity -- Pre-existing problem list template; PR B adds only role=alert and committing notice. -->
 {#if waitingText}
@@ -200,6 +260,17 @@
     {waitingText} Codex Cryptica keeps trying. If you are editing an entry, close
     it so that its changes can be saved.
   </p>
+{/if}
+{#if hasPending && changes.problems.length === 0}
+  <div class="space-y-2">
+    <div class="flex flex-wrap gap-2">
+      {@render saveCopyButton()}
+    </div>
+    {#if gmOnlyExportNote}
+      <p class="text-xs text-chrome-muted">{gmOnlyExportNote}</p>
+    {/if}
+    {@render copyStatus()}
+  </div>
 {/if}
 {#if changes.problems.length > 0}
   <section
@@ -212,15 +283,19 @@
     >
       Changes from your chat app that need you
     </h4>
-    {#if ended.length > 1}
-      <button
-        type="button"
-        class={button}
-        disabled={changes.saving.size > 0}
-        onclick={() => void changes.add(ended)}
-        >Add all {ended.length} to vault</button
-      >
-    {/if}
+    <div class="flex flex-wrap gap-2">
+      {#if ended.length > 1}
+        <button
+          type="button"
+          class={button}
+          disabled={changes.saving.size > 0}
+          onclick={() => void changes.add(ended)}
+          >Add all {ended.length} to vault</button
+        >
+      {/if}
+      {@render saveCopyButton()}
+    </div>
+    <p class="text-xs text-chrome-muted">{gmOnlyExportNote}</p>
     <ul class="space-y-4">
       {#each changes.problems as change (changeIdentityKey(change.requestId, change.grantId))}
         {@const text = textOf(change)}
@@ -274,11 +349,6 @@
         </li>
       {/each}
     </ul>
-    <p
-      class="text-xs {copyError ? 'text-chrome-danger' : 'text-chrome-muted'}"
-      role={copyError ? "alert" : "status"}
-    >
-      {copied}
-    </p>
+    {@render copyStatus()}
   </section>
 {/if}

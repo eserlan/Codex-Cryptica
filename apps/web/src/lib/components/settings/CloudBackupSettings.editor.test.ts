@@ -22,6 +22,11 @@ const store = vi.hoisted(() => ({
   keptAssets: [] as string[],
   skippedEntities: [] as string[],
   backUpNow: vi.fn(async () => true),
+  loadKnownBackups: vi.fn(async () => {}),
+  restoreIntoNewVault: vi.fn(async () => ({
+    vaultTitle: "Restored Vault",
+    missingAssets: 0,
+  })),
   errorMessage: null as string | null,
   recoveryKey: null,
   sharing: null as { linkVersion: number; enabledAt: string } | null,
@@ -47,21 +52,31 @@ const store = vi.hoisted(() => ({
     restore: async () => 0,
   },
 }));
+const vaultState = vi.hoisted(() => ({
+  activeVaultId: "v1",
+  entities: {
+    e1: { id: "e1", title: "Mira", image: "images/mira.webp" },
+    e2: { id: "e2", title: "Fine", image: "images/fine.webp" },
+  },
+}));
+const checkGate = vi.hoisted(() =>
+  vi.fn(async (_vaultId: string) => ({
+    remaining: 0,
+    needsConfirmation: false,
+  })),
+);
 
 vi.mock("#lib/stores/cloud-backup.svelte.js", () => ({
   cloudBackupStore: store,
+}));
+vi.mock("#lib/stores/pending-changes-gate.js", () => ({
+  checkPendingChangesBeforeAction: checkGate,
 }));
 vi.mock("#lib/stores/shared-vault-identity.js", () => ({
   sharedVaultIdentity: { displayName: () => "Zed" },
 }));
 vi.mock("#lib/stores/vault.svelte.js", () => ({
-  vault: {
-    activeVaultId: "v1",
-    entities: {
-      e1: { id: "e1", title: "Mira", image: "images/mira.webp" },
-      e2: { id: "e2", title: "Fine", image: "images/fine.webp" },
-    },
-  },
+  vault: vaultState,
 }));
 vi.mock("#lib/stores/map-registry.svelte.js", () => ({
   mapRegistry: {
@@ -86,6 +101,9 @@ import CloudBackupSettings from "./CloudBackupSettings.svelte";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  vaultState.activeVaultId = "v1";
+  checkGate.mockResolvedValue({ remaining: 0, needsConfirmation: false });
   Object.assign(store, {
     status: "idle",
     role: "owner",
@@ -288,5 +306,75 @@ describe("images the last save could not read", () => {
     expect(
       screen.getAllByText("Uploading 1 of 2 new or changed files…").length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("restore pending-changes preflight and vault drift guard", () => {
+  const KEY = `3f2b9c1a-1111-4222-8333-444455556666:${"a".repeat(64)}`;
+
+  async function openRestoreAndFill() {
+    render(CloudBackupSettings);
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load a vault from the cloud" }),
+    );
+    await fireEvent.input(screen.getByLabelText("Recovery key"), {
+      target: { value: KEY },
+    });
+  }
+
+  it("aborts restore and alerts when pending-changes preflight fails", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    checkGate.mockRejectedValueOnce(new Error("IndexedDB unavailable"));
+    await openRestoreAndFill();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load from cloud" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Could not check for waiting chat-app changes.",
+      ),
+    );
+    expect(store.restoreIntoNewVault).not.toHaveBeenCalled();
+    expect(notificationStore.notify).toHaveBeenCalledWith(
+      expect.stringContaining("Could not check for waiting chat-app changes."),
+      "error",
+    );
+    errSpy.mockRestore();
+  });
+
+  it("aborts restore and alerts if the active vault switches during confirmation", async () => {
+    checkGate.mockResolvedValueOnce({ remaining: 1, needsConfirmation: true });
+    vi.mocked(notificationStore.confirm).mockImplementationOnce(async () => {
+      vaultState.activeVaultId = "v2";
+      return true;
+    });
+    await openRestoreAndFill();
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load from cloud" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        'The active vault changed from vault "v1". Restoring the backup was cancelled.',
+      ),
+    );
+    expect(store.restoreIntoNewVault).not.toHaveBeenCalled();
+    expect(notificationStore.notify).toHaveBeenCalledWith(
+      'The active vault changed from vault "v1". Restoring the backup was cancelled.',
+      "error",
+    );
+  });
+
+  it("uses semantic high-contrast disabled styles instead of disabled:opacity-50 on Load from cloud", async () => {
+    await openRestoreAndFill();
+    await fireEvent.input(screen.getByLabelText("Recovery key"), {
+      target: { value: "" },
+    });
+    const btn = screen.getByRole("button", { name: "Load from cloud" });
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    expect(btn.className).not.toContain("disabled:opacity-50");
+    expect(btn.className).toContain("cursor-not-allowed");
+    expect(btn.className).toContain("border-theme-text/70");
+    expect(btn.className).toContain("bg-theme-surface");
+    expect(btn.className).toContain("text-theme-text");
   });
 });
