@@ -8,12 +8,29 @@ const vaultId = {
     "The vault to change, from list_vaults. Only needed when more than one vault is connected.",
 };
 
+const exportVaultId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description:
+    "Optional vault assertion from a preview or list_vaults; export is refused with vault_mismatch if another vault is now active.",
+};
+
 /** A tool that changes a vault, as a client sees it when several may be connected. */
 export const withVaultField = (tool) => ({
   ...tool,
   inputSchema: {
     ...tool.inputSchema,
     properties: { ...tool.inputSchema.properties, vaultId },
+  },
+});
+
+/** An outbound export tool that may assert the previewed vault in multi-vault mode. */
+export const withExportVaultField = (tool) => ({
+  ...tool,
+  inputSchema: {
+    ...tool.inputSchema,
+    properties: { ...tool.inputSchema.properties, vaultId: exportVaultId },
   },
 });
 

@@ -878,6 +878,8 @@ describe("MCP multi-vault immutable scope contract (#6701)", () => {
     const on = await listTools("true");
     expect(naming(off)).toEqual([]);
     expect(naming(on)).toEqual([
+      "export_entity_image",
+      "export_map_image",
       "switch_vault",
       ...off
         .filter((tool) => !tool.annotations.readOnlyHint)
