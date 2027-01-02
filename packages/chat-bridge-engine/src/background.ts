@@ -88,6 +88,8 @@ export interface BackgroundDependencies {
   onWaitingWrite(): Promise<void>;
   /** The chat app asks for a picture, which only the page in front may send. */
   onWaitingPicture?(): Promise<void>;
+  /** Something was refused because another vault is open. */
+  onPaused?(): Promise<void>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
   appOrigin?: string;
@@ -221,6 +223,11 @@ interface Work {
   writes: number;
   /** Requests for a picture. Missing at a relay that does not wait for them. */
   pictures?: number;
+  /**
+   * The IDs behind `writes` and `pictures`, which a paused share refuses.
+   * Missing at an older relay.
+   */
+  forPage?: string[];
   /** Missing at a relay that leaves changes to the page. */
   changes?: Request[];
   /** A change came in while this waited. Ask again to get it. */
@@ -284,15 +291,20 @@ class BackgroundRun {
 
   private async refusePaused(
     share: BackgroundShare,
-    { reads, changes = [] }: Work,
+    { reads, changes = [], forPage = [] }: Work,
   ): Promise<void> {
-    await Promise.all(
-      [...changes, ...reads].map(({ id }) => this.replyPaused(share, id)),
-    );
+    const ids = [...changes, ...reads].map(({ id }) => id).concat(forPage);
+    await Promise.all(ids.map((id) => this.replyPaused(share, id)));
   }
 
-  private replyPaused(share: BackgroundShare, id: string) {
-    return this.post(share, "/answer", { id, refused: "true", paused: "true" });
+  private async replyPaused(share: BackgroundShare, id: string) {
+    const { ok } = await this.post(share, "/answer", {
+      id,
+      refused: "true",
+      paused: "true",
+    });
+    // If not, the page answered it or is saving it, so nothing was refused.
+    if (ok) await this.deps.onPaused?.();
   }
 
   private async storeChanges(

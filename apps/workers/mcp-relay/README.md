@@ -230,7 +230,7 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
 ### Security & privacy invariants
 
 - **Consent**: given in the app's **Allow** window, which says that images are included, and kept on the device for that connection only (`codex-chat-bridge-accepted`). Older connections without it are refused until the user connects again. It is gated on `!aiDisabled`. Triggering `aiDisabled`, switching vaults, or disconnecting immediately aborts in-flight browser reads/uploads and purges all `stagedExports` and `pendingExportUploads` buffers (`revoke_outbound_image_export`).
-- **Foreground-only & vault-local**: No bytes leave an offline or background tab. A request waits up to 25 seconds for the tab to come to the front (checked every 500 ms), and wakes the service worker, which is told only how many pictures are wanted (`pictures` in `/take`) and asks the user to open the app. After that it fails with `503` (`errorCode: "tab_offline"`). Missing consent and a paused vault are reported at once. Browser reads resolve strictly from the active vault OPFS handle and reject external URLs (`https?:`, `data:`, `blob:`, `file:`), `..` traversal, absolute/empty/control-char paths, and SVG/GIF/BMP/TIFF/PDF payloads (`PNG`, `JPEG`, and `WebP` magic bytes only). `hiddenFromPlayers: true` is preserved on hidden entities, hidden attachments, and private artwork snapshot paths, with zero base64 or `content` keys in `type: "text"` blocks.
+- **Foreground-only & vault-local**: No bytes leave an offline or background tab. A request waits up to 25 seconds for the tab to come to the front (checked every 500 ms), and wakes the service worker, which is told only how many pictures are wanted (`pictures` in `/take`) and the random IDs of those requests (`forPage`), and asks the user to open the app. After that it fails with `503` (`errorCode: "tab_offline"`). Missing consent and a paused vault are reported at once. Browser reads resolve strictly from the active vault OPFS handle and reject external URLs (`https?:`, `data:`, `blob:`, `file:`), `..` traversal, absolute/empty/control-char paths, and SVG/GIF/BMP/TIFF/PDF payloads (`PNG`, `JPEG`, and `WebP` magic bytes only). `hiddenFromPlayers: true` is preserved on hidden entities, hidden attachments, and private artwork snapshot paths, with zero base64 or `content` keys in `type: "text"` blocks.
 - **Bounds & zero-persistence ephemeral DO buffers**:
   - **Probe A (`get_entity_image_preview`)**: local canvas resize/compress to `<= 512 px` max edge and `<= 32 KiB` raw (`<= 44,000` base64 chars, JPEG or WebP only), returning `[text, image]`.
   - **Probe B (`export_entity_image`, `mode: "resource"`)**: validates `<= 48 KiB` (`49,152` bytes) raw (`too_large_for_resource` above), uploads via `POST /outbound/:exportId` with `X-Browser-Secret` + single-use `X-Relay-Export-Upload-Token` + `X-Export-Sha256`, purges synchronously, and returns `[text, resource]`.
@@ -366,14 +366,17 @@ with the browser key in `key`.
    about the request.
 4. POST /take returns `{reads:[{id, name, value}], writes}`. It waits up to 20
    seconds for work, so a follow-up question needs no new push. `writes` counts
-   changes that are waiting for the page. Each is reported once. With
+   changes that are waiting for the page. Each is reported once. `forPage` has the
+   IDs of these and of waiting pictures, and nothing else about them. With
    `changes=true` the reply has `changes:[{id, name, value}]` instead, for a
    service worker that can store them. Each is handed over once, and the page never
    gets it afterwards. With `asksAgain=true` a call that had to wait gets
    `again: true` instead of the changes, and the next call gets them. The line may
    have died during the wait, and a change that is handed over is never sent again.
 5. POST /answer with `id` and either `text` or `refused` answers a read, or a
-   change that was handed over. A change without an answer ends as `unknown`. 404
+   change that was handed over. A request in `forPage` can only be refused with
+   `paused=true`, and only before the page has been sent it (#6658). A change
+   without an answer ends as `unknown`. 404
    means that somebody else answered it first, or that it has timed out.
 
 An ended session answers 410, and the service worker must then forget its key.

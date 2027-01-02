@@ -364,6 +364,35 @@ describe("ChatGPT answers from the service worker", () => {
     ]);
   });
 
+  it("says it is paused when a waiting worker refuses an image change (#6658)", async () => {
+    await allow();
+    const sent: Record<string, string>[] = [];
+    const showNotification = vi.fn(async (_title: string) => {});
+    let given = false;
+    await handleChatPush({
+      showNotification,
+      fetch: async (url, init) => {
+        if (!url.endsWith("/take")) {
+          sent.push(Object.fromEntries(init.body as URLSearchParams) as never);
+          return new Response(null, { status: 204 });
+        }
+        if (given) return Response.json({ reads: [], writes: 0 });
+        given = true;
+        // The other vault opens while this worker waits for work.
+        await allow({ ...share, paused: true });
+        return Response.json({ reads: [], writes: 2, forPage: ["a", "b"] });
+      },
+    });
+    expect(sent).toEqual([
+      { key: "k1", id: "a", refused: "true", paused: "true" },
+      { key: "k1", id: "b", refused: "true", paused: "true" },
+    ]);
+    expect(showNotification.mock.calls.map(([title]) => title)).toEqual([
+      "ChatGPT is reading your vault",
+      "ChatGPT is paused",
+    ]);
+  });
+
   it("forgets and ends a share when its vault is deleted", async () => {
     const fetch = vi.fn(
       async (_url: string, _init?: RequestInit) => new Response(null),

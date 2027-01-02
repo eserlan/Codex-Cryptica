@@ -706,6 +706,7 @@ function foregroundUnconfirmedAnswer(status, vaultField, name) {
   return {
     outcome: "unavailable",
     ...(status === 403 ? { errorCode: "grant_revoked" } : {}),
+    ...(status === PAUSED ? { code: "vault_paused" } : {}),
     ...vaultField,
     message: "Nothing was changed. " + (WHY[status] ?? NOT_ANSWERING),
   };
