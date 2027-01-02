@@ -280,14 +280,12 @@ export function withoutRepeatedActLabel<T extends Record<string, unknown>>(
   if (act === undefined) return beat;
   const title = withoutActLabels(phase, act);
   const label = LEADING_ACT.exec(phase)?.[0] ?? "";
-  const scene = withoutActLabels(trigger, act);
+  // Only the whole title is dropped, not a sentence that starts with its words.
+  const scene = withoutActTitle(withoutActLabels(trigger, act), label && title);
   return {
     ...beat,
     phase: label && title ? label + title : phase,
-    // Without a label of its own, the scene only happens to use those words.
-    ...(scene !== trigger
-      ? { trigger: withoutActTitle(scene, label && title) }
-      : {}),
+    ...(scene !== trigger ? { trigger: scene } : {}),
   };
 }
 

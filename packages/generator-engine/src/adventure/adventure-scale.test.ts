@@ -215,6 +215,8 @@ describe("withoutRepeatedActLabel (#6350)", () => {
     ["Act I: The Ford", "Act I: The Ford.", "Act I: The Ford", ""],
     ["Act I: The Ford", "Act I: The Ford", "Act I: The Ford", ""],
     ["Act I: The Ford", "Act I:", "Act I: The Ford", ""],
+    ["Act I: The Ford", "The Ford.", "Act I: The Ford", ""],
+    ["Act I: The Ford", "The Ford: it rains.", "Act I: The Ford", "it rains."],
   ])("prints %s / %s once", (phase, trigger, named, scene) =>
     expect(withoutRepeatedActLabel({ phase, trigger })).toEqual({
       phase: named,
@@ -225,6 +227,8 @@ describe("withoutRepeatedActLabel (#6350)", () => {
   it.each([
     ["Act I: The Wet Petition", "Act I ends when the bell rings."],
     ["Act I", "Act II: The Ford"],
+    ["Act I: The Ford", "The Ford floods."],
+    ["Act I: The Ford", "The Fording begins."],
     ["Act I: Act II: The Ford", "Rain."],
     ["Flashpoint", "Act I: The Ford"],
   ])("leaves %s / %s alone", (phase, trigger) =>
