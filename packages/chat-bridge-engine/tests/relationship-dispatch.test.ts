@@ -99,6 +99,19 @@ const edit = (requestId: string, { edgeId, revision }: EdgeAnswer) => ({
   revision,
 });
 
+const envelope = {
+  contractVersion: 2,
+  requestId: "q",
+  connectionId: "c",
+  clientId: "chat",
+  grantId: "g",
+  vaultId: "vault-b",
+  scope: "read_write",
+  grantVersion: 1,
+  admittedAt: 0,
+  expiresAt: 1000,
+};
+
 const rivals = (): EdgeLink[] => [
   { target: "duke", type: "enemy", label: "Rival" },
   { target: "duke", type: "enemy", label: "Cousin" },
@@ -182,18 +195,6 @@ describe("relationship commands over a connection", () => {
         }),
       },
     });
-    const envelope = {
-      contractVersion: 2,
-      requestId: "q",
-      connectionId: "c",
-      clientId: "chat",
-      grantId: "g",
-      vaultId: "vault-b",
-      scope: "read_write",
-      grantVersion: 1,
-      admittedAt: 0,
-      expiresAt: 1000,
-    };
     const [rival] = (await ask("get_entity", "king", envelope)).connections;
     const request = { ...edit("r1", rival), expectedVaultId: "vault-b" };
     const saved = await ask("delete_relationship", request, envelope);
@@ -211,6 +212,47 @@ describe("relationship commands over a connection", () => {
     expect(open.commit).not.toHaveBeenCalled();
     expect(open.links()).toHaveLength(2);
     expect(release).toHaveBeenCalledTimes(4);
+  });
+
+  it("knows a repeated request after its vault was opened", async () => {
+    const vaults = {
+      "vault-a": makeVault("vault-a", rivals()),
+      "vault-b": makeVault("vault-b", rivals()),
+    };
+    let open: keyof typeof vaults = "vault-a";
+    const live: NoteSource = {
+      activeVaultId: () => open,
+      findNotes: async () => [],
+      readNote: (id) => vaults[open].source.readNote(id),
+      connectionsOf: (id) => vaults[open].source.connectionsOf(id),
+    };
+    const ask = await connect(live, {
+      commitRelationship: (...args) => vaults[open].commit(...args),
+      getAuthorisedVaultIds: () => ["vault-a", "vault-b"],
+      vaultAccess: {
+        getAvailability: async (vaultId) => ({
+          vaultId,
+          displayName: null,
+          availability: "ready",
+        }),
+        openScopedSource: async () => ({
+          source: vaults["vault-b"].source,
+          commitRelationship: vaults["vault-b"].commit,
+          release: () => undefined,
+        }),
+      },
+    });
+    const [rival] = (await ask("get_entity", "king", envelope)).connections;
+    const request = {
+      ...edit("r1", rival),
+      expectedVaultId: "vault-b",
+      label: "Old rival",
+    };
+    const saved = await ask("update_relationship", request, envelope);
+    expect(saved).toMatchObject({ status: "saved", label: "Old rival" });
+    open = "vault-b";
+    expect(await ask("update_relationship", request, envelope)).toEqual(saved);
+    expect(vaults["vault-b"].commit).toHaveBeenCalledOnce();
   });
 
   it("keeps the answer for an entry with very many links in bounds", async () => {

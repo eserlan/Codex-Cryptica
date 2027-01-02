@@ -42,13 +42,15 @@ const identityOf = (link: EdgeLink) =>
 /** The links an entry holds, to one other entry when `targetId` is given. */
 export function edgeRefsOf<Link extends EdgeLink>(
   sourceId: string,
-  links: readonly Link[] = [],
+  links: readonly Link[] | null | undefined,
   targetId?: string,
 ): { link: Link; edge: EdgeRef; at: number }[] {
   const copies = new Map<string, number>();
   const refs: { link: Link; identity: string; ordinal: number; at: number }[] =
     [];
-  links.forEach((link, at) => {
+  // One damaged entry must not stop every other entry from being read.
+  const held: readonly Link[] = Array.isArray(links) ? links : [];
+  held.forEach((link, at) => {
     if (targetId !== undefined && link.target !== targetId) return;
     const identity = identityOf(link);
     const ordinal = copies.get(identity) ?? 0;

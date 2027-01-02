@@ -77,6 +77,18 @@ describe("edge tokens", () => {
     expect(nested[0].edge).toBeUndefined();
   });
 
+  it("are still given when another entry is damaged", () => {
+    for (const damaged of [null, "text", {}]) {
+      const entries = [
+        { id: "king", title: "King", type: "npc", connections: [enemy] },
+        { id: "duke", title: "Duke", type: "npc", connections: damaged },
+      ] as VaultEntry[];
+      const find = (id: string) => entries.find((entry) => entry.id === id);
+      for (const id of ["king", "duke"])
+        expect(connectionsOf(id, find, entries, () => false)).toHaveLength(1);
+    }
+  });
+
   it("differ for every link, whatever its label contains", async () => {
     const links = [
       enemy,
@@ -102,7 +114,7 @@ describe("edge tokens", () => {
 
 describe("planRelationshipEdit", () => {
   it("changes one link and keeps everything else about it", async () => {
-    const stored = { ...enemy, strength: 0.4, gmOnly: true };
+    const stored = { ...enemy, strength: 0.4 };
     const links = [ally, stored, knows];
     const plan = await change(links, 1, { label: "Old rival", hidden: true });
     expect(plan).toMatchObject({
@@ -145,10 +157,28 @@ describe("planRelationshipEdit", () => {
     });
   });
 
+  it("leaves a GM-only link on the GM's graph when asked to hide it", async () => {
+    const secret = { ...enemy, gmOnly: true };
+    expect(await change([secret], 0, { hidden: true })).toMatchObject({
+      changed: false,
+      links: [secret],
+      saved: { hidden: true, ...(await tokens([secret], 0)) },
+    });
+    const plan = await change([secret], 0, { label: "New", hidden: true });
+    expect(plan.ok && plan.links).toEqual([{ ...secret, label: "New" }]);
+  });
+
   it("refuses to make a copy of a parallel link", async () => {
     const links = [enemy, { ...enemy, label: "Cousin" }];
     expect(await change(links, 1, { label: "RIVAL" })).toMatchObject({
       refusal: { status: "conflict", reason: "duplicate_relationship" },
+    });
+    const cased = [enemy, { ...enemy, label: "RIVAL" }];
+    expect(await change(cased, 1, { label: "Rival" })).toMatchObject({
+      refusal: { status: "conflict", reason: "duplicate_relationship" },
+    });
+    expect(await change(cased, 1, { label: "rival" })).toMatchObject({
+      ok: true,
     });
     // Copies that are there already can still be told apart and hidden.
     const plan = await change([enemy, enemy], 1, { hidden: true });

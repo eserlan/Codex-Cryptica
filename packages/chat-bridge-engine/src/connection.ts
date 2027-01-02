@@ -630,7 +630,11 @@ export class ChatBridgeConnection {
     attempt.relationships = keep(
       canWrite && !!commitRelationship,
       attempt.relationships,
-      () => new RelationshipEdits(commitRelationship!),
+      () =>
+        new RelationshipEdits(
+          commitRelationship!,
+          this.scopedRelationshipReceipts,
+        ),
     );
     attempt.imageTransfers = keep(
       !!message.client,

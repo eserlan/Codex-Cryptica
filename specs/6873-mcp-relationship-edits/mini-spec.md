@@ -43,8 +43,9 @@ A chat app connected over MCP can create a relationship but cannot correct or re
 - **Derived edge IDs, not stored ones.** `edgeId` is `e_` and 16 hex digits of SHA-256 over `[sourceId, targetId, type, label, ordinal]`, where `ordinal` counts links with the same endpoints, type and label. Stored IDs would survive a relabel, but need a new field in Markdown frontmatter, sync and every writer. The cost is that changing `relation` or `label` changes the ID, so an update returns the new `edgeId` and `revision`.
 - **A revision per link.** 16 hex digits over the same fields plus `hidden`, `gmOnly` and the number of identical links. An edit to the entry's text or another link does not make it stale. Counting identical links means a repeated delete cannot hit the next duplicate, which takes over the ordinal.
 - **The encoding is injective.** Fields are hashed as a JSON array, so no choice of label can imitate another link.
+- **GM-only links stay drawn.** `hidden` takes a link off the GM's graph too, while `gmOnly` only keeps it from players. `hidden: true` on a GM-only link therefore changes nothing.
 - **Explicit direction.** Both tools take `sourceId` and `targetId` as well as `edgeId`. For a connection with `direction: "from"` in `get_entity`, the other entry is the source.
-- **Reply size.** The two fields add about 70 characters per link. The 20,000-character cap on connections stays, so an entry with very many links lists fewer and reports the rest in `connectionsOmitted`. Any link left out can be read from its other end.
+- **Reply size.** The two fields add about 70 characters per link. The 20,000-character cap on connections stays, so an entry with very many links lists fewer and reports the rest in `connectionsOmitted`. A link left out can often be read from its other end, but not when that entry has too many links as well. Such a link cannot be edited from chat until connections can be paged or filtered, which PR 3 must settle.
 - **One implementation of the link list.** `answer.ts` and `entity-revision.ts` each built the bounded list. They now share one, so the size estimate cannot drift from the reply.
 
 ### Architecture & Touchpoints
@@ -88,12 +89,13 @@ Hashing is asynchronous, so a writer checks the grant, the vault and the live `c
 
 ### PR 2: App persistence and the stored queue
 
-- [ ] Writers for the open vault and a vault that is not open, both through `planRelationshipEdit`.
+- [ ] Writers for the open vault and a vault that is not open, both through `planRelationshipEdit`. Each request to a vault that is not open has its own queue, so the writer holds the vault lock from read to save.
 - [ ] Stored-change kind, its wording in Settings, and recovery after a crash between saving and recording the outcome.
 - [ ] Contract test: open, not open and stored paths give the same result, and the graph audit reflects it.
 
 ### PR 3: Relay tools and documentation
 
+- [ ] A way to reach links beyond the connection cap (paging, or a filter by the other entry).
 - [ ] Register both tools for read-write grants only; argument validation; outdated-app reply.
 - [ ] README, in-app Help, smoke test; staging evidence from a real client.
 

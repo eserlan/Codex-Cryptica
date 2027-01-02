@@ -9,13 +9,16 @@ type QueuedCommand = { requestId: string; expectedVaultId?: string };
 /** Runs one write at a time, and answers a repeat with the first outcome. */
 export class QueuedWrites<Command extends QueuedCommand> {
   private tail: Promise<unknown> = Promise.resolve();
+  /** Without a scope only the request ID tells requests apart. */
+  private ownReceipts = new Receipts();
   constructor(
     private parse: (name: string, args: unknown) => Command | null,
     private commit: (
       command: Command,
       current: () => boolean,
     ) => Promise<{ status: string }>,
-    private receipts = new Receipts(),
+    /** May be shared, so that a repeat is known whichever vault is open. */
+    private scopedReceipts = new Receipts(),
   ) {}
 
   private read(name: string, value: string): Command | null {
@@ -43,8 +46,9 @@ export class QueuedWrites<Command extends QueuedCommand> {
     const resolved = resolveScopeContext(scope, input.expectedVaultId);
     if (!resolved.ok) return resolved.refusal;
     const { receiptScope } = resolved;
+    const receipts = receiptScope ? this.scopedReceipts : this.ownReceipts;
     const key = JSON.stringify(input, Object.keys(input).sort());
-    const known = this.receipts.find(input.requestId, key, receiptScope);
+    const known = receipts.find(input.requestId, key, receiptScope);
     if (known) return known;
     const result = this.tail
       .then(async () =>
@@ -57,6 +61,6 @@ export class QueuedWrites<Command extends QueuedCommand> {
       )
       .catch(() => reply("unknown", vaultId));
     this.tail = result;
-    return this.receipts.add(input.requestId, key, result, receiptScope);
+    return receipts.add(input.requestId, key, result, receiptScope);
   }
 }

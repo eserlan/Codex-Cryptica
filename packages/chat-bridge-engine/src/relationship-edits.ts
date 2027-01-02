@@ -10,7 +10,7 @@ import {
   type EdgeTokens,
 } from "./edges";
 import type { Receipts } from "./edits";
-import { isSameLink } from "./links";
+import { isExactLink, isSameLink } from "./links";
 import { QueuedWrites } from "./queued-writes";
 
 export type RelationshipRefusalReason =
@@ -65,7 +65,9 @@ function changeLink<Link extends EdgeLink>(
   if (label === null) delete next.label;
   else if (label !== undefined) next.label = label;
   // A visible link has no flag, so that the saved entry stays as it was.
-  if (hidden === true) next.hidden = true;
+  // A GM-only link is kept from players already. Hiding it would also take it
+  // off the GM's own graph, and chat could not put it back.
+  if (hidden === true && !link.gmOnly) next.hidden = true;
   else if (hidden === false) delete next.hidden;
   return next;
 }
@@ -81,14 +83,12 @@ async function planUpdate<Link extends EdgeLink>(
   if (command.hidden === false && link.gmOnly)
     return refuse("invalid", "gm_only");
   const next = changeLink(link, command);
+  const isRenamed = !isExactLink(next, link);
   const changed =
-    next.type !== link.type ||
-    (next.label ?? "") !== (link.label ?? "") ||
-    (next.hidden === true) !== (link.hidden === true);
-  if (
-    !isSameLink(next, link) &&
-    links.some((other, i) => i !== at && isSameLink(other, next))
-  )
+    isRenamed || (next.hidden === true) !== (link.hidden === true);
+  // Copies that are there already can still be hidden, or differ in case.
+  const isCopy = isSameLink(next, link) ? isExactLink : isSameLink;
+  if (isRenamed && links.some((other, i) => i !== at && isCopy(other, next)))
     return refuse("conflict", "duplicate_relationship");
   const after = links.map((other, i) => (i === at ? next : other));
   const { sourceId, targetId } = command;
