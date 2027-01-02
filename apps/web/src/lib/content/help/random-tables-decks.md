@@ -90,7 +90,7 @@ That pile is part of your vault, not your browser session. Close the app mid-ses
 
 Cards can also carry:
 
-- **A picture**, stored in your vault like any other image.
+- **A picture** of up to 25 MB and 52 megapixels, stored in your vault like any other image. If a picture in an import is over that, its card is imported without it.
 - **A reversed meaning** — a second reading shown when the card comes up reversed, for decks where that matters.
 - **Spreads** — named positions dealt in one go, like Past / Present / Future. If the deck does not have enough cards left to fill the whole spread, it refuses rather than half-dealing it.
 

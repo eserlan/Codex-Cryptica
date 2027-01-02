@@ -9,6 +9,7 @@
   import SourceIdentityFields from "./SourceIdentityFields.svelte";
   import CardImage from "./CardImage.svelte";
   import DeckView from "./DeckView.svelte";
+  import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
 
   /**
    * Authoring surface for one deck (#2247, FR-008).
@@ -65,8 +66,16 @@
   async function attachImage(card: Card, file: File | undefined) {
     if (!file) return;
     imageError = "";
+    const vaultId = vault.activeVaultId;
+    const tooLarge = await checkEntityImageLimits(file);
+    if (vault.activeVaultId !== vaultId) return;
+    if (tooLarge) {
+      imageError = `${tooLarge} The card is unchanged.`;
+      return;
+    }
     try {
       const saved = await vault.saveImageToVault(file, card.id, file.name);
+      if (vault.activeVaultId !== vaultId) return;
       patchCard(card.id, { imagePath: saved.image });
     } catch (err) {
       console.error("[RandomSources] Card image failed", err);
