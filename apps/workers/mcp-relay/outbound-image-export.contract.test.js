@@ -312,7 +312,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     try {
       // 1. tools/list includes all readOnly outbound tools (25 total)
       const list = await callMcp(bearer, "tools/list", {});
-expect(list.result.tools).toHaveLength(30);
+      expect(list.result.tools).toHaveLength(30);
       for (const name of [
         "get_entity_image_preview",
         "export_entity_image",
@@ -773,7 +773,7 @@ expect(list.result.tools).toHaveLength(30);
         client: { id: "client-ro", name: "ChatGPT", canWrite: false },
       });
 
-      // Read-only tools/list includes get_entity_image_preview & export_entity_image (11 tools)
+      // Read-only tools/list includes get_entity_image_preview & export_entity_image (15 tools)
       const roListRes = await apiHandler.fetch(
         new Request("https://relay.example/mcp", {
           method: "POST",
@@ -787,7 +787,7 @@ expect(list.result.tools).toHaveLength(30);
         },
       );
       const roTools = (await roListRes.json()).result.tools;
-      expect(roTools).toHaveLength(14);
+      expect(roTools).toHaveLength(15);
       expect(roTools.map((t) => t.name)).toEqual(
         expect.arrayContaining([
           "get_entity_image_preview",
