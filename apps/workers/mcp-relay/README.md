@@ -282,6 +282,22 @@ None of them sends file paths, markers, tokens, fog, grid or hex notes. Pins bel
 5. Attach an image to the location without a map, and ask ChatGPT to make it the map. View Map must show it. Reload and check again. The notice has no Undo.
 6. Add a pin, then ask ChatGPT to replace the map's picture. The pin must still be there, and Undo must bring the old picture back.
 
+## Inline image and map viewer (#6794)
+
+Some MCP hosts (notably mobile ChatGPT clients) allow the model to inspect a returned MCP `image` block without rendering it inline in the conversation. To present authorised vault previews directly inside ChatGPT without public URLs, model-generated HTML workarounds, or base64 in model-visible text:
+
+- `initialize` advertises `capabilities.resources` and `capabilities.extensions["io.modelcontextprotocol/ui"]` (`text/html;profile=mcp-app`).
+- `resources/list` and `resources/read` serve one static, vault-data-free UI resource at `ui://codex-cryptica/image-viewer.html` with strict inline-only CSP (`default-src 'none'; img-src data: blob:; connect-src 'none'`, empty `connectDomains` and `resourceDomains`) and zero browser storage (`localStorage`/`IndexedDB`/cookies).
+- `get_entity_image_preview` and `get_map_preview` link to the viewer via `_meta.ui.resourceUri` (and the ChatGPT compatibility alias `_meta["openai/outputTemplate"]`).
+- Both preview tools keep returning the standard `[text, image]` content blocks unchanged for model inspection and non-UI clients, while attaching base64-free `structuredContent` (`isPreview: true`) and bounded component-only `_meta.ui.preview` (`<= 32 KiB` / `<= 44,000` base64 chars) so widget runtimes hydrate reliably whether the host forwards `content[]` image blocks or `structuredContent` + `_meta` (`window.openai.toolOutput` / `toolResponseMetadata`).
+- The viewer clearly labels previews as **Preview** alongside full source dimensions (never pretending to have full resolution), badges `hiddenFromPlayers` assets as **GM-only · Hidden from players**, supports accessible `alt` text, zoom (`100%`–`400%`), expanded/fullscreen display (`ui/request-display-mode` + `Escape`), and integrates full-resolution export (`export_entity_image` / `export_map_image`) with a graceful chat-prompt fallback.
+
+**Mobile & desktop staging check (disposable vault):**
+
+1. Pair ChatGPT on mobile and desktop against a disposable staging vault with a native linked map (zero entity image attachments) and an entity portrait/floorplan.
+2. Ask ChatGPT to show the linked map (`list_entity_maps` -> `get_map_preview`) and the entity image (`list_entity_images` -> `get_entity_image_preview`). Confirm the inline viewer renders the exact preview proportionally inside the conversation on both mobile and desktop, shows **Preview** + dimensions (and **GM-only** on hidden items), and supports zoom and **Expand** / fullscreen.
+3. Confirm the assistant can still visually describe the preview from the standard MCP `image` block, and that full-resolution export remains available via `export_entity_image` / `export_map_image`.
+
 ## Pairing
 
 1. The browser gets a session from POST /pair (the CC app, form field `secret`)
