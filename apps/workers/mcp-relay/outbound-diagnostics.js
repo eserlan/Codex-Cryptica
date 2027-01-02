@@ -221,10 +221,10 @@ export function purgeOutboundForSocket(store, ws, hasOtherSocket) {
       store.purgePendingUpload(exportId);
     }
   }
-  for (const [exportId, entry] of [...store.inFlightUploads.entries()]) {
+  for (const entry of store.inFlightUploads.values()) {
     if (entry.ownerWs === ws) {
       entry.invalidated = true;
-      store.inFlightUploads.delete(exportId);
+      entry.cancel?.();
     }
   }
   for (const [exportId, entry] of [...store.stagedExports.entries()]) {

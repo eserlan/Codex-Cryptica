@@ -514,23 +514,27 @@ describe("extracted relay operations", () => {
       expect((await response.json()).blob).toBe("AQID");
       expect([...bytes]).toEqual([0, 0, 0]);
     });
-    it("wipes bytes and rejects staging when an in-flight upload's owning socket was purged", async () => {
+    it("wipes bytes, invokes cancel, and keeps capacity bounded until in-flight cleanup settles", async () => {
       const { relay } = setup();
       const oldWs = { readyState: 1 };
       const newWs = { readyState: 1 };
-      const entry = { ownerWs: oldWs, invalidated: false };
+      const cancelSpy = vi.fn();
+      const entry = { ownerWs: oldWs, invalidated: false, cancel: cancelSpy };
       relay.outbound.inFlightUploads.set("ex_stale", entry);
       relay.outbound.inFlightUploads.set("ex_active", {
         ownerWs: newWs,
         invalidated: false,
+        cancel: null,
       });
+      expect(relay.outbound.hasCapacity()).toBe(false);
 
-      // Purging oldWs invalidates & deletes only oldWs's in-flight upload, freeing its capacity slot.
+      // Purging oldWs invalidates and cancels oldWs's upload, keeping it counted until cleanup settles.
       relay.outbound.purgeForSocket(oldWs, true);
       expect(entry.invalidated).toBe(true);
-      expect(relay.outbound.inFlightUploads.has("ex_stale")).toBe(false);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(relay.outbound.inFlightUploads.has("ex_stale")).toBe(true);
       expect(relay.outbound.inFlightUploads.has("ex_active")).toBe(true);
-      expect(relay.outbound.hasCapacity()).toBe(true);
+      expect(relay.outbound.hasCapacity()).toBe(false);
 
       const bytes = new Uint8Array([9, 8, 7, 6]);
       const res = await relay.outbound.stageValidatedUpload(
@@ -552,6 +556,10 @@ describe("extracted relay operations", () => {
       expect([...bytes]).toEqual([0, 0, 0, 0]);
       expect(relay.outbound.stagedExports.size).toBe(0);
       expect(relay.outbound.stagedExportBytes).toBe(0);
+
+      // Once cleanup settles and deletes the entry, capacity is freed.
+      relay.outbound.inFlightUploads.delete("ex_stale");
+      expect(relay.outbound.hasCapacity()).toBe(true);
     });
     it("refuses a missing staged export with no_socket when offline and export_purged when a socket is live", () => {
       const { relay, connections } = setup();

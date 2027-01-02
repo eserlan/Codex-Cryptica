@@ -1116,7 +1116,7 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     }
   });
 
-  it("refuses and wipes stale in-flight upload bytes when S1 closes mid-stream while S2 remains usable", async () => {
+  it("cancels and wipes stale in-flight upload chunks on S1 close and keeps capacity bounded until cleanup settles", async () => {
     const stored = new Map();
     const socketsList = [];
     const sessionUuid = "33333333-4444-5555-6666-777777777777";
@@ -1148,7 +1148,15 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     const liveSession = await relay.live();
     let s1Cmd = null;
     let s1UploadPromise = null;
-    let resumeS1Stream = null;
+    let pullCount = 0;
+    let releaseCancelGate = null;
+    const s1FirstChunk = VALID_PNG.slice(0, 16);
+    const cancelSpy = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          releaseCancelGate = resolve;
+        }),
+    );
 
     const s1 = {
       readyState: 1,
@@ -1171,13 +1179,15 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         } else if (msg.name === "stage_entity_image_export") {
           s1Cmd = JSON.parse(msg.value);
           const stream = new ReadableStream({
-            start(controller) {
-              controller.enqueue(VALID_PNG.subarray(0, 16));
-              resumeS1Stream = () => {
-                controller.enqueue(VALID_PNG.subarray(16));
-                controller.close();
-              };
+            pull(controller) {
+              pullCount++;
+              if (pullCount === 1) {
+                controller.enqueue(s1FirstChunk);
+                return;
+              }
+              return new Promise(() => {});
             },
+            cancel: cancelSpy,
           });
           s1UploadPromise = relay.fetch(
             new Request(`https://relay/outbound/${s1Cmd.exportId}`, {
@@ -1212,11 +1222,12 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       },
     });
 
-    // Wait until authorizeUpload has consumed the reservation and registered in-flight state.
-    await expect.poll(() => relay.outbound.inFlightUploads.size).toBe(1);
+    // Wait until collectReaderChunks has received chunk 1 and paused on chunk 2.
+    await expect.poll(() => pullCount).toBe(2);
+    expect(relay.outbound.inFlightUploads.size).toBe(1);
     expect(relay.outbound.pendingExportUploads.size).toBe(0);
 
-    // Connect S2, then close S1 while S1's upload stream is still paused mid-body.
+    // Connect S2, then close S1 while S1's reader is paused mid-body.
     const s2 = {
       readyState: 1,
       close: vi.fn(),
@@ -1278,38 +1289,67 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     s1.readyState = 3;
     relay.webSocketClose(s1);
 
+    // Reader cancellation and accumulated chunk zeroing happen immediately,
+    // while S1 remains counted against capacity until cancellation settles.
     expect(relay.outbound.revocationEpoch).toBe(epochBefore);
-    expect(relay.outbound.inFlightUploads.size).toBe(0);
-    expect(relay.stagedExports.size).toBe(0);
+    expect(cancelSpy).toHaveBeenCalledWith("owner_socket_closed");
+    expect([...s1FirstChunk].every((byte) => byte === 0)).toBe(true);
+    expect(relay.outbound.inFlightUploads.size).toBe(1);
 
     const s1ExportRes = await s1ExportPromise;
     expect(s1ExportRes.status).toBe(503);
 
-    // Resume S1's stalled upload stream after S1 is gone: must be refused and NOT staged.
-    resumeS1Stream();
+    // While S1 cancellation has not settled yet, S2 can fill slot 2 of 2,
+    // and a 3rd slot attempt is rejected with 429 transfer_busy.
+    const s2FirstRes = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_a",
+          mode: "url",
+        }),
+      },
+    });
+    expect(s2FirstRes.status).toBe(200);
+    const s2OverCap = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_over",
+          mode: "url",
+        }),
+      },
+    });
+    expect(s2OverCap.status).toBe(429);
+    expect((await s2OverCap.json()).errorCode).toBe("transfer_busy");
+
+    // Once S1's cancelled reader settles, its upload returns 503, leaves zero
+    // S1 staged bytes, and frees the slot for S2's 2nd export.
+    releaseCancelGate();
     const s1UploadRes = await s1UploadPromise;
     expect(s1UploadRes.status).toBe(503);
     expect(relay.stagedExports.has(s1Cmd.exportId)).toBe(false);
-    expect(relay.stagedExports.size).toBe(0);
-    expect(relay.stagedExportBytes).toBe(0);
     expect(relay.outbound.inFlightUploads.size).toBe(0);
 
-    // S2 can still use both export slots without hitting transfer_busy.
-    for (const imageId of ["img_s2_a", "img_s2_b"]) {
-      const s2Res = await relay.outboundExport({
-        client: "client-ro",
-        session: sessionUuid,
-        command: {
-          name: "export_entity_image",
-          value: JSON.stringify({
-            entityId: "entity-1",
-            imageId,
-            mode: "url",
-          }),
-        },
-      });
-      expect(s2Res.status).toBe(200);
-    }
+    const s2SecondRes = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_b",
+          mode: "url",
+        }),
+      },
+    });
+    expect(s2SecondRes.status).toBe(200);
     expect(relay.stagedExports.size).toBe(2);
     expect(relay.stagedExportBytes).toBe(2 * VALID_PNG.byteLength);
   });

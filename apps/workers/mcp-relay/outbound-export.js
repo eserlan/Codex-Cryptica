@@ -133,6 +133,18 @@ const TOO_LARGE_RESULT = {
   message: "Image exceeds the 10 MiB export limit.",
 };
 
+const ABORTED_UPLOAD_RESULT = {
+  ok: false,
+  status: 503,
+  errorCode: "tab_offline",
+  message: OUTBOUND_TAB_OFFLINE_MESSAGE,
+};
+
+function zeroChunks(chunks) {
+  for (const chunk of chunks) chunk.fill(0);
+  chunks.length = 0;
+}
+
 function isDeclaredOversize(request) {
   const declaredLength = request.headers.get("Content-Length");
   if (!declaredLength) return false;
@@ -143,55 +155,110 @@ function isDeclaredOversize(request) {
   );
 }
 
-async function collectReaderChunks(reader) {
-  const chunks = [];
+async function readChunksLoop(reader, chunks, inFlightEntry, cancelNow) {
   let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      total += value.byteLength;
-      if (total > MAX_OUTBOUND_EXPORT_RAW_BYTES) {
-        await reader.cancel().catch(() => {});
-        return TOO_LARGE_RESULT;
-      }
-      chunks.push(value);
+  while (true) {
+    const { done, value } = await reader.read();
+    if (inFlightEntry?.invalidated) {
+      if (value instanceof Uint8Array) value.fill(0);
+      await cancelNow();
+      return { ok: false, result: ABORTED_UPLOAD_RESULT };
     }
-  } catch {
-    await reader.cancel().catch(() => {});
-    return {
-      ok: false,
-      status: 400,
-      errorCode: "unavailable",
-      message: "Failed to read outbound image upload stream.",
-    };
+    if (done) return { ok: true, total };
+    if (!value || value.byteLength === 0) continue;
+    total += value.byteLength;
+    if (total > MAX_OUTBOUND_EXPORT_RAW_BYTES) {
+      value.fill(0);
+      await cancelNow();
+      return { ok: false, result: TOO_LARGE_RESULT };
+    }
+    chunks.push(value);
   }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, bytes };
 }
 
-async function readUploadStream(request) {
+async function collectReaderChunks(reader, inFlightEntry = null) {
+  const chunks = [];
+  let cancelPromise = null;
+  const cancelNow = () => {
+    zeroChunks(chunks);
+    if (!cancelPromise) {
+      cancelPromise = Promise.resolve(
+        reader.cancel("owner_socket_closed"),
+      ).catch(() => {});
+    }
+    return cancelPromise;
+  };
+  if (inFlightEntry) {
+    inFlightEntry.cancel = () => {
+      void cancelNow();
+    };
+  }
+  try {
+    if (inFlightEntry?.invalidated) {
+      await cancelNow();
+      return ABORTED_UPLOAD_RESULT;
+    }
+    let loopRes;
+    try {
+      loopRes = await readChunksLoop(reader, chunks, inFlightEntry, cancelNow);
+    } catch {
+      await cancelNow();
+      return inFlightEntry?.invalidated
+        ? ABORTED_UPLOAD_RESULT
+        : {
+            ok: false,
+            status: 400,
+            errorCode: "unavailable",
+            message: "Failed to read outbound image upload stream.",
+          };
+    }
+    if (!loopRes.ok) return loopRes.result;
+    if (inFlightEntry?.invalidated) {
+      await cancelNow();
+      return ABORTED_UPLOAD_RESULT;
+    }
+    const bytes = new Uint8Array(loopRes.total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { ok: true, bytes };
+  } finally {
+    zeroChunks(chunks);
+    if (inFlightEntry) inFlightEntry.cancel = null;
+    if (cancelPromise) await cancelPromise;
+  }
+}
+
+async function readUploadStream(request, inFlightEntry = null) {
+  if (inFlightEntry?.invalidated) {
+    await request.body?.cancel?.("owner_socket_closed").catch(() => {});
+    return ABORTED_UPLOAD_RESULT;
+  }
   if (isDeclaredOversize(request)) {
     await request.body?.cancel?.().catch(() => {});
     return TOO_LARGE_RESULT;
   }
   if (!request.body) {
     const bytes = new Uint8Array(await request.arrayBuffer());
+    if (inFlightEntry?.invalidated) {
+      bytes.fill(0);
+      return ABORTED_UPLOAD_RESULT;
+    }
     return bytes.byteLength > MAX_OUTBOUND_EXPORT_RAW_BYTES
       ? TOO_LARGE_RESULT
       : { ok: true, bytes };
   }
-  return collectReaderChunks(request.body.getReader());
+  return collectReaderChunks(request.body.getReader(), inFlightEntry);
 }
 
 /** Validates uploaded export bytes (`<= 10 MiB`, PNG/JPEG/WebP magic bytes, SHA-256). */
-async function readBoundedExportUpload(request, expectedSha256) {
+async function readBoundedExportUpload(
+  request,
+  expectedSha256,
+  inFlightEntry = null,
+) {
   if (
     typeof expectedSha256 !== "string" ||
     !SHA256_HEX_RE.test(expectedSha256)
@@ -204,9 +271,13 @@ async function readBoundedExportUpload(request, expectedSha256) {
       message: "Missing or invalid X-Export-Sha256 header.",
     };
   }
-  const streamRes = await readUploadStream(request);
+  const streamRes = await readUploadStream(request, inFlightEntry);
   if (!streamRes.ok) return streamRes;
   const { bytes } = streamRes;
+  if (inFlightEntry?.invalidated) {
+    bytes.fill(0);
+    return ABORTED_UPLOAD_RESULT;
+  }
   if (bytes.byteLength === 0) {
     return {
       ok: false,
@@ -234,6 +305,10 @@ async function readBoundedExportUpload(request, expectedSha256) {
         };
   }
   const actualSha256 = await sha256Hex(bytes);
+  if (inFlightEntry?.invalidated) {
+    bytes.fill(0);
+    return ABORTED_UPLOAD_RESULT;
+  }
   if (actualSha256 !== expectedSha256.toLowerCase()) {
     bytes.fill(0);
     return {
@@ -327,8 +402,8 @@ export class OutboundExportStore {
     }
     for (const entry of this.inFlightUploads.values()) {
       entry.invalidated = true;
+      entry.cancel?.();
     }
-    this.inFlightUploads.clear();
     for (const exportId of [...this.stagedExports.keys()]) {
       this.purgeStagedExport(exportId);
     }
@@ -412,6 +487,7 @@ export class OutboundExportStore {
     const inFlightEntry = {
       ownerWs: pending.ownerWs ?? null,
       invalidated: false,
+      cancel: null,
     };
     this.inFlightUploads.set(exportId, inFlightEntry);
     this.purgePendingUpload(exportId);
@@ -539,6 +615,7 @@ export class OutboundExportStore {
       const read = await readBoundedExportUpload(
         request,
         request.headers.get("X-Export-Sha256"),
+        auth.inFlightEntry,
       );
       if (!read.ok) {
         return failJson(read.status, read.errorCode, read.message);
