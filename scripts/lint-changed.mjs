@@ -98,6 +98,20 @@ export function filterUiPatternFiles(files, root = process.cwd()) {
   });
 }
 
+/** Changed production files that the concurrency pattern checker should inspect. */
+export function filterConcurrencyPatternFiles(files, root = process.cwd()) {
+  return files.filter((file) => {
+    const normalized = file.replace(/\\/g, "/");
+    return (
+      /^(apps|packages)\//.test(normalized) &&
+      /\.(ts|js|mjs|cjs|svelte)$/.test(normalized) &&
+      !/\.(test|spec|mock)\.(ts|js|mjs|cjs)$/.test(normalized) &&
+      !/\/(tests|test|__tests__|mocks)\//.test(normalized) &&
+      existsSync(resolve(root, normalized))
+    );
+  });
+}
+
 const CONTENT_PREFIXES = [
   "apps/web/src/lib/content/answers/",
   "apps/web/src/lib/content/for/",
@@ -302,16 +316,32 @@ function addContentLintSteps(steps, changedFiles, base, cwd) {
     });
   }
   const uiFiles = filterUiPatternFiles(changedFiles, cwd);
+  const concurrencyFiles = filterConcurrencyPatternFiles(changedFiles, cwd);
+  const diffBase =
+    uiFiles.length > 0 || concurrencyFiles.length > 0
+      ? (base ?? resolveGitBase(cwd))
+      : null;
   if (uiFiles.length > 0) {
-    const uiBase = base ?? resolveGitBase(cwd);
     steps.push({
       label: `UI patterns (${uiFiles.length} file(s))`,
       cmd: "bun",
       args: [
         "scripts/check-ui-patterns.mjs",
-        ...(uiBase ? ["--base", uiBase] : []),
+        ...(diffBase ? ["--base", diffBase] : []),
         "--files",
         ...uiFiles,
+      ],
+    });
+  }
+  if (concurrencyFiles.length > 0) {
+    steps.push({
+      label: `Concurrency patterns (${concurrencyFiles.length} file(s))`,
+      cmd: "bun",
+      args: [
+        "scripts/check-concurrency-patterns.mjs",
+        ...(diffBase ? ["--base", diffBase] : []),
+        "--files",
+        ...concurrencyFiles,
       ],
     });
   }

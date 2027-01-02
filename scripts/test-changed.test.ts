@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   findCoLocatedTests,
+  findDirectoryContractTests,
+  findHelpCorpusTests,
   getLocalTestEnv,
   getWorkspaceTestInvocation,
   groupTestsByWorkspace,
@@ -8,6 +13,14 @@ import {
   resolveWorkspaceCommand,
   runWorkspaceGroups,
 } from "./test-changed.mjs";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
 
 describe("test-changed", () => {
   test("finds test file directly if given a test file", () => {
@@ -126,7 +139,7 @@ describe("test-changed", () => {
     expect(await measureConcurrency(true)).toBe(2);
   });
 
-  test("resolves buffered commands for apps/web, packages, and root", () => {
+  test("resolves buffered commands for apps/web, packages, mcp-relay, help-engine, and root", () => {
     const webCmd = resolveWorkspaceCommand(
       "apps/web",
       ["apps/web/src/lib/foo.test.ts"],
@@ -136,6 +149,42 @@ describe("test-changed", () => {
       cmd: "bunx",
       args: ["vitest", "run", "src/lib/foo.test.ts"],
       cwd: "/repo/apps/web",
+    });
+
+    const relayCmd = resolveWorkspaceCommand(
+      "apps/workers/mcp-relay",
+      ["apps/workers/mcp-relay/pause-on-vault-switch.contract.test.js"],
+      process.cwd(),
+    );
+    expect(relayCmd).toEqual({
+      cmd: "bun",
+      args: [
+        "run",
+        "--filter",
+        "@codex/mcp-relay",
+        "test",
+        "--",
+        "pause-on-vault-switch.contract.test.js",
+      ],
+      cwd: join(process.cwd(), "apps/workers/mcp-relay"),
+    });
+
+    const helpCmd = resolveWorkspaceCommand(
+      "packages/help-engine",
+      ["packages/help-engine/tests/help-corpus.test.ts"],
+      process.cwd(),
+    );
+    expect(helpCmd).toEqual({
+      cmd: "bun",
+      args: [
+        "run",
+        "--filter",
+        "help-engine",
+        "test",
+        "--",
+        "tests/help-corpus.test.ts",
+      ],
+      cwd: join(process.cwd(), "packages/help-engine"),
     });
 
     const rootCmd = resolveWorkspaceCommand(
@@ -158,5 +207,98 @@ describe("test-changed", () => {
         "/repo",
       ),
     ).toThrow();
+  });
+
+  test("fans out Help content edits to help-engine tests and help-registry.test.ts without affecting unrelated markdown", () => {
+    const helpTests = findCoLocatedTests(
+      "apps/web/src/lib/content/help/cloud-backup.md",
+    );
+    expect(helpTests).toContain(
+      "packages/help-engine/tests/help-corpus.test.ts",
+    );
+    expect(helpTests).toContain(
+      "packages/help-engine/tests/front-matter.test.ts",
+    );
+    expect(helpTests).toContain(
+      "apps/web/src/lib/content/help-registry.test.ts",
+    );
+
+    expect(findHelpCorpusTests("docs/local-pr-checks.md")).toEqual([]);
+    expect(findCoLocatedTests("docs/local-pr-checks.md")).toEqual([]);
+
+    // Synthetic root without packages/help-engine/tests does not throw
+    const emptyRoot = mkdtempSync(join(tmpdir(), "test-changed-empty-"));
+    tempDirs.push(emptyRoot);
+    expect(
+      findHelpCorpusTests(
+        "apps/web/src/lib/content/help/deleted-guide.md",
+        emptyRoot,
+      ),
+    ).toEqual([]);
+  });
+
+  test("fans out mcp-relay production edits to co-located contract tests and isolates chat-bridge vs cloud-backup families", () => {
+    const relayTests = findCoLocatedTests("apps/workers/mcp-relay/paused.js");
+    expect(relayTests).toContain(
+      "apps/workers/mcp-relay/pause-on-vault-switch.contract.test.js",
+    );
+    expect(relayTests).toContain(
+      "apps/workers/mcp-relay/grants.contract.test.js",
+    );
+
+    // Passing an already-test file returns only itself without fanning out
+    expect(
+      findCoLocatedTests(
+        "apps/workers/mcp-relay/pause-on-vault-switch.contract.test.js",
+      ),
+    ).toEqual([
+      "apps/workers/mcp-relay/pause-on-vault-switch.contract.test.js",
+    ]);
+
+    // Same-family isolation in apps/web/src/lib/services/
+    const chatBridgeTests = findCoLocatedTests(
+      "apps/web/src/lib/services/chat-bridge-background.ts",
+    );
+    expect(chatBridgeTests).toContain(
+      "apps/web/src/lib/services/chat-bridge-background.contract.test.ts",
+    );
+    expect(chatBridgeTests).toContain(
+      "apps/web/src/lib/services/chat-bridge-inactive-source.contract.test.ts",
+    );
+    expect(chatBridgeTests).not.toContain(
+      "apps/web/src/lib/services/cloud-backup-upload.contract.test.ts",
+    );
+
+    // Temp fixture for cloud-backup production edit vs chat-bridge contracts
+    const root = mkdtempSync(join(tmpdir(), "test-changed-contracts-"));
+    tempDirs.push(root);
+    const servicesDir = join(root, "apps/web/src/lib/services");
+    mkdirSync(servicesDir, { recursive: true });
+    writeFileSync(join(servicesDir, "cloud-backup-payload.ts"), "export {};\n");
+    writeFileSync(
+      join(servicesDir, "cloud-backup-upload.contract.test.ts"),
+      "export {};\n",
+    );
+    writeFileSync(
+      join(servicesDir, "chat-bridge-background.contract.test.ts"),
+      "export {};\n",
+    );
+
+    expect(
+      findDirectoryContractTests(
+        "apps/web/src/lib/services/cloud-backup-payload.ts",
+        root,
+      ),
+    ).toEqual([
+      "apps/web/src/lib/services/cloud-backup-upload.contract.test.ts",
+    ]);
+
+    // Deleted file in missing directory does not throw
+    expect(
+      findCoLocatedTests(
+        "apps/web/src/lib/missing/chat-bridge-deleted.ts",
+        root,
+      ),
+    ).toEqual([]);
   });
 });
