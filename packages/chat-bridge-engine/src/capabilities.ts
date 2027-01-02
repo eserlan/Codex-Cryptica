@@ -13,6 +13,7 @@ export const CLIENT_CAPABILITIES = [
   "audit_vault",
   "analyze_graph",
   "get_entity_field",
+  "get_subgraph",
   "patch_entity_field",
   "tab_live_media",
 ] as const;

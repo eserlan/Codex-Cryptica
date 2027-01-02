@@ -1,0 +1,382 @@
+import {
+  buildBoundedVaultConnectionIndex,
+  MAX_GRAPH_ANALYSIS_EDGES,
+  MAX_GRAPH_ANALYSIS_ENTITIES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+  MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+  normalizeEntityAliases,
+  normalizeEntityLabels,
+  VaultGraphAnalysisLimitError,
+} from "schema";
+import {
+  diagnosticErrorReply,
+  doubleJsonLength,
+  encodeDiagnosticCursor,
+  listBoundedVaultNotes,
+  resolveDiagnosticsCursor,
+  runWithVaultLimitGuard,
+  type DiagnosticCommandOps,
+  type DiagnosticPageScope,
+} from "./diagnostics-shared";
+import { makeEntityRevision, normalizeParentId } from "./edits";
+import { truncatedFieldMaskForReply } from "./entity-revision";
+import { READ_BATCH_SIZE } from "./search";
+import {
+  buildSubgraphFingerprintPayload,
+  parseGetSubgraphArgs,
+  type GetSubgraphRequest,
+} from "./subgraph-parser";
+import {
+  computeSubgraphSnapshotFingerprint,
+  traverseSubgraph,
+  type SubgraphEdge,
+  type SubgraphTraversedNode,
+  type SubgraphTruncationReason,
+} from "./subgraph-traversal";
+import { MAX_REPLY_CHARS, type SharedNote } from "./types";
+
+const EXCERPT_CHARS = 240;
+const MAX_NODE_ALIASES = 16;
+const MAX_NODE_LABELS = 32;
+const MAX_SUBGRAPH_HYDRATIONS = 100;
+const MAX_SUBGRAPH_HYDRATION_NOTE_BYTES = 128 * 1024;
+const MAX_SUBGRAPH_HYDRATION_TOTAL_BYTES = 4 * 1024 * 1024;
+const REPLY_OVERHEAD_CHARS = 200;
+
+interface HydratedPageResult {
+  notesById: Map<string, SharedNote>;
+  revisionsTruncated: boolean;
+  unhydratedRevisionCount: number;
+}
+
+function excerptFromText(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= EXCERPT_CHARS) return trimmed;
+  return `${trimmed.slice(0, EXCERPT_CHARS).trim()}…`;
+}
+
+function shouldHydrateNode(
+  node: SubgraphTraversedNode,
+  req: GetSubgraphRequest,
+): boolean {
+  return req.includeText || req.includeLore || req.includeRevision;
+}
+
+async function hydratePageNodes(
+  pageNodes: readonly SubgraphTraversedNode[],
+  req: GetSubgraphRequest,
+  ops: DiagnosticCommandOps,
+): Promise<HydratedPageResult | null> {
+  const notesById = new Map<string, SharedNote>();
+  const toHydrate = pageNodes.filter((n) => shouldHydrateNode(n, req));
+  if (toHydrate.length === 0) {
+    return { notesById, revisionsTruncated: false, unhydratedRevisionCount: 0 };
+  }
+
+  let totalBytes = 0;
+  let hydratedCount = 0;
+  let revisionsTruncated = false;
+  let unhydratedRevisionCount = 0;
+
+  for (let i = 0; i < toHydrate.length; i += READ_BATCH_SIZE) {
+    if (!(await ops.isCurrent())) return null;
+    const chunk = toHydrate.slice(i, i + READ_BATCH_SIZE);
+    const remainingBudget = MAX_SUBGRAPH_HYDRATION_TOTAL_BYTES - totalBytes;
+    if (remainingBudget <= 0 || hydratedCount >= MAX_SUBGRAPH_HYDRATIONS) {
+      revisionsTruncated = true;
+      unhydratedRevisionCount += toHydrate.length - i;
+      break;
+    }
+
+    const perNoteMax = Math.min(
+      MAX_SUBGRAPH_HYDRATION_NOTE_BYTES,
+      remainingBudget,
+    );
+    const loaded = await Promise.all(
+      chunk.map((item) =>
+        ops.readNote(item.summary.id, { maxBytes: perNoteMax }),
+      ),
+    );
+    if (!(await ops.isCurrent())) return null;
+
+    for (let j = 0; j < chunk.length; j++) {
+      const expectedId = chunk[j].summary.id;
+      const note = loaded[j];
+      if (!note || note.id !== expectedId) {
+        revisionsTruncated = true;
+        unhydratedRevisionCount++;
+        continue;
+      }
+      hydratedCount++;
+      totalBytes += note.content.length + note.lore.length;
+      notesById.set(expectedId, note);
+    }
+  }
+
+  return { notesById, revisionsTruncated, unhydratedRevisionCount };
+}
+
+async function formatSubgraphNode(
+  item: SubgraphTraversedNode,
+  note: SharedNote | undefined,
+  req: GetSubgraphRequest,
+  isGmAuthorized: boolean,
+  vaultId: string | undefined,
+): Promise<Record<string, unknown>> {
+  const { summary } = item;
+  const aliases = normalizeEntityAliases(note?.aliases ?? summary.aliases);
+  const labels = normalizeEntityLabels(note?.labels ?? summary.labels);
+  const rawExcerpt =
+    note !== undefined
+      ? note.content
+      : typeof summary.summary === "string"
+        ? summary.summary
+        : typeof summary.contentPreview === "string"
+          ? summary.contentPreview
+          : "";
+  const text = req.includeText && note ? note.content : undefined;
+  const gmOnlyLore =
+    req.includeLore && isGmAuthorized && note && note.lore
+      ? note.lore
+      : undefined;
+
+  let revision: string | undefined;
+  if (req.includeRevision && note) {
+    const mask = truncatedFieldMaskForReply(note, { text, gmOnlyLore });
+    revision = await makeEntityRevision(note, vaultId, mask);
+  }
+
+  const node: Record<string, unknown> = {
+    id: summary.id,
+    title: (note?.title ?? summary.title).slice(0, EXCERPT_CHARS),
+    type: note?.type ?? summary.type,
+    depth: item.depth,
+    aliases: aliases.slice(0, MAX_NODE_ALIASES),
+    labels: labels.slice(0, MAX_NODE_LABELS),
+    parentId: normalizeParentId(note?.parentId ?? summary.parent),
+    ...(summary.hidden || note?.hidden ? { hiddenFromPlayers: true } : {}),
+    ...(summary.status === "draft" ? { isDraft: true } : {}),
+    connectionCount: item.connectionCount,
+    excerpt: excerptFromText(rawExcerpt),
+    ...(text !== undefined ? { text } : {}),
+    ...(gmOnlyLore !== undefined ? { gmOnlyLore } : {}),
+    ...(revision !== undefined ? { revision } : {}),
+  };
+  return node;
+}
+
+function filterEdgesForNodes(
+  allEdges: readonly SubgraphEdge[],
+  nodeIds: ReadonlySet<string>,
+  maxEdges: number,
+): { edges: SubgraphEdge[]; truncated: boolean } {
+  const out: SubgraphEdge[] = [];
+  let truncated = false;
+  for (const edge of allEdges) {
+    if (!nodeIds.has(edge.sourceId) || !nodeIds.has(edge.targetId)) continue;
+    if (out.length >= maxEdges) {
+      truncated = true;
+      break;
+    }
+    out.push(edge);
+  }
+  return { edges: out, truncated };
+}
+
+function buildReplyPayload(
+  req: GetSubgraphRequest,
+  snapshotFingerprint: string,
+  totalMatchedNodes: number,
+  totalMatchedEdges: number,
+  unresolvedRoots: string[],
+  nodes: Record<string, unknown>[],
+  edges: SubgraphEdge[],
+  boundary: unknown[],
+  reasons: Set<SubgraphTruncationReason>,
+  hydration: HydratedPageResult,
+  offset: number,
+  scope?: DiagnosticPageScope,
+): Record<string, unknown> {
+  const hasMore = offset + nodes.length < totalMatchedNodes;
+  const nextCursor = hasMore
+    ? encodeDiagnosticCursor("get_subgraph", offset + nodes.length, scope)
+    : undefined;
+  return {
+    ...(scope?.includeVaultId && scope.vaultId
+      ? { vaultId: scope.vaultId }
+      : {}),
+    snapshotFingerprint,
+    draftPolicy: req.draftPolicy,
+    direction: req.direction,
+    includeContainment: req.includeContainment,
+    includeRelationships: req.includeRelationships,
+    maxDepth: req.maxDepth,
+    roots: req.roots,
+    unresolvedRoots,
+    totalMatchedNodes,
+    totalMatchedEdges,
+    nodes,
+    edges,
+    boundary,
+    truncated: reasons.size > 0 || hasMore,
+    truncationReasons: [...reasons].sort(),
+    ...(hydration.revisionsTruncated ? { revisionsTruncated: true } : {}),
+    ...(hydration.unhydratedRevisionCount > 0
+      ? { unhydratedRevisionCount: hydration.unhydratedRevisionCount }
+      : {}),
+    ...(nextCursor !== undefined ? { nextCursor } : {}),
+  };
+}
+
+/**
+ * Executes the read-only `get_subgraph` command over the authorised vault
+ * source with bounded indexing, BFS traversal, hydration, and double-JSON
+ * budget trimming.
+ */
+export async function executeGetSubgraph(
+  rawValue: string,
+  ops: DiagnosticCommandOps,
+): Promise<string | null> {
+  if (!ops.source.listNotes) {
+    return diagnosticErrorReply(
+      ops,
+      "app_outdated",
+      "source_capability_missing",
+    );
+  }
+  const req = parseGetSubgraphArgs(rawValue);
+  if (!req) {
+    return diagnosticErrorReply(
+      ops,
+      "invalid_arguments",
+      "argument_validation_failed",
+    );
+  }
+
+  const resolved = await resolveDiagnosticsCursor(
+    req.rawCursor,
+    req.offset,
+    "get_subgraph",
+    () => buildSubgraphFingerprintPayload(req),
+    ops.grant,
+    ops.envelope,
+  );
+  if (!(await ops.isCurrent())) return null;
+  if (!resolved.ok) return resolved.reply;
+
+  const listed = await listBoundedVaultNotes(ops, resolved.scope);
+  if (!listed.ok) return listed.reply;
+
+  const indexed = runWithVaultLimitGuard(
+    () =>
+      buildBoundedVaultConnectionIndex(
+        listed.value,
+        {
+          draftPolicy: req.draftPolicy,
+          visibility: ops.visibility,
+          includeContainment: req.includeContainment,
+          includeHiddenConnections: ops.includeHiddenConnections ?? true,
+          ignoreDanglingTargets: true,
+          ignoreSelfLoops: false,
+        },
+        {
+          maxEntities: MAX_GRAPH_ANALYSIS_ENTITIES,
+          maxExaminedEntities: MAX_GRAPH_ANALYSIS_EXAMINED_ENTITIES,
+          maxEdges: MAX_GRAPH_ANALYSIS_EDGES,
+          maxExaminedEdges: MAX_GRAPH_ANALYSIS_EXAMINED_EDGES,
+          onLimitExceeded: (resource, actual, limit) => {
+            throw new VaultGraphAnalysisLimitError(resource, actual, limit);
+          },
+        },
+      ),
+    resolved.scope,
+  );
+  if (!indexed.ok) return indexed.reply;
+
+  const { projected, index } = indexed.value;
+  const snapshotFingerprint = await computeSubgraphSnapshotFingerprint(
+    index,
+    projected,
+  );
+  const traversal = traverseSubgraph(index, projected, req);
+  const totalMatchedNodes = traversal.nodes.length;
+  const totalMatchedEdges = traversal.edges.length;
+  const pageNodes = traversal.nodes.slice(
+    resolved.offset,
+    resolved.offset + req.maxNodes,
+  );
+
+  const hydration = await hydratePageNodes(pageNodes, req, ops);
+  if (!hydration) return null;
+
+  const isGmAuthorized = !ops.visibility;
+  const vaultId = resolved.scope?.includeVaultId
+    ? resolved.scope.vaultId
+    : undefined;
+  const formattedNodes: Record<string, unknown>[] = [];
+  for (const item of pageNodes) {
+    formattedNodes.push(
+      await formatSubgraphNode(
+        item,
+        hydration.notesById.get(item.summary.id),
+        req,
+        isGmAuthorized,
+        vaultId,
+      ),
+    );
+  }
+
+  const reasons = new Set<SubgraphTruncationReason>(
+    traversal.truncationReasons,
+  );
+  if (resolved.offset + pageNodes.length < totalMatchedNodes) {
+    reasons.add("maxNodes");
+  }
+
+  const budget = Math.min(
+    req.maxBytes,
+    Math.max(0, (ops.maxReplyChars ?? MAX_REPLY_CHARS) - REPLY_OVERHEAD_CHARS),
+  );
+
+  const buildForNodes = (nodes: Record<string, unknown>[]) => {
+    const idSet = new Set(nodes.map((n) => String(n.id)));
+    const { edges, truncated: edgesTruncated } = filterEdgesForNodes(
+      traversal.edges,
+      idSet,
+      req.maxEdges,
+    );
+    const localReasons = new Set(reasons);
+    if (edgesTruncated) localReasons.add("maxEdges");
+    return buildReplyPayload(
+      req,
+      snapshotFingerprint,
+      totalMatchedNodes,
+      totalMatchedEdges,
+      traversal.unresolvedRoots,
+      nodes,
+      edges,
+      traversal.boundary,
+      localReasons,
+      hydration,
+      resolved.offset,
+      resolved.scope,
+    );
+  };
+
+  let payload = buildForNodes(formattedNodes);
+  while (doubleJsonLength(payload) > budget && formattedNodes.length > 0) {
+    reasons.add("maxBytes");
+    formattedNodes.pop();
+    payload = buildForNodes(formattedNodes);
+  }
+
+  // Guard against emitting an unchanged nextCursor when a single node alone exceeds maxBytes.
+  if (formattedNodes.length === 0 && totalMatchedNodes > resolved.offset) {
+    delete payload.nextCursor;
+    payload.truncated = true;
+    reasons.add("maxBytes");
+    payload.truncationReasons = [...reasons].sort();
+  }
+
+  return JSON.stringify(payload);
+}

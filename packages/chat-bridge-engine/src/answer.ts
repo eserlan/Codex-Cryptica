@@ -59,6 +59,7 @@ import {
 } from "./capabilities";
 import type { DiagnosticCommandOps } from "./diagnostics-shared";
 import { executeAnalyzeGraph } from "./graph-analysis-command";
+import { executeGetSubgraph } from "./subgraph-command";
 import { isEnvelopeCurrent } from "./scope";
 import { executeAuditVault } from "./vault-audit-command";
 import {
@@ -1096,7 +1097,9 @@ async function runDiagnosticCommand(
   const result =
     command.name === "audit_vault"
       ? await executeAuditVault(command.value, ops)
-      : await executeAnalyzeGraph(command.value, ops);
+      : command.name === "get_subgraph"
+        ? await executeGetSubgraph(command.value, ops)
+        : await executeAnalyzeGraph(command.value, ops);
   return (await isCurrent()) ? result : null;
 }
 
@@ -1164,7 +1167,11 @@ export async function answerCommand(
   const { envelope } = command;
   const isCurrent = () => isSourceCurrent(grant, source, now, envelope, isLive);
   if (!(await isCurrent())) return null;
-  if (command.name === "audit_vault" || command.name === "analyze_graph") {
+  if (
+    command.name === "audit_vault" ||
+    command.name === "analyze_graph" ||
+    command.name === "get_subgraph"
+  ) {
     return runDiagnosticCommand(
       command,
       grant,
