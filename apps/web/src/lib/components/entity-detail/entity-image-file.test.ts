@@ -8,7 +8,10 @@ import {
   MAX_ENTITY_IMAGE_PIXELS,
 } from "./entity-image-limits.js";
 
-vi.mock("#lib/stores/vault.svelte.js", () => ({ vault: {} }));
+const { vaultMock } = vi.hoisted(() => ({
+  vaultMock: { activeVaultId: "v1" as string | null },
+}));
+vi.mock("#lib/stores/vault.svelte.js", () => ({ vault: vaultMock }));
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
   notificationStore: { notify: vi.fn() },
 }));
@@ -84,12 +87,13 @@ describe("saveEntityImageFile", () => {
   });
 
   it("saves nothing in another vault opened during the size check", async () => {
-    let vaultId = "v1";
+    vaultMock.activeVaultId = "v1";
+    // Without an override, so that this covers the real default.
+    const { getActiveVaultId: _default, ...rest } = makeDeps();
     const deps = {
-      ...makeDeps(),
-      getActiveVaultId: () => vaultId,
+      ...rest,
       readDimensions: async () => {
-        vaultId = "v2";
+        vaultMock.activeVaultId = "v2";
         return { width: 10, height: 10 };
       },
     };
