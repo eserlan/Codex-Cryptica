@@ -366,6 +366,45 @@ function dropTailChunk<T>(items: T[], fractionDivisor: number): void {
   items.splice(Math.max(0, items.length - drop), drop);
 }
 
+function trimTailToBudget<T>(
+  build: (state: SubgraphTrimState) => Record<string, unknown>,
+  state: SubgraphTrimState,
+  items: T[],
+  allItems: readonly T[],
+  setOmitted: (count: number) => void,
+  reasons: Set<SubgraphTruncationReason>,
+  budget: number,
+): Record<string, unknown> {
+  let payload = build(state);
+  while (measurePayloadBudget(payload) > budget && items.length > 0) {
+    reasons.add("maxBytes");
+    dropTailChunk(items, 4);
+    setOmitted(allItems.length - items.length);
+    payload = build(state);
+  }
+  return payload;
+}
+
+function trimNodesToBudget(
+  build: (state: SubgraphTrimState) => Record<string, unknown>,
+  state: SubgraphTrimState,
+  reasons: Set<SubgraphTruncationReason>,
+  budget: number,
+): Record<string, unknown> {
+  let payload = build(state);
+  while (measurePayloadBudget(payload) > budget && state.nodes.length > 0) {
+    reasons.add("maxBytes");
+    if (state.nodes.length === 1 && state.nodes[0].compactFallback !== true) {
+      state.nodes[0] = toCompactSubgraphNode(state.nodes[0]);
+      payload = build(state);
+      if (measurePayloadBudget(payload) <= budget) return payload;
+    }
+    state.nodes.pop();
+    payload = build(state);
+  }
+  return payload;
+}
+
 function trimSubgraphPayloadToBudget(
   build: (state: SubgraphTrimState) => Record<string, unknown>,
   formattedNodes: Record<string, unknown>[],
@@ -384,44 +423,34 @@ function trimSubgraphPayloadToBudget(
     unresolvedRoots: [...allUnresolvedRoots],
     omittedUnresolvedRootsCount: 0,
   };
-  let payload = build(state);
-
-  while (measurePayloadBudget(payload) > budget && state.boundary.length > 0) {
-    reasons.add("maxBytes");
-    dropTailChunk(state.boundary, 4);
-    state.omittedBoundaryCount = allBoundary.length - state.boundary.length;
-    payload = build(state);
-  }
-  while (measurePayloadBudget(payload) > budget && state.nodes.length > 0) {
-    reasons.add("maxBytes");
-    if (state.nodes.length === 1 && state.nodes[0].compactFallback !== true) {
-      const compact = toCompactSubgraphNode(state.nodes[0]);
-      state.nodes[0] = compact;
-      payload = build(state);
-      if (measurePayloadBudget(payload) <= budget) {
-        break;
-      }
-    }
-    state.nodes.pop();
-    payload = build(state);
-  }
-  while (
-    measurePayloadBudget(payload) > budget &&
-    state.unresolvedRoots.length > 0
-  ) {
-    reasons.add("maxBytes");
-    dropTailChunk(state.unresolvedRoots, 4);
-    state.omittedUnresolvedRootsCount =
-      allUnresolvedRoots.length - state.unresolvedRoots.length;
-    payload = build(state);
-  }
-  while (measurePayloadBudget(payload) > budget && state.roots.length > 0) {
-    reasons.add("maxBytes");
-    dropTailChunk(state.roots, 4);
-    state.omittedRootsCount = allRoots.length - state.roots.length;
-    payload = build(state);
-  }
-  return payload;
+  trimTailToBudget(
+    build,
+    state,
+    state.boundary,
+    allBoundary,
+    (count) => (state.omittedBoundaryCount = count),
+    reasons,
+    budget,
+  );
+  trimNodesToBudget(build, state, reasons, budget);
+  trimTailToBudget(
+    build,
+    state,
+    state.unresolvedRoots,
+    allUnresolvedRoots,
+    (count) => (state.omittedUnresolvedRootsCount = count),
+    reasons,
+    budget,
+  );
+  return trimTailToBudget(
+    build,
+    state,
+    state.roots,
+    allRoots,
+    (count) => (state.omittedRootsCount = count),
+    reasons,
+    budget,
+  );
 }
 
 /**

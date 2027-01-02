@@ -9,22 +9,26 @@ export function measureUtf8Bytes(text: string | undefined): number {
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
     if (code < 0x80) {
-      bytes += 1;
-    } else if (code < 0x800) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff) {
-      if (i + 1 < text.length) {
-        const next = text.charCodeAt(i + 1);
-        if (next >= 0xdc00 && next <= 0xdfff) {
-          bytes += 4;
-          i++;
-          continue;
-        }
-      }
-      bytes += 3;
-    } else {
-      bytes += 3;
+      bytes++;
+      continue;
     }
+    if (code < 0x800) {
+      bytes += 2;
+      continue;
+    }
+    if (isSurrogatePairAt(text, i)) {
+      bytes += 4;
+      i++;
+      continue;
+    }
+    bytes += 3;
   }
   return bytes;
+}
+
+function isSurrogatePairAt(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  if (code < 0xd800 || code > 0xdbff || index + 1 >= text.length) return false;
+  const next = text.charCodeAt(index + 1);
+  return next >= 0xdc00 && next <= 0xdfff;
 }
