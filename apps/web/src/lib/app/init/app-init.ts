@@ -7,6 +7,7 @@ import { registerFlushSavesOnHide } from "./flush-saves-on-hide";
 import {
   CHAT_BRIDGE_ACCEPTED_KEY,
   CHAT_BRIDGE_BACKGROUND_CHOICE_KEY,
+  CHAT_BRIDGE_BACKGROUND_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
   CHAT_BRIDGE_RECEIPTS_PREFIX,
   CHAT_BRIDGE_SHARE_KEY,
@@ -78,12 +79,10 @@ export function initializeGlobalListeners(_calendarStore?: any) {
   // kept running in the background after the page was closed. Allow leaves the
   // first device key behind. The second is from before Allow covered that.
   let cancelChatBridge: (() => void) | null = null;
-  const hasShared = !!(
-    browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY) ||
-    browserStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY) ||
-    browserStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY)
-  );
-  if (hasShared)
+  let chatBridgeLoading = false;
+  const loadChatBridge = () => {
+    if (chatBridgeLoading || cancelChatBridge || disposed) return;
+    chatBridgeLoading = true;
     void import("#lib/stores/chat-bridge.svelte.js")
       .then(({ chatBridgeStore }) => {
         if (!disposed) cancelChatBridge = chatBridgeStore.resume();
@@ -91,6 +90,13 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       .catch((error) => {
         console.warn("[ChatBridge] Failed to resume sharing", error);
       });
+  };
+  const hasShared = !!(
+    browserSessionStorage.getItem(CHAT_BRIDGE_SHARE_KEY) ||
+    browserStorage.getItem(CHAT_BRIDGE_ACCEPTED_KEY) ||
+    browserStorage.getItem(CHAT_BRIDGE_BACKGROUND_CHOICE_KEY)
+  );
+  if (hasShared) loadChatBridge();
   // Changes from ChatGPT can wait for any vault, long after sharing has ended.
   // Where sharing was used, more can arrive while this tab is open.
   let loadedChatChanges: {
@@ -100,12 +106,22 @@ export function initializeGlobalListeners(_calendarStore?: any) {
     pendingVaultId: string | null;
   } | null = null;
   let stopChatChanges: (() => void) | null = null;
-  void entityDb.appSettings
-    .where("key")
-    .startsWith(CHAT_BRIDGE_CHANGES_PREFIX)
-    .count()
-    .then(async (count) => {
-      if (count === 0 && !hasShared) return;
+  void Promise.all([
+    entityDb.appSettings
+      .where("key")
+      .startsWith(CHAT_BRIDGE_CHANGES_PREFIX)
+      .count(),
+    hasShared || typeof entityDb.appSettings.get !== "function"
+      ? Promise.resolve(undefined)
+      : entityDb.appSettings
+          .get(CHAT_BRIDGE_BACKGROUND_KEY)
+          .catch(() => undefined),
+  ])
+    .then(async ([count, backgroundRow]) => {
+      if (disposed) return;
+      const hasBackgroundShare = Boolean(backgroundRow?.value);
+      if (hasBackgroundShare) loadChatBridge();
+      if (count === 0 && !hasShared && !hasBackgroundShare) return;
       const { chatBridgeChanges } =
         await import("#lib/stores/chat-bridge-changes.svelte.js");
       if (disposed) return;

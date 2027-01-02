@@ -16,6 +16,14 @@ import {
 } from "#lib/config/chat-bridge.js";
 import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js";
 import { entityDb, type AppSettingRecord } from "#lib/utils/entity-db.js";
+import {
+  holdTabShare,
+  isShareHeldElsewhere,
+  type TabHandoffChannel,
+  type TabHolderState,
+} from "./chat-bridge-tab-handoff";
+
+export type { TabHolderState } from "./chat-bridge-tab-handoff";
 
 // An awake tab answers at once. A frozen one does not, and may be replaced.
 const REPLY_MS = 400;
@@ -47,10 +55,7 @@ export interface ChatBridgeBackgroundDependencies {
   > | null;
   /** The running service worker. Never settles when there is none. */
   worker: () => Promise<Pick<ServiceWorkerRegistration, "pushManager">>;
-  openChannel: () => Pick<
-    BroadcastChannel,
-    "postMessage" | "onmessage" | "close"
-  >;
+  openChannel: () => TabHandoffChannel | null;
   now: () => number;
 }
 
@@ -65,7 +70,10 @@ const defaults = (): ChatBridgeBackgroundDependencies => ({
       ? Notification
       : null,
   worker: () => navigator.serviceWorker.ready,
-  openChannel: () => new BroadcastChannel(CHAT_BRIDGE_CHANNEL),
+  openChannel: () =>
+    typeof BroadcastChannel === "undefined"
+      ? null
+      : new BroadcastChannel(CHAT_BRIDGE_CHANNEL),
   now: () => Date.now(),
 });
 
@@ -355,7 +363,8 @@ export class ChatBridgeBackground {
       await this.forget(key);
       return null;
     }
-    if (await this.isHeldElsewhere()) return null;
+    if (await isShareHeldElsewhere(this.deps.openChannel, REPLY_MS))
+      return null;
     return {
       key,
       grant,
@@ -365,30 +374,15 @@ export class ChatBridgeBackground {
     };
   }
 
-  /** Tells other tabs that this one holds the share. Returns a stop. */
-  hold(): () => void {
-    const channel = this.deps.openChannel();
-    channel.onmessage = ({ data }) => {
-      if (data === "who") channel.postMessage("me");
-    };
-    return () => channel.close();
-  }
-
-  private async isHeldElsewhere(): Promise<boolean> {
-    const channel = this.deps.openChannel();
-    try {
-      return await new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(false), REPLY_MS);
-        channel.onmessage = ({ data }) => {
-          if (data !== "me") return;
-          clearTimeout(timer);
-          resolve(true);
-        };
-        channel.postMessage("who");
-      });
-    } finally {
-      channel.close();
-    }
+  /** Tells other tabs whether this one actively holds the share. Returns a stop. */
+  hold(
+    getState: () => TabHolderState = () => ({
+      activeOnVault: true,
+      paused: false,
+      connected: true,
+    }),
+  ): () => void {
+    return holdTabShare(this.deps.openChannel, getState);
   }
 
   /** The address the relay sends wake-ups to. */

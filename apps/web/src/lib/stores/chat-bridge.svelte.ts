@@ -22,6 +22,7 @@ import {
   createChatBridgeVaultAccess,
   getAuthorisedVaultIds,
 } from "./chat-bridge-access";
+import { type TabHolderState } from "#lib/services/chat-bridge-tab-handoff.js";
 import { ChatBridgeBackgroundSharing } from "./chat-bridge-background-sharing.svelte";
 import { registerChatBridgeImageTransferHandler } from "./chat-bridge-changes.svelte";
 import { createChatBridgeCommits } from "./chat-bridge-commits";
@@ -71,6 +72,9 @@ export class ChatBridgeStore {
   private share: SavedShare | null = null;
   private stopListening: (() => void) | null = null;
   private stopWatching: (() => void) | null = null;
+  private stopWake: (() => void) | null = null;
+  private stopVaultLoaded: (() => void) | null = null;
+  private retryResume: (() => void) | null = null;
   /** Until the relay accepts a new share, unlike one that is picked up. */
   private isStarting = false;
   /** Settles once the user has answered about notifications. */
@@ -201,26 +205,40 @@ export class ChatBridgeStore {
 
   /**
    * Picks up the share this tab held before it was reloaded, or one that kept
-   * running in the background after its page was closed.
+   * running in the background after its page was closed. Retries on wake or
+   * vault load until a share is active or the listener is cancelled.
    */
   resume(): () => void {
     this.watchDeletions();
     void this.deps.grantsStore?.ensureInitialized().catch(() => undefined);
-    const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
-    const share = parseShare(saved);
     let cancelled = false;
-    const stop = this.deps.whenVaultReady(() => {
+    let finding = false;
+    const tryPickup = () => {
+      if (cancelled || this.isActive || finding) return;
+      const saved = this.deps.tabStorage.getItem(CHAT_BRIDGE_SHARE_KEY);
+      const share = parseShare(saved);
       if (share) return this.pickUp(share);
+      finding = true;
       void this.deps.background.findAbandoned().then(
         (found) => {
-          if (found && !cancelled) this.pickUp(found);
+          finding = false;
+          if (found && !cancelled && !this.isActive) this.pickUp(found);
         },
-        () => undefined,
+        () => {
+          finding = false;
+        },
       );
-    });
+    };
+    this.retryResume = tryPickup;
+    this.ensureWakeAndLoaded();
+    const stopReady = this.deps.whenVaultReady(tryPickup);
     return () => {
       cancelled = true;
-      stop();
+      if (this.retryResume === tryPickup) this.retryResume = null;
+      stopReady?.();
+      if (!this.stopListening && !this.retryResume) {
+        this.releaseWakeAndLoaded();
+      }
     };
   }
 
@@ -299,8 +317,56 @@ export class ChatBridgeStore {
     });
   }
 
+  private ensureWakeAndLoaded(): void {
+    this.stopVaultLoaded ??= this.deps.onVaultLoaded((vaultId) => {
+      if (this.isActive) {
+        if (
+          vaultId === undefined ||
+          vaultId === this.deps.source.activeVaultId()
+        ) {
+          this.bridge.vaultReady();
+        }
+        return;
+      }
+      this.retryResume?.();
+    });
+    this.stopWake ??= this.deps.onWake(() => {
+      if (this.isActive) {
+        this.transfers.sweepExpired(Date.now());
+        this.imageTransfers.syncPendingTransfers();
+        this.bridge.reconnect();
+        void this.backgroundSharing.refreshAddress();
+        void this.deps.grantsStore?.flushPendingSyncs().catch(() => undefined);
+        return;
+      }
+      this.retryResume?.();
+    });
+  }
+
+  private releaseWakeAndLoaded(): void {
+    this.stopVaultLoaded?.();
+    this.stopVaultLoaded = null;
+    this.stopWake?.();
+    this.stopWake = null;
+  }
+
+  private holderState(): TabHolderState {
+    const targetVaultId =
+      this.share?.grant.vaultId ?? this.state.grant?.vaultId;
+    const connected =
+      this.state.status === "paired" ||
+      this.state.status === "waiting-for-client";
+    const paused = Boolean(this.state.paused);
+    const activeOnVault =
+      !paused &&
+      Boolean(targetVaultId) &&
+      this.deps.source.activeVaultId() === targetVaultId;
+    return { activeOnVault, paused, connected };
+  }
+
   private listen(): void {
     this.watchDeletions();
+    this.ensureWakeAndLoaded();
     if (this.stopListening) return;
     // It keeps running after the share ends, as something may still wait.
     this.deps.changes.start();
@@ -310,19 +376,14 @@ export class ChatBridgeStore {
           this.imageTransfers.purgeActiveTransfers("cancelled");
         this.bridge.checkVault(vaultId);
       }),
-      this.deps.onVaultLoaded(() => this.bridge.vaultReady()),
-      this.deps.onWake(() => {
-        this.transfers.sweepExpired(Date.now());
-        this.imageTransfers.syncPendingTransfers();
-        this.bridge.reconnect();
-        void this.backgroundSharing.refreshAddress();
-        void this.deps.grantsStore?.flushPendingSyncs().catch(() => undefined);
-      }),
       this.deps.onHide(() => this.backgroundSharing.refreshBackground()),
       this.deps.onConnectedElsewhere(() => this.giveWay()),
-      this.deps.background.hold(),
+      this.deps.background.hold(() => this.holderState()),
     ];
-    this.stopListening = () => stops.forEach((stop) => stop());
+    this.stopListening = () => {
+      stops.forEach((stop) => stop?.());
+      if (!this.retryResume) this.releaseWakeAndLoaded();
+    };
   }
 
   private remember(share: SavedShare | null): void {
@@ -397,7 +458,10 @@ export class ChatBridgeStore {
       next.endReason &&
       next.endReason !== "disconnected"
     ) {
-      this.deps.notify(endMessage(next.endReason, this.clientName), "error");
+      this.deps.notify(
+        endMessage(next.endReason, this.clientName, next.endDetail),
+        "error",
+      );
     }
   }
   private forgetEndedShare(ended: SavedShare, next: BridgeState): void {

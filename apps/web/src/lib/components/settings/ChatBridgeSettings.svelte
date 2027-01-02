@@ -241,7 +241,11 @@
     {:else}
       {#if connection.endReason}
         <p role="status" class="text-sm text-chrome-text">
-          {endMessage(connection.endReason, bridge.clientName)}
+          {endMessage(
+            connection.endReason,
+            bridge.clientName,
+            connection.endDetail,
+          )}
         </p>
       {/if}
       <ChatBridgeStart vaultName={vault.vaultName} {clipboard} />

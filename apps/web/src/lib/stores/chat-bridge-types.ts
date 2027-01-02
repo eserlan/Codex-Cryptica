@@ -68,8 +68,8 @@ export interface ChatBridgeStoreDependencies {
   createBridge: (deps: BridgeDependencies) => Bridge;
   /** Reports a vault as it starts opening. Returns an unsubscribe function. */
   onVaultOpening: (listener: (vaultId: string) => void) => () => void;
-  /** Reports each vault whose entries have loaded after a switch. */
-  onVaultLoaded: (listener: () => void) => () => void;
+  /** Reports each vault whose entries have loaded after a switch or sync. */
+  onVaultLoaded: (listener: (vaultId?: string) => void) => () => void;
   onVaultDeleted: (listener: (vaultId: string) => void) => () => void;
   /** Reports that the page woke up or came online. Returns an unsubscribe. */
   onWake: (listener: () => void) => () => void;

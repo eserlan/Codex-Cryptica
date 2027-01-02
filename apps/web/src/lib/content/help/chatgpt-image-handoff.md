@@ -10,8 +10,8 @@ tags: [chatgpt, image, handoff, upload, mcp, privacy, webp]
 
 When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, replace, or unlink images for a specific vault entry (such as a portrait, tavern exterior, floorplan, or handout):
 
-- **Direct ChatGPT Image Transfer**: Included when you choose **Allow** to connect ChatGPT. While Codex Cryptica is open in front, Codex Cryptica's **Cloudflare** relay worker fetches PNG, JPEG, or WebP images you attached or generated in ChatGPT from OpenAI's signed file URL and holds the bytes briefly in memory for up to **120 seconds** until your open browser tab pulls them once (or the connection closes), then immediately wipes the relay buffer.
-- **Local Image Handoff (browser-only fallback)**: Whenever ChatGPT calls `request_image_transfer` without `file`—for example when you omit an attachment in ChatGPT, or ChatGPT cannot pass the file on—Codex Cryptica opens a **Local Image Handoff** session. Raw image bytes stay strictly inside your browser and are never sent through ChatGPT or the relay.
+- **Direct ChatGPT Image Transfer**: Included when you choose **Allow**. While Codex Cryptica is open in a browser tab with the paired vault (including behind another tab), the **Cloudflare** relay fetches PNG, JPEG, or WebP images from OpenAI's signed file URL and holds the bytes in memory for up to **120 seconds** until your tab pulls them once (or closes), then wipes the buffer.
+- **Local Image Handoff (browser-only fallback)**: Whenever ChatGPT calls `request_image_transfer` without `file`—for example when you omit an attachment or ChatGPT cannot pass it—Codex Cryptica opens a **Local Image Handoff** session. Raw image bytes stay strictly inside your browser and are never sent through ChatGPT or the relay.
 
 ## Prerequisites
 
@@ -22,7 +22,7 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 ## Discovering and transferring images
 
 1. ChatGPT can check what images an entry already has (`get_entity` and `list_entity_images`), including roles, labels, captions, dimensions, and whether an image is hidden from players—without receiving internal storage paths or GM-only notes. To look at an image, it asks for a small preview.
-2. When adding or replacing an image, ChatGPT either sends a hydrated attachment directly (if Codex Cryptica is in front) or opens a **Local Image Handoff** request by calling `request_image_transfer` without `file`.
+2. When adding or replacing an image, ChatGPT either sends a hydrated attachment directly (while the paired vault is open in a browser tab) or opens a **Local Image Handoff** request by calling `request_image_transfer` without `file`.
 3. For a browser-local handoff while Codex Cryptica is open, a notification toast appears with **Choose image** and the **Local Image Handoff** dialog opens automatically. If the app was in the background, a push notification prompts you to open Codex Cryptica so the dialog can open once the pairing resumes.
 4. In the **Local Image Handoff** dialog, drop a file or choose **Choose image file**. Codex Cryptica checks the file signature, pixel dimensions, and byte size locally, converts it to WebP (or PNG if WebP encoding is unavailable in your browser), displays the validated dimensions and SHA-256 prefix, and marks it ready when you choose **Done**.
 
@@ -44,7 +44,7 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 
 ## Privacy and consent
 
-- **Images are part of the connection**: When you choose **Allow**, ChatGPT can see and download the images in that vault, including ones hidden from players, and add new ones. Images only move while Codex Cryptica is open in front. Choose **Disconnect** in **Settings → AI** to stop this; it also stops any transfer in progress and clears the relay's memory.
+- **Images are part of the connection**: When you choose **Allow**, ChatGPT can see and download vault images (including hidden ones) and add new ones. Images only move while the paired vault is open in a browser tab. Choose **Disconnect** in **Settings → AI** to stop transfers and clear relay memory.
 - **Player vs GM separation**: Attachments marked `hidden`—and any attachment on a hidden vault entry—are excluded from player-safe, Guest, and P2P exports.
 - **Zero persistent relay storage**: Neither the relay nor its logs ever retain image bytes, filenames, entity titles, or signed download URLs.
 
@@ -55,9 +55,9 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 
 ## Troubleshooting and recovery
 
-- **ChatGPT cannot see a picture from your vault**: ChatGPT can only get a picture while Codex Cryptica is open in front. On a phone, ask ChatGPT for the picture, switch to Codex Cryptica within 25 seconds, wait a few seconds, then go back to ChatGPT.
-- **Tab offline (`tab_offline`)**: Bring Codex Cryptica to the front and ask ChatGPT to retry (staged handoffs remain ready until their `10-minute` expiry), or ask ChatGPT to open a browser-local handoff instead of a direct transfer.
+- **ChatGPT cannot see a picture from your vault**: Keep the paired vault open in a browser tab (it may sit behind another tab). On mobile or if suspended, switch to Codex Cryptica briefly within 25 seconds, then back.
+- **Tab offline (`tab_offline`) or timeout**: Reopen the paired vault in a browser tab (reopening resumes pairing automatically without re-pairing) and retry: `probe_timeout` (suspended tab; reload/switch), `legacy_background_tab` (cached tab; reload), `operation_timeout` (> 15s; retry), `wrong_vault_active` (switch to paired vault), or `newer_client_active` (reload older tab; no re-pair needed).
 - **Images not included (`consent_required`)**: You connected ChatGPT before images were part of the connection. Choose **Disconnect** in **Settings → AI**, then connect ChatGPT again.
 - **Unconfirmed save (`unknown`)**: If the connection dropped mid-save, open Codex Cryptica and ask ChatGPT to inspect the entry's current images before retrying so you do not create duplicates.
-- **Switched vaults**: Opening a different vault pauses ChatGPT and cancels pending handoffs. Open the connected vault again to continue; you do not need to pair again. To use ChatGPT with another vault, disconnect it in **Settings → AI** and connect it from that vault.
+- **Switched vaults**: Opening a different vault pauses ChatGPT and cancels pending handoffs. Open the connected vault again to continue without pairing again. To use another vault, disconnect in **Settings → AI** and connect from there.
 - **Expired handoff**: After `10 minutes` (or `120 seconds` on a direct relay transfer), ask ChatGPT to start a fresh image transfer.
