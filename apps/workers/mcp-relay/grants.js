@@ -18,6 +18,7 @@ const READ_COMMANDS = new Set([
   "list_entity_images",
   "list_entity_maps",
   "get_map_preview",
+  "export_map_image",
   "audit_vault",
   "analyze_graph",
   "get_image_transfer_status",

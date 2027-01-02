@@ -77,6 +77,12 @@ describe("client-meta", () => {
     ).toBe(true);
     expect(
       hasRequiredCapability(
+        { protocolVersion: 2, capabilities: ["tab_live_media"] },
+        "export_map_image",
+      ),
+    ).toBe(true);
+    expect(
+      hasRequiredCapability(
         { protocolVersion: 2, capabilities: ["search_entities"] },
         "search_entities",
       ),

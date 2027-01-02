@@ -469,6 +469,7 @@ export class OutboundExportStore {
     uploadTokenHash,
     downloadTokenHash,
     mode,
+    toolName = "export_entity_image",
     ws,
     vaultId,
     grantId,
@@ -482,6 +483,7 @@ export class OutboundExportStore {
       uploadTokenHash,
       downloadTokenHash,
       mode,
+      toolName,
       ws,
       ownerWs: ws,
       ...(vaultId ? { vaultId } : {}),
@@ -588,10 +590,11 @@ export class OutboundExportStore {
       pending.mode === "resource" &&
       read.bytes.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
     ) {
+      const retryTool = pending.toolName ?? "export_entity_image";
       return failJson(
         422,
         "too_large_for_resource",
-        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+        `Image exceeds the 48 KiB limit for embedded resource mode. Retry ${retryTool} with mode: "url".`,
       );
     }
     const overSlots = this.stagedExports.size >= MAX_STAGED_EXPORTS_PER_SESSION;
@@ -611,12 +614,16 @@ export class OutboundExportStore {
   async checkUploadScope(
     revalidateScope,
     envelope,
+    toolName,
     exportId,
     startEpoch,
     inFlightEntry,
   ) {
     if (!envelope || !revalidateScope) return null;
-    const check = await revalidateScope(envelope);
+    const check = await revalidateScope(
+      envelope,
+      toolName ?? "export_entity_image",
+    );
     if (!check.ok) {
       return failJson(
         check.status ?? 403,
@@ -663,6 +670,7 @@ export class OutboundExportStore {
         mimeType: read.mimeType,
         sha256: read.sha256,
         downloadTokenHash: pending.downloadTokenHash,
+        toolName: pending.toolName,
         ownerWs: pending.ownerWs ?? null,
         ...(pending.vaultId ? { vaultId: pending.vaultId } : {}),
         ...(pending.grantId ? { grantId: pending.grantId } : {}),
@@ -696,6 +704,7 @@ export class OutboundExportStore {
       const preReadErr = await this.checkUploadScope(
         revalidateScope,
         auth.pending.envelope,
+        auth.pending.toolName,
         exportId,
         startEpoch,
         auth.inFlightEntry,
@@ -717,6 +726,7 @@ export class OutboundExportStore {
       const postReadErr = await this.checkUploadScope(
         revalidateScope,
         auth.pending.envelope,
+        auth.pending.toolName,
         exportId,
         startEpoch,
         auth.inFlightEntry,
@@ -778,7 +788,10 @@ export class OutboundExportStore {
       return new Response(null, { status: check.status });
     const entry = this.stagedExports.get(exportId);
     if (entry?.envelope && revalidateScope) {
-      const scopeCheck = await revalidateScope(entry.envelope);
+      const scopeCheck = await revalidateScope(
+        entry.envelope,
+        entry.toolName ?? "export_entity_image",
+      );
       if (!scopeCheck.ok) {
         this.purgeStagedExport(exportId);
         return new Response(null, { status: scopeCheck.status ?? 403 });

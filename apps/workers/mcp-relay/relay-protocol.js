@@ -58,6 +58,7 @@ const FOREGROUND_WRITES = new Set([
 const FOREGROUND_READS = new Set([
   "get_entity_image_preview",
   "get_map_preview",
+  "export_map_image",
   "export_entity_image",
 ]);
 

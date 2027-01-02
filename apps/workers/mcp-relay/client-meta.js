@@ -32,6 +32,7 @@ const COMMAND_CAPABILITIES = Object.freeze({
   outbound_image: Object.freeze(["tab_live_media"]),
   get_entity_image_preview: Object.freeze(["tab_live_media"]),
   get_map_preview: Object.freeze(["tab_live_media"]),
+  export_map_image: Object.freeze(["tab_live_media"]),
   export_entity_image: Object.freeze(["tab_live_media"]),
 });
 

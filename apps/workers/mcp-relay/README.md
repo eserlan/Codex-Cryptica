@@ -255,24 +255,30 @@ Two read-scoped, foreground-only outbound image tools (`get_entity_image_preview
 | Probe C (`export_entity_image`, `mode: "url"`)      | _pending staging run_        | _`resource_link` / `downloadUrl` handling_             | _clean single `GET` vs double-fetch (`404`)_ | Pending |
 | Revocation, `tab_offline` & `wrangler tail` audit   | —                            | _consent-off, tab sleep, vault switch, zero log leaks_ | —                                            | Pending |
 
-## Entity maps (#6785)
+## Entity maps (#6785, #6792)
 
-An entry can have a linked map and no image attachments. Two read-scoped tools and one write-scoped tool cover the map's image:
+An entry can have a linked map and no image attachments. Three read-scoped tools and one write-scoped tool cover the map's image:
 
 - `list_entity_maps` (`entityId`): the linked maps, with `mapId`, size, `hiddenFromPlayers`, `revision` and `opensWithViewMap`. An empty list means no linked map. `tab_offline` and `maps_unavailable` do not.
-- `get_map_preview` (`mapId`, optional `expectedRevision`): a small picture of the image. Same consent, foreground, size and log rules as `get_entity_image_preview`. It can also answer `map_not_found`, `no_map_image` or `stale_revision`.
+- `get_map_preview` (`mapId`, optional `expectedRevision`): a small picture of the image (`<= 512 px`, `<= 32 KiB` JPEG/WebP). Same consent, foreground, size and log rules as `get_entity_image_preview`. It can also answer `map_not_found`, `no_map_image` or `stale_revision`.
+- `export_map_image` (`mapId`, optional `expectedRevision`, optional `mode: "url" | "resource"`): exports the original stored background bytes at full source resolution (`<= 10 MiB` via single-use `120 s` `downloadUrl` + `resource_link` in default `url` mode, or `<= 48 KiB` embedded `resource` in `resource` mode) without downsampling, recompression, or flattening markers, tokens, grid, or fog. Also returns `revision`, actual pixel `width`/`height`, `sha256`, `hiddenFromPlayers`, and `coordinateSpace` mapping exported image pixels `(0..width, 0..height)` onto centered native map coordinates (`origin: { x: 0, y: 0 }`, `topLeft`, `bottomRight`, `extent`, `pixelToMapScale`, `physicalScaleCalibrated: false`), or `calibrated: false` with a reason when display dimensions have not yet been recorded.
 - `set_entity_map_image` (`entityId`, `imageId`, `requestId`, and `mapId` with `expectedRevision` to replace): makes an attached image the picture of the entry's map. Without `mapId` it creates the first map, hidden from players. Pins and fog stay. The app must be open, but may be behind another tab. The change is never queued for the service worker. The app shows a notice, with Undo for a replaced picture, and keeps the old file for it. A new map is removed only by the user, in the app. Refusals: `map_exists`, `map_not_found`, `stale_revision`, `image_not_found`, `image_unusable`, `image_hidden`, `entity_not_found`, `maps_unavailable`, `save_failed`.
 
 None of them sends file paths, markers, tokens, fog, grid or hex notes. Pins belong to map mode.
+
+**Two-step discover -> export workflow (#6792):**
+
+1. Call `list_entity_maps({ entityId })` to discover `mapId` and `revision` (optionally call `get_map_preview({ mapId, expectedRevision: revision })` for a quick visual overview).
+2. Call `export_map_image({ mapId, expectedRevision: revision })` to obtain the full-resolution source background via single-use `downloadUrl` (expires in `120 s`) alongside `coordinateSpace` (`mapX = topLeft.x + px * pixelToMapScale.x`, `mapY = topLeft.y + py * pixelToMapScale.y` when `calibrated: true`).
 
 **Order:** deploy the web app first, then the relay. An older app answers `app_outdated`.
 
 **Staging check (disposable vault):** use a location with a linked map and no images.
 
-1. Ask ChatGPT to show the location's map. The picture must match what View Map shows.
+1. Ask ChatGPT to show the location's map (`list_entity_maps` -> `get_map_preview`) and then export its full-resolution background (`export_map_image`). Verify downloaded dimensions and SHA-256 match the stored background, a second `GET` on `downloadUrl` returns `404`, and `get_map_preview` remains available independently.
 2. Ask about a location without a map, and one whose map is hidden from players.
-3. Replace the map's image in the app, then ask with the old revision. Expect `stale_revision`.
-4. Open another vault, then disconnect. Both must stop the tools. Reconnect and try step 1 again.
+3. Replace the map's image in the app, then ask `get_map_preview` and `export_map_image` with the old revision. Expect `stale_revision`.
+4. Open another vault, then disconnect. Both must stop the tools and purge any staged export (`404`). Reconnect and try step 1 again.
 5. Attach an image to the location without a map, and ask ChatGPT to make it the map. View Map must show it. Reload and check again. The notice has no Undo.
 6. Add a pin, then ask ChatGPT to replace the map's picture. The pin must still be there, and Undo must bring the old picture back.
 
