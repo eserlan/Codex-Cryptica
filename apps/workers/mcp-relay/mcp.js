@@ -445,7 +445,7 @@ const unavailable = (
   return { isError: true, ...text(message) };
 };
 
-export const RELAY_SERVER_VERSION = "0.1.0";
+const RELAY_SERVER_VERSION = "0.1.0";
 
 function initialize(params) {
   const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
@@ -1280,31 +1280,27 @@ async function executeReadTool(env, props, readTool, args, envelope) {
   return { result: await read(env, props, readTool.name, value, envelope) };
 }
 
-async function callTool(env, props, params) {
-  const name = params?.name;
+async function callVaultContextTool(env, props, name, params) {
   if (name === GET_VAULT_CONTEXT_TOOL_NAME) {
     return handleGetVaultContextTool(env, props, params?.arguments);
   }
-  if (VAULT_CONTEXT_TOOL_NAMES.has(name)) {
-    if (!isMultiVaultEnabled(env)) {
-      return failure(-32602, "Unknown tool");
-    }
-    return dispatchVaultContextTool(env, props, name, params?.arguments);
-  }
-  const isWrite = WRITE_TOOLS.has(name);
-  if (isWrite && !props.canWrite) {
-    return failure(-32602, "Unknown tool");
-  }
-  const readTool = isWrite ? null : tools.find((t) => t.name === name);
-  if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
+  if (!isMultiVaultEnabled(env)) return failure(-32602, "Unknown tool");
+  return dispatchVaultContextTool(env, props, name, params?.arguments);
+}
 
-  if (!isWrite) {
-    const scoped = await resolveCallEnvelope(env, props, name, params);
-    if (!scoped.ok) return scoped.response;
-    const { envelope } = scoped;
-    return executeReadTool(env, props, readTool, params.arguments, envelope);
-  }
+async function callReadToolByName(env, props, params, name, readTool) {
+  const scoped = await resolveCallEnvelope(env, props, name, params);
+  if (!scoped.ok) return scoped.response;
+  return executeReadTool(
+    env,
+    props,
+    readTool,
+    params.arguments,
+    scoped.envelope,
+  );
+}
 
+async function callWriteToolByName(env, props, params, name) {
   const taken = takeVaultField(params.arguments, isMultiVaultEnabled(env));
   if (!taken) return failure(-32602, "Invalid edit");
   const scoped = await resolveCallEnvelope(
@@ -1321,6 +1317,25 @@ async function callTool(env, props, params) {
       ? { ...taken.args, expectedVaultId }
       : taken.args;
   return executeWriteTool(env, props, name, args, scoped.envelope);
+}
+
+async function callTool(env, props, params) {
+  const name = params?.name;
+  if (
+    name === GET_VAULT_CONTEXT_TOOL_NAME ||
+    VAULT_CONTEXT_TOOL_NAMES.has(name)
+  ) {
+    return callVaultContextTool(env, props, name, params);
+  }
+  const isWrite = WRITE_TOOLS.has(name);
+  if (isWrite && !props.canWrite) {
+    return failure(-32602, "Unknown tool");
+  }
+  const readTool = isWrite ? null : tools.find((t) => t.name === name);
+  if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
+  return isWrite
+    ? callWriteToolByName(env, props, params, name)
+    : callReadToolByName(env, props, params, name, readTool);
 }
 
 function dispatch(env, props, method, params) {

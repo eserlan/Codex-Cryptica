@@ -254,42 +254,21 @@ function sendSingleRuntimeProbe(relay, ws, client, kind, envelope) {
   });
 }
 
-export async function runtimeContextRoute(relay, { client }) {
-  const session = await relay.live();
-  const status = clientRefusal(session, client);
-  if (status) return empty(status);
-  const renewal = renewIfNeeded(relay, session);
-  if (renewal) await renewal;
-  const sessionAfterRenew = await relay.live();
-  const statusAfterRenew = clientRefusal(sessionAfterRenew, client);
-  if (statusAfterRenew) return empty(statusAfterRenew);
-
-  const multiVault = isMultiVaultEnabled(relay.env);
-  if (multiVault) {
-    await relay.ensureGrantsLoaded();
-    await relay.reconcileSelection();
-  }
-  const hasPushSubscription = await relay.waker.hasSubscription();
-  const sessionAfterChecks = await relay.live();
-  const statusAfterChecks = clientRefusal(sessionAfterChecks, client);
-  if (statusAfterChecks) return empty(statusAfterChecks);
-
+function runtimeContextPayload(relay, multiVault, hasPushSubscription) {
   const liveSockets = relay.ctx
     .getWebSockets()
     .filter((ws) => ws.readyState === 1);
   const primary = relay.socket();
   const clientMeta = primary ? parseClientMeta(getSocketMeta(primary)) : null;
   const workerMeta = parseClientMeta(getWorkerMeta(relay));
-  const workerSeenAt = relay.waker?.arrivedAt ?? 0;
-  const seenRecently =
-    workerSeenAt > 0 && Date.now() - workerSeenAt <= WORKER_SEEN_RECENT_MS;
+  const seenRecently = isWorkerSeenRecently(relay.waker?.arrivedAt ?? 0);
 
   const grantVersion = multiVault ? (relay.grants?.version ?? 0) : 0;
   const { activeGrants, effectiveGrant } = multiVault
     ? resolveEffectiveSelection(relay.selection, relay.grants.cached)
     : { activeGrants: [], effectiveGrant: null };
 
-  return Response.json({
+  return {
     multiVaultEnabled: multiVault,
     grantVersion,
     activeGrants: multiVault ? activeGrants : [],
@@ -310,7 +289,35 @@ export async function runtimeContextRoute(relay, { client }) {
       pushSubscribed: hasPushSubscription,
       seenRecently,
     },
-  });
+  };
+}
+
+function isWorkerSeenRecently(workerSeenAt) {
+  return workerSeenAt > 0 && Date.now() - workerSeenAt <= WORKER_SEEN_RECENT_MS;
+}
+
+export async function runtimeContextRoute(relay, { client }) {
+  const session = await relay.live();
+  const status = clientRefusal(session, client);
+  if (status) return empty(status);
+  const renewal = renewIfNeeded(relay, session);
+  if (renewal) await renewal;
+  const sessionAfterRenew = await relay.live();
+  const statusAfterRenew = clientRefusal(sessionAfterRenew, client);
+  if (statusAfterRenew) return empty(statusAfterRenew);
+
+  const multiVault = isMultiVaultEnabled(relay.env);
+  if (multiVault) {
+    await relay.ensureGrantsLoaded();
+    await relay.reconcileSelection();
+  }
+  const hasPushSubscription = await relay.waker.hasSubscription();
+  const sessionAfterChecks = await relay.live();
+  const statusAfterChecks = clientRefusal(sessionAfterChecks, client);
+  if (statusAfterChecks) return empty(statusAfterChecks);
+  return Response.json(
+    runtimeContextPayload(relay, multiVault, hasPushSubscription),
+  );
 }
 
 export async function runtimeProbeRoute(relay, { client, vaultId }) {

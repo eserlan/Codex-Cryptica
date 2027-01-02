@@ -108,7 +108,7 @@ function deriveWrongVaultActive(directProbe, outboundProbe) {
   return directWrong || outboundWrong;
 }
 
-export function buildCapabilityMap({
+function buildCapabilityMap({
   multiVaultEnabled,
   grantsRegistered,
   authorisedVaultCount,
@@ -484,62 +484,70 @@ async function runRuntimeProbe(env, props, vaultId) {
   }
 }
 
-export async function handleGetVaultContextTool(env, props, rawArgs) {
-  if (parseGetVaultContextArgs(rawArgs) === null) return rpcInvalidArgs();
-
-  const ctxRes = await askSessionDo(env, props.session, "/runtime-context", {
-    client: props.client,
-  });
-  if (ctxRes.status === 410 || ctxRes.status === 403) return endedResult();
-  if (!ctxRes.ok) {
-    return textResult(
-      {
-        status: "unavailable",
-        errorCode: "vault_unavailable",
-        message: "Could not read runtime vault context.",
-      },
-      true,
-    );
-  }
-
-  const ctx = await ctxRes.json();
-  const multiVaultEnabled = ctx.multiVaultEnabled === true;
+function activeGrantForContext(ctx, multiVaultEnabled) {
   const grantVersion =
     typeof ctx.grantVersion === "number" ? ctx.grantVersion : 0;
-  const activeGrants = Array.isArray(ctx.activeGrants) ? ctx.activeGrants : [];
   const grantsRegistered = multiVaultEnabled && grantVersion > 0;
+  const activeGrants = Array.isArray(ctx.activeGrants) ? ctx.activeGrants : [];
   const effectiveVaultId = ctx.effectiveVaultId ?? null;
   const activeGrant = effectiveVaultId
-    ? (activeGrants.find((g) => g.vaultId === effectiveVaultId) ?? null)
+    ? (activeGrants.find((grant) => grant.vaultId === effectiveVaultId) ?? null)
     : null;
-  const canWrite = props.canWrite === true;
-  const oauthScopes = sanitizeOauthScopes(props.oauthScopes);
+  return { grantVersion, grantsRegistered, activeGrants, activeGrant };
+}
 
-  const effectiveScope = multiVaultEnabled
-    ? grantsRegistered
-      ? activeGrant
-        ? effectiveGrantScope(activeGrant, canWrite)
-        : "none"
-      : canWrite
-        ? "read_write"
-        : "read"
-    : canWrite
-      ? "read_write"
-      : "read";
+function effectiveScopeForContext(
+  multiVaultEnabled,
+  grantsRegistered,
+  activeGrant,
+  canWrite,
+) {
+  if (!multiVaultEnabled || !grantsRegistered)
+    return canWrite ? "read_write" : "read";
+  return activeGrant ? effectiveGrantScope(activeGrant, canWrite) : "none";
+}
 
+function contextSelectionState({
+  multiVaultEnabled,
+  grantsRegistered,
+  activeGrant,
+  paused,
+  availabilityEntry,
+  hasSocket,
+}) {
+  if (!multiVaultEnabled) return paused ? "paused" : "single_vault";
+  if (!grantsRegistered) return "legacy_single_vault";
+  if (!activeGrant) return "no_selection";
+  return paused
+    ? "paused"
+    : (availabilityEntry?.availability ??
+        (hasSocket ? "ready" : "unavailable"));
+}
+
+function activeVaultSummary({
+  grantsRegistered,
+  activeGrant,
+  canWrite,
+  availabilityEntry,
+  paused,
+  hasSocket,
+}) {
+  if (!grantsRegistered || !activeGrant) return null;
+  return {
+    vaultId: activeGrant.vaultId,
+    displayName: availabilityEntry?.displayName ?? null,
+    scope: effectiveGrantScope(activeGrant, canWrite),
+    availability: paused
+      ? "paused"
+      : (availabilityEntry?.availability ??
+        (hasSocket ? "ready" : "unavailable")),
+    expiresAt: activeGrant.expiresAt,
+    ...(availabilityEntry?.reason ? { reason: availabilityEntry.reason } : {}),
+  };
+}
+
+function clientRuntimeSummary(ctx, runtimeProbe, availabilityEntry) {
   const hasSocket = ctx.hasSocket === true;
-  const shouldProbe =
-    hasSocket && (!multiVaultEnabled || !grantsRegistered || !!activeGrant);
-
-  const [availabilityEntry, runtimeProbe] = shouldProbe
-    ? await Promise.all([
-        grantsRegistered && activeGrant
-          ? runAvailabilityProbe(env, props, activeGrant.vaultId)
-          : Promise.resolve(null),
-        runRuntimeProbe(env, props, activeGrant?.vaultId ?? null),
-      ])
-    : [null, null];
-
   const directProbe = runtimeProbe?.direct ?? null;
   const outboundProbe = runtimeProbe?.outbound ?? null;
   const paused = derivePausedState(
@@ -551,58 +559,80 @@ export async function handleGetVaultContextTool(env, props, rawArgs) {
     hasSocket &&
     !paused &&
     (directProbe?.tabLive === true || outboundProbe?.tabLive === true);
-  const tabVisible =
-    directProbe?.tabVisible === true || outboundProbe?.tabVisible === true;
-  const wrongVaultActive = deriveWrongVaultActive(directProbe, outboundProbe);
-
   const foregroundMeta = ctx.clientMeta ?? null;
   const backgroundMeta = ctx.workerMeta ?? null;
-  const missingCapabilities = computeMissingCapabilities(
-    foregroundMeta,
-    backgroundMeta,
-  );
-  const compatibility = classifyCompatibility(
+  return {
     hasSocket,
+    tabLive,
+    paused,
+    directProbe,
+    outboundProbe,
     foregroundMeta,
     backgroundMeta,
+    runtime: {
+      tabOnline: hasSocket,
+      socketCount: typeof ctx.socketCount === "number" ? ctx.socketCount : 0,
+      tabLive,
+      tabVisible:
+        directProbe?.tabVisible === true || outboundProbe?.tabVisible === true,
+      paused,
+      ...(paused ? { reason: "open_vault_required" } : {}),
+      wrongVaultActive: deriveWrongVaultActive(directProbe, outboundProbe),
+      foregroundMeta,
+      backgroundMeta,
+      backgroundWorker: {
+        pushSubscribed: ctx.backgroundWorker?.pushSubscribed === true,
+        seenRecently: ctx.backgroundWorker?.seenRecently === true,
+      },
+      compatibility: classifyCompatibility(
+        hasSocket,
+        foregroundMeta,
+        backgroundMeta,
+      ),
+      missingCapabilities: computeMissingCapabilities(
+        foregroundMeta,
+        backgroundMeta,
+      ),
+    },
+  };
+}
+
+function buildVaultContextPayload(ctx, props, availabilityEntry, runtimeProbe) {
+  const multiVaultEnabled = ctx.multiVaultEnabled === true;
+  const { grantVersion, grantsRegistered, activeGrants, activeGrant } =
+    activeGrantForContext(ctx, multiVaultEnabled);
+  const canWrite = props.canWrite === true;
+  const effectiveScope = effectiveScopeForContext(
+    multiVaultEnabled,
+    grantsRegistered,
+    activeGrant,
+    canWrite,
   );
-  const pushSubscribed = ctx.backgroundWorker?.pushSubscribed === true;
-  const seenRecently = ctx.backgroundWorker?.seenRecently === true;
-
-  const selectionState = !multiVaultEnabled
-    ? paused
-      ? "paused"
-      : "single_vault"
-    : !grantsRegistered
-      ? "legacy_single_vault"
-      : activeGrant
-        ? paused
-          ? "paused"
-          : (availabilityEntry?.availability ??
-            (hasSocket ? "ready" : "unavailable"))
-        : "no_selection";
-
-  const activeVault =
-    grantsRegistered && activeGrant
-      ? {
-          vaultId: activeGrant.vaultId,
-          displayName: availabilityEntry?.displayName ?? null,
-          scope: effectiveGrantScope(activeGrant, canWrite),
-          availability: paused
-            ? "paused"
-            : (availabilityEntry?.availability ??
-              (hasSocket ? "ready" : "unavailable")),
-          expiresAt: activeGrant.expiresAt,
-          ...(availabilityEntry?.reason
-            ? { reason: availabilityEntry.reason }
-            : {}),
-        }
-      : null;
-
+  const runtime = clientRuntimeSummary(ctx, runtimeProbe, availabilityEntry);
+  const { hasSocket, tabLive, paused, directProbe, outboundProbe } = runtime;
+  const { foregroundMeta, backgroundMeta } = runtime;
+  const { compatibility } = runtime.runtime;
+  const selectionState = contextSelectionState({
+    multiVaultEnabled,
+    grantsRegistered,
+    activeGrant,
+    paused,
+    availabilityEntry,
+    hasSocket,
+  });
+  const activeVault = activeVaultSummary({
+    grantsRegistered,
+    activeGrant,
+    canWrite,
+    availabilityEntry,
+    paused,
+    hasSocket,
+  });
+  const authorisedVaultCount = multiVaultEnabled ? activeGrants.length : 1;
   const capabilities = buildCapabilityMap({
     multiVaultEnabled,
     grantsRegistered,
-    authorisedVaultCount: multiVaultEnabled ? activeGrants.length : 1,
+    authorisedVaultCount,
     effectiveScope,
     canWrite,
     hasSocket,
@@ -611,16 +641,16 @@ export async function handleGetVaultContextTool(env, props, rawArgs) {
     compatibility,
     foregroundMeta,
     backgroundMeta,
-    pushSubscribed,
+    pushSubscribed: ctx.backgroundWorker?.pushSubscribed === true,
     directProbe,
     outboundProbe,
   });
 
-  return textResult({
+  return {
     mode: multiVaultEnabled ? "multi_vault" : "single_vault",
     multiVaultEnabled,
     grantsRegistered,
-    authorisedVaultCount: multiVaultEnabled ? activeGrants.length : 1,
+    authorisedVaultCount,
     selectionState,
     ...(multiVaultEnabled && !grantsRegistered
       ? { reason: "legacy_single_vault_unregistered" }
@@ -632,7 +662,7 @@ export async function handleGetVaultContextTool(env, props, rawArgs) {
       : null,
     activeVault,
     oauth: {
-      scopes: oauthScopes,
+      scopes: sanitizeOauthScopes(props.oauthScopes),
       canWrite,
       effectiveScope,
     },
@@ -642,23 +672,62 @@ export async function handleGetVaultContextTool(env, props, rawArgs) {
       supportedMcpProtocolVersions: SUPPORTED_MCP_PROTOCOLS,
       expectedBridgeProtocolVersion: EXPECTED_BRIDGE_PROTOCOL_VERSION,
     },
-    clientRuntime: {
-      tabOnline: hasSocket,
-      socketCount: typeof ctx.socketCount === "number" ? ctx.socketCount : 0,
-      tabLive,
-      tabVisible,
-      paused,
-      ...(paused ? { reason: "open_vault_required" } : {}),
-      wrongVaultActive,
-      foregroundMeta,
-      backgroundMeta,
-      backgroundWorker: {
-        pushSubscribed,
-        seenRecently,
-      },
-      compatibility,
-      missingCapabilities,
-    },
+    clientRuntime: runtime.runtime,
     capabilities,
+  };
+}
+
+async function loadRuntimeContext(env, props) {
+  const response = await askSessionDo(env, props.session, "/runtime-context", {
+    client: props.client,
   });
+  if (response.status === 410 || response.status === 403)
+    return { error: endedResult() };
+  if (!response.ok) {
+    return {
+      error: textResult(
+        {
+          status: "unavailable",
+          errorCode: "vault_unavailable",
+          message: "Could not read runtime vault context.",
+        },
+        true,
+      ),
+    };
+  }
+  return { context: await response.json() };
+}
+
+async function probeContext(env, props, ctx) {
+  const access = activeGrantForContext(ctx, ctx.multiVaultEnabled === true);
+  if (ctx.hasSocket !== true) return [null, null];
+  const { grantsRegistered, activeGrant } = access;
+  if (ctx.multiVaultEnabled === true && grantsRegistered && !activeGrant)
+    return [null, null];
+  const [availabilityEntry, runtimeProbe] = await Promise.all([
+    grantsRegistered && activeGrant
+      ? runAvailabilityProbe(env, props, activeGrant.vaultId)
+      : Promise.resolve(null),
+    runRuntimeProbe(env, props, activeGrant?.vaultId ?? null),
+  ]);
+  return [availabilityEntry, runtimeProbe];
+}
+
+export async function handleGetVaultContextTool(env, props, rawArgs) {
+  if (parseGetVaultContextArgs(rawArgs) === null) return rpcInvalidArgs();
+  const loaded = await loadRuntimeContext(env, props);
+  if (loaded.error) return loaded.error;
+  const [availabilityEntry, runtimeProbe] = await probeContext(
+    env,
+    props,
+    loaded.context,
+  );
+  return textResult(
+    buildVaultContextPayload(
+      loaded.context,
+      props,
+      availabilityEntry,
+      runtimeProbe,
+    ),
+  );
 }
