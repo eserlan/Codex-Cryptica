@@ -298,8 +298,13 @@ class BackgroundRun {
   }
 
   private async replyPaused(share: BackgroundShare, id: string) {
-    await this.post(share, "/answer", { id, refused: "true", paused: "true" });
-    await this.deps.onPaused?.();
+    const { ok } = await this.post(share, "/answer", {
+      id,
+      refused: "true",
+      paused: "true",
+    });
+    // If not, the page answered it or is saving it, so nothing was refused.
+    if (ok) await this.deps.onPaused?.();
   }
 
   private async storeChanges(

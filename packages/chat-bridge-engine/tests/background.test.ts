@@ -46,7 +46,11 @@ function setup(batches: (object | number)[], start = 0) {
   const calls: { path: string; fields: Record<string, string> }[] = [];
   const forgotten: string[] = [];
   const renewed: [string, number][] = [];
-  const state = { saved: share as BackgroundShare | null, time: start };
+  const state = {
+    saved: share as BackgroundShare | null,
+    time: start,
+    answerStatus: 204,
+  };
   let writes = 0;
   let pictures = 0;
   let pauses = 0;
@@ -79,7 +83,7 @@ function setup(batches: (object | number)[], start = 0) {
         const path = url.replace("https://relay", "");
         if (path !== "/take") {
           calls.push({ path, fields });
-          return new Response(null, { status: 204 });
+          return new Response(null, { status: state.answerStatus });
         }
         const next = batches.shift() ?? { reads: [], writes: 0 };
         if (next instanceof Error) throw next;
@@ -147,6 +151,15 @@ describe("answerInBackground while another vault opens", () => {
     ]);
     expect(s.pauses()).toBe(2);
     expect([s.writes(), s.pictures()]).toEqual([0, 0]);
+  });
+
+  it("does not say so when the page already has the request", async () => {
+    const s = setup([{ reads: [], writes: 1, forPage: ["1"] }]);
+    s.state.saved = { ...share, paused: true };
+    s.state.answerStatus = 404;
+    await s.run();
+    expect(s.calls).toHaveLength(1);
+    expect(s.pauses()).toBe(0);
   });
 
   it("leaves those to the page when not paused, and accepts an older relay", async () => {
