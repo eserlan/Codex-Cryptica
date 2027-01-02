@@ -5,6 +5,8 @@ import {
   runtimeProbeRoute,
 } from "./relay-vault-selection.js";
 import { handlePendingReply, release } from "./relay-sockets.js";
+import { COMMAND_CAPABILITIES } from "./client-meta.js";
+import { DIAGNOSTIC_COMMANDS } from "./vault-context-discovery.js";
 import { Waker } from "./wake.js";
 
 function createFakeSocket(meta = null) {
@@ -210,6 +212,7 @@ describe("get_vault_context capability discovery contract (#6874)", () => {
                 "audit_vault",
                 "analyze_graph",
                 "search_graph",
+                "get_subgraph",
                 "tab_live_media",
               ],
             },
@@ -269,10 +272,66 @@ describe("get_vault_context capability discovery contract (#6874)", () => {
     const payload = JSON.parse(res.result.content[0].text);
     expect(payload.clientRuntime.compatibility).toBe("outdated");
     expect(payload.clientRuntime.missingCapabilities).toContain("audit_vault");
+    expect(payload.clientRuntime.missingCapabilities).toContain("get_subgraph");
     expect(payload.capabilities.reads.status).toBe("background_only");
     expect(payload.capabilities.writes.status).toBe("background_only");
     expect(payload.capabilities.foregroundWrites.status).toBe("tab_offline");
     expect(payload.capabilities.diagnostics.status).toBe("outdated");
+  });
+
+  it("requires get_subgraph in diagnostics readiness and keeps parity with COMMAND_CAPABILITIES", async () => {
+    expect(DIAGNOSTIC_COMMANDS).toContain("get_subgraph");
+    for (const command of DIAGNOSTIC_COMMANDS) {
+      expect(COMMAND_CAPABILITIES[command]?.length).toBeGreaterThan(0);
+    }
+
+    const env = mockDoEnv(
+      {
+        "/vault-context": () =>
+          Response.json({
+            activeGrants: [],
+            effectiveVaultId: null,
+            selection: { selectedVaultId: null, selectionVersion: 0 },
+            grantVersion: 0,
+            hasSocket: true,
+          }),
+        "/runtime-context": () =>
+          Response.json({
+            multiVaultEnabled: false,
+            grantVersion: 0,
+            activeGrants: [],
+            effectiveVaultId: null,
+            selection: { selectedVaultId: null, selectionVersion: 0 },
+            hasSocket: true,
+            socketCount: 1,
+            clientMeta: {
+              protocolVersion: 2,
+              clientVersion: "0.41.0",
+              capabilities: [
+                "audit_vault",
+                "analyze_graph",
+                "search_graph",
+                "tab_live_media",
+              ],
+            },
+            workerMeta: null,
+            backgroundWorker: { pushSubscribed: true, seenRecently: true },
+          }),
+      },
+      false,
+    );
+    const res = await rpc(env, "tools/call", {
+      name: "get_vault_context",
+      arguments: {},
+    });
+    const payload = JSON.parse(res.result.content[0].text);
+    expect(payload.clientRuntime.compatibility).toBe("outdated");
+    expect(payload.clientRuntime.missingCapabilities).toEqual(["get_subgraph"]);
+    expect(payload.capabilities.diagnostics.status).toBe("outdated");
+    expect(payload.capabilities.diagnostics.reason).toBe("app_outdated");
+    expect(payload.capabilities.diagnostics.requires).toContain(
+      "client_capabilities:audit_vault,analyze_graph,search_graph,get_subgraph",
+    );
   });
 
   it("reports hybrid unregistered grants honestly in multi-vault mode", async () => {
@@ -357,6 +416,7 @@ describe("get_vault_context capability discovery contract (#6874)", () => {
                 "audit_vault",
                 "analyze_graph",
                 "search_graph",
+                "get_subgraph",
                 "tab_live_media",
               ],
             },
@@ -417,6 +477,7 @@ describe("get_vault_context capability discovery contract (#6874)", () => {
         "audit_vault",
         "analyze_graph",
         "search_graph",
+        "get_subgraph",
         "tab_live_media",
       ],
     });
