@@ -532,6 +532,45 @@ describe("InactiveVaultAccessProvider contract", () => {
     });
   });
 
+  it.each(["the request ends", "the vault is released"])(
+    "leaves a relationship alone when %s while it works",
+    async (event) => {
+      const env = makeEnvelope(now, "vault-b", "read_write");
+      const opened = await provider.openScopedSource(env);
+      if (!opened?.commitRelationship) throw new Error("expected writable");
+      const links = [{ target: "keep", type: "guards" }];
+      const tokens = await edgeTokensOf(edgeRefsOf("hero", links)[0].edge);
+      let isCurrent = true;
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      const spy = vi
+        .spyOn(crypto.subtle, "digest")
+        .mockImplementation((...args) => {
+          if (event === "the request ends") isCurrent = false;
+          else opened.release();
+          return digest(...args);
+        });
+      const answer = await opened.commitRelationship(
+        {
+          name: "delete_relationship",
+          requestId: "rel-2",
+          sourceId: "hero",
+          targetId: "keep",
+          ...tokens,
+        },
+        () => isCurrent,
+      );
+      expect(spy).toHaveBeenCalled();
+      spy.mockRestore();
+      expect(answer).toEqual({ status: "unavailable" });
+
+      const again = await provider.openScopedSource(env);
+      await again!.source.listLabels?.();
+      expect(again!.source.connectionsOf("hero")).toMatchObject([
+        { relation: "guards" },
+      ]);
+    },
+  );
+
   it("aborts mid-flight writes on revocation and respects entityEditingRegistry only for activeVaultId", async () => {
     const env = makeEnvelope(now, "vault-b", "read_write");
     const opened = await provider.openScopedSource(env);
