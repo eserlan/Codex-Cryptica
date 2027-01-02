@@ -278,7 +278,9 @@ Shared with `AGENTS.md` (read by Claude Code and Codex); keep the two in step.
   1. Type-checking for affected workspaces passes with 0 errors (e.g., `bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error` in `apps/web` or affected workspaces via `bun scripts/affected-workspaces.mjs`).
   2. Changed-file lint passes with 0 errors (`bun run lint:changed` or `bun scripts/lint-changed.mjs`).
   3. Impacted tests pass with 0 errors (`bun run test:changed` or `bun scripts/test-changed.mjs`).
-  4. The changes pass an independent read-only reviewer subagent running `codex-review` (Sweeps `0`–`8`; never self-stamped by the implementer), with the structured v1 receipt recorded via `bun scripts/codex-review-stamp.mjs --reviewer subagent:<id> --report-stdin --base origin/staging` (plus `--sweeps 0,1,2,3,4,5,6,7,8` if `REPORT_JSON` omits `sweeps`).
+  4. Fallow audit passes with 0 introduced findings (`bun run fallow:audit`).
+  5. The changes pass an independent read-only reviewer subagent running `codex-review` (Sweeps `0`–`8`; never self-stamped by the implementer), with the structured v1 receipt recorded via `bun scripts/codex-review-stamp.mjs --reviewer subagent:<id> --report-stdin --base origin/staging` (plus `--sweeps 0,1,2,3,4,5,6,7,8` if `REPORT_JSON` omits `sweeps`).
+  6. `bun scripts/discovery-audit.mjs` passes, if the PR touches a public discovery page.
 - **Pre-PR Invariants Checklist**: Before opening a PR, audit the diff against these recurring review failure modes and include at least one adversarial test for any invariant touched:
   1. **Async & post-`await` state re-checks**: After every `await`, assume active vault, route/component mount state, authorization grants, and queued/pending mutations may have changed. Re-check or bind to a token/epoch before mutating state, clearing queues, or showing errors.
   2. **Early bounds & linear complexity**: Enforce count, edge, byte-size, and DOM-node caps _before or during_ collection/rendering — never after materializing an unbounded snapshot. Avoid O(n²) linear scans inside per-item import/mutation loops; use a lookup map or index.

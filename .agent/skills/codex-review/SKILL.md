@@ -33,8 +33,10 @@ Run these sweeps on every review; they are where most second and third review ro
      interactive controls, `modal-focus` on raw `aria-modal`/`role="dialog"`, `renderMarkdown`
      without `allowImages: false`, responsive `order-*`, `setTimeout` without cleanup, root-path
      `goto`/`redirect` without `resolve()`).
-   - `scripts/check-concurrency-patterns.mjs` (TypeScript AST-based) on changed/untracked
-     production lines (`lock-map-fallback`, `locks-fail-open`, `broadcast-channel-fail-open`).
+   - `scripts/check-concurrency-patterns.mjs` (TypeScript AST-based) on changed
+     production lines during `bun run lint:changed`, and untracked files in full
+     only when passed via `--files <path>` (`lock-map-fallback`, `locks-fail-open`,
+     `broadcast-channel-fail-open`).
    - The discovery audit when discovery content changes (`test:changed` covers the sitemap against
      the discovery registry, Help corpus tests on `apps/web/src/lib/content/help/` edits, and
      co-located `*.contract.test.*` suites for `mcp-relay`, `chat-bridge*`, and `cloud-backup*`).

@@ -6,14 +6,14 @@ push. Judgement calls stay in the `codex-review` skill sweeps.
 
 ## What runs where
 
-| Check                                      | Runs in                                         | Catches                                                                                                                       |
-| ------------------------------------------ | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/check-ui-patterns.mjs`            | `bun run lint:changed`                          | Low theme contrast, remote Markdown images, split visual/keyboard order, timers never cleared, root paths without `resolve()` |
-| `scripts/check-concurrency-patterns.mjs`   | `bun run lint:changed`                          | `lock-map-fallback`, `locks-fail-open`, `broadcast-channel-fail-open` in changed/untracked production files                   |
-| `scripts/test-changed.mjs`                 | `bun run test:changed`                          | Co-located unit tests, Help corpus tests (`packages/help-engine/tests/*`), co-located `*.contract.test.*`, sitemap check      |
-| `sitemap-discovery.test.ts`                | `bun run test:changed`                          | A live, indexable discovery registry entry that is missing from the sitemap                                                   |
-| `scripts/discovery-audit.mjs`, answer mesh | `bun run lint:changed` (discovery content only) | Duplicate intents, broken reciprocal links                                                                                    |
-| `scripts/codex-review-stamp.mjs --check`   | `.husky/pre-push`                               | Missing, stale, self-stamped, or incomplete v1 review receipt in `<git-dir>/codex-review-stamp`                               |
+| Check                                      | Runs in                                         | Catches                                                                                                                               |
+| ------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/check-ui-patterns.mjs`            | `bun run lint:changed`                          | Low theme contrast, remote Markdown images, split visual/keyboard order, timers never cleared, root paths without `resolve()`         |
+| `scripts/check-concurrency-patterns.mjs`   | `bun run lint:changed`                          | `lock-map-fallback`, `locks-fail-open`, `broadcast-channel-fail-open` in changed production files (and untracked files via `--files`) |
+| `scripts/test-changed.mjs`                 | `bun run test:changed`                          | Co-located unit tests, Help corpus tests (`packages/help-engine/tests/*`), co-located `*.contract.test.*`, sitemap check              |
+| `sitemap-discovery.test.ts`                | `bun run test:changed`                          | A live, indexable discovery registry entry that is missing from the sitemap                                                           |
+| `scripts/discovery-audit.mjs`, answer mesh | `bun run lint:changed` (discovery content only) | Duplicate intents, broken reciprocal links                                                                                            |
+| `scripts/codex-review-stamp.mjs --check`   | `.husky/pre-push`                               | Missing, stale, self-stamped, or incomplete v1 review receipt in `<git-dir>/codex-review-stamp`                                       |
 
 ## UI pattern rules
 
@@ -64,16 +64,20 @@ bun test scripts/check-ui-patterns.test.ts
 
 ## Concurrency pattern rules
 
-`scripts/check-concurrency-patterns.mjs` parses changed lines (and full untracked
-files) with the TypeScript AST (`ts.createSourceFile` via
+`scripts/check-concurrency-patterns.mjs` runs on changed production files during
+`bun run lint:changed`, and scans untracked files in full **only** when passed
+explicitly via `--files <path>` (because `scripts/lint-changed.mjs` skips `??`
+entries). It calls `ts.createSourceFile` (using AST helpers in
 `scripts/check-concurrency-ast.mjs`) across `.ts`, `.js`, `.mjs`, `.cjs`, and
 `.svelte` production files under `apps/` and `packages/` (excluding `*.test.*`,
 `*.spec.*`, `*.mock.*`, `/tests/`, `/test/`, `/__tests__/`, and `/mocks/`):
 
-- **lock-map-fallback**: flags a module-local `new Map<...Promise...>` (or
-  `fallback*Lock*` / `inMemory*Lock*` `Map`) declared in a file that uses
-  `navigator.locks` (`navigator?.locks`) in a fallback branch. In-tab maps do
-  not serialise `Window ↔ second tab ↔ Service Worker ↔ Web Worker`.
+- **lock-map-fallback**: flags a variable or class property `new Map(...)` whose
+  name matches `fallback*Lock*` / `inMemory*Lock*` / `*Lock*(Fallback|Map)`
+  (case-insensitive), or a Promise-typed `Map` whose name matches
+  `lock|mutex|queue`, in any file that references `navigator.locks`
+  (`globalThis`/`window`/`self` prefixes included), `locks.request`, or
+  `withWebLock`. In-tab maps do not serialise `Window ↔ second tab ↔ Service Worker ↔ Web Worker`.
 - **locks-fail-open**: flags a `navigator.locks` / `locks.request`
   unavailability guard, `catch` block, or `.request().catch()` handler that calls
   `operation()` / `fn()` / `callback()` directly unlocked or returns `false` /
@@ -95,7 +99,7 @@ line immediately above with a non-empty reason:
 
 ```sh
 bun scripts/check-concurrency-patterns.mjs                 # changed lines vs origin/staging
-bun scripts/check-concurrency-patterns.mjs --files a.ts    # only these files
+bun scripts/check-concurrency-patterns.mjs --files a.ts    # only these files (including untracked)
 bun test scripts/check-concurrency-patterns.test.ts
 ```
 
@@ -107,8 +111,9 @@ In addition to co-located unit tests and SvelteKit route tests,
 - **Help corpus & registry**: editing any file under
   `apps/web/src/lib/content/help/` automatically runs every `*.test.ts` inside
   `packages/help-engine/tests/` plus
-  `apps/web/src/lib/content/help-registry.test.ts`, mirroring
-  `.github/workflows/help-coverage.yml`.
+  `apps/web/src/lib/content/help-registry.test.ts`, mirroring the test jobs in
+  `.github/workflows/help-coverage.yml` (the CI `bun run --cwd packages/help-engine bundle`
+  metadata validation step still runs in CI).
 - **Co-located contract tests**: editing a production `.js`, `.ts`, or `.mjs`
   file directly inside `apps/workers/mcp-relay/` runs all `*.contract.test.{js,ts}`
   files in that directory; editing a `chat-bridge*` or `cloud-backup*`

@@ -32,8 +32,8 @@ existing PR) already exists for the current work.
    - For any pre-push or pre-PR sign-off that needs a `codex-review-stamp` receipt,
      **spawn an independent read-only reviewer subagent** to run `codex-review`
      (Sweeps `0`–`8`) against `git diff origin/staging...HEAD` (never self-stamp as
-     the implementer) and pipe its clean report into
-     `bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`.
+     the implementer), and record the structured receipt in Step 7 after
+     committing fixes.
    - Only run at **low effort, inline, no agent fan-out** when the user explicitly
      asks for a fast inline safety-net check; label any such inline pass
      explicitly as **non-stamping** (it cannot produce a `codex-review-stamp`
@@ -90,9 +90,14 @@ existing PR) already exists for the current work.
    - If a fix causes a regression, revert just that fix and treat the underlying
      finding as needing your input instead of forcing a broken fix through.
 
-7. **Commit and push**
+7. **Commit, stamp, and push**
    - If any fixes were applied, commit them with a clear message describing what
      the review pass changed (not a generic "fix review comments").
+   - Before pushing, re-run the independent read-only reviewer subagent on the
+     committed `HEAD` (`git diff origin/staging...HEAD`), pipe its clean report
+     into
+     `bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`,
+     and verify with `bun scripts/codex-review-stamp.mjs --check`.
    - Push to the existing branch. Do not force-push. Do not open or modify PR
      readiness state beyond what's described here.
 

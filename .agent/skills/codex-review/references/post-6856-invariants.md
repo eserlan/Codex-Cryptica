@@ -85,12 +85,14 @@ async function uploadEncryptedChunk(bytes: Uint8Array, signal: AbortSignal) {
 ```ts
 async function uploadEncryptedChunk(bytes: Uint8Array, signal: AbortSignal) {
   const lease = acquireCapacityLease();
+  let cipher: Uint8Array | undefined;
   try {
     signal.throwIfAborted();
-    const cipher = await encrypt(bytes, { signal });
+    cipher = await encrypt(bytes, { signal });
     signal.throwIfAborted();
     await upload(cipher, { signal });
   } finally {
+    cipher?.fill(0);
     bytes.fill(0);
     lease.release(); // Runs once across every normal, throw, abort, and early-return path
   }
