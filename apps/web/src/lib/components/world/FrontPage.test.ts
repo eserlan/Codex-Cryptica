@@ -373,6 +373,36 @@ describe("FrontPage", () => {
     expect(screen.getByTestId("cover-image-panel")).toBeTruthy();
   });
 
+  it("says why a cover image is refused", async () => {
+    render(FrontPage);
+
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledWith("vault-1", 6));
+    await waitFor(() =>
+      expect(screen.getByTestId("front-page-hero-background")).toBeTruthy(),
+    );
+
+    await fireEvent.click(screen.getByRole("button", { name: "Change Image" }));
+    await waitFor(() => expect(screen.getByText("World Image")).toBeTruthy());
+    expect(
+      screen.getAllByText(/replace the current cover/i).length,
+    ).toBeGreaterThan(0);
+    const big = new File(["x"], "big.png", { type: "image/png" });
+    Object.defineProperty(big, "size", { value: 25_000_001 });
+    await fireEvent.drop(screen.getByLabelText("World image upload area"), {
+      dataTransfer: { files: [big] },
+    });
+    const message = "This image is too large. The limit is 25 MB.";
+    try {
+      await waitFor(() => expect(worldStoreMock.error).toBe(message));
+      expect(mocks.setCoverImage).not.toHaveBeenCalled();
+      // The mocked store is not reactive, so show the page again.
+      render(FrontPage);
+      expect(await screen.findByText(message)).toBeTruthy();
+    } finally {
+      worldStoreMock.error = null;
+    }
+  });
+
   it("generates cover art with the correct prompt context", async () => {
     render(FrontPage);
 

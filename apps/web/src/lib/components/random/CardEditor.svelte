@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { Card, Diagnostic, RandomSource } from "random-source-engine";
   import { parseReferences } from "random-source-engine";
   import {
@@ -55,6 +56,8 @@
 
   let expanded = $state<string | undefined>();
   let imageError = $state("");
+  let isClosed = false;
+  onDestroy(() => (isClosed = true));
 
   /**
    * Attaches a picture to one card through the vault's asset handling.
@@ -67,15 +70,16 @@
     if (!file) return;
     imageError = "";
     const vaultId = vault.activeVaultId;
+    const isStale = () => isClosed || vault.activeVaultId !== vaultId;
     const tooLarge = await checkEntityImageLimits(file);
-    if (vault.activeVaultId !== vaultId) return;
+    if (isStale()) return;
     if (tooLarge) {
       imageError = `${tooLarge} The card is unchanged.`;
       return;
     }
     try {
       const saved = await vault.saveImageToVault(file, card.id, file.name);
-      if (vault.activeVaultId !== vaultId) return;
+      if (isStale()) return;
       patchCard(card.id, { imagePath: saved.image });
     } catch (err) {
       console.error("[RandomSources] Card image failed", err);

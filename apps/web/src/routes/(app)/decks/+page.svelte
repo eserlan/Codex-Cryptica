@@ -16,7 +16,9 @@
   allowImport
 >
   {#snippet editor({ source, diagnostics, onChange, onRename })}
-    <CardEditor {source} {diagnostics} {onChange} {onRename} />
+    {#key source.id}
+      <CardEditor {source} {diagnostics} {onChange} {onRename} />
+    {/key}
   {/snippet}
 
   {#snippet player({ source })}

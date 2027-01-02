@@ -9,6 +9,8 @@ import ImportWizard from "./ImportWizard.svelte";
 const mocks = vi.hoisted(() => ({
   vault: {
     activeVaultId: "v1" as string | null,
+    // DeckView reads the draw state; no handle means an untouched deck.
+    getActiveVaultHandle: vi.fn(async () => undefined),
     saveImageToVault: vi.fn(async () => ({ image: "images/card.webp" })),
     resolveImageUrl: vi.fn(async () => ""),
   },
@@ -25,6 +27,7 @@ vi.mock("#lib/utils/image-processing.js", async (importOriginal) => ({
 }));
 
 const HUGE = { width: 20_000, height: 20_000 };
+const settled = () => new Promise((resolve) => setTimeout(resolve));
 const picture = (name: string) => new File(["x"], name, { type: "image/png" });
 
 beforeEach(() => {
@@ -42,18 +45,18 @@ describe("a picture added to a card", () => {
       labels: [],
       cards: [{ id: "c1", title: "The Tower", body: "" }],
     };
-    render(CardEditor, { props: { source, onChange } });
+    const view = render(CardEditor, { props: { source, onChange } });
     if (!screen.queryByTestId("card-image-input")) {
       await fireEvent.click(screen.getByTestId("toggle-card"));
     }
     await fireEvent.change(screen.getByTestId("card-image-input"), {
       target: { files: [picture("tower.png")] },
     });
-    return onChange;
+    return { onChange, view };
   }
 
   it("is saved when it is within the limits", async () => {
-    const onChange = await addPicture();
+    const { onChange } = await addPicture();
     await vi.waitFor(() =>
       expect(onChange).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -65,7 +68,7 @@ describe("a picture added to a card", () => {
 
   it("is refused when it is too large, and the card stays as it was", async () => {
     vi.mocked(getImageDimensions).mockResolvedValueOnce(HUGE);
-    const onChange = await addPicture();
+    const { onChange } = await addPicture();
     expect(
       await screen.findByText(
         "This image has too many pixels. The limit is 52 megapixels. The card is unchanged.",
@@ -81,8 +84,32 @@ describe("a picture added to a card", () => {
       return { width: 10, height: 10 };
     });
     await addPicture();
-    await new Promise((resolve) => setTimeout(resolve));
+    await settled();
     expect(mocks.vault.saveImageToVault).not.toHaveBeenCalled();
+  });
+
+  it("changes no card in another vault opened during the save", async () => {
+    mocks.vault.saveImageToVault.mockImplementationOnce(async () => {
+      mocks.vault.activeVaultId = "v2";
+      return { image: "images/card.webp" };
+    });
+    const { onChange } = await addPicture();
+    await vi.waitFor(() =>
+      expect(mocks.vault.saveImageToVault).toHaveBeenCalled(),
+    );
+    await settled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is not saved when the deck is closed during the check", async () => {
+    const size = Promise.withResolvers<{ width: number; height: number }>();
+    vi.mocked(getImageDimensions).mockReturnValueOnce(size.promise);
+    const { onChange, view } = await addPicture();
+    view.unmount();
+    size.resolve({ width: 10, height: 10 });
+    await settled();
+    expect(mocks.vault.saveImageToVault).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
@@ -124,9 +151,38 @@ describe("pictures imported with a deck", () => {
     void fireEvent.click(confirm);
     await fireEvent.click(confirm);
     await vi.waitFor(() => expect(onImport).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve));
+    await settled();
     expect(onImport).toHaveBeenCalledTimes(1);
     expect(mocks.vault.saveImageToVault).toHaveBeenCalledTimes(2);
+  });
+
+  it("imports nothing when another vault opens during the last save", async () => {
+    const { onImport, confirm } = await importDeck();
+    mocks.vault.saveImageToVault
+      .mockResolvedValueOnce({ image: "images/a.webp" })
+      .mockImplementationOnce(async () => {
+        mocks.vault.activeVaultId = "v2";
+        return { image: "images/b.webp" };
+      });
+    await fireEvent.click(confirm);
+    await vi.waitFor(() =>
+      expect(mocks.vault.saveImageToVault).toHaveBeenCalledTimes(2),
+    );
+    await settled();
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
+  it("says when a picture could not be saved", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { onImport, confirm } = await importDeck();
+    mocks.vault.saveImageToVault.mockRejectedValueOnce(new Error("full"));
+    await fireEvent.click(confirm);
+    await vi.waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
+    expect(mocks.notify).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("1 picture could not be saved"),
+      "error",
+    );
+    logged.mockRestore();
   });
 
   it.each(["closed", "moved to another vault"])(
@@ -139,7 +195,7 @@ describe("pictures imported with a deck", () => {
         return { width: 10, height: 10 };
       });
       await fireEvent.click(confirm);
-      await new Promise((resolve) => setTimeout(resolve));
+      await settled();
       expect(mocks.vault.saveImageToVault).not.toHaveBeenCalled();
       expect(onImport).not.toHaveBeenCalled();
     },
