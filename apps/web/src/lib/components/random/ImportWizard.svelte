@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import ImportWizardFileDrop from "./ImportWizardFileDrop.svelte";
   import ImportWizardCodexSummary from "./ImportWizardCodexSummary.svelte";
   import ImportWizardPreview from "./ImportWizardPreview.svelte";
@@ -8,6 +9,7 @@
     buildFilteredRows,
     buildImageAssignments,
     buildImportedTable,
+    describeImageProblems,
     findUnmatchedImages,
     nextUniqueName,
     splitCard,
@@ -35,6 +37,11 @@
     type IdGenerator,
   } from "#lib/utils/runtime-deps.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import {
+    saveUploadedImage,
+    type SavedUpload,
+  } from "#lib/components/entity-detail/vault-image-file.js";
+  import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
   let {
@@ -118,7 +125,9 @@
   }
 
   let images = $state<File[]>([]);
-  let imageProblems = $state<string[]>([]);
+  let isImporting = false;
+  let isClosed = false;
+  onDestroy(() => (isClosed = true));
   let imageOverrides = $state<Record<number, number>>({});
 
   let pasted = $state("");
@@ -250,27 +259,53 @@
     pasted = `${prefix}${titles.join("\n")}`;
   }
 
-  async function attachImages(cards: Card[]): Promise<Card[]> {
-    const problems: string[] = [];
+  /**
+   * Undefined when the wizard closed or another vault opened meanwhile. The
+   * pictures saved until then are removed again, as no card will use them.
+   */
+  async function attachImages(cards: Card[]): Promise<Card[] | undefined> {
+    const problems = { refused: 0, failed: 0 };
     const withImages: Card[] = [];
+    // Kept, so that changes to the form do not mix up the pictures.
+    const files = cards.map(
+      (_, index) => images[assignments[index]?.fileIndex ?? -1],
+    );
+    const vaultId = vault.activeVaultId;
+    const isStale = () => isClosed || vault.activeVaultId !== vaultId;
+    const uploads: SavedUpload[] = [];
+    const abandon = async () => {
+      for (const upload of uploads) await upload.discard();
+      return undefined;
+    };
 
     for (const [index, card] of cards.entries()) {
-      const file = images[assignments[index]?.fileIndex ?? -1];
+      const file = files[index];
       if (!file) {
         withImages.push(card);
         continue;
       }
+      const tooLarge = await checkEntityImageLimits(file);
+      if (isStale()) return abandon();
+      if (tooLarge) {
+        problems.refused++;
+        withImages.push(card);
+        continue;
+      }
       try {
-        const saved = await vault.saveImageToVault(file, card.id, file.name);
+        const saved = await saveUploadedImage(file, card.id, isStale, vault);
+        if (!saved) return abandon();
+        uploads.push(saved);
         withImages.push({ ...card, imagePath: saved.image });
       } catch (err) {
         console.error("[RandomSources] Card image failed", err);
-        problems.push(file.name);
+        problems.failed++;
         withImages.push(card);
       }
+      if (isStale()) return abandon();
     }
 
-    imageProblems = problems;
+    const message = describeImageProblems(problems);
+    if (message) notificationStore.notify(message, "error");
     return withImages;
   }
 
@@ -350,15 +385,14 @@
       if (built) onImport(built);
       return;
     }
-    if (entries.length === 0) return;
-    const cards = await attachImages(builtCards);
-    if (imageProblems.length > 0) {
-      notificationStore.notify(
-        `${imageProblems.length} picture${imageProblems.length === 1 ? "" : "s"} could not be saved — your vault may be out of space. The cards imported without them.`,
-        "error",
-      );
+    if (entries.length === 0 || isImporting) return;
+    isImporting = true;
+    try {
+      const cards = await attachImages(builtCards);
+      if (cards) onImport(buildDeck(cards));
+    } finally {
+      isImporting = false;
     }
-    onImport(buildDeck(cards));
   }
 </script>
 

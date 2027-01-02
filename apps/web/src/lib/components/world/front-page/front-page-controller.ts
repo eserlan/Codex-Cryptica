@@ -13,6 +13,11 @@ import {
   createWorldBriefingPrompt,
 } from "./front-page-prompts";
 import { buildRetrievedWorldContext } from "./front-page-context";
+import {
+  saveUploadedImage,
+  type ImageVault,
+} from "#lib/components/entity-detail/vault-image-file.js";
+import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
 
 /** Minimal interface matching the vault store subset used by context retrieval. */
 interface FrontPageEntityLike {
@@ -62,19 +67,17 @@ export interface FrontPageControllerDeps {
     isLoading: boolean;
     isSaving: boolean;
   };
-  vault: VaultLike & {
-    activeVaultId: string | null;
-    vaultName: string | null;
-    saveImageToVault: (
-      file: File,
-      category: string,
-      filename: string,
-    ) => Promise<{ image: string }>;
-    resolveImageUrl: (imagePath: string) => Promise<string | undefined>;
-  };
+  vault: VaultLike &
+    ImageVault & {
+      activeVaultId: string | null;
+      vaultName: string | null;
+      resolveImageUrl: (imagePath: string) => Promise<string | undefined>;
+    };
   themeStore: {
     activeTheme: { id?: string; name: string; description: string };
   };
+  /** Why an image may not be saved, or null. Defaults to the shared limits. */
+  checkImage?: (file: File) => Promise<string | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -226,18 +229,35 @@ export class FrontPageController {
 
   // -- Cover image upload ----------------------------------------------------
 
-  async uploadCover(file: File): Promise<{ success: boolean }> {
-    const { vault, worldStore } = this.deps;
+  /** Has no `error` when another vault was opened meanwhile. */
+  async uploadCover(file: File): Promise<{ success: boolean; error?: string }> {
+    const {
+      vault,
+      worldStore,
+      checkImage = checkEntityImageLimits,
+    } = this.deps;
+    const failed = { success: false, error: "Failed to upload cover image." };
     const vaultId = vault.activeVaultId;
-    if (!vaultId) return { success: false };
+    if (!vaultId) return failed;
+    const isStale = () => vault.activeVaultId !== vaultId;
 
-    const saved = await vault.saveImageToVault(
-      file,
-      `world-${vaultId}`,
-      file.name,
-    );
-    await worldStore.setCoverImage(saved.image);
-    return { success: true };
+    try {
+      const tooLarge = await checkImage(file);
+      if (isStale()) return { success: false };
+      if (tooLarge) return { success: false, error: tooLarge };
+      const saved = await saveUploadedImage(
+        file,
+        `world-${vaultId}`,
+        isStale,
+        vault,
+      );
+      if (!saved) return { success: false };
+      await worldStore.setCoverImage(saved.image);
+      return { success: true };
+    } catch (err) {
+      console.error("[front-page-controller] Cover upload failed:", err);
+      return isStale() ? { success: false } : failed;
+    }
   }
 
   // -- Resolve cover image URL -----------------------------------------------
