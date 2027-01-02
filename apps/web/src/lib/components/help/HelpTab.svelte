@@ -71,7 +71,7 @@
 
 <!-- Article loading, retry, expansion, labels, and parsed body states are tested together in HelpTab tests. -->
 <!-- fallow-ignore-next-line complexity -->
-<div class={["help-tab-container", !isStandalone && "md:p-2"]}>
+<div class={["help-tab-container theme-on-chrome", !isStandalone && "md:p-2"]}>
   <HelpHeader {isStandalone} />
   <GettingStartedChecklist {isStandalone} />
 
