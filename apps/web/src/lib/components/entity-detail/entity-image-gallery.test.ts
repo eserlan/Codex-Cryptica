@@ -5,8 +5,6 @@ import {
   type EntityImageAttachment,
 } from "schema";
 import {
-  MAX_GALLERY_IMAGE_BYTES,
-  MAX_GALLERY_IMAGE_PIXELS,
   addEntityGalleryImage,
   detachEntityImage,
   getVisibleGalleryImages,
@@ -17,6 +15,10 @@ import {
   toggleEntityImageVisibility,
   type EntityGalleryDeps,
 } from "./entity-image-gallery.js";
+import {
+  MAX_ENTITY_IMAGE_BYTES,
+  MAX_ENTITY_IMAGE_PIXELS,
+} from "./entity-image-limits.js";
 
 function makeEntity(overrides: Partial<Entity> = {}): Entity {
   return {
@@ -383,7 +385,7 @@ describe("entity-image-gallery helpers", () => {
       const deps = makeDeps();
       const res = await addEntityGalleryImage(
         makeEntity(),
-        png(MAX_GALLERY_IMAGE_BYTES + 1),
+        png(MAX_ENTITY_IMAGE_BYTES + 1),
         {},
         deps,
       );
@@ -413,12 +415,12 @@ describe("entity-image-gallery helpers", () => {
       const deps = makeDeps({
         readDimensions: async () => ({
           width: 8000,
-          height: MAX_GALLERY_IMAGE_PIXELS / 8000,
+          height: MAX_ENTITY_IMAGE_PIXELS / 8000,
         }),
       });
       const res = await addEntityGalleryImage(
         makeEntity(),
-        png(MAX_GALLERY_IMAGE_BYTES),
+        png(MAX_ENTITY_IMAGE_BYTES),
         {},
         deps,
       );

@@ -4,6 +4,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import SilhouettePickerModal from "./SilhouettePickerModal.svelte";
 import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
+import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
+import { getImageDimensions } from "#lib/utils/image-processing.js";
+
+// jsdom never loads images, so the real reader would not settle.
+vi.mock("#lib/utils/image-processing.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getImageDimensions: vi.fn(async () => ({ width: 1024, height: 768 })),
+}));
 
 vi.mock("#lib/stores/vault.svelte.js", () => ({
   vault: {
@@ -95,13 +103,60 @@ describe("SilhouettePickerModal", () => {
     await fireEvent.change(view.getByLabelText("Upload an image"), {
       target: { files: [new File(["ok"], "a.png", { type: "image/png" })] },
     });
-    expect(vault.saveImageToVault).toHaveBeenCalled();
+    await vi.waitFor(() => expect(vault.saveImageToVault).toHaveBeenCalled());
     modalUIStore.openSilhouettePicker({ ...mockEntity, id: "new" } as any);
     pending.resolve({ image: "images/new.webp" });
     await pending.promise;
     await Promise.resolve();
     expect(vault.updateEntity).not.toHaveBeenCalled();
     expect(modalUIStore.silhouettePickerState.open).toBe(true);
+  });
+  async function upload() {
+    const changed = vi.fn();
+    modalUIStore.openSilhouettePicker(mockEntity as any, changed);
+    const view = render(SilhouettePickerModal);
+    await fireEvent.click(view.getByText("My images"));
+    await fireEvent.change(view.getByLabelText("Upload an image"), {
+      target: { files: [new File(["ok"], "a.png", { type: "image/png" })] },
+    });
+    return changed;
+  }
+  it("saves an uploaded picture that is within the limits", async () => {
+    const changed = await upload();
+    await vi.waitFor(() =>
+      expect(changed).toHaveBeenCalledWith("images/new.webp"),
+    );
+    expect(vault.updateEntity).toHaveBeenCalledWith(
+      mockEntity.id,
+      expect.objectContaining({ image: "images/new.webp" }),
+    );
+  });
+  it("refuses an upload with too many pixels and stays open", async () => {
+    vi.mocked(getImageDimensions).mockResolvedValueOnce({
+      width: 20_000,
+      height: 20_000,
+    });
+    await upload();
+    await vi.waitFor(() =>
+      expect(notificationStore.notify).toHaveBeenCalledExactlyOnceWith(
+        "This image has too many pixels. The limit is 52 megapixels.",
+        "error",
+      ),
+    );
+    expect(vault.saveImageToVault).not.toHaveBeenCalled();
+    expect(vault.updateEntity).not.toHaveBeenCalled();
+    expect(modalUIStore.silhouettePickerState.open).toBe(true);
+  });
+  it("saves nothing when closed during the size check", async () => {
+    const size = Promise.withResolvers<{ width: number; height: number }>();
+    vi.mocked(getImageDimensions).mockReturnValueOnce(size.promise);
+    await upload();
+    await vi.waitFor(() => expect(getImageDimensions).toHaveBeenCalled());
+    modalUIStore.closeSilhouettePicker();
+    size.resolve({ width: 10, height: 10 });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(vault.saveImageToVault).not.toHaveBeenCalled();
+    expect(notificationStore.notify).not.toHaveBeenCalled();
   });
   it("renders when opened and shows entity title", async () => {
     modalUIStore.openSilhouettePicker(mockEntity as any);
