@@ -116,28 +116,41 @@ For each review comment:
 
 ### 6. Verification
 
-Run targeted unit tests and workspace type checks to verify fixes and conflict resolutions:
+Run impacted tests, changed-file lint, Fallow audit, and workspace type-checks to verify fixes and conflict resolutions:
 
 ```bash
-# Run unit tests for affected files only (fast feedback)
-bun --filter web test <path/to/affected.test.ts>
+# Run impacted tests and changed-file lint (never repository-wide)
+bun run test:changed
+bun run lint:changed
 
 # Type-check affected workspaces only (never repository-wide)
 bun scripts/typecheck-changed.mjs --base origin/staging
 
-# Recheck PR status after fixes or reruns
-gh pr checks <number> --watch
+# Fallow audit (0 introduced findings)
+bun run fallow:audit
 ```
 
 Do not declare the PR fixed while actionable failures remain. Summarize any unresolved or unavailable checks and their details URLs.
 
-### 7. Commit with Gitmoji & Push
+### 7. Commit, Independent Review & Push
 
-Commit changes using gitmoji syntax to satisfy repo `commitlint` rules:
+Commit changes using gitmoji syntax to satisfy repo `commitlint` rules, then spawn an **independent read-only reviewer subagent** to run `codex-review` (Sweeps `0`–`8`) on `git diff origin/staging...HEAD` (never self-stamp as the implementer) and record the structured v1 receipt before pushing:
 
 ```bash
 git commit -am ":recycle: refactor: resolve PR review comments and merge conflicts"
+
+# Pipe the clean DEV_AGENTS_REVIEW_REPORT block from the independent reviewer subagent:
+bun scripts/codex-review-stamp.mjs \
+  --reviewer subagent:codex-reviewer \
+  --report-stdin \
+  --sweeps 0,1,2,3,4,5,6,7,8 \
+  --base origin/staging
+
+bun scripts/codex-review-stamp.mjs --check
 git push origin pr-<number>-fix:<headRefName>
+
+# Recheck PR status after pushing
+gh pr checks <number> --watch
 ```
 
 Recommended gitmojis:

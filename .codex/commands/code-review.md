@@ -22,22 +22,33 @@ validation. The project pass must then cover:
   inversion on optimizations, redundant writes, and bounded loops.
 - Test completeness: explicit assertions for new config keys, storage fields, and timers,
   plus project constitution, style guide, and documentation requirements.
+- Post-#6856 invariants (`.agent/skills/codex-review/references/post-6856-invariants.md`)
+  and `scripts/check-concurrency-patterns.mjs` in Sweep 0: cross-context critical sections
+  and fail-closed coordination (`navigator.locks` / `BroadcastChannel`), continuous
+  multi-stage async buffer/capacity lifetimes, injective storage-path encoding, and
+  code-to-Help limit/format parity.
 
-Output only actionable attention items. For every item include severity,
-file/line, impact, and a concrete code proposal or exact remediation. Do not
-include praise, filler, or a list of code that is already correct.
+Run Sweeps `0`–`8` from `codex-review`. Output only actionable attention items. For every
+item include severity, file/line, impact, and a concrete code proposal or exact
+remediation. Do not include praise, filler, or a list of code that is already correct.
 
 Keep generic and Codex-Cryptica-specific findings distinguishable in the report.
 
-After the review and any fixes, print this exact machine-readable block:
+After the review and any fixes, print this exact machine-readable block (for local
+pre-PR sign-off, an independent read-only reviewer subagent emits this block and the
+caller pipes it into
+`bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`;
+never self-stamp):
 
 ```text
 DEV_AGENTS_REVIEW_REPORT_BEGIN
 FINDINGS: <short human-readable summary, or none>
 FIXES: <short human-readable summary, or none>
-REPORT_JSON: {"verdict":"clean|findings","findings":[],"categories_checked":[],"validation":[],"fixes":[]}
+REPORT_JSON: {"verdict":"clean|findings","findings":[],"categories_checked":[],"validation":[],"fixes":[],"sweeps":["0","1","2","3","4","5","6","7","8"]}
 DEV_AGENTS_REVIEW_REPORT_END
 ```
+
+(`"sweeps"` is optional and additive for `dev-agents` compatibility, keeping the 5 core keys intact.)
 
 ## User Input
 

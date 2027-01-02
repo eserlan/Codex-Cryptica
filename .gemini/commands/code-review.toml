@@ -19,7 +19,7 @@ Activate the following skills in order:
 - Default: Call `git diff origin/staging...HEAD -U5` to get the changes in the current branch.
 
 ## Step 3: Analysis and Report
-- Run the generic `code-review` pass first, then the project-specific `codex-review` pass.
+- Run the generic `code-review` pass first, then the project-specific `codex-review` pass (Sweeps `0`–`8`), including `.agent/skills/codex-review/references/post-6856-invariants.md` (cross-context critical sections & fail-closed coordination, continuous multi-stage async buffer/capacity lifetimes, injective storage-path encoding, and code-to-Help limit/format parity).
 - Keep the two sets of findings distinguishable in the report.
 - **Strict Output Guidelines**: Adhere strictly to the `codex-review` SKILL guidelines. Output **ONLY** actionable attention/fixing items and their concrete code proposals. Do not include any filler praise, compliments, or list things that are already correct.
 
@@ -28,13 +28,15 @@ Activate the following skills in order:
 $ARGUMENTS
 ```
 
-After the review and any fixes, print this exact machine-readable block:
+After the review and any fixes, print this exact machine-readable block (for local pre-PR sign-off, an independent read-only reviewer subagent emits this block and the caller pipes it into `bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`; never self-stamp):
 
 ```text
 DEV_AGENTS_REVIEW_REPORT_BEGIN
 FINDINGS: <short human-readable summary, or none>
 FIXES: <short human-readable summary, or none>
-REPORT_JSON: {"verdict":"clean|findings","findings":[],"categories_checked":[],"validation":[],"fixes":[]}
+REPORT_JSON: {"verdict":"clean|findings","findings":[],"categories_checked":[],"validation":[],"fixes":[],"sweeps":["0","1","2","3","4","5","6","7","8"]}
 DEV_AGENTS_REVIEW_REPORT_END
 ```
+
+(`"sweeps"` is optional and additive for `dev-agents` compatibility, keeping the 5 core keys intact.)
 """
