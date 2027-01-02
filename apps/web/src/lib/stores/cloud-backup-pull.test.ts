@@ -321,6 +321,60 @@ describe("pull, merge and retry", () => {
     warn.mockRestore();
   });
 
+  it("protects pendingEntityIds from remote tombstones while still merging unrelated updates and advancing revision", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notifyDeletes = vi.fn();
+    const tomb = (id: string, title: string) => ({
+      id,
+      rev: 2,
+      deletedBy: "Mara",
+      deletedAt: "2026-09-01T00:00:00.000Z",
+      title,
+    });
+    const h = await setup(
+      {
+        changes: [
+          feed(
+            2,
+            [e("c", "Remote C")],
+            [tomb("a", "Protected A"), tomb("b", "Deleted B")],
+          ),
+        ],
+      },
+      {},
+      {
+        notifyDeletes,
+        flushPendingChanges: async () => ({
+          drained: false,
+          pendingEntityIds: new Set(["a"]),
+        }),
+      },
+    );
+    h.local.set("a", e("a", "Protected A"));
+    h.local.set("b", e("b", "Deleted B"));
+    await h.base.recordSent(
+      "v-1",
+      [e("a", "Protected A"), e("b", "Deleted B")],
+      [],
+    );
+
+    await h.store.hydrate("v-1");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(h.local.has("a")).toBe(true);
+    expect(await h.base.get("v-1", "a")).toMatchObject({
+      title: "Protected A",
+    });
+    expect(h.local.has("b")).toBe(false);
+    expect(await h.base.get("v-1", "b")).toBeUndefined();
+    expect(h.local.get("c")?.title).toBe("Remote C");
+    expect((await h.record())?.revision).toBe(2);
+    expect(notifyDeletes).toHaveBeenCalledWith("v-1", [
+      expect.objectContaining({ id: "b" }),
+    ]);
+    warn.mockRestore();
+  });
+
   it("loads the bundle on resync and keeps a local-only entity", async () => {
     const h = await setup({
       changes: [ok({ status: "resync", revision: 5 })],

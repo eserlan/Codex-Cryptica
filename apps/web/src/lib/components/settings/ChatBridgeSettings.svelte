@@ -212,7 +212,10 @@
     >
       Share this vault with a chat app (trial)
     </h3>
-    <ChatBridgeChanges {clipboard} />
+    <ChatBridgeChanges
+      {clipboard}
+      activeVaultId={vault.activeVaultId ?? null}
+    />
     {#if bridge.isActive}
       <ChatBridgeLive
         {connection}
@@ -270,6 +273,6 @@
     </p>
   {/if}
   <!-- Changes made before AI was turned off still belong to the user. -->
-  <ChatBridgeChanges {clipboard} />
+  <ChatBridgeChanges {clipboard} activeVaultId={vault.activeVaultId ?? null} />
   <ChatBridgePending {vault} {bridge} />
 {/if}

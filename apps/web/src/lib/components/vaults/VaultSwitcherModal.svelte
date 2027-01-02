@@ -176,10 +176,14 @@
   const deleteVaultMessage = (
     vaultName: string,
     pendingCount: number,
+    isActive: boolean,
   ): string => {
+    const saveInstruction = isActive
+      ? "To keep a copy first, cancel and use Save a copy under Settings → AI."
+      : `To keep a copy first, cancel, open "${vaultName}" first, and use Save a copy under Settings → AI.`;
     const pendingWarning =
       pendingCount > 0
-        ? ` ${pendingCount === 1 ? "1 waiting chat-app change" : `${pendingCount} waiting chat-app changes`} for this vault will also be deleted. Queued changes may include GM-only notes. To keep a copy first, cancel and use Save a copy under Settings → AI.`
+        ? ` ${pendingCount === 1 ? "1 waiting chat-app change" : `${pendingCount} waiting chat-app changes`} for this vault will also be deleted. Queued changes may include GM-only notes. ${saveInstruction}`
         : "";
     return `Are you sure you want to permanently delete "${vaultName}" and all its files?${pendingWarning} This action cannot be undone.`;
   };
@@ -197,7 +201,11 @@
       const confirmDelete = (count: number) =>
         notificationStore.confirm({
           title: "Delete Vault",
-          message: deleteVaultMessage(v.name, count),
+          message: deleteVaultMessage(
+            v.name,
+            count,
+            id === vaultRegistry.activeVaultId,
+          ),
           confirmLabel: "Delete Forever",
           cancelLabel: "Cancel",
           isDangerous: true,

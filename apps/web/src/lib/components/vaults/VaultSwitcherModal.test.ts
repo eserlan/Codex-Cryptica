@@ -357,6 +357,7 @@ describe("VaultSwitcherModal", () => {
     )[0].message;
     expect(message).toContain("2 waiting chat-app changes");
     expect(message).toContain("GM-only");
+    expect(message).toContain('open "Old Vault" first');
     expect(message).toContain("Save a copy");
     expect(message).toContain("Settings → AI");
     expect(deleteVaultMock).not.toHaveBeenCalled();

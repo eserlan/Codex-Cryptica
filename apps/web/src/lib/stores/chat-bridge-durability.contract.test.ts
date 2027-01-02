@@ -347,7 +347,10 @@ describe("changes answered with stored are never lost (#6746)", () => {
       } finally {
         vi.useRealTimers();
       }
-      expect(settledResult).toEqual({ drained: false });
+      expect(settledResult).toEqual({
+        drained: false,
+        pendingEntityIds: new Set([IDS[0]]),
+      });
       expect([smiths(entities), await waiting()]).toMatchObject([
         [],
         [{ requestId: `smith-${IDS[0]}` }],
@@ -361,13 +364,186 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await pair(openGrants(), KEY);
       await storeLabel(IDS[0]);
       const { page: busyPage } = openPage(async () => {});
-      expect(await busyPage.settle()).toEqual({ drained: false });
+      expect(await busyPage.settle()).toEqual({
+        drained: false,
+        pendingEntityIds: new Set([IDS[0]]),
+      });
 
       await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
       const { page: heldPage } = openPage();
       await heldPage.save();
       expect(heldPage.problems).toHaveLength(1);
-      expect(await heldPage.settle()).toEqual({ drained: true });
+      expect(await heldPage.settle()).toEqual({
+        drained: true,
+        pendingEntityIds: new Set([IDS[0]]),
+      });
+    });
+
+    it("collects pendingEntityIds for move, entry, link, and image-transfer while skipping other-vault items", async () => {
+      const queue: StoredChange[] = [
+        {
+          kind: "move",
+          requestId: "mv-1",
+          payload: "",
+          title: "Moved",
+          vaultId: "a",
+          problem: "conflict",
+          before: {
+            id: "ent-move",
+            title: "Moved",
+            content: "",
+            labels: [],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "ent-move",
+            newParentId: "ent-parent",
+            revision: "r",
+            requestId: "mv-1",
+          },
+          oldParentId: null,
+          newParentId: "ent-parent",
+        },
+        {
+          kind: "entry",
+          requestId: "en-1",
+          payload: "",
+          title: "Created",
+          vaultId: "a",
+          problem: "ended",
+          id: "ent-new",
+          command: {
+            name: "create_entity",
+            requestId: "en-1",
+            title: "Created",
+            parentId: "ent-folder",
+          },
+        },
+        {
+          kind: "link",
+          requestId: "lk-1",
+          payload: "",
+          title: "Linked",
+          vaultId: "a",
+          problem: "ended",
+          command: {
+            name: "create_relationship",
+            requestId: "lk-1",
+            sourceId: "ent-src",
+            targetId: "ent-dst",
+            relation: "ally",
+          },
+        },
+        {
+          kind: "image-transfer",
+          requestId: "im-1",
+          payload: "",
+          title: "Portrait",
+          vaultId: "a",
+          problem: "failed",
+          transferId: "tx-1",
+          expiresAt: Date.now() + 60_000,
+          command: {
+            requestId: "im-1",
+            entityId: "ent-img",
+            intent: "add",
+          },
+        },
+        {
+          kind: "edit",
+          requestId: "ov-1",
+          payload: "",
+          title: "Other Vault",
+          vaultId: "b",
+          problem: "other-vault",
+          before: {
+            id: "ent-other",
+            title: "Other Vault",
+            content: "",
+            labels: [],
+            aliases: [],
+            parentId: null,
+          },
+          edit: {
+            id: "ent-other",
+            revision: "r",
+            requestId: "ov-1",
+            field: "content",
+            body: "No",
+          },
+        },
+      ];
+      await put(CHAT_BRIDGE_CHANGES_PREFIX + "a", queue);
+      const { page } = openPage();
+      const result = await page.settle();
+      expect(result.drained).toBe(true);
+      expect(result.pendingEntityIds).toEqual(
+        new Set([
+          "ent-move",
+          "ent-parent",
+          "ent-new",
+          "ent-folder",
+          "ent-src",
+          "ent-dst",
+          "ent-img",
+        ]),
+      );
+    });
+
+    it("scopes pendingVaultId and clears synchronously on clearForVault without exposing stale GM-only loads", async () => {
+      await storeLabel(IDS[0]);
+      await put(CHAT_BRIDGE_AI_DISABLED_KEY, true);
+      const { page } = openPage();
+      await page.save();
+
+      expect(page.pendingVaultId).toBe("a");
+      expect(page.pending).toHaveLength(1);
+      expect(page.problems).toHaveLength(1);
+
+      // Clearing an unrelated vault leaves vault "a" intact.
+      page.clearForVault("b");
+      expect(page.pendingVaultId).toBe("a");
+      expect(page.pending).toHaveLength(1);
+
+      // Clearing vault "a" resets all pending state synchronously.
+      page.clearForVault("a");
+      expect([
+        page.pendingVaultId,
+        page.pending,
+        page.problems,
+        page.waiting,
+      ]).toEqual([null, [], [], 0]);
+
+      // An in-flight show("a") invalidated by clearForVault() must not repopulate pending.
+      const originalGet = entityDb.appSettings.get.bind(entityDb.appSettings);
+      let releaseRead!: (value: unknown) => void;
+      const getSpy = vi
+        .spyOn(entityDb.appSettings, "get")
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              releaseRead = resolve;
+            }) as never,
+        )
+        .mockImplementation(originalGet);
+      const showPromise = (
+        page as unknown as { show: (v: string) => Promise<void> }
+      ).show("a");
+      page.clearForVault("a");
+      releaseRead({
+        key: CHAT_BRIDGE_CHANGES_PREFIX + "a",
+        value: [{ requestId: "stale", problem: "ended" }],
+      });
+      await showPromise;
+      getSpy.mockRestore();
+
+      expect([
+        page.pendingVaultId,
+        page.pending,
+        page.problems,
+        page.waiting,
+      ]).toEqual([null, [], [], 0]);
     });
   });
 

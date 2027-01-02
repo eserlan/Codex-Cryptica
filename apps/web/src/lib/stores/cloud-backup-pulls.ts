@@ -18,6 +18,7 @@ import {
   PULL_INTERVAL_MS,
   blockedFrom,
   type Blocked,
+  type CloudBackupDeps,
   type CloudBackupDepsProvider,
   type AssetDownload,
   type CloudBackupViewState,
@@ -259,28 +260,39 @@ export class CloudBackupPulls {
     return outcome;
   }
 
+  private async flushBeforePull(
+    flushPendingChanges: CloudBackupDeps["flushPendingChanges"],
+  ): Promise<ReadonlySet<string>> {
+    if (!flushPendingChanges) return new Set();
+    try {
+      const result = await flushPendingChanges();
+      const drained =
+        typeof result === "boolean" ? result : Boolean(result?.drained);
+      if (!drained) {
+        console.warn(
+          "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+        );
+      }
+      return typeof result === "object" && result?.pendingEntityIds
+        ? result.pendingEntityIds
+        : new Set();
+    } catch {
+      console.warn(
+        "[CloudBackup] Pending chat-bridge changes failed to flush before pull; continuing with 3-way merge",
+      );
+      return new Set();
+    }
+  }
+
   private async execute(vaultId: string): Promise<PullOutcome> {
     const deps = this.deps!;
     const record = await getLocalCloudBackupRecord(deps.runtime, vaultId);
     if (!record?.enabled || record.linkGone || !deps.base) {
       return { kind: "off" };
     }
-    if (deps.flushPendingChanges) {
-      try {
-        const result = await deps.flushPendingChanges();
-        const drained =
-          typeof result === "boolean" ? result : Boolean(result?.drained);
-        if (!drained) {
-          console.warn(
-            "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
-          );
-        }
-      } catch {
-        console.warn(
-          "[CloudBackup] Pending chat-bridge changes failed to flush before pull; continuing with 3-way merge",
-        );
-      }
-    }
+    const pendingEntityIds = await this.flushBeforePull(
+      deps.flushPendingChanges,
+    );
     const read = await this.readFeed(record, vaultId);
     if ("outcome" in read) return read.outcome;
     const loaded = await this.loadFed(record, read.feed, read.statusAt);
@@ -291,6 +303,7 @@ export class CloudBackupPulls {
       fed,
       read.feed.kind === "resync",
       this.authorName(record),
+      pendingEntityIds,
     );
     if (held) return { kind: "held" };
     await storePulledCloudBackupRecord(deps.runtime, vaultId, {
@@ -410,12 +423,14 @@ export class CloudBackupPulls {
     fed: Fed,
     resync: boolean,
     copyAuthorName?: string,
+    pendingEntityIds: ReadonlySet<string> = new Set(),
   ): Promise<boolean> {
     const entityPart = await this.mergeEntities(
       vaultId,
       fed,
       resync,
       copyAuthorName,
+      pendingEntityIds,
     );
     const maps = await this.mergeWhole(
       vaultId,
@@ -454,6 +469,7 @@ export class CloudBackupPulls {
     fed: Fed,
     resync: boolean,
     copyAuthorName?: string,
+    pendingEntityIds: ReadonlySet<string> = new Set(),
   ): Promise<{
     held: boolean;
     notice: MergeNotice | null;
@@ -479,6 +495,7 @@ export class CloudBackupPulls {
       resync,
       newId: remote!.newId,
       ...(copyAuthorName ? { copyAuthorName } : {}),
+      protectedDeleteIds: pendingEntityIds,
     });
     if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
     await this.fetchAssets(vaultId, [
@@ -489,14 +506,26 @@ export class CloudBackupPulls {
     await remote!.apply(vaultId, plan.changes);
     if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
 
+    const protectedFromDelete = new Set(
+      [...pendingEntityIds].filter((id) => sides.mine[id]),
+    );
     if (!resync) {
-      await base!.recordSent(vaultId, entities, tombstoneIds);
+      const appliedTombstoneIds = tombstoneIds.filter(
+        (id) => !protectedFromDelete.has(id),
+      );
+      await base!.recordSent(vaultId, entities, appliedTombstoneIds);
       this.notifyDeletes(vaultId, tombstones, plan.changes.deletes);
     }
+    const entityIds = new Set(entities.map((entity) => entity.id));
+    const protectedBase = resync
+      ? [...protectedFromDelete]
+          .filter((id) => sides.base[id] && !held.has(id) && !entityIds.has(id))
+          .map((id) => sides.base[id]!)
+      : [];
     return {
       held: held.size > 0,
       notice: plan.notice,
-      baseEntities: [...entities, ...heldBase],
+      baseEntities: [...entities, ...heldBase, ...protectedBase],
     };
   }
 

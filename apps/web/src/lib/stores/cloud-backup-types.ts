@@ -206,9 +206,12 @@ export interface CloudBackupDeps {
   /**
    * Optional hook to save waiting chat-bridge changes before a cloud pull.
    * If it throws or reports `false` / `{ drained: false }`, the pull logs a
-   * warning and continues through the normal 3-way merge path.
+   * warning and continues through the normal 3-way merge path while protecting
+   * any returned `pendingEntityIds` from remote tombstone or resync deletion.
    */
-  flushPendingChanges?: () => Promise<boolean | { drained: boolean }>;
+  flushPendingChanges?: () => Promise<
+    boolean | { drained: boolean; pendingEntityIds?: ReadonlySet<string> }
+  >;
   /**
    * Vault-writing side of restore. Injected rather than imported so this store
    * has no direct dependency on the vault store, and so tests can assert the

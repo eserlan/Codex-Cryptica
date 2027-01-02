@@ -93,6 +93,12 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       });
   // Changes from ChatGPT can wait for any vault, long after sharing has ended.
   // Where sharing was used, more can arrive while this tab is open.
+  let loadedChatChanges: {
+    start: () => void;
+    stop: () => void;
+    clearForVault: (vaultId?: string) => void;
+    pendingVaultId: string | null;
+  } | null = null;
   let stopChatChanges: (() => void) | null = null;
   void entityDb.appSettings
     .where("key")
@@ -103,6 +109,7 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       const { chatBridgeChanges } =
         await import("#lib/stores/chat-bridge-changes.svelte.js");
       if (disposed) return;
+      loadedChatChanges = chatBridgeChanges;
       chatBridgeChanges.start();
       stopChatChanges = () => chatBridgeChanges.stop();
     })
@@ -110,10 +117,28 @@ export function initializeGlobalListeners(_calendarStore?: any) {
       console.warn("[ChatBridge] Failed to look for stored changes", error);
     });
 
+  // Clear cached pending state synchronously when switching vaults so Save a
+  // copy can never export a previous vault's queued changes.
+  const onVaultSwitchedClearChanges = () => {
+    if (!loadedChatChanges) return;
+    if (loadedChatChanges.pendingVaultId !== (vault.activeVaultId ?? null)) {
+      loadedChatChanges.clearForVault();
+    }
+  };
+  window.addEventListener("vault-switched", onVaultSwitchedClearChanges);
+
   // Clean up any waiting chat-bridge changes and receipts when a vault is
   // deleted, even if that vault had no active share on this session.
   const unsubDeletedQueue = vaultEventBus.subscribe((event) => {
     if (event.type !== "VAULT_DELETED") return;
+    loadedChatChanges?.clearForVault(event.vaultId);
+    void import("#lib/stores/chat-bridge-changes.svelte.js")
+      .then(({ chatBridgeChanges }) => {
+        if (disposed) return;
+        loadedChatChanges = chatBridgeChanges;
+        chatBridgeChanges.clearForVault(event.vaultId);
+      })
+      .catch(() => undefined);
     void entityDb.appSettings
       .delete(CHAT_BRIDGE_CHANGES_PREFIX + event.vaultId)
       .catch(() => undefined);
@@ -124,6 +149,7 @@ export function initializeGlobalListeners(_calendarStore?: any) {
 
   return () => {
     disposed = true;
+    window.removeEventListener("vault-switched", onVaultSwitchedClearChanges);
     unsubDeletedQueue();
     stopChatChanges?.();
     cancelChatBridge?.();

@@ -6,11 +6,13 @@
     type ChatBridgeChanges,
   } from "#lib/stores/chat-bridge-changes.svelte.js";
   import { formatPendingChangesExport } from "#lib/stores/pending-changes-gate.js";
+  import { vault as defaultVault } from "#lib/stores/vault.svelte.js";
   import { downloadText } from "#lib/utils/download.js";
 
   let {
     changes = chatBridgeChanges,
     clipboard = navigator.clipboard,
+    activeVaultId,
   }: {
     changes?: Pick<
       ChatBridgeChanges,
@@ -23,12 +25,14 @@
       | "useTheirs"
       | "tryAgain"
       | "discard"
-    > & {
-      isCommitting?: (
-        change: Pick<StoredChange, "requestId" | "grantId">,
-      ) => boolean;
-    };
+    > &
+      Partial<Pick<ChatBridgeChanges, "pendingVaultId">> & {
+        isCommitting?: (
+          change: Pick<StoredChange, "requestId" | "grantId">,
+        ) => boolean;
+      };
     clipboard?: Pick<Clipboard, "writeText">;
+    activeVaultId?: string | null;
   } = $props();
 
   const FIELDS = { content: "text", gmOnlyLore: "GM-only lore", title: "name" };
@@ -196,9 +200,20 @@
     }
   }
 
-  const exportPreview = $derived(formatPendingChangesExport(changes.pending));
+  const resolvedVaultId = $derived(
+    activeVaultId === undefined
+      ? (defaultVault.activeVaultId ?? null)
+      : activeVaultId,
+  );
+  const pendingMatchesActiveVault = $derived(
+    resolvedVaultId !== null && changes.pendingVaultId === resolvedVaultId,
+  );
+  const scopedPending = $derived(
+    pendingMatchesActiveVault ? changes.pending : [],
+  );
+  const exportPreview = $derived(formatPendingChangesExport(scopedPending));
   const hasPending = $derived(
-    changes.waiting + changes.problems.length > 0 || changes.pending.length > 0,
+    changes.waiting + changes.problems.length > 0 || scopedPending.length > 0,
   );
   const gmOnlyExportNote = $derived(
     exportPreview.hasGmOnly
@@ -207,6 +222,7 @@
   );
 
   function saveCopy() {
+    if (!pendingMatchesActiveVault) return;
     const { text, hasGmOnly } = exportPreview;
     if (!text) return;
     downloadText(text, "codex-cryptica-waiting-changes.txt", "text/plain");

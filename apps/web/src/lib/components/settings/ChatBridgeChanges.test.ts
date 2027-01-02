@@ -118,16 +118,19 @@ const moveChange: StoredChange = {
 
 function setup(
   problems: StoredChange[],
-  {
-    waiting = 0,
-    pending = problems,
-    saving = "",
-  }: {
+  options: {
     waiting?: number;
     pending?: StoredChange[];
     saving?: string | StoredChange[];
+    pendingVaultId?: string | null;
+    activeVaultId?: string | null;
   } = {},
 ) {
+  const { waiting = 0, pending = problems, saving = "" } = options;
+  const pendingVaultId =
+    "pendingVaultId" in options ? options.pendingVaultId : "vault-a";
+  const activeVaultId =
+    "activeVaultId" in options ? options.activeVaultId : "vault-a";
   const savingKeys = new Set(
     typeof saving === "string"
       ? saving
@@ -137,6 +140,7 @@ function setup(
   );
   const changes = {
     pending,
+    pendingVaultId,
     problems,
     waiting,
     saving: savingKeys,
@@ -148,7 +152,9 @@ function setup(
     discard: vi.fn(async () => {}),
   };
   const writeText = vi.fn(async (_: string) => {});
-  render(ChatBridgeChanges, { props: { changes, clipboard: { writeText } } });
+  render(ChatBridgeChanges, {
+    props: { changes, clipboard: { writeText }, activeVaultId },
+  });
   const click = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name }));
   return { changes, writeText, click };
@@ -249,6 +255,53 @@ describe("ChatBridgeChanges", () => {
     expect(exported).toContain("King");
     expect(exported).toContain("Their lore");
     expect(exported).toContain("Status: conflict");
+  });
+
+  it("disables Save a copy and refuses to download when pendingVaultId does not match activeVaultId", async () => {
+    const { click } = setup([edit], {
+      waiting: 0,
+      pending: [edit],
+      pendingVaultId: "vault-b",
+      activeVaultId: "vault-a",
+    });
+    const saveBtn = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Save a copy",
+    });
+    expect(saveBtn.disabled).toBe(true);
+    await click("Save a copy");
+    expect(downloadText).not.toHaveBeenCalled();
+
+    cleanup();
+    setup([], {
+      waiting: 0,
+      pending: [edit],
+      pendingVaultId: "vault-b",
+      activeVaultId: "vault-a",
+    });
+    expect(screen.queryByRole("button", { name: "Save a copy" })).toBeNull();
+    expect(downloadText).not.toHaveBeenCalled();
+  });
+
+  it("disables Save a copy when pendingVaultId is null/undefined or activeVaultId is null", async () => {
+    setup([edit], { pendingVaultId: null, activeVaultId: "vault-a" });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save a copy" })
+        .disabled,
+    ).toBe(true);
+
+    cleanup();
+    setup([edit], { pendingVaultId: undefined, activeVaultId: "vault-a" });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save a copy" })
+        .disabled,
+    ).toBe(true);
+
+    cleanup();
+    setup([edit], { pendingVaultId: "vault-a", activeVaultId: null });
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save a copy" })
+        .disabled,
+    ).toBe(true);
   });
 
   it("offers no way to discard or add a change that is being added", () => {

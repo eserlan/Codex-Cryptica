@@ -76,10 +76,20 @@ async function makePendingContentEdit(
 }
 
 async function setupHarness(
-  remoteEntity: MergeEntity,
+  remoteEntity: MergeEntity | null,
   opts: {
     alone?: (run: () => Promise<void>) => Promise<void>;
     loadEntityContent?: () => Promise<void>;
+    extraEntities?: Entry[];
+    extraRemoteEntities?: MergeEntity[];
+    tombstones?: {
+      id: string;
+      rev: number;
+      deletedBy: string;
+      deletedAt: string;
+      title: string;
+    }[];
+    resync?: boolean;
   } = {},
 ) {
   const order: string[] = [];
@@ -91,6 +101,9 @@ async function setupHarness(
   );
   king.id = "king";
   const entities: Record<string, Entry> = { king };
+  for (const extra of opts.extraEntities ?? []) {
+    entities[extra.id] = extra;
+  }
 
   const notes = {
     entities,
@@ -102,16 +115,19 @@ async function setupHarness(
     isContentVerified: () => true,
     confirmSaved: vi.fn(async () => true),
     updateEntity: vi.fn(async (id: string, patch: Partial<Entry>) => {
+      if (!entities[id]) return false;
       Object.assign(entities[id], patch);
       return true;
     }),
   };
 
+  let aloneImpl: (run: () => Promise<void>) => Promise<void> =
+    opts.alone ?? (async (run) => run());
   const changes = new ChatBridgeChanges({
     notes,
     write: vaultWriter(notes, () => false),
     settings: entityDb.appSettings,
-    alone: opts.alone ?? (async (run) => run()),
+    alone: (run) => aloneImpl(run),
     listen: () => () => {},
     notify: vi.fn(),
   });
@@ -131,15 +147,7 @@ async function setupHarness(
   const base = new CloudBackupBaseStore(memoryBaseStorage());
   await base.recordSent(
     VAULT_ID,
-    [
-      {
-        id: "king",
-        title: "King",
-        type: "character",
-        content: "Old.",
-        lore: "Secret.",
-      },
-    ],
+    Object.values(entities).map((entity) => JSON.parse(JSON.stringify(entity))),
     [],
   );
 
@@ -154,12 +162,22 @@ async function setupHarness(
     syncStopped: false,
   };
 
-  let flushImpl: () => Promise<boolean | { drained: boolean }> = async () => {
+  let flushImpl: NonNullable<
+    CloudBackupDeps["flushPendingChanges"]
+  > = async () => {
     order.push("flush:start");
     const result = await changes.settle();
-    order.push(`flush:done:${entities.king.content}:drained=${result.drained}`);
+    order.push(
+      `flush:done:${entities.king?.content ?? "missing"}:drained=${result.drained}`,
+    );
     return result;
   };
+
+  const remoteList = [
+    ...(remoteEntity ? [remoteEntity] : []),
+    ...(opts.extraRemoteEntities ?? []),
+  ];
+  const notifyDeletes = vi.fn();
 
   const deps: CloudBackupDeps = {
     runtime: {
@@ -171,13 +189,20 @@ async function setupHarness(
           tail === "status"
             ? { lastPushedAt: "t2" }
             : tail === "changes"
-              ? {
-                  status: "changes",
-                  revision: 2,
-                  entities: [{ entity: remoteEntity }],
-                  tombstones: [],
-                }
-              : { manifest: MANIFEST };
+              ? opts.resync
+                ? { status: "resync", revision: 2 }
+                : {
+                    status: "changes",
+                    revision: 2,
+                    entities: remoteList.map((entity) => ({ entity })),
+                    tombstones: opts.tombstones ?? [],
+                  }
+              : tail === "bundle"
+                ? {
+                    manifest: MANIFEST,
+                    bundle: { entities: remoteList },
+                  }
+                : { manifest: MANIFEST };
         return {
           ok: true,
           status: 200,
@@ -192,10 +217,11 @@ async function setupHarness(
     }),
     activeVaultId: () => VAULT_ID,
     base,
+    notifyDeletes,
     flushPendingChanges: () => flushImpl(),
     remote: {
       readLocal: async (_vaultId, ids) => {
-        order.push(`readLocal:${entities.king.content}`);
+        order.push(`readLocal:${entities.king?.content ?? "missing"}`);
         return Object.fromEntries(
           (ids ?? Object.keys(entities))
             .filter((id) => entities[id])
@@ -241,7 +267,13 @@ async function setupHarness(
     pulls,
     changes,
     notes,
-    setFlush: (fn: () => Promise<boolean | { drained: boolean }>) => {
+    base,
+    storage,
+    notifyDeletes,
+    setAlone: (fn: (run: () => Promise<void>) => Promise<void>) => {
+      aloneImpl = fn;
+    },
+    setFlush: (fn: NonNullable<CloudBackupDeps["flushPendingChanges"]>) => {
       flushImpl = fn;
     },
   };
@@ -442,5 +474,151 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(h.entities.king.title).toBe("High King");
     const remaining = await entityDb.appSettings.get(CHANGES_KEY);
     expect(remaining?.value).toHaveLength(1);
+  });
+
+  it("preserves an entity with an undrained queued edit against a remote tombstone while merging unrelated updates and advancing revision", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const queen = createEntity("Queen", "character", { content: "Q0" }, {});
+    queen.id = "queen";
+    const pawn = createEntity("Pawn", "character", { content: "P0" }, {});
+    pawn.id = "pawn";
+    const h = await setupHarness(null, {
+      alone: async () => {},
+      extraEntities: [queen, pawn],
+      extraRemoteEntities: [
+        {
+          id: "queen",
+          title: "Queen Regent",
+          type: "character",
+          content: "Q0",
+          lore: "",
+        },
+      ],
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+        {
+          id: "pawn",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "Pawn",
+        },
+      ],
+    });
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+    );
+    expect(h.entities.king).toBeDefined();
+    expect(h.entities.king.content).toBe("Old.");
+    expect(await h.base.get(VAULT_ID, "king")).toMatchObject({
+      title: "King",
+      content: "Old.",
+    });
+    expect(h.entities.queen.title).toBe("Queen Regent");
+    expect(h.entities.pawn).toBeUndefined();
+    expect(await h.base.get(VAULT_ID, "pawn")).toBeUndefined();
+    expect(h.notifyDeletes).toHaveBeenCalledWith(VAULT_ID, [
+      expect.objectContaining({ id: "pawn" }),
+    ]);
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(2);
+
+    // Once the lock clears, the queued edit applies cleanly instead of failing as missing.
+    h.setAlone(async (run) => run());
+    await h.changes.save();
+    expect(h.entities.king.content).toBe("From chat.");
+    expect(h.changes.problems).toEqual([]);
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it("preserves an entity with a held queued edit against a remote tombstone so the user can still apply it", async () => {
+    const queen = createEntity("Queen", "character", { content: "Q0" }, {});
+    queen.id = "queen";
+    const h = await setupHarness(null, {
+      extraEntities: [queen],
+      extraRemoteEntities: [
+        {
+          id: "queen",
+          title: "Queen",
+          type: "character",
+          content: "Q1",
+          lore: "",
+        },
+      ],
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+    });
+    const held = await makePendingContentEdit(h.entities.king, "Held edit.", {
+      problem: "conflict",
+    });
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [held] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.entities.king).toBeDefined();
+    expect(await h.base.get(VAULT_ID, "king")).toMatchObject({ title: "King" });
+    expect(h.entities.queen.content).toBe("Q1");
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(2);
+
+    await h.changes.useTheirs(held);
+    expect(h.entities.king.content).toBe("Held edit.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+  });
+
+  it("preserves an entity and its base across a resync that omits it while a queued edit is pending", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const queen = createEntity("Queen", "character", { content: "Q0" }, {});
+    queen.id = "queen";
+    const h = await setupHarness(null, {
+      alone: async () => {},
+      resync: true,
+      extraEntities: [queen],
+      extraRemoteEntities: [
+        {
+          id: "queen",
+          title: "Queen Resynced",
+          type: "character",
+          content: "Q0",
+          lore: "",
+        },
+      ],
+    });
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.entities.king).toBeDefined();
+    expect(await h.base.get(VAULT_ID, "king")).toMatchObject({
+      title: "King",
+      content: "Old.",
+    });
+    expect(h.entities.queen.title).toBe("Queen Resynced");
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(2);
+
+    h.setAlone(async (run) => run());
+    await h.changes.save();
+    expect(h.entities.king.content).toBe("From chat.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+    warn.mockRestore();
   });
 });

@@ -139,11 +139,14 @@ function listen(listener: () => void): () => void {
   const onVisible = () => {
     if (document.visibilityState === "visible") listener();
   };
+  const onVaultSwitched = () => listener();
   document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("vault-switched", onVaultSwitched);
   return () => {
     stop();
     channel.close();
     document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("vault-switched", onVaultSwitched);
   };
 }
 
@@ -178,9 +181,45 @@ const couldNotAdd = (count: number): string =>
     ? COULD_NOT_ADD
     : `Could not add ${count} changes. Close their entries if you are editing them, then try again.`;
 
+const CHANGE_ENTITY_ID_EXTRACTORS: {
+  [K in StoredChange["kind"]]: (
+    change: Extract<StoredChange, { kind: K }>,
+  ) => readonly (string | null | undefined)[];
+} = {
+  edit: (c) => [c.edit.id],
+  labels: (c) => [c.edit.id],
+  aliases: (c) => [c.edit.id],
+  move: (c) => [c.edit.id, c.edit.newParentId],
+  entry: (c) => [c.id, c.command.parentId],
+  link: (c) => [c.command.sourceId, c.command.targetId],
+  "image-transfer": (c) => [c.command.entityId],
+};
+
+/** Collects entity IDs touched by unapplied changes belonging to `vaultId`. */
+function pendingEntityIdsForVault(
+  changes: readonly StoredChange[],
+  vaultId: string,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const change of changes) {
+    if (change.problem === "other-vault" || isForOtherVault(change, vaultId)) {
+      continue;
+    }
+    const extractor = CHANGE_ENTITY_ID_EXTRACTORS[change.kind] as (
+      c: StoredChange,
+    ) => readonly (string | null | undefined)[];
+    for (const id of extractor(change)) {
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
 export class ChatBridgeChanges {
   /** All waiting and held changes of the open vault. */
   pending = $state.raw<StoredChange[]>([]);
+  /** Vault ID that `pending`, `problems`, and `waiting` belong to. */
+  pendingVaultId = $state<string | null>(null);
   /** Changes of the open vault that need the user. */
   problems = $state.raw<StoredChange[]>([]);
   /** How many changes of the open vault are still to be saved by themselves. */
@@ -194,6 +233,8 @@ export class ChatBridgeChanges {
   private isAdding = false;
   private again = false;
   private readonly lifecycle = new RequestLifecycle();
+  private viewEpoch = 0;
+  private loadingVaultId: string | null = null;
 
   constructor(deps: Partial<ChatBridgeChangesDependencies> = {}) {
     this.deps = { ...defaults(), ...deps };
@@ -201,13 +242,36 @@ export class ChatBridgeChanges {
 
   private lastSaveOk = true;
 
+  /**
+   * Synchronously clears cached pending state on vault switch (no argument) or
+   * when `vaultId` matches the cached or in-flight vault.
+   */
+  clearForVault(vaultId?: string): void {
+    if (
+      vaultId !== undefined &&
+      this.pendingVaultId !== vaultId &&
+      this.loadingVaultId !== vaultId
+    ) {
+      return;
+    }
+    this.viewEpoch += 1;
+    this.loadingVaultId = null;
+    this.pending = [];
+    this.problems = [];
+    this.waiting = 0;
+    this.pendingVaultId = null;
+  }
+
   isSaving(change: Pick<StoredChange, "requestId" | "grantId">): boolean {
     return this.saving.has(changeIdentityKey(change.requestId, change.grantId));
   }
 
   /** Safe to call twice. */
   start(): void {
-    this.stopListening ??= this.deps.listen(() => void this.save());
+    this.stopListening ??= this.deps.listen(() => {
+      if (this.pendingVaultId !== this.openVault()) this.clearForVault();
+      void this.save();
+    });
   }
 
   stop(): void {
@@ -218,6 +282,10 @@ export class ChatBridgeChanges {
 
   /** Saves everything that waits for the open vault. */
   save(): Promise<void> {
+    const vaultId = this.openVault();
+    if (this.pendingVaultId !== null && this.pendingVaultId !== vaultId) {
+      this.clearForVault();
+    }
     if (this.running) this.again = true;
     else
       this.running = this.saveAll().finally(() => {
@@ -229,36 +297,75 @@ export class ChatBridgeChanges {
   /**
    * Saves what waits before the chat app gets an answer or a cloud pull reads
    * local state. Gives up after a moment and reports whether all un-held
-   * waiting changes drained cleanly.
+   * waiting changes drained cleanly, plus any entity IDs still referenced by
+   * remaining queued or held changes for this vault.
    */
-  async settle(): Promise<{ drained: boolean }> {
+  async settle(): Promise<{
+    drained: boolean;
+    pendingEntityIds?: ReadonlySet<string>;
+  }> {
     const vaultId = this.openVault();
     if (!vaultId) {
       const { activeVaultId, isGuest } = this.deps.notes;
-      return { drained: !activeVaultId || isGuest };
+      if (!activeVaultId || isGuest) return { drained: true };
+      const pendingEntityIds = await this.safePendingEntityIds(activeVaultId);
+      return this.settleResult(false, pendingEntityIds);
     }
+    let latestIds = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => resolve(false), SETTLE_MS);
     });
     try {
-      const drained = await Promise.race([this.saveWaiting(vaultId), timeout]);
-      return { drained };
+      const drained = await Promise.race([
+        this.saveWaiting(vaultId, (ids) => {
+          latestIds = ids;
+        }),
+        timeout,
+      ]);
+      return this.settleResult(drained, latestIds);
     } catch (error) {
       console.warn("[ChatBridge] Could not look for stored changes", error);
-      return { drained: false };
+      return this.settleResult(false, latestIds);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private async saveWaiting(vaultId: string): Promise<boolean> {
-    const hasWaiting = async () =>
-      (await this.load(vaultId)).some((c) => !c.problem);
-    if (!this.running && !(await hasWaiting())) return true;
+  private settleResult(
+    drained: boolean,
+    pendingEntityIds: ReadonlySet<string>,
+  ): { drained: boolean; pendingEntityIds?: ReadonlySet<string> } {
+    return pendingEntityIds.size > 0
+      ? { drained, pendingEntityIds }
+      : { drained };
+  }
+
+  private async safePendingEntityIds(vaultId: string): Promise<Set<string>> {
+    try {
+      return pendingEntityIdsForVault(await this.load(vaultId), vaultId);
+    } catch {
+      return new Set();
+    }
+  }
+
+  private async saveWaiting(
+    vaultId: string,
+    onIds: (ids: Set<string>) => void,
+  ): Promise<boolean> {
+    const readQueue = async () => {
+      const changes = await this.load(vaultId);
+      onIds(pendingEntityIdsForVault(changes, vaultId));
+      return changes;
+    };
+    const initial = await readQueue();
+    const hasWaiting = (changes: StoredChange[]) =>
+      changes.some((c) => !c.problem);
+    if (!this.running && !hasWaiting(initial)) return true;
     await this.save();
     if (!this.lastSaveOk || this.openVault() !== vaultId) return false;
-    return !(await hasWaiting());
+    const after = await readQueue();
+    return !hasWaiting(after);
   }
 
   private async saveAll(): Promise<void> {
@@ -792,10 +899,20 @@ export class ChatBridgeChanges {
   }
 
   private async show(vaultId: string): Promise<void> {
-    const changes = await this.load(vaultId);
-    this.pending = changes;
-    this.problems = changes.filter((c) => c.problem);
-    this.waiting = changes.length - this.problems.length;
+    const epoch = this.viewEpoch;
+    this.loadingVaultId = vaultId;
+    try {
+      const changes = await this.load(vaultId);
+      if (epoch !== this.viewEpoch || this.openVault() !== vaultId) return;
+      this.pending = changes;
+      this.problems = changes.filter((c) => c.problem);
+      this.waiting = changes.length - this.problems.length;
+      this.pendingVaultId = vaultId;
+    } finally {
+      if (this.loadingVaultId === vaultId && epoch === this.viewEpoch) {
+        this.loadingVaultId = null;
+      }
+    }
   }
 
   private receiptOutcomeFor(
