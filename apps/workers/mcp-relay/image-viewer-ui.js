@@ -136,7 +136,11 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
       --border: #78716c;
       --btn-bg: #ffffff;
       --btn-hover: #eae7e1;
+      --disabled-bg: #f5f5f4;
+      --disabled-fg: #57534e;
+      --disabled-border: #78716c;
       --accent: #7c2d12;
+      --accent-hover: #9a3412;
       --accent-fg: #ffffff;
       --warn-bg: #fef3c7;
       --warn-fg: #78350f;
@@ -155,7 +159,11 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
         --border: #a8a29e;
         --btn-bg: #292524;
         --btn-hover: #3b3633;
+        --disabled-bg: #1c1917;
+        --disabled-fg: #a8a29e;
+        --disabled-border: #8a837e;
         --accent: #fdba74;
+        --accent-hover: #fed7aa;
         --accent-fg: #1c1917;
         --warn-bg: #451a03;
         --warn-fg: #fef3c7;
@@ -174,7 +182,11 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
       --border: #a8a29e;
       --btn-bg: #292524;
       --btn-hover: #3b3633;
+      --disabled-bg: #1c1917;
+      --disabled-fg: #a8a29e;
+      --disabled-border: #8a837e;
       --accent: #fdba74;
+      --accent-hover: #fed7aa;
       --accent-fg: #1c1917;
       --warn-bg: #451a03;
       --warn-fg: #fef3c7;
@@ -250,8 +262,6 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
       overflow: auto;
       max-height: min(68vh, 520px);
       display: flex;
-      align-items: center;
-      justify-content: center;
       padding: 8px;
     }
     :root[data-display-mode="fullscreen"] .stage,
@@ -261,11 +271,16 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
     }
     .stage img {
       display: block;
+      margin: auto;
       max-width: 100%;
       height: auto;
       object-fit: contain;
       border-radius: 4px;
       transform-origin: top left;
+    }
+    .stage[data-zoomed="true"] img {
+      flex: none;
+      max-width: none;
     }
     .toolbar {
       display: flex;
@@ -295,7 +310,7 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
       text-decoration: none;
       line-height: 1.25;
     }
-    button:hover:not(:disabled), a.download-link:hover {
+    button:hover:not(:disabled) {
       background: var(--btn-hover);
     }
     button:focus-visible, a.download-link:focus-visible {
@@ -303,13 +318,19 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
       outline-offset: 2px;
     }
     button:disabled {
-      opacity: 0.6;
+      background: var(--disabled-bg);
+      color: var(--disabled-fg);
+      border-color: var(--disabled-border);
       cursor: not-allowed;
     }
     a.download-link {
       background: var(--accent);
       color: var(--accent-fg);
       border-color: var(--accent);
+    }
+    a.download-link:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
     }
     .status-box {
       padding: 14px 12px;
@@ -403,6 +424,7 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
       var currentMeta = null;
       var zoomIndex = 0;
       var expanded = false;
+      var displayModeReqSeq = 0;
       var hydrated = false;
 
       function postToHost(msg) {
@@ -437,12 +459,14 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
         }
       }
 
-      function applyHostContext(ctx) {
+      function applyHostContext(ctx, isInitial) {
         if (!ctx || typeof ctx !== "object") return;
         if (ctx.theme === "dark" || ctx.theme === "light") {
           document.documentElement.setAttribute("data-theme", ctx.theme);
         }
         if (ctx.displayMode === "fullscreen" || ctx.displayMode === "inline") {
+          if (isInitial && displayModeReqSeq > 0) return;
+          if (!isInitial) displayModeReqSeq += 1;
           document.documentElement.setAttribute("data-display-mode", ctx.displayMode);
           setExpandedState(ctx.displayMode === "fullscreen");
         }
@@ -497,11 +521,15 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
         zoomOutBtn.disabled = zoomIndex <= 0;
         zoomInBtn.disabled = zoomIndex >= ZOOM_STEPS.length - 1;
         if (!currentMeta) return;
-        var baseW = Number(currentMeta.width) || 0;
+        var baseW = Number(currentMeta.width) || Number(imgEl.naturalWidth) || 0;
         if (scale === 1 || !baseW) {
+          stageEl.setAttribute("data-zoomed", "false");
+          imgEl.style.flex = "";
           imgEl.style.maxWidth = "100%";
           imgEl.style.width = "";
         } else {
+          stageEl.setAttribute("data-zoomed", "true");
+          imgEl.style.flex = "none";
           imgEl.style.maxWidth = "none";
           imgEl.style.width = Math.round(baseW * scale) + "px";
         }
@@ -650,12 +678,16 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
 
       expandBtn.addEventListener("click", function () {
         var targetMode = expanded ? "inline" : "fullscreen";
-        setExpandedState(!expanded);
+        var reqToken = ++displayModeReqSeq;
+        document.documentElement.setAttribute("data-display-mode", targetMode);
+        setExpandedState(targetMode === "fullscreen");
         if (window.openai && typeof window.openai.requestDisplayMode === "function") {
           try { window.openai.requestDisplayMode({ mode: targetMode }); } catch (_e) {}
         }
         sendRpcRequest("ui/request-display-mode", { mode: targetMode }, 1500).then(function (res) {
-          if (res && typeof res.mode === "string") {
+          if (reqToken !== displayModeReqSeq) return;
+          if (res && (res.mode === "fullscreen" || res.mode === "inline")) {
+            document.documentElement.setAttribute("data-display-mode", res.mode);
             setExpandedState(res.mode === "fullscreen");
           }
         }).catch(function () {});
@@ -663,8 +695,19 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
 
       document.addEventListener("keydown", function (ev) {
         if (ev.key === "Escape" && expanded) {
+          var reqToken = ++displayModeReqSeq;
+          document.documentElement.setAttribute("data-display-mode", "inline");
           setExpandedState(false);
-          sendRpcRequest("ui/request-display-mode", { mode: "inline" }, 1000).catch(function () {});
+          if (window.openai && typeof window.openai.requestDisplayMode === "function") {
+            try { window.openai.requestDisplayMode({ mode: "inline" }); } catch (_e) {}
+          }
+          sendRpcRequest("ui/request-display-mode", { mode: "inline" }, 1000).then(function (res) {
+            if (reqToken !== displayModeReqSeq) return;
+            if (res && (res.mode === "fullscreen" || res.mode === "inline")) {
+              document.documentElement.setAttribute("data-display-mode", res.mode);
+              setExpandedState(res.mode === "fullscreen");
+            }
+          }).catch(function () {});
           expandBtn.focus();
         }
       });
@@ -817,7 +860,7 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
         } else if (msg.method === "ui/notifications/tool-cancelled") {
           showError("Preview request was cancelled.");
         } else if (msg.method === "ui/notifications/host-context-changed") {
-          applyHostContext(msg.params);
+          applyHostContext(msg.params, false);
         }
       });
 
@@ -832,7 +875,7 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
         appInfo: { name: "codex-cryptica-image-viewer", version: "1.0.0" },
         appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] }
       }, 3000).then(function (res) {
-        if (res && res.hostContext) applyHostContext(res.hostContext);
+        if (res && res.hostContext) applyHostContext(res.hostContext, true);
         postToHost({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
       }).catch(function () {});
 

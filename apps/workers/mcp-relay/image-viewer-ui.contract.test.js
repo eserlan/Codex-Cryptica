@@ -131,7 +131,7 @@ function createFakeElement(id) {
     disabled: false,
     textContent: "",
     alt: "",
-    style: { maxWidth: "", width: "" },
+    style: { maxWidth: "", width: "", flex: "" },
     set src(val) {
       if (val === undefined || val === null) attrs.delete("src");
       else attrs.set("src", String(val));
@@ -342,6 +342,10 @@ describe("MCP Apps inline image & map viewer (#6794)", () => {
     expect(resource.text).toContain("connect-src 'none'");
     expect(resource.text).not.toMatch(/localStorage|sessionStorage|indexedDB/);
     expect(resource.text).not.toMatch(/https?:\/\/[a-z0-9]/i);
+    expect(resource.text).toContain('.stage[data-zoomed="true"] img');
+    expect(resource.text).not.toMatch(/button:disabled\s*\{[^}]*opacity:/);
+    expect(resource.text).toContain("background: var(--disabled-bg)");
+    expect(resource.text).toContain("border-color: var(--disabled-border)");
 
     // 5. Only preview tool descriptors carry _meta.ui.resourceUri and openai/outputTemplate
     const toolsList = (await rpc("tools/list")).json.result.tools;
@@ -564,31 +568,55 @@ describe("MCP Apps inline image & map viewer (#6794)", () => {
       );
       expect(document.getElementById("gm-badge").hidden).toBe(false);
 
-      // Zoom in -> 150%, Reset -> 100%
+      // Zoom in -> 150% (disables flex-shrink via flex: none + data-zoomed="true"), Reset -> 100%
+      const stage = document.getElementById("image-stage");
       const zoomInBtn = document.getElementById("zoom-in-btn");
       const zoomResetBtn = document.getElementById("zoom-reset-btn");
       zoomInBtn.click();
       expect(zoomResetBtn.textContent).toBe("150%");
+      expect(stage.getAttribute("data-zoomed")).toBe("true");
+      expect(img.style.flex).toBe("none");
+      expect(img.style.maxWidth).toBe("none");
       expect(img.style.width).toBe("768px");
       zoomResetBtn.click();
       expect(zoomResetBtn.textContent).toBe("100%");
+      expect(stage.getAttribute("data-zoomed")).toBe("false");
+      expect(img.style.flex).toBe("");
+      expect(img.style.maxWidth).toBe("100%");
       expect(img.style.width).toBe("");
 
-      // Expand -> sends ui/request-display-mode fullscreen; Escape -> exits fullscreen
+      // Expand -> sends ui/request-display-mode fullscreen; Escape -> exits fullscreen and ignores late fullscreen reply
       const expandBtn = document.getElementById("expand-btn");
+      const card = document.getElementById("viewer-card");
       expandBtn.click();
       expect(expandBtn.getAttribute("aria-pressed")).toBe("true");
-      expect(
-        hostMessages.some(
-          (m) =>
-            m.method === "ui/request-display-mode" &&
-            m.params?.mode === "fullscreen",
-        ),
-      ).toBe(true);
+      const fullscreenReq = hostMessages.find(
+        (m) =>
+          m.method === "ui/request-display-mode" &&
+          m.params?.mode === "fullscreen",
+      );
+      expect(fullscreenReq).toBeDefined();
       document.dispatchEvent(
         new dom.window.KeyboardEvent("keydown", { key: "Escape" }),
       );
       expect(expandBtn.getAttribute("aria-pressed")).toBe("false");
+      expect(card.getAttribute("data-expanded")).toBe("false");
+      expect(document.documentElement.getAttribute("data-display-mode")).toBe(
+        "inline",
+      );
+      // Late fullscreen response from the earlier Expand click must not re-expand after Escape
+      sendFromHost({
+        jsonrpc: "2.0",
+        id: fullscreenReq.id,
+        result: { mode: "fullscreen" },
+      });
+      await Promise.resolve();
+      expect(expandBtn.getAttribute("aria-pressed")).toBe("false");
+      expect(expandBtn.textContent).toBe("Expand");
+      expect(card.getAttribute("data-expanded")).toBe("false");
+      expect(document.documentElement.getAttribute("data-display-mode")).toBe(
+        "inline",
+      );
 
       // Export full resolution -> sends tools/call export_map_image & renders single-use HTTPS link
       const exportBtn = document.getElementById("export-btn");
