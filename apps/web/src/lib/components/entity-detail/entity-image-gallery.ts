@@ -19,6 +19,13 @@ import { vault } from "#lib/stores/vault.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { debugStore } from "#lib/stores/debug.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
+import { getImageDimensions } from "#lib/utils/image-processing.js";
+import { assetIOAdapter } from "#lib/stores/vault/adapters.svelte.js";
+
+// Decimal, so that they match the MB and megapixels in the messages and Help.
+export const MAX_GALLERY_IMAGE_BYTES = 25_000_000;
+/** Room for a full-size "50 megapixel" phone photo (up to 8192 x 6144). */
+export const MAX_GALLERY_IMAGE_PIXELS = 52_000_000;
 
 export const ENTITY_IMAGE_ROLE_LABELS: Record<EntityImageRole, string> = {
   portrait: "Portrait",
@@ -83,8 +90,21 @@ export interface EntityGalleryDeps {
     file: Blob,
     entityId: string,
     originalName?: string,
-    options?: { uniqueSuffix?: string; includeMetadata?: boolean },
+    options?: {
+      uniqueSuffix?: string;
+      includeMetadata?: boolean;
+      vaultHandle?: FileSystemDirectoryHandle;
+    },
   ) => Promise<SavedGalleryVaultImage>;
+  /** Reads the size in pixels from the file, before it is drawn or converted. */
+  readDimensions: (
+    file: Blob,
+  ) => Promise<{ width: number; height: number } | undefined>;
+  getActiveVaultHandle: () => Promise<FileSystemDirectoryHandle | undefined>;
+  deleteVaultFile: (
+    path: string,
+    vaultHandle: FileSystemDirectoryHandle,
+  ) => Promise<void>;
   updateEntity: (id: string, updates: EntityImagePatch) => Promise<unknown>;
   notify: (message: string, type: "success" | "info" | "error") => void;
   now: () => number;
@@ -113,6 +133,15 @@ function defaultCreateAttachmentId(): string {
 const defaultDeps: EntityGalleryDeps = {
   saveImageToVault: (file, id, name, options) =>
     vault.saveImageToVault(file, id, name, options),
+  readDimensions: getImageDimensions,
+  getActiveVaultHandle: () => vault.getActiveVaultHandle(),
+  deleteVaultFile: async (path, vaultHandle) => {
+    await assetIOAdapter.deleteFile?.(
+      path.split("/"),
+      vaultHandle,
+      vaultHandle.name,
+    );
+  },
   updateEntity: (id, updates) => vault.updateEntity(id, updates),
   notify: (message, type) => notificationStore.notify(message, type),
   now: () => systemClock.now(),
@@ -186,7 +215,39 @@ function validateGalleryFile(file: File): string | null {
   if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
     return "Choose a PNG, JPEG, or WebP image file.";
   }
+  if (file.size > MAX_GALLERY_IMAGE_BYTES) {
+    return "This image is too large. The limit is 25 MB.";
+  }
   return null;
+}
+
+async function checkPixelBudget(
+  file: File,
+  readDimensions: EntityGalleryDeps["readDimensions"],
+): Promise<string | null> {
+  const size = await readDimensions(file).catch(() => undefined);
+  if (!size) return "This image could not be read. Try a different file.";
+  return size.width * size.height > MAX_GALLERY_IMAGE_PIXELS
+    ? "This image has too many pixels. The limit is 52 megapixels."
+    : null;
+}
+
+/** Removes a new upload that no entry links to. Failing to is not an error. */
+async function discardSavedImage(
+  saved: SavedGalleryVaultImage,
+  vaultHandle: FileSystemDirectoryHandle | undefined,
+  deleteVaultFile: EntityGalleryDeps["deleteVaultFile"],
+): Promise<void> {
+  if (!vaultHandle) return;
+  for (const path of [saved.thumbnail, saved.image]) {
+    if (!path) continue;
+    await deleteVaultFile(path, vaultHandle).catch((err) =>
+      debugStore.error(
+        "[entity-image-gallery] Failed to remove unused image:",
+        err,
+      ),
+    );
+  }
 }
 
 function pickOptionalAttachmentFields(
@@ -263,32 +324,39 @@ export async function addEntityGalleryImage(
   overrides: Partial<EntityGalleryDeps> = {},
 ): Promise<AddGalleryImageResult> {
   const deps: EntityGalleryDeps = { ...defaultDeps, ...overrides };
-  const fileError = validateGalleryFile(file);
-  if (fileError) {
-    deps.notify(fileError, "error");
-    return { ok: false, error: fileError };
-  }
-
-  const now = deps.now();
-  const capacityError = checkImageCapacity(entity, now);
-  if (capacityError) {
-    deps.notify(capacityError, "error");
-    return { ok: false, error: capacityError };
-  }
-
-  const attachmentId = deps.createId();
   const startingVaultId = deps.getActiveVaultId();
-  try {
-    const saved = await deps.saveImageToVault(file, entity.id, file.name, {
-      uniqueSuffix: attachmentId,
-      includeMetadata: true,
-    });
+  const now = deps.now();
+  const rejection =
+    validateGalleryFile(file) ??
+    checkImageCapacity(entity, now) ??
+    (await checkPixelBudget(file, deps.readDimensions));
+  if (rejection) {
+    deps.notify(rejection, "error");
+    return { ok: false, error: rejection };
+  }
+
+  const assertSameVault = () => {
     if (
       deps.getActiveVaultId() !== startingVaultId ||
       (deps.canUpdate && !deps.canUpdate())
     ) {
       throw new Error("The active Vault changed while saving the image.");
     }
+  };
+
+  const attachmentId = deps.createId();
+  let vaultHandle: FileSystemDirectoryHandle | undefined;
+  let unlinked: SavedGalleryVaultImage | undefined;
+  try {
+    vaultHandle = await deps.getActiveVaultHandle();
+    assertSameVault();
+    const saved = await deps.saveImageToVault(file, entity.id, file.name, {
+      uniqueSuffix: attachmentId,
+      includeMetadata: true,
+      vaultHandle,
+    });
+    unlinked = saved;
+    assertSameVault();
 
     const baseImages = normalizeEntityImagesForWrite(entity, now);
     if (baseImages.length >= MAX_ENTITY_IMAGES) {
@@ -311,8 +379,13 @@ export async function addEntityGalleryImage(
       setAsPrimary,
     );
 
+    // If the update throws, the open entry already links to the image and a
+    // later save can store that link, so the files must stay. Only `false`
+    // (no such entry) means that nothing uses them.
+    unlinked = undefined;
     const updated = await deps.updateEntity(entity.id, patch);
     if (updated === false) {
+      unlinked = saved;
       throw new Error("The entity no longer exists.");
     }
     return { ok: true, attachment, isPrimary: setAsPrimary };
@@ -321,6 +394,9 @@ export async function addEntityGalleryImage(
       "[entity-image-gallery] Failed to add gallery image:",
       err,
     );
+    if (unlinked) {
+      await discardSavedImage(unlinked, vaultHandle, deps.deleteVaultFile);
+    }
     const error = "Failed to add gallery image. Please try again.";
     deps.notify(error, "error");
     return { ok: false, error };

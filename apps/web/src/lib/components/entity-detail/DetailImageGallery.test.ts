@@ -24,7 +24,14 @@ vi.mock("#lib/stores/vault.svelte.js", () => ({
       height: 768,
     })),
     updateEntity: vi.fn().mockResolvedValue(true),
+    getActiveVaultHandle: vi.fn(async () => ({ name: "vault-1" })),
   },
+}));
+
+// jsdom never loads images, so the real reader would not settle.
+vi.mock("#lib/utils/image-processing.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getImageDimensions: vi.fn(async () => ({ width: 1024, height: 768 })),
 }));
 
 vi.mock("#lib/stores/theme.svelte.js", () => ({
@@ -311,6 +318,7 @@ describe("DetailImageGallery", () => {
         {
           uniqueSuffix: expect.stringMatching(/^img_/),
           includeMetadata: true,
+          vaultHandle: { name: "vault-1" },
         },
       );
       expect(vault.updateEntity).toHaveBeenCalledWith(
@@ -511,6 +519,51 @@ describe("DetailImageGallery", () => {
       "https://remote.example/secret-track.png",
     );
   });
+
+  it.each([
+    ["removed", []],
+    ["replaced", [{ image: "https://remote.example/new.png" }]],
+  ])(
+    "releases an external image that was %s while it loaded",
+    async (_case, after) => {
+      let resolveLoad!: (value: string) => void;
+      vi.mocked(vault.resolveImageUrl).mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveLoad = resolve;
+          }),
+      );
+      const remote = {
+        id: "img_remote",
+        image: "https://remote.example/old.png",
+        thumbnail: "https://remote.example/old_thumb.png",
+        role: "handout" as const,
+        visibility: "visible" as const,
+        createdAt: 1000,
+        updatedAt: 1000,
+      };
+      vi.mocked(vault.resolveThumbnailUrl).mockResolvedValueOnce("");
+      const view = render(DetailImageGallery, {
+        entity: makeTavernEntity({ images: [remote] }),
+        initialExpanded: true,
+      });
+      await fireEvent.click(
+        view.getByTestId("gallery-load-external-img_remote"),
+      );
+      await waitFor(() => expect(vault.resolveImageUrl).toHaveBeenCalled());
+      await view.rerender({
+        entity: makeTavernEntity({
+          images: after.map((change) => ({ ...remote, ...change })),
+        }),
+      });
+
+      resolveLoad("blob:old");
+      await waitFor(() => {
+        expect(vault.releaseImageUrl).toHaveBeenCalledWith(remote.image);
+      });
+      expect(view.container.querySelector('img[src="blob:old"]')).toBeNull();
+    },
+  );
 
   it("discards and releases stale lightbox resolution if entity changes mid-request", async () => {
     let resolveFull!: (value: string) => void;
