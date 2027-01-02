@@ -1,8 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
+  CAPABILITY_GROUP_NAMES,
+  GET_VAULT_CONTEXT_TOOL_NAME,
   getActiveVaultTool,
+  getVaultContextTool,
   listVaultsTool,
   parseGetActiveVaultArgs,
+  parseGetVaultContextArgs,
   parseListVaultsArgs,
   parseSwitchVaultArgs,
   parseVaultAvailabilityProbeRequest,
@@ -156,5 +160,64 @@ describe("chat-bridge-vaults (#6702)", () => {
         },
       ],
     });
+  });
+});
+
+describe("get_vault_context contract (#6874)", () => {
+  it("exposes tool constant, schema, title, and read-only annotations without changing vaultContextTools", () => {
+    expect(GET_VAULT_CONTEXT_TOOL_NAME).toBe("get_vault_context");
+    expect(getVaultContextTool.name).toBe(GET_VAULT_CONTEXT_TOOL_NAME);
+    expect(getVaultContextTool.title).toBe("Check vault and capabilities");
+    expect(typeof getVaultContextTool.description).toBe("string");
+    expect(getVaultContextTool.description.length).toBeGreaterThan(20);
+    expect(getVaultContextTool.annotations).toEqual({
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    });
+    expect(getVaultContextTool.inputSchema).toEqual({
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    });
+
+    expect(CAPABILITY_GROUP_NAMES).toEqual([
+      "reads",
+      "diagnostics",
+      "writes",
+      "foregroundWrites",
+      "directImageTransfer",
+      "outboundImages",
+      "vaultSwitching",
+    ]);
+
+    expect(vaultContextTools.map((t) => t.name)).toEqual([
+      "list_vaults",
+      "get_active_vault",
+      "switch_vault",
+    ]);
+    expect(VAULT_CONTEXT_TOOL_NAMES).toEqual(
+      new Set(["list_vaults", "get_active_vault", "switch_vault"]),
+    );
+  });
+
+  it("strictly validates get_vault_context arguments", () => {
+    expect(parseGetVaultContextArgs(undefined)).toEqual({});
+    expect(parseGetVaultContextArgs({})).toEqual({});
+
+    const protoObj = Object.create({ vaultId: "proto-vault" });
+    for (const bad of [
+      null,
+      [],
+      "x",
+      1,
+      true,
+      { vaultId: "x" },
+      { extra: true },
+      protoObj,
+      JSON.parse('{"__proto__":{"polluted":true}}'),
+    ]) {
+      expect(parseGetVaultContextArgs(bad)).toBeNull();
+    }
   });
 });

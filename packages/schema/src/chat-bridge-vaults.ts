@@ -159,6 +159,118 @@ export const VAULT_CONTEXT_TOOL_NAMES = new Set<string>([
   switchVaultTool.name,
 ]);
 
+export const GET_VAULT_CONTEXT_TOOL_NAME = "get_vault_context" as const;
+
+export const getVaultContextTool = {
+  name: GET_VAULT_CONTEXT_TOOL_NAME,
+  title: "Check vault and capabilities",
+  description:
+    "Inspect the active vault context, granted OAuth scopes, consent state, tab/background runtime readiness, and per-capability availability for this MCP session. Works in both single-vault and multi-vault sessions and never reveals unshared or revoked vaults.",
+  annotations: {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  },
+  inputSchema: {
+    type: "object",
+    properties: {},
+    additionalProperties: false,
+  },
+} as const;
+
+export const CAPABILITY_GROUP_NAMES = [
+  "reads",
+  "diagnostics",
+  "writes",
+  "foregroundWrites",
+  "directImageTransfer",
+  "outboundImages",
+  "vaultSwitching",
+] as const;
+
+export type CapabilityGroupName = (typeof CAPABILITY_GROUP_NAMES)[number];
+
+export type CapabilityGroupStatus =
+  | "ready"
+  | "background_only"
+  | "tab_offline"
+  | "consent_required"
+  | "outdated"
+  | "paused"
+  | "scope_required"
+  | "disabled"
+  | "unavailable"
+  | "unknown";
+
+export interface VaultContextCapabilityEntry {
+  available: boolean;
+  status: CapabilityGroupStatus;
+  requires: string[];
+  consented?: boolean;
+  reason?: string;
+}
+
+export type VaultContextCapabilityMap = Record<
+  CapabilityGroupName,
+  VaultContextCapabilityEntry
+>;
+
+export interface GetVaultContextResponse {
+  mode: "single_vault" | "multi_vault";
+  multiVaultEnabled: boolean;
+  grantsRegistered: boolean;
+  authorisedVaultCount: number;
+  selectionState: VaultSelectionState | "legacy_single_vault" | "single_vault";
+  selectionVersion: number;
+  grantVersion: number;
+  selectedVaultId: string | null;
+  activeVault: {
+    vaultId: string;
+    displayName: string | null;
+    scope: VaultGrantScope;
+    availability: VaultAvailability;
+    expiresAt: number;
+    reason?: string;
+  } | null;
+  oauth: {
+    scopes: string[];
+    canWrite: boolean;
+    effectiveScope: VaultGrantScope | "none";
+  };
+  relay: {
+    name: string;
+    version: string;
+    supportedMcpProtocolVersions: string[];
+    expectedBridgeProtocolVersion: number;
+  };
+  clientRuntime: {
+    tabOnline: boolean;
+    socketCount: number;
+    tabLive: boolean;
+    tabVisible: boolean;
+    paused: boolean;
+    wrongVaultActive: boolean;
+    foregroundMeta: {
+      protocolVersion: number | null;
+      clientVersion: string | null;
+      capabilities: string[];
+    } | null;
+    backgroundMeta: {
+      protocolVersion: number | null;
+      clientVersion: string | null;
+      capabilities: string[];
+    } | null;
+    backgroundWorker: {
+      pushSubscribed: boolean;
+      seenRecently: boolean;
+    };
+    compatibility: "current" | "outdated" | "offline" | "unknown";
+    missingCapabilities: string[];
+    reason?: string;
+  };
+  capabilities: VaultContextCapabilityMap;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
@@ -186,6 +298,12 @@ export function parseListVaultsArgs(
 }
 
 export function parseGetActiveVaultArgs(
+  raw: unknown,
+): Record<string, never> | null {
+  return parseEmptyArgs(raw);
+}
+
+export function parseGetVaultContextArgs(
   raw: unknown,
 ): Record<string, never> | null {
   return parseEmptyArgs(raw);
