@@ -68,6 +68,7 @@ const READS = new Set([
   "stage_entity_image_export",
   "audit_vault",
   "analyze_graph",
+  "get_subgraph",
   "get_image_transfer_status",
   "vault_availability",
 ]);

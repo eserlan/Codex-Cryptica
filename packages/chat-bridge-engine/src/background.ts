@@ -139,6 +139,12 @@ function toVaultNoteSummary(
   };
 }
 
+const utf8Encoder = new TextEncoder();
+
+function measureUtf8Bytes(text: string | undefined): number {
+  return text ? utf8Encoder.encode(text).byteLength : 0;
+}
+
 /** A vault as stored on this device: entries, and their text by entry ID. */
 export function storedVault<Entry extends VaultEntry>(
   vaultId: string,
@@ -150,16 +156,24 @@ export function storedVault<Entry extends VaultEntry>(
   let cachedById: Map<string, Entry> | null = null;
   const getById = () =>
     (cachedById ??= new Map(entries.map((entry) => [entry.id, entry])));
-  const read = (id: string) => {
+  const read = (id: string, maxBytes?: number) => {
     if (aiDisabled) return null;
     const entry = getById().get(id);
     const text = texts.get(id);
     // Without its text, an entry would look empty, so say nothing instead.
-    return entry && text ? toSharedNote(entry, text, isSecret(entry)) : null;
+    if (!entry || !text) return null;
+    if (maxBytes !== undefined) {
+      const byteSize =
+        measureUtf8Bytes(text.content) + measureUtf8Bytes(text.lore);
+      if (byteSize > maxBytes) {
+        throw new VaultGraphAnalysisLimitError("entities", byteSize, maxBytes);
+      }
+    }
+    return toSharedNote(entry, text, isSecret(entry));
   };
   return {
     activeVaultId: () => vaultId,
-    readNote: async (id) => read(id),
+    readNote: async (id, options) => read(id, options?.maxBytes),
     findNotes: async (query, limit) =>
       aiDisabled
         ? []
