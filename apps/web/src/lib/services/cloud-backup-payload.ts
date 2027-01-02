@@ -117,14 +117,7 @@ export interface CloudBackupPayloadResult {
 /** Vault-owned file, as opposed to an external reference. */
 import { isLocalAssetPath } from "./cloud-backup-restore-path";
 export { isLocalAssetPath };
-
-/** Stable, filesystem-safe id for an asset path. Mirrors PublishingService. */
-export function assetIdForPath(path: string): string {
-  return path
-    .trim()
-    .replace(/^(\.\/|\/)/, "")
-    .replace(/[^a-zA-Z0-9.-]/g, "_");
-}
+import { assetIdForPath, createAssetIds } from "./asset-ids";
 
 /**
  * Every distinct local asset path referenced by a vault's content.
@@ -317,6 +310,7 @@ async function fetchAssetBytes(
 
 async function readAssetEntry(
   path: string,
+  assetId: string,
   deps: CloudBackupPayloadDeps,
   expected?: BackupSnapshotMeta,
 ): Promise<{
@@ -328,7 +322,6 @@ async function readAssetEntry(
   if (expected) {
     await verifyExpectedSnapshot(blob, bytes, expected, deps.digestSnapshot);
   }
-  const assetId = assetIdForPath(path);
   const mimeType = blob.type || "application/octet-stream";
   return {
     asset: { assetId, bytes, mimeType },
@@ -387,12 +380,14 @@ async function collectBackupAssets(
   const skippedAssets: string[] = [];
   const missingFog: string[] = [];
   let assetBytesTotal = 0;
+  const assetIdOf = createAssetIds(allPaths);
 
   for (const path of allPaths) {
     if (isAssetLoopAborted(deps)) break;
     try {
       const entry = await readAssetEntry(
         path,
+        assetIdOf(path),
         deps,
         expectedSnapshots.get(path),
       );
@@ -552,6 +547,8 @@ export interface CloudBackupDeltaDeps {
   uploadedAssetIds: ReadonlySet<string>;
   /** Current asset references across the vault, used to prune removed media. */
   referencedAssetIds: readonly string[];
+  /** The id each file has in this vault; see `createAssetIds`. */
+  assetIdOf?: (path: string) => string;
   signal?: AbortSignal;
   /** Stage timings for the worker-or-not question; same pattern as `onProgress`. */
   onTiming?: (timing: CloudBackupTiming) => void;
@@ -612,7 +609,7 @@ export async function buildCloudBackupDelta<T extends CloudBackupChange>(
     count: entities.upserts.length + entities.deletes.length,
   });
 
-  if (referencesNewMedia(entities.upserts, deps.uploadedAssetIds)) {
+  if (referencesNewMedia(entities.upserts, deps)) {
     return null;
   }
 
@@ -661,7 +658,7 @@ export async function buildCloudBackupEditorDelta<T extends CloudBackupChange>(
     const full = await readFullOrNull(change.id, current, deps.hydrateEntities);
     if (!full) continue;
     const entity = omitArtworkForBackup(full);
-    if (referencesNewMedia([entity], deps.uploadedAssetIds)) continue;
+    if (referencesNewMedia([entity], deps)) continue;
     upserts.push(entity);
     sent.push(change);
   }
@@ -727,9 +724,10 @@ async function readFullOrNull(
 /** True when an entity upload would reference media the backup does not hold yet. */
 function referencesNewMedia(
   entities: readonly LocalEntity[],
-  uploaded: ReadonlySet<string>,
+  deps: Pick<CloudBackupDeltaDeps, "uploadedAssetIds" | "assetIdOf">,
 ): boolean {
+  const assetIdOf = deps.assetIdOf ?? assetIdForPath;
   return collectAssetPaths(entities).some(
-    (path) => !uploaded.has(assetIdForPath(path)),
+    (path) => !deps.uploadedAssetIds.has(assetIdOf(path)),
   );
 }

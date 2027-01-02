@@ -5,6 +5,7 @@ import {
   normalizeImagePathKey,
   type PublishRegistry,
 } from "schema";
+import { createAssetIds } from "../asset-ids.js";
 import { getPublishTurnstileToken } from "./turnstile";
 import { retryWithBackoff } from "#lib/utils/retry.js";
 import { worldStore } from "#lib/stores/world.svelte.js";
@@ -74,13 +75,6 @@ export class PublishingService {
     if (!path) return false;
     const p = path.trim();
     return !/^(data:|blob:|https?:)/i.test(p);
-  }
-
-  private pathToAssetId(path: string): string {
-    return (normalizeImagePathKey(path) ?? path.trim()).replace(
-      /[^a-zA-Z0-9.-]/g,
-      "_",
-    );
   }
 
   private async calculateHash(blob: Blob): Promise<string> {
@@ -230,6 +224,7 @@ export class PublishingService {
         hash: string;
         assetId: string;
       }> = [];
+      const assetIdOf = createAssetIds(localPaths);
       let resolvedCount = 0;
 
       for (const path of localPaths) {
@@ -241,7 +236,7 @@ export class PublishingService {
         if (resolved) {
           assetsToUpload.push({
             ...resolved,
-            assetId: this.pathToAssetId(path),
+            assetId: assetIdOf(path),
           });
         }
       }

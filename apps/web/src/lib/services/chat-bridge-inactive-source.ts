@@ -1,3 +1,7 @@
+import {
+  noteSummaryBodyFields,
+  noteSummaryReferences,
+} from "#lib/utils/chat-bridge-note-summary.js";
 import { toVaultEntry } from "./chat-bridge-vault-entity";
 import type { IDBPDatabase } from "idb";
 import {
@@ -149,28 +153,6 @@ function toSnapshotEntry(
   };
 }
 
-function inactiveSummaryBodyFields(
-  entry: InactiveSnapshotEntry,
-  includeBodies: boolean,
-): Pick<VaultNoteSummary, "content" | "lore" | "hasDescription"> {
-  if (includeBodies) {
-    return entry.textLoaded
-      ? { content: entry.content ?? "", lore: entry.lore ?? "" }
-      : {};
-  }
-  const hasDescription =
-    entry.hasDescription !== undefined
-      ? entry.hasDescription
-      : entry.textLoaded
-        ? hasEntityDescription({
-            summary: entry.summary,
-            content: entry.content,
-            lore: entry.lore,
-          })
-        : undefined;
-  return hasDescription !== undefined ? { hasDescription } : {};
-}
-
 function toInactiveNoteSummary(
   entry: InactiveSnapshotEntry,
   hidden: boolean,
@@ -184,13 +166,9 @@ function toInactiveNoteSummary(
     aliases: normalizeEntityAliases(entry.aliases),
     hidden,
     ...optionalEntryFields(entry),
-    ...inactiveSummaryBodyFields(entry, includeBodies),
+    ...noteSummaryBodyFields(entry, includeBodies),
     textLoaded: entry.textLoaded,
-    ...(entry.image !== undefined ? { image: entry.image } : {}),
-    ...(typeof entry.parent === "string" ? { parent: entry.parent } : {}),
-    ...(entry.connections !== undefined
-      ? { connections: entry.connections }
-      : {}),
+    ...noteSummaryReferences(entry),
   };
 }
 
