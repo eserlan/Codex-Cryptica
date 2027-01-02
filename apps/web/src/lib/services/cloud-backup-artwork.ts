@@ -30,6 +30,14 @@ function hasPrivateAttachment(
   );
 }
 
+/** Keeps a public image whose thumbnail alone is private. */
+function withoutPrivateThumbnail(img: OwnerEntityImage): OwnerEntityImage {
+  if (!isPrivateImagePath(img?.thumbnail)) return img;
+  const copy = { ...img };
+  delete copy.thumbnail;
+  return copy;
+}
+
 export function omitArtworkForBackup<T extends OwnerEntity>(entity: T): T {
   const hasPrivateImage = isPrivateImagePath(entity.image);
   const hasPrivateThumb = isPrivateImagePath(entity.thumbnail);
@@ -46,10 +54,9 @@ export function omitArtworkForBackup<T extends OwnerEntity>(entity: T): T {
   if (hasPrivateImage) delete copy.image;
   if (hasPrivateThumb) delete copy.thumbnail;
   if (hasPrivateImages && Array.isArray(copy.images)) {
-    const safeImages = copy.images.filter(
-      (img) =>
-        !isPrivateImagePath(img?.image) && !isPrivateImagePath(img?.thumbnail),
-    );
+    const safeImages = copy.images
+      .filter((img) => !isPrivateImagePath(img?.image))
+      .map(withoutPrivateThumbnail);
     if (safeImages.length > 0) {
       copy.images = safeImages;
     } else {
