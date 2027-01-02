@@ -5,6 +5,8 @@ import {
   type EntityImageAttachment,
 } from "schema";
 import {
+  MAX_GALLERY_IMAGE_BYTES,
+  MAX_GALLERY_IMAGE_PIXELS,
   addEntityGalleryImage,
   detachEntityImage,
   getVisibleGalleryImages,
@@ -45,6 +47,8 @@ function makeAttachment(
   };
 }
 
+const vaultHandle = { name: "vault-1" } as FileSystemDirectoryHandle;
+
 function makeDeps(
   overrides: Partial<EntityGalleryDeps> = {},
 ): EntityGalleryDeps {
@@ -57,6 +61,9 @@ function makeDeps(
       width: 1200,
       height: 800,
     })),
+    readDimensions: vi.fn(async () => ({ width: 1200, height: 800 })),
+    getActiveVaultHandle: vi.fn(async () => vaultHandle),
+    deleteVaultFile: vi.fn(async () => undefined),
     updateEntity: vi.fn(async () => true),
     notify: vi.fn(),
     now: () => 5000,
@@ -256,7 +263,7 @@ describe("entity-image-gallery helpers", () => {
         file,
         "crooked-copper",
         "floorplan.png",
-        { uniqueSuffix: "img_new123", includeMetadata: true },
+        { uniqueSuffix: "img_new123", includeMetadata: true, vaultHandle },
       );
 
       expect(deps.updateEntity).toHaveBeenCalledWith("crooked-copper", {
@@ -359,6 +366,98 @@ describe("entity-image-gallery helpers", () => {
       expect(res.ok).toBe(false);
       expect(deps.updateEntity).not.toHaveBeenCalled();
       expect(deps.notify).toHaveBeenCalled();
+      // Removed from the vault they were written to, not the one now open.
+      expect(vi.mocked(deps.deleteVaultFile).mock.calls).toEqual([
+        ["images/new_img_abc_thumb.webp", vaultHandle],
+        ["images/new_img_abc.webp", vaultHandle],
+      ]);
+    });
+
+    const png = (size = 5) => {
+      const file = new File(["bytes"], "ext.png", { type: "image/png" });
+      Object.defineProperty(file, "size", { value: size });
+      return file;
+    };
+
+    it("rejects a file over the byte limit without reading it", async () => {
+      const deps = makeDeps();
+      const res = await addEntityGalleryImage(
+        makeEntity(),
+        png(MAX_GALLERY_IMAGE_BYTES + 1),
+        {},
+        deps,
+      );
+      expect(res).toEqual({
+        ok: false,
+        error: "This image is too large. Choose one under 25 MB.",
+      });
+      expect(deps.readDimensions).not.toHaveBeenCalled();
+      expect(deps.saveImageToVault).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["too many pixels", async () => ({ width: 8192, height: 6401 })],
+      ["could not be read", async () => undefined],
+      ["could not be read", () => Promise.reject(new Error("decode"))],
+    ])("rejects before saving: %s", async (message, readDimensions) => {
+      const deps = makeDeps({ readDimensions });
+      const res = await addEntityGalleryImage(makeEntity(), png(), {}, deps);
+      expect(res).toMatchObject({
+        ok: false,
+        error: expect.stringContaining(message),
+      });
+      expect(deps.saveImageToVault).not.toHaveBeenCalled();
+    });
+
+    it("accepts a file exactly at both limits and keeps its files", async () => {
+      const deps = makeDeps({
+        readDimensions: async () => ({
+          width: 8192,
+          height: MAX_GALLERY_IMAGE_PIXELS / 8192,
+        }),
+      });
+      const res = await addEntityGalleryImage(
+        makeEntity(),
+        png(MAX_GALLERY_IMAGE_BYTES),
+        {},
+        deps,
+      );
+      expect(res.ok).toBe(true);
+      expect(deps.deleteVaultFile).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing if the vault changes while the size is read", async () => {
+      let activeVaultId = "vault-a";
+      const deps = makeDeps({
+        getActiveVaultId: () => activeVaultId,
+        readDimensions: async () => {
+          activeVaultId = "vault-b";
+          return { width: 10, height: 10 };
+        },
+      });
+      const res = await addEntityGalleryImage(makeEntity(), png(), {}, deps);
+      expect(res.ok).toBe(false);
+      expect(deps.saveImageToVault).not.toHaveBeenCalled();
+    });
+
+    it("removes the new files when the entry no longer exists", async () => {
+      const deps = makeDeps({
+        updateEntity: vi.fn(async () => false),
+        deleteVaultFile: vi.fn(() => Promise.reject(new Error("locked"))),
+      });
+      const res = await addEntityGalleryImage(makeEntity(), png(), {}, deps);
+      expect(res.ok).toBe(false);
+      // A failed removal does not stop the other file or the reply.
+      expect(deps.deleteVaultFile).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the files when saving the entry fails, as the entry may link to them", async () => {
+      const deps = makeDeps({
+        updateEntity: vi.fn(() => Promise.reject(new Error("disk full"))),
+      });
+      const res = await addEntityGalleryImage(makeEntity(), png(), {}, deps);
+      expect(res.ok).toBe(false);
+      expect(deps.deleteVaultFile).not.toHaveBeenCalled();
     });
   });
 

@@ -64,7 +64,7 @@ Pasting into a text field pastes as usual. Guests viewing a shared vault cannot 
 
 Entities can hold multiple role-tagged images (such as a **Portrait**, **Exterior**, **Interior**, **Floorplan**, or **Handout**) alongside their main cover image:
 
-- **Add a gallery image**: Open **Image gallery** (or **Add gallery image**) in the **Overview** tab, choose a role, optional label/caption/alt text, visibility, and pick a local image file.
+- **Add a gallery image**: Open **Image gallery** (or **Add gallery image**) in the **Overview** tab, choose a role, optional label/caption/alt text, visibility, and pick a local image file of up to 25 MB and 50 megapixels.
 - **Inspect or enlarge**: Click any image thumbnail to open it in the full-size lightbox, or click **Provenance** on a card to view creator, source, license, attribution, and technical metadata.
 - **Visibility**: Toggle an attachment between **Player-visible** and **GM-only** (`hidden`). GM-only attachments and internal provenance notes are excluded from shared guest views and exports.
 - **Set as primary**: Click **Set as primary** on any attachment to make it the entity's main cover image across cards, tokens, and the graph.

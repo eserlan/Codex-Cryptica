@@ -200,7 +200,15 @@
     const originatingEntityId = entity.id;
     const cacheKey = previewCacheKey(attachment);
     const { url, ref } = await resolvePreviewItem(attachment, true);
-    if (!isAlive || entity.id !== originatingEntityId || !url || !ref) {
+    // It may have been removed, replaced or hidden while it loaded.
+    const isStillShown =
+      isAlive &&
+      entity.id === originatingEntityId &&
+      visibleImages.some(
+        (item) =>
+          previewCacheKey(item) === cacheKey && item.image === attachment.image,
+      );
+    if (!isStillShown || !url || !ref) {
       if (ref) releasePreviewRef(ref);
       return;
     }
