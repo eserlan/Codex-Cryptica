@@ -177,13 +177,31 @@ function parseSubgraphFields(obj: Record<string, unknown>) {
   };
 }
 
+function resolveSubgraphLimits(parsed: ReturnType<typeof parseSubgraphFields>) {
+  return {
+    maxDepth: parsed.maxDepth ?? DEFAULT_SUBGRAPH_MAX_DEPTH,
+    maxNodes: parsed.maxNodes ?? DEFAULT_SUBGRAPH_MAX_NODES,
+    maxEdges: parsed.maxEdges ?? DEFAULT_SUBGRAPH_MAX_EDGES,
+    maxBytes: parsed.maxBytes ?? DEFAULT_SUBGRAPH_MAX_BYTES,
+  };
+}
+
+function resolveSubgraphFlags(parsed: ReturnType<typeof parseSubgraphFields>) {
+  return {
+    includeContainment: parsed.includeContainment ?? true,
+    includeRelationships: parsed.includeRelationships ?? true,
+    includeText: parsed.includeText ?? false,
+    includeLore: parsed.includeLore ?? false,
+    includeRevision: parsed.includeRevision ?? true,
+  };
+}
+
 function buildSubgraphRequest(
   parsed: ReturnType<typeof parseSubgraphFields>,
 ): GetSubgraphRequest | null {
   if (Object.values(parsed).some((v) => v === null)) return null;
-  const includeContainment = parsed.includeContainment ?? true;
-  const includeRelationships = parsed.includeRelationships ?? true;
-  if (!includeContainment && !includeRelationships) return null;
+  const flags = resolveSubgraphFlags(parsed);
+  if (!flags.includeContainment && !flags.includeRelationships) return null;
 
   const cursor = parsed.cursor!;
   return {
@@ -192,16 +210,9 @@ function buildSubgraphRequest(
     ...(parsed.connectionTypes
       ? { connectionTypes: parsed.connectionTypes }
       : {}),
-    includeContainment,
-    includeRelationships,
-    maxDepth: parsed.maxDepth ?? DEFAULT_SUBGRAPH_MAX_DEPTH,
     draftPolicy: parsed.draftPolicy ?? DEFAULT_SUBGRAPH_DRAFT_POLICY,
-    maxNodes: parsed.maxNodes ?? DEFAULT_SUBGRAPH_MAX_NODES,
-    maxEdges: parsed.maxEdges ?? DEFAULT_SUBGRAPH_MAX_EDGES,
-    maxBytes: parsed.maxBytes ?? DEFAULT_SUBGRAPH_MAX_BYTES,
-    includeText: parsed.includeText ?? false,
-    includeLore: parsed.includeLore ?? false,
-    includeRevision: parsed.includeRevision ?? true,
+    ...flags,
+    ...resolveSubgraphLimits(parsed),
     offset: cursor.offset,
     ...(cursor.rawCursor !== undefined ? { rawCursor: cursor.rawCursor } : {}),
   };
