@@ -418,4 +418,54 @@ describe("check-concurrency-patterns adversarial bypass & false-positive table",
       `),
     ).toContain("broadcast-channel-fail-open");
   });
+
+  it("catches else-if chains for navigator.locks and BroadcastChannel", () => {
+    expect(
+      rules(
+        `export function run(skip: boolean, k: string, fn: () => Promise<void>) {
+          if (skip) return Promise.resolve();
+          else if (!navigator.locks) return fn();
+          return navigator.locks.request(k, fn);
+        }`,
+      ),
+    ).toContain("locks-fail-open");
+    expect(
+      rules(
+        `export function run(skip: boolean, k: string, fn: () => Promise<void>) {
+          if (skip) return Promise.resolve();
+          else if (navigator.locks) { return navigator.locks.request(k, fn); }
+          else { return fn(); }
+        }`,
+      ),
+    ).toContain("locks-fail-open");
+    expect(
+      rules(
+        `export function probe(skip: boolean, openChannel: () => BroadcastChannel | null) {
+          const ch = openChannel();
+          if (skip) return "unknown";
+          else if (ch) { ch.postMessage("who"); }
+          else { return "free"; }
+          return "unknown";
+        }`,
+      ),
+    ).toContain("broadcast-channel-fail-open");
+  });
+
+  it("catches bare navigator guards when locks appear in thenStatement or ternary branches", () => {
+    expect(
+      rules(
+        `export function run(k: string, fn: () => Promise<void>) {
+          if (typeof navigator !== "undefined") { return navigator.locks.request(k, fn); }
+          else { return fn(); }
+        }`,
+      ),
+    ).toContain("locks-fail-open");
+    expect(
+      rules(
+        `export function run(k: string, fn: () => Promise<void>) {
+          return typeof navigator === "undefined" ? fn() : navigator.locks.request(k, fn);
+        }`,
+      ),
+    ).toContain("locks-fail-open");
+  });
 });

@@ -60,86 +60,93 @@ function analyzeSourceFile(sourceFile, lineOffset) {
 
   const isLocksOrNav = (expr) => isLocksTarget(expr) || isNavigatorExpr(expr);
 
-  const checkStatementList = (stmts) => {
-    for (let i = 0; i < stmts.length; i += 1) {
-      const stmt = stmts[i];
-      if (!ts.isIfStatement(stmt)) continue;
-      const rest = stmts.slice(i + 1);
-      if (hasLocks) {
-        const hasSiblingLocks =
-          containsLocksRef(stmt.expression) ||
-          (stmt.elseStatement && containsLocksRef(stmt.elseStatement)) ||
-          rest.some(containsLocksRef);
-        const cond = evalCond(
-          stmt.expression,
-          hasSiblingLocks ? isLocksOrNav : isLocksTarget,
-        );
-        if (cond.unavailable) {
-          const hit = findFailOpenNode(stmt.thenStatement, {
-            allowUnlockedCall: true,
-          });
-          if (hit) {
-            push(
-              hit,
-              "locks-fail-open",
-              "navigator.locks unavailability guard fails open (runs unlocked or reports free). Throw, reject, or use a durable cross-tab lock.",
-            );
-          }
-        } else if (cond.available && containsLocksRef(stmt.thenStatement)) {
-          const targets = stmt.elseStatement
-            ? [stmt.elseStatement]
-            : alwaysTerminatesWithReturn(stmt.thenStatement)
-              ? rest
-              : [];
-          if (
-            targets.length > 0 &&
-            !targets.some((s) => nodeReferencesAnyName(s, mapFallback.names))
-          ) {
-            for (const t of targets) {
-              const hit = findFailOpenNode(t, { allowUnlockedCall: true });
-              if (hit) {
-                push(
-                  hit,
-                  "locks-fail-open",
-                  "Fallthrough after navigator.locks check fails open. Throw, reject, or use a durable cross-tab lock.",
-                );
-                break;
-              }
-            }
-          }
+  const checkIfStatement = (stmt, rest) => {
+    if (hasLocks) {
+      const hasSiblingLocks =
+        containsLocksRef(stmt.expression) ||
+        containsLocksRef(stmt.thenStatement) ||
+        (stmt.elseStatement && containsLocksRef(stmt.elseStatement)) ||
+        rest.some(containsLocksRef);
+      const cond = evalCond(
+        stmt.expression,
+        hasSiblingLocks ? isLocksOrNav : isLocksTarget,
+      );
+      if (cond.unavailable) {
+        const hit = findFailOpenNode(stmt.thenStatement, {
+          allowUnlockedCall: true,
+        });
+        if (hit) {
+          push(
+            hit,
+            "locks-fail-open",
+            "navigator.locks unavailability guard fails open (runs unlocked or reports free). Throw, reject, or use a durable cross-tab lock.",
+          );
         }
-      }
-      if (hasBroadcast) {
-        const cond = evalCond(stmt.expression, isBc);
-        if (cond.unavailable) {
-          const hit = findFailOpenNode(stmt.thenStatement, {
-            allowUnlockedCall: false,
-          });
-          if (hit) {
-            push(
-              hit,
-              "broadcast-channel-fail-open",
-              'BroadcastChannel unavailability guard asserts lock freedom (false/"free"/"not-held"). Return "unknown" or throw so callers fail closed.',
-            );
-          }
-        } else if (cond.available) {
-          const targets = stmt.elseStatement
-            ? [stmt.elseStatement]
-            : alwaysTerminatesWithReturn(stmt.thenStatement)
-              ? rest
-              : [];
+      } else if (cond.available && containsLocksRef(stmt.thenStatement)) {
+        const targets = stmt.elseStatement
+          ? [stmt.elseStatement]
+          : alwaysTerminatesWithReturn(stmt.thenStatement)
+            ? rest
+            : [];
+        if (
+          targets.length > 0 &&
+          !targets.some((s) => nodeReferencesAnyName(s, mapFallback.names))
+        ) {
           for (const t of targets) {
-            const hit = findFailOpenNode(t, { allowUnlockedCall: false });
+            const hit = findFailOpenNode(t, { allowUnlockedCall: true });
             if (hit) {
               push(
                 hit,
-                "broadcast-channel-fail-open",
-                'Fallthrough after BroadcastChannel check asserts lock freedom (false/"free"/"not-held"). Return "unknown" or throw.',
+                "locks-fail-open",
+                "Fallthrough after navigator.locks check fails open. Throw, reject, or use a durable cross-tab lock.",
               );
               break;
             }
           }
         }
+      }
+    }
+    if (hasBroadcast) {
+      const cond = evalCond(stmt.expression, isBc);
+      if (cond.unavailable) {
+        const hit = findFailOpenNode(stmt.thenStatement, {
+          allowUnlockedCall: false,
+        });
+        if (hit) {
+          push(
+            hit,
+            "broadcast-channel-fail-open",
+            'BroadcastChannel unavailability guard asserts lock freedom (false/"free"/"not-held"). Return "unknown" or throw so callers fail closed.',
+          );
+        }
+      } else if (cond.available) {
+        const targets = stmt.elseStatement
+          ? [stmt.elseStatement]
+          : alwaysTerminatesWithReturn(stmt.thenStatement)
+            ? rest
+            : [];
+        for (const t of targets) {
+          const hit = findFailOpenNode(t, { allowUnlockedCall: false });
+          if (hit) {
+            push(
+              hit,
+              "broadcast-channel-fail-open",
+              'Fallthrough after BroadcastChannel check asserts lock freedom (false/"free"/"not-held"). Return "unknown" or throw.',
+            );
+            break;
+          }
+        }
+      }
+    }
+    if (stmt.elseStatement && ts.isIfStatement(stmt.elseStatement)) {
+      checkIfStatement(stmt.elseStatement, rest);
+    }
+  };
+
+  const checkStatementList = (stmts) => {
+    for (let i = 0; i < stmts.length; i += 1) {
+      if (ts.isIfStatement(stmts[i])) {
+        checkIfStatement(stmts[i], stmts.slice(i + 1));
       }
     }
   };
@@ -155,7 +162,12 @@ function analyzeSourceFile(sourceFile, lineOffset) {
     }
     if (ts.isConditionalExpression(node)) {
       if (hasLocks) {
-        const cond = evalCond(node.condition, isLocksTarget);
+        const hasBranchLocks =
+          containsLocksRef(node.whenTrue) || containsLocksRef(node.whenFalse);
+        const cond = evalCond(
+          node.condition,
+          hasBranchLocks ? isLocksOrNav : isLocksTarget,
+        );
         const failNode =
           cond.available && containsLocksRef(node.whenTrue)
             ? findExprFailOpen(node.whenFalse, true)
