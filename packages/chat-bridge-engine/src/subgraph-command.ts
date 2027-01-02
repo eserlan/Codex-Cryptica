@@ -116,37 +116,41 @@ async function hydratePageNodes(
   return { notesById, revisionsTruncated, unhydratedRevisionCount };
 }
 
-async function formatSubgraphNode(
+function selectRawExcerpt(
+  summary: SubgraphTraversedNode["summary"],
+  note: SharedNote | undefined,
+): string {
+  if (note !== undefined) return note.content;
+  if (typeof summary.summary === "string") return summary.summary;
+  if (typeof summary.contentPreview === "string") return summary.contentPreview;
+  return "";
+}
+
+function applyOptionalNodeFields(
+  node: Record<string, unknown>,
+  extras: {
+    hiddenFromPlayers: boolean;
+    isDraft: boolean;
+    text?: string;
+    gmOnlyLore?: string;
+    revision?: string;
+  },
+): void {
+  if (extras.hiddenFromPlayers) node.hiddenFromPlayers = true;
+  if (extras.isDraft) node.isDraft = true;
+  if (extras.text !== undefined) node.text = extras.text;
+  if (extras.gmOnlyLore !== undefined) node.gmOnlyLore = extras.gmOnlyLore;
+  if (extras.revision !== undefined) node.revision = extras.revision;
+}
+
+function buildBaseSubgraphNode(
   item: SubgraphTraversedNode,
   note: SharedNote | undefined,
-  req: GetSubgraphRequest,
-  isGmAuthorized: boolean,
-  vaultId: string | undefined,
-): Promise<Record<string, unknown>> {
+): Record<string, unknown> {
   const { summary } = item;
   const aliases = normalizeEntityAliases(note?.aliases ?? summary.aliases);
   const labels = normalizeEntityLabels(note?.labels ?? summary.labels);
-  const rawExcerpt =
-    note !== undefined
-      ? note.content
-      : typeof summary.summary === "string"
-        ? summary.summary
-        : typeof summary.contentPreview === "string"
-          ? summary.contentPreview
-          : "";
-  const text = req.includeText && note ? note.content : undefined;
-  const gmOnlyLore =
-    req.includeLore && isGmAuthorized && note && note.lore
-      ? note.lore
-      : undefined;
-
-  let revision: string | undefined;
-  if (req.includeRevision && note) {
-    const mask = truncatedFieldMaskForReply(note, { text, gmOnlyLore });
-    revision = await makeEntityRevision(note, vaultId, mask);
-  }
-
-  const node: Record<string, unknown> = {
+  return {
     id: summary.id,
     title: (note?.title ?? summary.title).slice(0, EXCERPT_CHARS),
     type: note?.type ?? summary.type,
@@ -154,14 +158,38 @@ async function formatSubgraphNode(
     aliases: aliases.slice(0, MAX_NODE_ALIASES),
     labels: labels.slice(0, MAX_NODE_LABELS),
     parentId: normalizeParentId(note?.parentId ?? summary.parent),
-    ...(summary.hidden || note?.hidden ? { hiddenFromPlayers: true } : {}),
-    ...(summary.status === "draft" ? { isDraft: true } : {}),
     connectionCount: item.connectionCount,
-    excerpt: excerptFromText(rawExcerpt),
-    ...(text !== undefined ? { text } : {}),
-    ...(gmOnlyLore !== undefined ? { gmOnlyLore } : {}),
-    ...(revision !== undefined ? { revision } : {}),
+    excerpt: excerptFromText(selectRawExcerpt(summary, note)),
   };
+}
+
+async function formatSubgraphNode(
+  item: SubgraphTraversedNode,
+  note: SharedNote | undefined,
+  req: GetSubgraphRequest,
+  isGmAuthorized: boolean,
+  vaultId: string | undefined,
+): Promise<Record<string, unknown>> {
+  const text = req.includeText && note ? note.content : undefined;
+  const gmOnlyLore =
+    req.includeLore && isGmAuthorized && note?.lore ? note.lore : undefined;
+  const revision =
+    req.includeRevision && note
+      ? await makeEntityRevision(
+          note,
+          vaultId,
+          truncatedFieldMaskForReply(note, { text, gmOnlyLore }),
+        )
+      : undefined;
+
+  const node = buildBaseSubgraphNode(item, note);
+  applyOptionalNodeFields(node, {
+    hiddenFromPlayers: Boolean(item.summary.hidden || note?.hidden),
+    isDraft: item.summary.status === "draft",
+    text,
+    gmOnlyLore,
+    revision,
+  });
   return node;
 }
 

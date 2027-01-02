@@ -8,8 +8,8 @@ import { compareByTitleAndId } from "./search";
 import type { GetSubgraphRequest } from "./subgraph-parser";
 import type { VaultNoteSummary } from "./types";
 
-export const MAX_SUBGRAPH_TRAVERSAL_NODES = 1_000;
-export const MAX_SUBGRAPH_TRAVERSAL_EDGES = 5_000;
+const MAX_SUBGRAPH_TRAVERSAL_NODES = 1_000;
+const MAX_SUBGRAPH_TRAVERSAL_EDGES = 5_000;
 
 export type SubgraphEdgeKind = "containment" | "relationship";
 
@@ -156,6 +156,124 @@ function toSubgraphEdge(
   };
 }
 
+function seedRoots(
+  roots: readonly string[],
+  entityById: ReadonlyMap<string, VaultNoteSummary>,
+  depths: Map<string, number>,
+  queue: string[],
+  unresolvedRoots: string[],
+  reasons: Set<SubgraphTruncationReason>,
+): void {
+  for (const rootId of roots) {
+    if (!entityById.has(rootId)) {
+      unresolvedRoots.push(rootId);
+      continue;
+    }
+    if (depths.has(rootId)) continue;
+    if (depths.size >= MAX_SUBGRAPH_TRAVERSAL_NODES) {
+      reasons.add("traversalNodeCap");
+      continue;
+    }
+    depths.set(rootId, 0);
+    queue.push(rootId);
+  }
+}
+
+function collectSubgraphEdges(
+  nodes: readonly SubgraphTraversedNode[],
+  index: VaultConnectionIndex,
+  entityById: ReadonlyMap<string, VaultNoteSummary>,
+  depths: ReadonlyMap<string, number>,
+  req: Pick<GetSubgraphRequest, "includeContainment" | "includeRelationships">,
+  allowedTypes: ReadonlySet<string> | null,
+  reasons: Set<SubgraphTruncationReason>,
+): SubgraphEdge[] {
+  const edgeByKey = new Map<string, SubgraphEdge>();
+  for (const node of nodes) {
+    const outgoing = index.outboundByEntity[node.summary.id] ?? [];
+    for (const edge of outgoing) {
+      if (!depths.has(edge.targetId)) continue;
+      if (!edgeMatchesRequest(edge, req, allowedTypes)) continue;
+      const mapped = toSubgraphEdge(edge, entityById);
+      const key = edgeKey(mapped);
+      if (edgeByKey.has(key)) continue;
+      if (edgeByKey.size >= MAX_SUBGRAPH_TRAVERSAL_EDGES) {
+        reasons.add("traversalEdgeCap");
+        break;
+      }
+      edgeByKey.set(key, mapped);
+    }
+  }
+  return [...edgeByKey.values()].sort(compareSubgraphEdges);
+}
+
+function recordSubgraphBoundary(
+  boundaryByKey: Map<string, SubgraphBoundaryRef>,
+  reasons: Set<SubgraphTruncationReason>,
+  id: string,
+  depth: number,
+  reason: SubgraphBoundaryRef["reason"],
+  edgeKind: SubgraphEdgeKind,
+  dir: "outgoing" | "incoming",
+): void {
+  const key = `${id}\0${edgeKind}\0${dir}`;
+  if (!boundaryByKey.has(key)) {
+    boundaryByKey.set(key, { id, depth, reason, edgeKind, direction: dir });
+  }
+  reasons.add(reason);
+}
+
+function expandNeighbors(
+  currentId: string,
+  currentDepth: number,
+  index: VaultConnectionIndex,
+  entityById: ReadonlyMap<string, VaultNoteSummary>,
+  req: Pick<
+    GetSubgraphRequest,
+    "direction" | "includeContainment" | "includeRelationships" | "maxDepth"
+  >,
+  allowedTypes: ReadonlySet<string> | null,
+  depths: Map<string, number>,
+  queue: string[],
+  boundaryByKey: Map<string, SubgraphBoundaryRef>,
+  reasons: Set<SubgraphTruncationReason>,
+): void {
+  for (const { edge, neighborId, dir } of collectIncidentEdges(
+    currentId,
+    index,
+    req.direction,
+  )) {
+    if (!edgeMatchesRequest(edge, req, allowedTypes)) continue;
+    if (!entityById.has(neighborId) || depths.has(neighborId)) continue;
+    if (currentDepth >= req.maxDepth) {
+      recordSubgraphBoundary(
+        boundaryByKey,
+        reasons,
+        neighborId,
+        currentDepth + 1,
+        "maxDepth",
+        toSubgraphEdgeKind(edge.kind),
+        dir,
+      );
+      continue;
+    }
+    if (depths.size >= MAX_SUBGRAPH_TRAVERSAL_NODES) {
+      recordSubgraphBoundary(
+        boundaryByKey,
+        reasons,
+        neighborId,
+        currentDepth + 1,
+        "traversalNodeCap",
+        toSubgraphEdgeKind(edge.kind),
+        dir,
+      );
+      continue;
+    }
+    depths.set(neighborId, currentDepth + 1);
+    queue.push(neighborId);
+  }
+}
+
 /**
  * Deterministic, prototype-safe bounded BFS over a projected
  * `VaultConnectionIndex`. Caller must construct `index` with
@@ -190,67 +308,23 @@ export function traverseSubgraph(
   const reasons = new Set<SubgraphTruncationReason>();
   const queue: string[] = [];
 
-  for (const rootId of req.roots) {
-    if (!entityById.has(rootId)) {
-      unresolvedRoots.push(rootId);
-      continue;
-    }
-    if (!depths.has(rootId)) {
-      if (depths.size >= MAX_SUBGRAPH_TRAVERSAL_NODES) {
-        reasons.add("traversalNodeCap");
-        continue;
-      }
-      depths.set(rootId, 0);
-      queue.push(rootId);
-    }
-  }
+  seedRoots(req.roots, entityById, depths, queue, unresolvedRoots, reasons);
 
   const boundaryByKey = new Map<string, SubgraphBoundaryRef>();
-  const recordBoundary = (
-    id: string,
-    depth: number,
-    reason: SubgraphBoundaryRef["reason"],
-    edgeKind: SubgraphEdgeKind,
-    dir: "outgoing" | "incoming",
-  ) => {
-    const key = `${id}\0${edgeKind}\0${dir}`;
-    if (!boundaryByKey.has(key)) {
-      boundaryByKey.set(key, { id, depth, reason, edgeKind, direction: dir });
-    }
-    reasons.add(reason);
-  };
-
-  let head = 0;
-  while (head < queue.length) {
-    const currentId = queue[head++];
-    const currentDepth = depths.get(currentId)!;
-    const incident = collectIncidentEdges(currentId, index, req.direction);
-    for (const { edge, neighborId, dir } of incident) {
-      if (!edgeMatchesRequest(edge, req, allowedTypes)) continue;
-      if (!entityById.has(neighborId) || depths.has(neighborId)) continue;
-      if (currentDepth >= req.maxDepth) {
-        recordBoundary(
-          neighborId,
-          currentDepth + 1,
-          "maxDepth",
-          toSubgraphEdgeKind(edge.kind),
-          dir,
-        );
-        continue;
-      }
-      if (depths.size >= MAX_SUBGRAPH_TRAVERSAL_NODES) {
-        recordBoundary(
-          neighborId,
-          currentDepth + 1,
-          "traversalNodeCap",
-          toSubgraphEdgeKind(edge.kind),
-          dir,
-        );
-        continue;
-      }
-      depths.set(neighborId, currentDepth + 1);
-      queue.push(neighborId);
-    }
+  for (let head = 0; head < queue.length; head++) {
+    const currentId = queue[head];
+    expandNeighbors(
+      currentId,
+      depths.get(currentId)!,
+      index,
+      entityById,
+      req,
+      allowedTypes,
+      depths,
+      queue,
+      boundaryByKey,
+      reasons,
+    );
   }
 
   const nodes: SubgraphTraversedNode[] = [];
@@ -266,24 +340,15 @@ export function traverseSubgraph(
     (a, b) => a.depth - b.depth || compareByTitleAndId(a.summary, b.summary),
   );
 
-  const edgeByKey = new Map<string, SubgraphEdge>();
-  for (const node of nodes) {
-    const outgoing = index.outboundByEntity[node.summary.id] ?? [];
-    for (const edge of outgoing) {
-      if (!depths.has(edge.targetId)) continue;
-      if (!edgeMatchesRequest(edge, req, allowedTypes)) continue;
-      const mapped = toSubgraphEdge(edge, entityById);
-      const key = edgeKey(mapped);
-      if (edgeByKey.has(key)) continue;
-      if (edgeByKey.size >= MAX_SUBGRAPH_TRAVERSAL_EDGES) {
-        reasons.add("traversalEdgeCap");
-        break;
-      }
-      edgeByKey.set(key, mapped);
-    }
-  }
-
-  const edges = [...edgeByKey.values()].sort(compareSubgraphEdges);
+  const edges = collectSubgraphEdges(
+    nodes,
+    index,
+    entityById,
+    depths,
+    req,
+    allowedTypes,
+    reasons,
+  );
   const boundary = [...boundaryByKey.values()].sort(compareBoundaryRefs);
 
   return {

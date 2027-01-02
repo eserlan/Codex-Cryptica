@@ -10,22 +10,22 @@ import {
   parseEnumValue,
 } from "./diagnostics-shared";
 
-export const DEFAULT_SUBGRAPH_DIRECTION: ConnectionDirection = "both";
-export const DEFAULT_SUBGRAPH_MAX_DEPTH = 1;
-export const DEFAULT_SUBGRAPH_DRAFT_POLICY: DraftPolicy = "exclude";
-export const DEFAULT_SUBGRAPH_MAX_NODES = 25;
-export const DEFAULT_SUBGRAPH_MAX_EDGES = 100;
-export const DEFAULT_SUBGRAPH_MAX_BYTES = 32_000;
+const DEFAULT_SUBGRAPH_DIRECTION: ConnectionDirection = "both";
+const DEFAULT_SUBGRAPH_MAX_DEPTH = 1;
+const DEFAULT_SUBGRAPH_DRAFT_POLICY: DraftPolicy = "exclude";
+const DEFAULT_SUBGRAPH_MAX_NODES = 25;
+const DEFAULT_SUBGRAPH_MAX_EDGES = 100;
+const DEFAULT_SUBGRAPH_MAX_BYTES = 32_000;
 
-export const MAX_SUBGRAPH_ROOTS = 20;
-export const MAX_SUBGRAPH_ROOT_CHARS = 300;
-export const MAX_SUBGRAPH_CONNECTION_TYPES = 20;
-export const MAX_SUBGRAPH_CONNECTION_TYPE_CHARS = 64;
-export const MAX_SUBGRAPH_DEPTH = 5;
-export const MAX_SUBGRAPH_NODES = 100;
-export const MAX_SUBGRAPH_EDGES = 500;
-export const MIN_SUBGRAPH_BYTES = 1024;
-export const MAX_SUBGRAPH_BYTES = 62_000;
+const MAX_SUBGRAPH_ROOTS = 20;
+const MAX_SUBGRAPH_ROOT_CHARS = 300;
+const MAX_SUBGRAPH_CONNECTION_TYPES = 20;
+const MAX_SUBGRAPH_CONNECTION_TYPE_CHARS = 64;
+const MAX_SUBGRAPH_DEPTH = 5;
+const MAX_SUBGRAPH_NODES = 100;
+const MAX_SUBGRAPH_EDGES = 500;
+const MIN_SUBGRAPH_BYTES = 1024;
+const MAX_SUBGRAPH_BYTES = 62_000;
 
 const CONTROL_CHAR_RE = /[\r\n\0]/;
 const CURSOR_RE = /^(?:0|[1-9]\d{0,5}|v2:[A-Za-z0-9_-]+)$/;
@@ -168,65 +168,55 @@ export function parseGetSubgraphArgs(
     return null;
   }
 
-  const roots = parseRootsField(obj);
-  const direction = parseEnumValue(obj, "direction", DIRECTION_VALUES);
-  const connectionTypes = parseConnectionTypesField(obj);
-  const includeContainment = parseBooleanValue(obj, "includeContainment");
-  const includeRelationships = parseBooleanValue(obj, "includeRelationships");
-  const maxDepth = parseBoundedIntValue(obj, "maxDepth", 0, MAX_SUBGRAPH_DEPTH);
-  const draftPolicy = parseEnumValue(obj, "draftPolicy", DRAFT_POLICY_VALUES);
-  const maxNodes = parseBoundedIntValue(obj, "maxNodes", 1, MAX_SUBGRAPH_NODES);
-  const maxEdges = parseBoundedIntValue(obj, "maxEdges", 0, MAX_SUBGRAPH_EDGES);
-  const maxBytes = parseBoundedIntValue(
-    obj,
-    "maxBytes",
-    MIN_SUBGRAPH_BYTES,
-    MAX_SUBGRAPH_BYTES,
-  );
-  const includeText = parseBooleanValue(obj, "includeText");
-  const includeLore = parseBooleanValue(obj, "includeLore");
-  const includeRevision = parseBooleanValue(obj, "includeRevision");
-  const cursor = parseCursorField(obj);
+  const parsed = {
+    roots: parseRootsField(obj),
+    direction: parseEnumValue(obj, "direction", DIRECTION_VALUES),
+    connectionTypes: parseConnectionTypesField(obj),
+    includeContainment: parseBooleanValue(obj, "includeContainment"),
+    includeRelationships: parseBooleanValue(obj, "includeRelationships"),
+    maxDepth: parseBoundedIntValue(obj, "maxDepth", 0, MAX_SUBGRAPH_DEPTH),
+    draftPolicy: parseEnumValue(obj, "draftPolicy", DRAFT_POLICY_VALUES),
+    maxNodes: parseBoundedIntValue(obj, "maxNodes", 1, MAX_SUBGRAPH_NODES),
+    maxEdges: parseBoundedIntValue(obj, "maxEdges", 0, MAX_SUBGRAPH_EDGES),
+    maxBytes: parseBoundedIntValue(
+      obj,
+      "maxBytes",
+      MIN_SUBGRAPH_BYTES,
+      MAX_SUBGRAPH_BYTES,
+    ),
+    includeText: parseBooleanValue(obj, "includeText"),
+    includeLore: parseBooleanValue(obj, "includeLore"),
+    includeRevision: parseBooleanValue(obj, "includeRevision"),
+    cursor: parseCursorField(obj),
+  };
 
-  if (
-    roots === null ||
-    direction === null ||
-    connectionTypes === null ||
-    includeContainment === null ||
-    includeRelationships === null ||
-    maxDepth === null ||
-    draftPolicy === null ||
-    maxNodes === null ||
-    maxEdges === null ||
-    maxBytes === null ||
-    includeText === null ||
-    includeLore === null ||
-    includeRevision === null ||
-    cursor === null
-  ) {
+  if (Object.values(parsed).some((v) => v === null)) {
     return null;
   }
 
-  const resolvedContainment = includeContainment ?? true;
-  const resolvedRelationships = includeRelationships ?? true;
+  const resolvedContainment = parsed.includeContainment ?? true;
+  const resolvedRelationships = parsed.includeRelationships ?? true;
   if (!resolvedContainment && !resolvedRelationships) {
     return null;
   }
 
+  const cursor = parsed.cursor!;
   return {
-    roots,
-    direction: direction ?? DEFAULT_SUBGRAPH_DIRECTION,
-    ...(connectionTypes !== undefined ? { connectionTypes } : {}),
+    roots: parsed.roots!,
+    direction: parsed.direction ?? DEFAULT_SUBGRAPH_DIRECTION,
+    ...(parsed.connectionTypes !== undefined && parsed.connectionTypes !== null
+      ? { connectionTypes: parsed.connectionTypes }
+      : {}),
     includeContainment: resolvedContainment,
     includeRelationships: resolvedRelationships,
-    maxDepth: maxDepth ?? DEFAULT_SUBGRAPH_MAX_DEPTH,
-    draftPolicy: draftPolicy ?? DEFAULT_SUBGRAPH_DRAFT_POLICY,
-    maxNodes: maxNodes ?? DEFAULT_SUBGRAPH_MAX_NODES,
-    maxEdges: maxEdges ?? DEFAULT_SUBGRAPH_MAX_EDGES,
-    maxBytes: maxBytes ?? DEFAULT_SUBGRAPH_MAX_BYTES,
-    includeText: includeText ?? false,
-    includeLore: includeLore ?? false,
-    includeRevision: includeRevision ?? true,
+    maxDepth: parsed.maxDepth ?? DEFAULT_SUBGRAPH_MAX_DEPTH,
+    draftPolicy: parsed.draftPolicy ?? DEFAULT_SUBGRAPH_DRAFT_POLICY,
+    maxNodes: parsed.maxNodes ?? DEFAULT_SUBGRAPH_MAX_NODES,
+    maxEdges: parsed.maxEdges ?? DEFAULT_SUBGRAPH_MAX_EDGES,
+    maxBytes: parsed.maxBytes ?? DEFAULT_SUBGRAPH_MAX_BYTES,
+    includeText: parsed.includeText ?? false,
+    includeLore: parsed.includeLore ?? false,
+    includeRevision: parsed.includeRevision ?? true,
     offset: cursor.offset,
     ...(cursor.rawCursor !== undefined ? { rawCursor: cursor.rawCursor } : {}),
   };
