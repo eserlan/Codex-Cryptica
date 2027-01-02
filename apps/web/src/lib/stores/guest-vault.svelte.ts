@@ -153,12 +153,11 @@ export class GuestVaultStore {
     }
     const cleanPath = path.trim().replace(/^(\.\/|\/)/, "");
 
-    const asset = this.assetManifest.find(
-      (a) =>
-        a.filename === cleanPath ||
-        a.filename === path ||
-        a.assetId === cleanPath,
-    );
+    // The file name first: another file's id can look like this path.
+    const asset =
+      this.assetManifest.find(
+        (a) => a.filename === cleanPath || a.filename === path,
+      ) ?? this.assetManifest.find((a) => a.assetId === cleanPath);
 
     const isCoverImage =
       this.metadata?.coverImage &&

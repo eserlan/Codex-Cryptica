@@ -1,10 +1,7 @@
 import { sha256Hex } from "@codex/cloud-backup-sync";
 import type { CloudBackupWholeItemAsset } from "schema";
-import {
-  assetIdForPath,
-  collectAssetPaths,
-  collectFogPaths,
-} from "./cloud-backup-payload";
+import { assetIdForPath } from "./asset-ids";
+import { collectAssetPaths, collectFogPaths } from "./cloud-backup-payload";
 
 /** A stored file's id is its path id plus the start of its SHA-256, so it never changes under that id. */
 export const contentAssetId = (path: string, sha256: string): string =>

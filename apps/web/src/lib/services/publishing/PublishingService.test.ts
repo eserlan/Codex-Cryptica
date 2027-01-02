@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { GuestVaultStore } from "#lib/stores/guest-vault.svelte.js";
 import {
   PublishingService,
   type PublishingServiceDeps,
@@ -403,6 +404,47 @@ describe("PublishingService", () => {
         }),
       }),
     );
+  });
+
+  it("publishes two images with clashing names as two files (#6602)", async () => {
+    const paths = ["images/my_map.webp", "images/my map.webp"];
+    deps.vault.allEntities = paths.map((image, i) => ({
+      id: `e${i}`,
+      title: `Place ${i}`,
+      status: "active",
+      content: "Public",
+      image,
+    }));
+    deps.vault.resolveImageUrl = async (path: string) => `blob:${path}`;
+    const uploads = new Map<string, string>();
+    let bundle: any;
+    mockFetch.mockImplementation(async (url: string, init?: any) => {
+      if (url.startsWith("blob:")) {
+        return { ok: true, blob: async () => new Blob([url.slice(5)]) };
+      }
+      if (url.includes("/assets/")) {
+        uploads.set(url.split("/assets/")[1]!, await init.body.text());
+      } else {
+        bundle = JSON.parse(init.body);
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          publishId: "snapshot-1",
+          writeToken: "token-1",
+          publishedAt: "2026-06-22T22:30:00Z",
+        }),
+      };
+    });
+
+    await new PublishingService(deps).publish("vault-1");
+
+    const guest = new GuestVaultStore({ baseUrl: "https://guest.test" });
+    await guest.loadBundle({ ...bundle, publishId: "snapshot-1" });
+    for (const path of paths) {
+      const id = guest.resolveImageUrl(path).split("/assets/")[1]!;
+      expect(uploads.get(id)).toBe(path);
+    }
   });
 
   describe("merchant catalogues (#3964)", () => {

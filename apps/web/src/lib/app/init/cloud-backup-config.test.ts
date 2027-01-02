@@ -4,6 +4,7 @@ import {
   configureCloudBackup,
   ensureAdventureBackupChangeListener,
 } from "./cloud-backup-config";
+import { createAssetIds } from "#lib/services/asset-ids.js";
 
 const mocks = vi.hoisted(() => ({
   configure: vi.fn<(deps: CloudBackupDeps) => void>(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     isContentLoaded: vi.fn(),
     readFullEntity: vi.fn(),
     resolveImageUrl: vi.fn(),
+    getSpecificVaultHandle: vi.fn(),
   },
   maps: { allMaps: [{ id: "map-1" }] as unknown[] | undefined },
   canvases: { allCanvases: [{ id: "canvas-1" }] as unknown[] | undefined },
@@ -26,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   buildPayload: vi.fn(),
   buildDelta: vi.fn(),
   collectAssetPaths: vi.fn(),
-  restore: {},
+  restore: { importAsset: vi.fn() },
   fetch: vi.fn(),
   readAdventures: vi.fn(),
   setChangeListener: vi.fn(),
@@ -74,7 +76,7 @@ vi.mock("#lib/services/cloud-backup-payload.js", () => ({
   buildCloudBackupPayload: mocks.buildPayload,
   buildCloudBackupDelta: mocks.buildDelta,
   collectAssetPaths: mocks.collectAssetPaths,
-  assetIdForPath: (path: string) => path.replaceAll("/", "_"),
+  isLocalAssetPath: () => true,
 }));
 vi.mock("./cloud-backup-restore", () => ({
   createCloudBackupRestore: () => mocks.restore,
@@ -261,6 +263,42 @@ describe("cloud backup configuration", () => {
     options.hydrateEntities.readFullEntity("entity-1");
     expect(mocks.vault.readFullEntity).toHaveBeenCalledWith("entity-1");
     expect(mocks.getAllFromIndex).not.toHaveBeenCalled();
+  });
+
+  it("pulls a file whose name clashes by its own id, and falls back to the shared one (#6602)", async () => {
+    const paths = ["images/my_map.png", "images/my map.png"];
+    const assetIdOf = createAssetIds(paths);
+    const own = assetIdOf(paths[1]!);
+    const entities = paths.map((image, i) => ({ id: `e${i}`, image }));
+    const pull = async (stored: Record<string, string>) => {
+      mocks.restore.importAsset.mockClear();
+      const hashes = await configured().remote!.ensureAssets(
+        "vault-1",
+        entities,
+        async (id) =>
+          id in stored ? new TextEncoder().encode(stored[id]) : null,
+      );
+      return {
+        ids: Object.keys(hashes).sort(),
+        files: mocks.restore.importAsset.mock.calls.map(([path, bytes]) => [
+          path,
+          new TextDecoder().decode(bytes),
+        ]),
+      };
+    };
+
+    expect(await pull({ "images_my_map.png": "A", [own]: "B" })).toEqual({
+      ids: ["images_my_map.png", own].sort(),
+      files: [
+        [paths[0], "A"],
+        [paths[1], "B"],
+      ],
+    });
+    // A backup made before this change only has the shared id.
+    expect((await pull({ "images_my_map.png": "A" })).files).toEqual([
+      [paths[0], "A"],
+      [paths[1], "A"],
+    ]);
   });
 
   it("lists local loading state and reads the active vault at call time", () => {

@@ -25,7 +25,12 @@ import {
   cloudBackupBrowserStorage,
 } from "#lib/stores/cloud-backup.svelte.js";
 import {
+  assetIdCandidates,
   assetIdForPath,
+  assetIdsToKeep,
+  createAssetIds,
+} from "#lib/services/asset-ids.js";
+import {
   buildCloudBackupDelta,
   buildCloudBackupEditorDelta,
   buildCloudBackupPayload,
@@ -213,6 +218,10 @@ const buildVaultBackupPayload: CloudBackupDeps["buildPayload"] = async (
 };
 
 function deltaDeps(uploadedAssetIds: ReadonlySet<string>, signal: AbortSignal) {
+  const paths = collectAssetPaths(
+    Object.values(vault.entities ?? {}) as never[],
+    mapRegistry.allMaps ?? [],
+  ).filter((path) => !isPrivateArtworkSnapshotPath(path));
   return {
     // Same boundary widening as the full payload above: the store's
     // record is structurally compatible but not nominally LocalEntity.
@@ -220,12 +229,8 @@ function deltaDeps(uploadedAssetIds: ReadonlySet<string>, signal: AbortSignal) {
     hydrateEntities: createEntityHydrator(),
     uploadedAssetIds,
     onTiming: timeCloudBackupSave,
-    referencedAssetIds: collectAssetPaths(
-      Object.values(vault.entities ?? {}) as never[],
-      mapRegistry.allMaps ?? [],
-    )
-      .filter((path) => !isPrivateArtworkSnapshotPath(path))
-      .map(assetIdForPath),
+    referencedAssetIds: assetIdsToKeep(paths, uploadedAssetIds),
+    assetIdOf: createAssetIds(paths),
     signal,
   };
 }
@@ -369,12 +374,26 @@ function pulledImagePaths(entities: readonly MergeEntity[]): string[] {
   return [...paths];
 }
 
-/** Stores one downloaded image; returns its SHA-256 by asset id. */
+/** Downloads one image by the first of its possible ids that the backup holds. */
+async function downloadImage(
+  vaultId: string,
+  path: string,
+  download: AssetDownload,
+): Promise<{ assetId: string; bytes: Uint8Array } | null> {
+  for (const assetId of assetIdCandidates(path)) {
+    const bytes = await download(assetId);
+    assertActiveVault(vaultId);
+    if (bytes) return { assetId, bytes };
+  }
+  return null;
+}
+
+/** Stores one downloaded image; returns its SHA-256. */
 async function storePulledImage(
   vaultId: string,
   path: string,
   bytes: Uint8Array,
-): Promise<[string, string]> {
+): Promise<string> {
   const extension = path.split(".").pop()?.toLowerCase() ?? "";
   await createCloudBackupRestore().importAsset!(
     path,
@@ -382,7 +401,7 @@ async function storePulledImage(
     MIME_BY_EXTENSION[extension] ?? "application/octet-stream",
     vaultId,
   );
-  return [assetIdForPath(path), await sha256Hex(bytes)];
+  return sha256Hex(bytes);
 }
 
 const ensurePulledAssets: NonNullable<
@@ -394,12 +413,11 @@ const ensurePulledAssets: NonNullable<
       assertActiveVault(vaultId);
       if (await vaultHasFile(vaultId, path)) continue;
       assertActiveVault(vaultId);
-      const bytes = await download(assetIdForPath(path));
+      const found = await downloadImage(vaultId, path, download);
+      if (!found) continue;
+      const hash = await storePulledImage(vaultId, path, found.bytes);
       assertActiveVault(vaultId);
-      if (!bytes) continue;
-      const [assetId, hash] = await storePulledImage(vaultId, path, bytes);
-      assertActiveVault(vaultId);
-      hashes[assetId] = hash;
+      hashes[found.assetId] = hash;
     } catch (error) {
       console.warn("[CloudBackup] Could not store a pulled image", error);
     }
