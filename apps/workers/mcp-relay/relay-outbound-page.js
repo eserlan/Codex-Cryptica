@@ -1,16 +1,24 @@
+import { getSocketMeta } from "./client-meta.js";
 import { authorizeTransferCall } from "./relay-requests.js";
 
 import { createTransferTelemetry } from "./relay-protocol.js";
 import {
+  buildOutboundDiagnostics,
+  countLiveSockets,
+  isAllowlistedOutboundReason,
+  OUTBOUND_FAILURE_REASONS,
+  outboundFailureMessage,
+  parseOutboundProbeAckWithReason,
+} from "./outbound-diagnostics.js";
+import {
   OUTBOUND_CONSENT_REQUIRED_MESSAGE,
   OUTBOUND_IMAGE_PROBE,
-  OUTBOUND_TAB_OFFLINE_MESSAGE,
-  parseOutboundProbeAck,
 } from "./outbound-export.js";
 import { PAUSED, PAUSED_MESSAGE, pausedJson } from "./paused.js";
 import { revalidateEnvelope } from "./scope.js";
 import {
   HOLD_MS,
+  PROBE_MS,
   FRONT_CHECK_MS,
   MAX_WAITING,
   empty,
@@ -35,6 +43,7 @@ export function revokeOutboundExports(relay) {
         JSON.stringify({
           status: "unavailable",
           errorCode: "consent_required",
+          reason: OUTBOUND_FAILURE_REASONS.CONSENT_REQUIRED,
           message: OUTBOUND_CONSENT_REQUIRED_MESSAGE,
         }),
       );
@@ -61,20 +70,40 @@ export async function prepareOutboundCall(
   return { ok: true, session, logTelemetry, failJson };
 }
 
-export async function probeOutbound(relay, client) {
-  const ws = relay.socket();
-  return ws
-    ? relay.probeSocket(
-        ws,
-        client,
-        OUTBOUND_IMAGE_PROBE,
-        parseOutboundProbeAck,
-        "isOutboundProbe",
-      )
-    : { ok: false, status: 503, errorCode: "tab_offline" };
+export async function probeOutbound(relay, client, options = {}) {
+  const ws = relay.socket("outbound_image");
+  const socketCount = countLiveSockets(relay);
+  if (!ws) {
+    return {
+      ok: false,
+      status: 503,
+      errorCode: "tab_offline",
+      reason: OUTBOUND_FAILURE_REASONS.NO_SOCKET,
+      hadSocket: false,
+      socketCount: 0,
+    };
+  }
+  const probe = await relay.probeSocket(
+    ws,
+    client,
+    OUTBOUND_IMAGE_PROBE,
+    parseOutboundProbeAckWithReason,
+    "isOutboundProbe",
+    options,
+  );
+  return {
+    ...probe,
+    hadSocket: true,
+    socketCount: Math.max(1, socketCount),
+  };
 }
 
-export async function waitForFront(relay, client, command) {
+export async function waitForFront(
+  relay,
+  client,
+  command,
+  { envelope = null } = {},
+) {
   const item = {
     id: crypto.randomUUID(),
     client,
@@ -88,22 +117,48 @@ export async function waitForFront(relay, client, command) {
   };
   const timers = [];
   const later = (run, ms) => timers.push(setTimeout(run, ms));
-  const until = Date.now() + HOLD_MS;
+  const startedAt = Date.now();
+  const until = startedAt + HOLD_MS;
+  let lastProbe = null;
   relay.pending.set(item.id, item);
   try {
     for (;;) {
-      const probe = await relay.probeOutbound(client);
-      if (item.ended) return { ok: false, status: item.ended };
-      if (!shouldWaitForFront(probe, until)) return probe;
+      const remaining = until - Date.now();
+      if (remaining <= 0 && lastProbe) {
+        return { ...lastProbe, waitedMs: Math.max(0, Date.now() - startedAt) };
+      }
+      const timeoutMs = Math.min(PROBE_MS, Math.max(1, remaining));
+      const probe = await relay.probeOutbound(client, { timeoutMs, envelope });
+      lastProbe = probe;
+      if (item.ended) {
+        return {
+          ok: false,
+          status: item.ended,
+          waitedMs: Math.max(0, Date.now() - startedAt),
+        };
+      }
+      if (!shouldWaitForFront(probe, until)) {
+        return { ...probe, waitedMs: Math.max(0, Date.now() - startedAt) };
+      }
       if (!item.asleep) {
         item.asleep = true;
         void relay.waker.wake(later);
       }
+      const waitRemaining = until - Date.now();
+      if (waitRemaining <= 0) {
+        return { ...probe, waitedMs: Math.max(0, Date.now() - startedAt) };
+      }
       await new Promise((resolve) => {
         item.wakeUp = resolve;
-        later(resolve, FRONT_CHECK_MS);
+        later(resolve, Math.min(FRONT_CHECK_MS, waitRemaining));
       });
-      if (item.ended) return { ok: false, status: item.ended };
+      if (item.ended) {
+        return {
+          ok: false,
+          status: item.ended,
+          waitedMs: Math.max(0, Date.now() - startedAt),
+        };
+      }
     }
   } finally {
     timers.forEach(clearTimeout);
@@ -113,47 +168,95 @@ export async function waitForFront(relay, client, command) {
 
 export async function readyOutboundPage(
   relay,
-  { client, command },
+  { client, command, envelope = null },
   failJson,
   mode,
 ) {
-  if (relay.pending.size >= MAX_WAITING)
+  if (relay.pending.size >= MAX_WAITING) {
+    const socketCount = countLiveSockets(relay);
     return {
       ok: false,
       response: failJson(
         429,
         "transfer_busy",
-        "Too many requests are waiting for Codex Cryptica. Wait a moment and try again.",
-        !!relay.socket(),
+        outboundFailureMessage(OUTBOUND_FAILURE_REASONS.TRANSFER_BUSY),
+        socketCount > 0,
         mode,
+        {
+          reason: OUTBOUND_FAILURE_REASONS.TRANSFER_BUSY,
+          diagnostics: buildOutboundDiagnostics({
+            hadSocket: socketCount > 0,
+            socketCount,
+            waitedMs: 0,
+          }),
+        },
       ),
     };
-  const probe = await relay.waitForFront(client, command);
-  if (probe.ok) return { ok: true };
+  }
+  const waitStartedAt = Date.now();
+  const probe = await relay.waitForFront(client, command, { envelope });
+  const waitedMs = probe.waitedMs ?? Math.max(0, Date.now() - waitStartedAt);
+  if (probe.ok) {
+    return {
+      ok: true,
+      waitedMs,
+      responderMeta: probe.responderMeta ?? null,
+      socketCount: probe.socketCount,
+      tabVisible: probe.tabVisible,
+    };
+  }
   if (probe.status === 410) return { ok: false, response: empty(410) };
-  if (probe.status === PAUSED)
+
+  const socketCountNow = countLiveSockets(relay);
+  const hadSocket = probe.hadSocket ?? socketCountNow > 0;
+  const diagnostics = buildOutboundDiagnostics({
+    hadSocket,
+    socketCount: probe.socketCount ?? socketCountNow,
+    tabVisible: probe.tabVisible,
+    responderMeta: probe.responderMeta ?? null,
+    waitedMs,
+  });
+
+  if (probe.status === PAUSED) {
     return {
       ok: false,
-      response: failJson(PAUSED, "vault_paused", PAUSED_MESSAGE, true, mode),
+      response: failJson(PAUSED, "vault_paused", PAUSED_MESSAGE, true, mode, {
+        reason: OUTBOUND_FAILURE_REASONS.VAULT_PAUSED,
+        diagnostics,
+      }),
     };
+  }
+  if (probe.errorCode === "consent_required") {
+    return {
+      ok: false,
+      response: failJson(
+        403,
+        "consent_required",
+        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+        true,
+        mode,
+        {
+          reason: OUTBOUND_FAILURE_REASONS.CONSENT_REQUIRED,
+          diagnostics,
+        },
+      ),
+    };
+  }
+  const reason = isAllowlistedOutboundReason(probe.reason)
+    ? probe.reason
+    : hadSocket
+      ? OUTBOUND_FAILURE_REASONS.PROBE_TIMEOUT
+      : OUTBOUND_FAILURE_REASONS.NO_SOCKET;
   return {
     ok: false,
-    response:
-      probe.errorCode === "consent_required"
-        ? failJson(
-            403,
-            "consent_required",
-            OUTBOUND_CONSENT_REQUIRED_MESSAGE,
-            true,
-            mode,
-          )
-        : failJson(
-            503,
-            "tab_offline",
-            OUTBOUND_TAB_OFFLINE_MESSAGE,
-            !!relay.socket(),
-            mode,
-          ),
+    response: failJson(
+      503,
+      "tab_offline",
+      outboundFailureMessage(reason),
+      hadSocket,
+      mode,
+      { reason, diagnostics },
+    ),
   };
 }
 
@@ -167,7 +270,7 @@ export async function outboundPreview(relay, { client, command, vaultId }) {
   if (!prep.ok) return prep.response;
   const { logTelemetry, failJson } = prep;
   const probed = await relay.readyOutboundPage(
-    { client, command: cmdPayload },
+    { client, command: cmdPayload, envelope },
     failJson,
   );
   if (!probed.ok) return probed.response;
@@ -183,10 +286,26 @@ export async function outboundPreview(relay, { client, command, vaultId }) {
     );
     if (error) return error;
   }
-  const liveWs = relay.socket();
+  const liveWs = relay.socket("outbound_image");
   if (!liveWs) {
-    return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE, false);
+    return failJson(
+      503,
+      "tab_offline",
+      outboundFailureMessage(OUTBOUND_FAILURE_REASONS.NO_SOCKET),
+      false,
+      undefined,
+      {
+        reason: OUTBOUND_FAILURE_REASONS.NO_SOCKET,
+        diagnostics: buildOutboundDiagnostics({
+          hadSocket: false,
+          socketCount: 0,
+          waitedMs: probed.waitedMs ?? 0,
+        }),
+      },
+    );
   }
+  const opStartedAt = Date.now();
+  const responderMeta = getSocketMeta(liveWs);
   const outcome = await relay.sendOutboundOp(liveWs, client, cmdPayload, {
     envelope,
   });
@@ -195,6 +314,67 @@ export async function outboundPreview(relay, { client, command, vaultId }) {
     logTelemetry,
     undefined,
     envelope,
+    { responderMeta, startedAt: opStartedAt },
+  );
+}
+
+function buildPausedOutcomeResponse(envelope) {
+  if (envelope?.contractVersion !== 2) return pausedJson();
+  return Response.json(
+    {
+      status: "unavailable",
+      errorCode: "vault_paused",
+      reason: OUTBOUND_FAILURE_REASONS.VAULT_PAUSED,
+      vaultId: envelope.vaultId,
+      message: PAUSED_MESSAGE,
+    },
+    { status: PAUSED },
+  );
+}
+
+function resolveMissingTextReason(outcome, hasSocket) {
+  if (isAllowlistedOutboundReason(outcome.reason)) return outcome.reason;
+  return hasSocket
+    ? OUTBOUND_FAILURE_REASONS.OPERATION_TIMEOUT
+    : OUTBOUND_FAILURE_REASONS.NO_SOCKET;
+}
+
+function buildMissingTextOutcomeResponse(
+  relay,
+  outcome,
+  logTelemetry,
+  mode,
+  envelope,
+  context,
+) {
+  const socketCount = countLiveSockets(relay);
+  const hasSocket = socketCount > 0;
+  const reason = resolveMissingTextReason(outcome, hasSocket);
+  const waitedMs =
+    context?.startedAt !== undefined
+      ? Math.max(0, Date.now() - context.startedAt)
+      : (context?.waitedMs ?? 0);
+  const hadSocket =
+    hasSocket ||
+    reason === OUTBOUND_FAILURE_REASONS.OPERATION_TIMEOUT ||
+    reason === OUTBOUND_FAILURE_REASONS.PROBE_SOCKET_CLOSED;
+  const diagnostics = buildOutboundDiagnostics({
+    hadSocket,
+    socketCount,
+    responderMeta: context?.responderMeta ?? null,
+    waitedMs,
+  });
+  logTelemetry(503, hasSocket, 0, mode, reason);
+  return Response.json(
+    {
+      status: "unavailable",
+      errorCode: "tab_offline",
+      reason,
+      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
+      message: outboundFailureMessage(reason),
+      diagnostics,
+    },
+    { status: 503 },
   );
 }
 
@@ -204,6 +384,7 @@ export function finishOutboundOutcome(
   logTelemetry,
   mode,
   envelope = null,
+  context = {},
 ) {
   if (outcome.status === 410) {
     logTelemetry(410, true, 0, mode);
@@ -211,69 +392,71 @@ export function finishOutboundOutcome(
   }
   if (outcome.status === PAUSED) {
     logTelemetry(PAUSED, true, 0, mode);
-    return envelope?.contractVersion === 2
-      ? Response.json(
-          {
-            status: "unavailable",
-            errorCode: "vault_paused",
-            vaultId: envelope.vaultId,
-            message: PAUSED_MESSAGE,
-          },
-          { status: PAUSED },
-        )
-      : pausedJson();
+    return buildPausedOutcomeResponse(envelope);
   }
   if (outcome.status === 503 && outcome.text === null) {
-    logTelemetry(503, !!relay.socket(), 0, mode);
-    return Response.json(
-      {
-        status: "unavailable",
-        errorCode: "tab_offline",
-        message: OUTBOUND_TAB_OFFLINE_MESSAGE,
-      },
-      { status: 503 },
+    return buildMissingTextOutcomeResponse(
+      relay,
+      outcome,
+      logTelemetry,
+      mode,
+      envelope,
+      context,
     );
   }
-  const { status, byteLength } = outboundResultDetails(outcome);
-  logTelemetry(status, true, byteLength, mode);
+  const { status, byteLength, reason } = outboundResultDetails(outcome);
+  if (reason) logTelemetry(status, true, byteLength, mode, reason);
+  else logTelemetry(status, true, byteLength, mode);
   return new Response(outcome.text, { status });
 }
 
 function shouldWaitForFront(probe, until) {
-  const isAway = !probe.ok && probe.errorCode === "tab_offline";
-  const isOver = probe.status === 410 || probe.status === PAUSED;
-  return isAway && !isOver && Date.now() < until;
+  if (probe.ok) return false;
+  if (probe.status === 410 || probe.status === PAUSED) return false;
+  if (probe.errorCode !== "tab_offline") return false;
+  if (probe.reason === OUTBOUND_FAILURE_REASONS.WRONG_VAULT_ACTIVE) {
+    return false;
+  }
+  return Date.now() < until;
 }
 
+const OUTBOUND_ERROR_STATUS_MAP = Object.freeze({
+  consent_required: 403,
+  tab_offline: 503,
+  not_found: 404,
+  map_not_found: 404,
+  no_map_image: 422,
+  stale_revision: 409,
+  transfer_busy: 429,
+  invalid_image_source: 422,
+  unsupported_mime: 422,
+  invalid_magic_bytes: 422,
+  too_large: 422,
+  too_large_for_resource: 422,
+  preview_too_large: 422,
+});
+
 function outboundResultDetails(outcome) {
-  let status = outcome.status;
-  let byteLength = 0;
+  let parsed;
   try {
-    const parsed = JSON.parse(outcome.text ?? "");
-    if (parsed?.status === "ok") {
-      byteLength = Number(parsed.byteLength) || 0;
-    } else if (parsed?.errorCode) {
-      const map = {
-        consent_required: 403,
-        tab_offline: 503,
-        not_found: 404,
-        map_not_found: 404,
-        no_map_image: 422,
-        stale_revision: 409,
-        transfer_busy: 429,
-        invalid_image_source: 422,
-        unsupported_mime: 422,
-        invalid_magic_bytes: 422,
-        too_large: 422,
-        too_large_for_resource: 422,
-        preview_too_large: 422,
-      };
-      status = map[parsed.errorCode] ?? 503;
-    }
+    parsed = JSON.parse(outcome.text ?? "");
   } catch {
-    status = 503;
+    return { status: 503, byteLength: 0 };
   }
-  return { status, byteLength };
+  if (parsed?.status === "ok") {
+    return {
+      status: outcome.status,
+      byteLength: Number(parsed.byteLength) || 0,
+    };
+  }
+  if (parsed?.errorCode) {
+    const status = OUTBOUND_ERROR_STATUS_MAP[parsed.errorCode] ?? 503;
+    const reason = isAllowlistedOutboundReason(parsed.reason)
+      ? parsed.reason
+      : undefined;
+    return { status, byteLength: 0, reason };
+  }
+  return { status: outcome.status, byteLength: 0 };
 }
 
 export async function checkOutboundEnvelope(

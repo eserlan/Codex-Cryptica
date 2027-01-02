@@ -920,4 +920,712 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
       logSpy.mockRestore();
     }
   });
+
+  it("preserves newer socket exports and revocationEpoch when an older replaced socket closes late", async () => {
+    const stored = new Map();
+    const socketsList = [];
+    const logs = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((entry) => {
+      logs.push(entry);
+    });
+
+    try {
+      const sessionUuid = "22222222-3333-4444-5555-666666666666";
+      const relay = new Relay(
+        {
+          storage: {
+            get: async (key) => stored.get(key),
+            put: async (key, value) => void stored.set(key, value),
+            deleteAll: async () => stored.clear(),
+            setAlarm: vi.fn(),
+            deleteAlarm: vi.fn(),
+          },
+          getWebSockets: () => socketsList,
+          acceptWebSocket: (ws) => socketsList.push(ws),
+        },
+        { ORIGIN: "https://relay.example" },
+      );
+
+      await relay.open({
+        browser: "b-secret",
+        code: "c-secret",
+        session: sessionUuid,
+      });
+      await relay.claim({
+        secret: "c-secret",
+        client: { id: "client-ro", name: "ChatGPT", canWrite: false },
+      });
+
+      const liveSession = await relay.live();
+      const oldWs = { readyState: 1, close: vi.fn(), send: vi.fn() };
+      relay.adopt(oldWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+
+      let newWsRef = null;
+      const makeResponsiveSocket = () => {
+        const ws = {
+          readyState: 1,
+          close: vi.fn(),
+          send(raw) {
+            const msg = JSON.parse(raw);
+            if (msg.type !== "read") return;
+            if (msg.name === "awake") {
+              relay.webSocketMessage(
+                ws,
+                JSON.stringify({
+                  id: msg.id,
+                  text: JSON.stringify({
+                    tabLive: true,
+                    tabVisible: false,
+                    outboundImageConsented: true,
+                  }),
+                }),
+              );
+              return;
+            }
+            if (msg.name === "stage_entity_image_export") {
+              const cmd = JSON.parse(msg.value);
+              void (async () => {
+                // Simulate late close of replaced old socket mid-export!
+                oldWs.readyState = 3;
+                relay.webSocketClose(oldWs);
+
+                const upRes = await relay.fetch(
+                  new Request(`https://relay/outbound/${cmd.exportId}`, {
+                    method: "POST",
+                    headers: {
+                      "X-Browser-Secret": "b-secret",
+                      "X-Relay-Export-Upload-Token": cmd.uploadToken,
+                      "X-Export-Sha256": VALID_PNG_SHA256,
+                    },
+                    body: VALID_PNG,
+                  }),
+                );
+                if (upRes.status === 204) {
+                  relay.webSocketMessage(
+                    ws,
+                    JSON.stringify({
+                      id: msg.id,
+                      text: JSON.stringify({
+                        status: "staged",
+                        exportId: cmd.exportId,
+                        entityId: cmd.entityId,
+                        imageId: cmd.imageId,
+                        width: 1600,
+                        height: 1200,
+                        fileName: "reopened-export.png",
+                      }),
+                    }),
+                  );
+                }
+              })();
+            }
+          },
+        };
+        return ws;
+      };
+
+      newWsRef = makeResponsiveSocket();
+      relay.adopt(newWsRef, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      const epochBefore = relay.outbound.revocationEpoch;
+
+      const urlExport = await relay.outboundExport({
+        client: "client-ro",
+        session: sessionUuid,
+        command: {
+          name: "export_entity_image",
+          value: JSON.stringify({
+            entityId: "secret-vault-entity",
+            imageId: "img_reopen",
+            mode: "url",
+          }),
+        },
+      });
+      expect(urlExport.status).toBe(200);
+      expect(relay.outbound.revocationEpoch).toBe(epochBefore);
+      const exportBody = await urlExport.json();
+      expect(exportBody.downloadUrl).toContain(
+        `/export/${exportBody.exportId}`,
+      );
+
+      const token = new URL(exportBody.downloadUrl).searchParams.get("token");
+      const downloadRes = await relay.fetch(
+        new Request(`https://relay/export/${exportBody.exportId}`, {
+          method: "GET",
+          headers: { "X-Relay-Export-Download-Token": token },
+        }),
+      );
+      expect(downloadRes.status).toBe(200);
+      const downloaded = new Uint8Array(await downloadRes.arrayBuffer());
+      expect(createHash("sha256").update(downloaded).digest("hex")).toBe(
+        VALID_PNG_SHA256,
+      );
+      expect(relay.stagedExports.size).toBe(0);
+      expect(relay.stagedExportBytes).toBe(0);
+
+      // Resource export also succeeds cleanly with no residual state.
+      const resExport = await relay.outboundExport({
+        client: "client-ro",
+        session: sessionUuid,
+        command: {
+          name: "export_entity_image",
+          value: JSON.stringify({
+            entityId: "secret-vault-entity",
+            imageId: "img_reopen",
+            mode: "resource",
+          }),
+        },
+      });
+      expect(resExport.status).toBe(200);
+      const resBody = await resExport.json();
+      expect(resBody.mode).toBe("resource");
+      expect(relay.stagedExports.size).toBe(0);
+
+      // Closing the active socket now purges any staged entry and leaves zero stored bytes.
+      const prePurge = await relay.outboundExport({
+        client: "client-ro",
+        session: sessionUuid,
+        command: {
+          name: "export_entity_image",
+          value: JSON.stringify({
+            entityId: "secret-vault-entity",
+            imageId: "img_reopen",
+            mode: "url",
+          }),
+        },
+      });
+      expect(prePurge.status).toBe(200);
+      expect(relay.stagedExports.size).toBe(1);
+      socketsList.splice(socketsList.indexOf(oldWs), 1);
+      newWsRef.readyState = 3;
+      relay.webSocketClose(newWsRef);
+      expect(relay.stagedExports.size).toBe(0);
+      expect(relay.stagedExportBytes).toBe(0);
+      expect(relay.outbound.revocationEpoch).toBe(epochBefore + 1);
+      expect(stored.has("exports")).toBe(false);
+      expect(JSON.stringify(logs)).not.toMatch(
+        /secret-vault-entity|reopened-export|b-secret|c-secret/,
+      );
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("cancels and wipes stale in-flight upload chunks on S1 close and keeps capacity bounded until cleanup settles", async () => {
+    const stored = new Map();
+    const socketsList = [];
+    const sessionUuid = "33333333-4444-5555-6666-777777777777";
+    const relay = new Relay(
+      {
+        storage: {
+          get: async (key) => stored.get(key),
+          put: async (key, value) => void stored.set(key, value),
+          deleteAll: async () => stored.clear(),
+          setAlarm: vi.fn(),
+          deleteAlarm: vi.fn(),
+        },
+        getWebSockets: () => socketsList,
+        acceptWebSocket: (ws) => socketsList.push(ws),
+      },
+      { ORIGIN: "https://relay.example" },
+    );
+
+    await relay.open({
+      browser: "b-secret",
+      code: "c-secret",
+      session: sessionUuid,
+    });
+    await relay.claim({
+      secret: "c-secret",
+      client: { id: "client-ro", name: "ChatGPT", canWrite: false },
+    });
+
+    const liveSession = await relay.live();
+    let s1Cmd = null;
+    let s1UploadPromise = null;
+    let pullCount = 0;
+    let releaseCancelGate = null;
+    const s1FirstChunk = VALID_PNG.slice(0, 16);
+    const cancelSpy = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          releaseCancelGate = resolve;
+        }),
+    );
+
+    const s1 = {
+      readyState: 1,
+      close: vi.fn(),
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type !== "read") return;
+        if (msg.name === "awake") {
+          relay.webSocketMessage(
+            s1,
+            JSON.stringify({
+              id: msg.id,
+              text: JSON.stringify({
+                tabLive: true,
+                tabVisible: false,
+                outboundImageConsented: true,
+              }),
+            }),
+          );
+        } else if (msg.name === "stage_entity_image_export") {
+          s1Cmd = JSON.parse(msg.value);
+          const stream = new ReadableStream({
+            pull(controller) {
+              pullCount++;
+              if (pullCount === 1) {
+                controller.enqueue(s1FirstChunk);
+                return;
+              }
+              return new Promise(() => {});
+            },
+            cancel: cancelSpy,
+          });
+          s1UploadPromise = relay.fetch(
+            new Request(`https://relay/outbound/${s1Cmd.exportId}`, {
+              method: "POST",
+              headers: {
+                "X-Browser-Secret": "b-secret",
+                "X-Relay-Export-Upload-Token": s1Cmd.uploadToken,
+                "X-Export-Sha256": VALID_PNG_SHA256,
+              },
+              body: stream,
+              duplex: "half",
+            }),
+          );
+        }
+      },
+    };
+    relay.adopt(s1, liveSession, {
+      protocolVersion: 2,
+      capabilities: ["tab_live_media"],
+    });
+
+    const s1ExportPromise = relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_stale",
+          mode: "url",
+        }),
+      },
+    });
+
+    // Wait until collectReaderChunks has received chunk 1 and paused on chunk 2.
+    await expect.poll(() => pullCount).toBe(2);
+    expect(relay.outbound.inFlightUploads.size).toBe(1);
+    expect(relay.outbound.pendingExportUploads.size).toBe(0);
+
+    // Connect S2, then close S1 while S1's reader is paused mid-body.
+    const s2 = {
+      readyState: 1,
+      close: vi.fn(),
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type !== "read") return;
+        if (msg.name === "awake") {
+          relay.webSocketMessage(
+            s2,
+            JSON.stringify({
+              id: msg.id,
+              text: JSON.stringify({
+                tabLive: true,
+                tabVisible: false,
+                outboundImageConsented: true,
+              }),
+            }),
+          );
+        } else if (msg.name === "stage_entity_image_export") {
+          const cmd = JSON.parse(msg.value);
+          void (async () => {
+            const upRes = await relay.fetch(
+              new Request(`https://relay/outbound/${cmd.exportId}`, {
+                method: "POST",
+                headers: {
+                  "X-Browser-Secret": "b-secret",
+                  "X-Relay-Export-Upload-Token": cmd.uploadToken,
+                  "X-Export-Sha256": VALID_PNG_SHA256,
+                },
+                body: VALID_PNG,
+              }),
+            );
+            if (upRes.status === 204) {
+              relay.webSocketMessage(
+                s2,
+                JSON.stringify({
+                  id: msg.id,
+                  text: JSON.stringify({
+                    status: "staged",
+                    exportId: cmd.exportId,
+                    entityId: cmd.entityId,
+                    imageId: cmd.imageId,
+                    width: 1600,
+                    height: 1200,
+                    fileName: "s2-export.png",
+                  }),
+                }),
+              );
+            }
+          })();
+        }
+      },
+    };
+    const epochBefore = relay.outbound.revocationEpoch;
+    relay.adopt(s2, liveSession, {
+      protocolVersion: 2,
+      capabilities: ["tab_live_media"],
+    });
+    s1.readyState = 3;
+    relay.webSocketClose(s1);
+
+    // Reader cancellation and accumulated chunk zeroing happen immediately,
+    // while S1 remains counted against capacity until cancellation settles.
+    expect(relay.outbound.revocationEpoch).toBe(epochBefore);
+    expect(cancelSpy).toHaveBeenCalledWith("owner_socket_closed");
+    expect([...s1FirstChunk].every((byte) => byte === 0)).toBe(true);
+    expect(relay.outbound.inFlightUploads.size).toBe(1);
+
+    const s1ExportRes = await s1ExportPromise;
+    expect(s1ExportRes.status).toBe(503);
+
+    // While S1 cancellation has not settled yet, S2 can fill slot 2 of 2,
+    // and a 3rd slot attempt is rejected with 429 transfer_busy.
+    const s2FirstRes = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_a",
+          mode: "url",
+        }),
+      },
+    });
+    expect(s2FirstRes.status).toBe(200);
+    const s2OverCap = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_over",
+          mode: "url",
+        }),
+      },
+    });
+    expect(s2OverCap.status).toBe(429);
+    expect((await s2OverCap.json()).errorCode).toBe("transfer_busy");
+
+    // Once S1's cancelled reader settles, its upload returns 503, leaves zero
+    // S1 staged bytes, and frees the slot for S2's 2nd export.
+    releaseCancelGate();
+    const s1UploadRes = await s1UploadPromise;
+    expect(s1UploadRes.status).toBe(503);
+    expect(relay.stagedExports.has(s1Cmd.exportId)).toBe(false);
+    expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+    const s2SecondRes = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_b",
+          mode: "url",
+        }),
+      },
+    });
+    expect(s2SecondRes.status).toBe(200);
+    expect(relay.stagedExports.size).toBe(2);
+    expect(relay.stagedExportBytes).toBe(2 * VALID_PNG.byteLength);
+  });
+
+  it("wipes assembled upload bytes synchronously on S1 close while post-read revalidateScope is gated", async () => {
+    const stored = new Map();
+    const socketsList = [];
+    const sessionUuid = "44444444-5555-6666-7777-888888888888";
+    const expiresAt = Date.now() + 60_000;
+    const relay = new Relay(
+      {
+        storage: {
+          get: async (key) => stored.get(key),
+          put: async (key, value) => void stored.set(key, value),
+          deleteAll: async () => stored.clear(),
+          setAlarm: vi.fn(),
+          deleteAlarm: vi.fn(),
+        },
+        getWebSockets: () => socketsList,
+        acceptWebSocket: (ws) => socketsList.push(ws),
+      },
+      { ORIGIN: "https://relay.example", MULTI_VAULT_ENABLED: "true" },
+    );
+
+    await relay.open({
+      browser: "b-secret",
+      code: "c-secret",
+      session: sessionUuid,
+    });
+    await relay.claim({
+      secret: "c-secret",
+      client: { id: "client-ro", name: "ChatGPT", canWrite: false },
+      initialGrant: {
+        grantId: "grant-1",
+        vaultId: "vault-1",
+        scope: "read",
+        expiresAt,
+      },
+    });
+    const envelope = {
+      contractVersion: 2,
+      sessionId: sessionUuid,
+      clientId: "client-ro",
+      vaultId: "vault-1",
+      grantId: "grant-1",
+      grantVersion: 1,
+      scope: "read",
+      expiresAt,
+    };
+
+    const origEnsureGrantsLoaded = relay.ensureGrantsLoaded.bind(relay);
+    let releaseScopeGate = null;
+    const scopeGate = new Promise((resolve) => {
+      releaseScopeGate = resolve;
+    });
+    let signalGateEntered = null;
+    const gateEntered = new Promise((resolve) => {
+      signalGateEntered = resolve;
+    });
+    let s1Cmd = null;
+    let bodyFinished = false;
+    let capturedBytes = null;
+    let gatedOnce = false;
+    vi.spyOn(relay, "ensureGrantsLoaded").mockImplementation(async () => {
+      const entry = s1Cmd
+        ? relay.outbound.inFlightUploads.get(s1Cmd.exportId)
+        : null;
+      if (!gatedOnce && bodyFinished && entry?.bytes instanceof Uint8Array) {
+        gatedOnce = true;
+        capturedBytes = entry.bytes;
+        signalGateEntered();
+        await scopeGate;
+      }
+      return origEnsureGrantsLoaded();
+    });
+
+    const liveSession = await relay.live();
+    let s1UploadPromise = null;
+    const s1 = {
+      readyState: 1,
+      close: vi.fn(),
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type !== "read") return;
+        if (msg.name === "awake") {
+          relay.webSocketMessage(
+            s1,
+            JSON.stringify({
+              id: msg.id,
+              text: JSON.stringify({
+                tabLive: true,
+                tabVisible: false,
+                outboundImageConsented: true,
+                vaultId: "vault-1",
+              }),
+            }),
+          );
+        } else if (msg.name === "stage_entity_image_export") {
+          s1Cmd = JSON.parse(msg.value);
+          const stream = new ReadableStream({
+            start(controller) {
+              controller.enqueue(VALID_PNG.slice());
+              controller.close();
+              bodyFinished = true;
+            },
+          });
+          s1UploadPromise = relay.fetch(
+            new Request(`https://relay/outbound/${s1Cmd.exportId}`, {
+              method: "POST",
+              headers: {
+                "X-Browser-Secret": "b-secret",
+                "X-Relay-Export-Upload-Token": s1Cmd.uploadToken,
+                "X-Export-Sha256": VALID_PNG_SHA256,
+              },
+              body: stream,
+              duplex: "half",
+            }),
+          );
+        }
+      },
+    };
+    relay.adopt(s1, liveSession, {
+      protocolVersion: 2,
+      capabilities: ["tab_live_media"],
+    });
+
+    const s1ExportPromise = relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_gated_scope",
+          mode: "url",
+        }),
+        envelope,
+      },
+    });
+
+    // Wait until the body read & SHA-256 finished and post-read revalidateScope is gated.
+    await gateEntered;
+    const inFlightEntry = relay.outbound.inFlightUploads.get(s1Cmd.exportId);
+    expect(bodyFinished).toBe(true);
+    expect(capturedBytes).toBeInstanceOf(Uint8Array);
+    expect(capturedBytes).not.toBe(VALID_PNG);
+    expect(capturedBytes).toEqual(VALID_PNG);
+    expect(inFlightEntry.bytes).toBe(capturedBytes);
+    expect(relay.outbound.inFlightUploads.size).toBe(1);
+
+    // Connect S2, then close S1 while post-read revalidateScope is still pending.
+    const s2 = {
+      readyState: 1,
+      close: vi.fn(),
+      send(raw) {
+        const msg = JSON.parse(raw);
+        if (msg.type !== "read") return;
+        if (msg.name === "awake") {
+          relay.webSocketMessage(
+            s2,
+            JSON.stringify({
+              id: msg.id,
+              text: JSON.stringify({
+                tabLive: true,
+                tabVisible: false,
+                outboundImageConsented: true,
+                vaultId: "vault-1",
+              }),
+            }),
+          );
+        } else if (msg.name === "stage_entity_image_export") {
+          const cmd = JSON.parse(msg.value);
+          void (async () => {
+            const upRes = await relay.fetch(
+              new Request(`https://relay/outbound/${cmd.exportId}`, {
+                method: "POST",
+                headers: {
+                  "X-Browser-Secret": "b-secret",
+                  "X-Relay-Export-Upload-Token": cmd.uploadToken,
+                  "X-Export-Sha256": VALID_PNG_SHA256,
+                },
+                body: VALID_PNG,
+              }),
+            );
+            if (upRes.status === 204) {
+              relay.webSocketMessage(
+                s2,
+                JSON.stringify({
+                  id: msg.id,
+                  text: JSON.stringify({
+                    status: "staged",
+                    exportId: cmd.exportId,
+                    entityId: cmd.entityId,
+                    imageId: cmd.imageId,
+                    width: 1600,
+                    height: 1200,
+                    fileName: "s2-export.png",
+                  }),
+                }),
+              );
+            }
+          })();
+        }
+      },
+    };
+    const epochBefore = relay.outbound.revocationEpoch;
+    relay.adopt(s2, liveSession, {
+      protocolVersion: 2,
+      capabilities: ["tab_live_media"],
+    });
+    s1.readyState = 3;
+    relay.webSocketClose(s1);
+
+    // BEFORE releasing revalidateScope, S1's assembled bytes MUST already be zeroed,
+    // while S1 continues occupying its in-flight slot until cleanup settles.
+    expect(relay.outbound.revocationEpoch).toBe(epochBefore);
+    expect([...capturedBytes].every((byte) => byte === 0)).toBe(true);
+    expect(inFlightEntry.invalidated).toBe(true);
+    expect(inFlightEntry.bytes).toBeNull();
+    expect(relay.outbound.inFlightUploads.size).toBe(1);
+    expect((await s1ExportPromise).status).toBe(503);
+
+    // S2 can use slot 2 of 2 while S1 is still gated; a 3rd attempt hits transfer_busy.
+    const s2FirstRes = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_a",
+          mode: "url",
+        }),
+        envelope,
+      },
+    });
+    expect(s2FirstRes.status).toBe(200);
+    const s2OverCap = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_over",
+          mode: "url",
+        }),
+        envelope,
+      },
+    });
+    expect(s2OverCap.status).toBe(429);
+    expect((await s2OverCap.json()).errorCode).toBe("transfer_busy");
+
+    // Release revalidateScope: S1 upload is rejected with 503 and zero staged bytes,
+    // freeing the slot for S2's 2nd export.
+    releaseScopeGate();
+    const s1UploadRes = await s1UploadPromise;
+    expect(s1UploadRes.status).toBe(503);
+    expect(relay.stagedExports.has(s1Cmd.exportId)).toBe(false);
+    expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+    const s2SecondRes = await relay.outboundExport({
+      client: "client-ro",
+      session: sessionUuid,
+      command: {
+        name: "export_entity_image",
+        value: JSON.stringify({
+          entityId: "entity-1",
+          imageId: "img_s2_b",
+          mode: "url",
+        }),
+        envelope,
+      },
+    });
+    expect(s2SecondRes.status).toBe(200);
+    expect(relay.stagedExports.size).toBe(2);
+    expect(relay.stagedExportBytes).toBe(2 * VALID_PNG.byteLength);
+  });
 });

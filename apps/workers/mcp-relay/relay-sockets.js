@@ -1,5 +1,6 @@
 import {
   compareClientCapability,
+  getSocketConnSeq,
   getSocketMeta,
   isOutdatedReplyText,
   parseClientMeta,
@@ -20,9 +21,8 @@ export function broadcastState(relay, session) {
 
 export function adopt(relay, server, session, clientMeta = null) {
   const incomingMeta = parseClientMeta(clientMeta);
-  const liveSockets = relay.ctx
-    .getWebSockets()
-    .filter((ws) => ws.readyState === 1);
+  const existingSockets = relay.ctx.getWebSockets();
+  const liveSockets = existingSockets.filter((ws) => ws.readyState === 1);
   if (
     liveSockets.some(
       (old) => compareClientCapability(incomingMeta, getSocketMeta(old)) < 0,
@@ -33,13 +33,17 @@ export function adopt(relay, server, session, clientMeta = null) {
     relay.dismiss(server, "Replaced", "newer_client_active");
     return;
   }
+  const maxSeq = existingSockets.reduce(
+    (max, ws) => Math.max(max, getSocketConnSeq(ws)),
+    0,
+  );
   // The same tab coming back after a drop we have not noticed yet.
   for (const [controller, ownerWs] of [...relay.activeDirectTransfers]) {
     if (ownerWs !== server) controller.abort("tab_offline");
   }
-  for (const old of relay.ctx.getWebSockets()) relay.dismiss(old, "Replaced");
+  for (const old of existingSockets) relay.dismiss(old, "Replaced");
   relay.ctx.acceptWebSocket(server);
-  setSocketMeta(server, incomingMeta);
+  setSocketMeta(server, incomingMeta, { connSeq: maxSeq + 1 });
   relay.announce(server, session);
   for (const item of [...relay.pending.values()]) {
     adoptPendingItem(relay, item, server, session);
@@ -59,15 +63,30 @@ export function dismiss(relay, ws, reason, detail = null) {
   ws.close(4001, reason);
 }
 
+function newestSocket(sockets) {
+  let best;
+  let bestSeq = -1;
+  for (let i = sockets.length - 1; i >= 0; i--) {
+    const ws = sockets[i];
+    const seq = getSocketConnSeq(ws);
+    if (seq > bestSeq) {
+      best = ws;
+      bestSeq = seq;
+    }
+  }
+  return best;
+}
+
 export function socket(relay, commandName = null) {
   const liveSockets = relay.ctx
     .getWebSockets()
     .filter((ws) => ws.readyState === 1);
-  if (!commandName) return liveSockets[0];
-  return (
-    liveSockets.find((ws) => socketSupportsCommand(ws, commandName)) ??
-    liveSockets[0]
+  if (liveSockets.length === 0) return undefined;
+  if (!commandName) return newestSocket(liveSockets);
+  const capable = liveSockets.filter((ws) =>
+    socketSupportsCommand(ws, commandName),
   );
+  return capable.length > 0 ? newestSocket(capable) : newestSocket(liveSockets);
 }
 
 export function announce(relay, ws, { client, until }) {
@@ -127,11 +146,20 @@ export function release(relay, ws) {
   for (const [controller, ownerWs] of [...relay.activeDirectTransfers]) {
     if (ownerWs === ws) controller.abort("tab_offline");
   }
-  relay.outbound.purgeAll();
+  const hasOtherSocket = relay.ctx
+    .getWebSockets()
+    .some((other) => other !== ws && other.readyState === 1);
+  relay.outbound.purgeForSocket(ws, hasOtherSocket);
   for (const item of [...relay.pending.values()]) {
     if (item.ws !== ws) continue;
-    if (mustFailOnDisconnect(item)) relay.fail(item, 503);
-    else item.ws = null;
+    if (mustFailOnDisconnect(item)) {
+      if (item.isOutboundProbe || item.isOutboundOp) {
+        item.failureReason ??= "probe_socket_closed";
+      }
+      relay.fail(item, 503);
+    } else {
+      item.ws = null;
+    }
   }
 }
 

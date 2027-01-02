@@ -1,11 +1,17 @@
+import { getSocketMeta } from "./client-meta.js";
 import { checkOutboundEnvelope } from "./relay-outbound-page.js";
+import {
+  buildOutboundDiagnostics,
+  countLiveSockets,
+  OUTBOUND_FAILURE_REASONS,
+  outboundFailureMessage,
+} from "./outbound-diagnostics.js";
 import {
   bytesToBase64,
   MAX_RESOURCE_EXPORT_RAW_BYTES,
   newExportId,
   newSecret,
   OUTBOUND_CONSENT_REQUIRED_MESSAGE,
-  OUTBOUND_TAB_OFFLINE_MESSAGE,
   sanitiseExportFilename,
   sha256Bytes,
 } from "./outbound-export.js";
@@ -26,6 +32,7 @@ export async function reserveAndDispatchExport(
     sha256Bytes(downloadToken),
   ]);
   const startEpoch = relay.outbound.revocationEpoch;
+  const startedAt = Date.now();
   relay.outbound.reservePendingUpload({
     exportId,
     uploadTokenHash,
@@ -53,7 +60,34 @@ export async function reserveAndDispatchExport(
     },
     { exportId, envelope },
   );
-  return { exportId, downloadToken, startEpoch, outcome };
+  return { exportId, downloadToken, startEpoch, startedAt, outcome };
+}
+
+function missingStagedExportFailure(relay, failJson, mode, context = {}) {
+  const socketCount = countLiveSockets(relay);
+  const hasSocket = socketCount > 0;
+  const reason = hasSocket
+    ? OUTBOUND_FAILURE_REASONS.EXPORT_PURGED
+    : OUTBOUND_FAILURE_REASONS.NO_SOCKET;
+  return failJson(
+    503,
+    "tab_offline",
+    outboundFailureMessage(reason),
+    hasSocket,
+    mode,
+    {
+      reason,
+      diagnostics: buildOutboundDiagnostics({
+        hadSocket: hasSocket,
+        socketCount,
+        responderMeta: context?.responderMeta ?? null,
+        waitedMs:
+          context?.startedAt !== undefined
+            ? Math.max(0, Date.now() - context.startedAt)
+            : (context?.waitedMs ?? 0),
+      }),
+    },
+  );
 }
 
 export function finalizeResourceExport(
@@ -61,17 +95,14 @@ export function finalizeResourceExport(
   exportId,
   parsedCmd,
   reply,
-  { failJson, logTelemetry, envelope = null },
+  { failJson, logTelemetry, envelope = null, responderMeta = null, startedAt },
 ) {
   const taken = relay.outbound.takeStagedExport(exportId);
   if (!taken) {
-    return failJson(
-      503,
-      "tab_offline",
-      OUTBOUND_TAB_OFFLINE_MESSAGE,
-      !!relay.socket(),
-      "resource",
-    );
+    return missingStagedExportFailure(relay, failJson, "resource", {
+      responderMeta,
+      startedAt,
+    });
   }
   if (taken.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES) {
     taken.bytes.fill(0);
@@ -109,17 +140,14 @@ export function finalizeUrlExport(
   downloadToken,
   parsedCmd,
   reply,
-  { failJson, logTelemetry, envelope = null },
+  { failJson, logTelemetry, envelope = null, responderMeta = null, startedAt },
 ) {
   const staged = relay.outbound.stagedExports.get(exportId);
   if (!staged) {
-    return failJson(
-      503,
-      "tab_offline",
-      OUTBOUND_TAB_OFFLINE_MESSAGE,
-      !!relay.socket(),
-      "url",
-    );
+    return missingStagedExportFailure(relay, failJson, "url", {
+      responderMeta,
+      startedAt,
+    });
   }
   staged.fileName = sanitiseExportFilename(reply.fileName, staged.mimeType);
   logTelemetry(200, true, staged.byteLength, "url");
@@ -164,10 +192,10 @@ export async function verifyReadyForExport(
   if (!prep.ok) return prep;
   const { failJson } = prep;
   if (!relay.outbound.hasCapacity()) {
-    return exportCapacityFailure(failJson, mode);
+    return exportCapacityFailure(failJson, mode, relay);
   }
   const probed = await relay.readyOutboundPage(
-    { client, command },
+    { client, command, envelope },
     failJson,
     mode,
   );
@@ -185,23 +213,31 @@ export async function verifyReadyForExport(
     );
     if (response) return { ok: false, response };
   }
-  const liveWs = relay.socket();
+  const liveWs = relay.socket("outbound_image");
   if (!liveWs) {
     return {
       ok: false,
       response: failJson(
         503,
         "tab_offline",
-        OUTBOUND_TAB_OFFLINE_MESSAGE,
+        outboundFailureMessage(OUTBOUND_FAILURE_REASONS.NO_SOCKET),
         false,
         mode,
+        {
+          reason: OUTBOUND_FAILURE_REASONS.NO_SOCKET,
+          diagnostics: buildOutboundDiagnostics({
+            hadSocket: false,
+            socketCount: 0,
+            waitedMs: probed.waitedMs ?? 0,
+          }),
+        },
       ),
     };
   }
   if (!relay.outbound.hasCapacity()) {
-    return exportCapacityFailure(failJson, mode);
+    return exportCapacityFailure(failJson, mode, relay);
   }
-  return { ...prep, liveWs };
+  return { ...prep, liveWs, responderMeta: getSocketMeta(liveWs) };
 }
 
 export async function revalidateExportEnvelope(
@@ -236,6 +272,8 @@ export async function verifyStagedExportOutcome(
   {
     exportId,
     startEpoch,
+    startedAt,
+    responderMeta = null,
     outcome,
     mode,
     envelope,
@@ -253,6 +291,7 @@ export async function verifyStagedExportOutcome(
         logTelemetry,
         mode,
         envelope,
+        { responderMeta, startedAt },
       ),
     };
   }
@@ -262,12 +301,16 @@ export async function verifyStagedExportOutcome(
     return {
       ok: false,
       response: reply
-        ? relay.finishOutboundOutcome(outcome, logTelemetry, mode, envelope)
+        ? relay.finishOutboundOutcome(outcome, logTelemetry, mode, envelope, {
+            responderMeta,
+            startedAt,
+          })
         : (logTelemetry(503, true, 0, mode), empty(503)),
     };
   }
   if (relay.outbound.revocationEpoch !== startEpoch) {
     relay.outbound.purgeStagedExport(exportId);
+    const socketCount = countLiveSockets(relay);
     return {
       ok: false,
       response: failJson(
@@ -276,6 +319,16 @@ export async function verifyStagedExportOutcome(
         OUTBOUND_CONSENT_REQUIRED_MESSAGE,
         true,
         mode,
+        {
+          reason: OUTBOUND_FAILURE_REASONS.CONSENT_REQUIRED,
+          diagnostics: buildOutboundDiagnostics({
+            hadSocket: socketCount > 0,
+            socketCount,
+            responderMeta,
+            waitedMs:
+              startedAt !== undefined ? Math.max(0, Date.now() - startedAt) : 0,
+          }),
+        },
       ),
     };
   }
@@ -308,12 +361,12 @@ export async function outboundExport(
   );
   if (!ready.ok) return ready.response;
 
-  const { session, liveWs, logTelemetry, failJson } = ready;
+  const { session, liveWs, responderMeta, logTelemetry, failJson } = ready;
   const sessionUuid =
     typeof reqSession === "string" && reqSession
       ? reqSession
       : (session.id ?? crypto.randomUUID());
-  const { exportId, downloadToken, startEpoch, outcome } =
+  const { exportId, downloadToken, startEpoch, startedAt, outcome } =
     await relay.reserveAndDispatchExport({
       liveWs,
       client,
@@ -325,6 +378,8 @@ export async function outboundExport(
   const verified = await relay.verifyStagedExportOutcome({
     exportId,
     startEpoch,
+    startedAt,
+    responderMeta,
     outcome,
     mode,
     envelope,
@@ -341,19 +396,28 @@ export async function outboundExport(
     parsedCmd,
     verified.reply,
     mode,
-    { failJson, logTelemetry, envelope },
+    { failJson, logTelemetry, envelope, responderMeta, startedAt },
   );
 }
 
-function exportCapacityFailure(failJson, mode) {
+function exportCapacityFailure(failJson, mode, relay) {
+  const socketCount = countLiveSockets(relay);
   return {
     ok: false,
     response: failJson(
       429,
       "transfer_busy",
       "Too many outbound image exports are currently in progress. Wait a moment and try again.",
-      true,
+      socketCount > 0,
       mode,
+      {
+        reason: OUTBOUND_FAILURE_REASONS.TRANSFER_BUSY,
+        diagnostics: buildOutboundDiagnostics({
+          hadSocket: socketCount > 0,
+          socketCount,
+          waitedMs: 0,
+        }),
+      },
     ),
   };
 }

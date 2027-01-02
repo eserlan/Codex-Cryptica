@@ -538,5 +538,198 @@ describe("waking a phone", () => {
       expect((await answer).status).toBe(410);
       expect(h.relay.pending.size).toBe(0);
     });
+
+    it("caps waitForFront strictly within HOLD_MS for frozen sockets and reports probe_timeout", async () => {
+      const h = await setup();
+      addApp(h, { visible: true, frozen: true });
+      const answer = ask(h);
+      await vi.waitFor(() => expect(h.relay.pending.size).toBeGreaterThan(0));
+      const startedAt = Date.now();
+      await tick(25_000);
+      const res = await answer;
+      expect(Date.now() - startedAt).toBe(25_000);
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body.errorCode).toBe("tab_offline");
+      expect(body.reason).toBe("probe_timeout");
+      expect(body.diagnostics.hadSocket).toBe(true);
+      expect(body.diagnostics.socketCount).toBe(1);
+      expect(body.diagnostics.waitedMs).toBeLessThanOrEqual(25_000);
+      expect(h.relay.pending.size).toBe(0);
+    });
+
+    it("caps the final probe timeout inside waitForFront so it never overshoots HOLD_MS by PROBE_MS", async () => {
+      const h = await setup();
+      let calls = 0;
+      const probeTimeouts = [];
+      vi.spyOn(h.relay, "probeOutbound").mockImplementation(
+        async (_client, opts) => {
+          calls++;
+          probeTimeouts.push(opts?.timeoutMs);
+          if (calls === 1) {
+            await new Promise((r) => setTimeout(r, 24_200));
+          } else {
+            await new Promise((r) => setTimeout(r, opts.timeoutMs));
+          }
+          return {
+            ok: false,
+            status: 503,
+            errorCode: "tab_offline",
+            reason: "probe_timeout",
+            hadSocket: true,
+            socketCount: 1,
+          };
+        },
+      );
+      const startedAt = Date.now();
+      const waited = h.relay.waitForFront("c1", image);
+      await tick(25_000);
+      const result = await waited;
+      expect(Date.now() - startedAt).toBe(25_000);
+      expect(result.waitedMs).toBeLessThanOrEqual(25_000);
+      expect(probeTimeouts).toEqual([2000, 300]);
+    });
+
+    it("reports no_socket when zero sockets connect within HOLD_MS", async () => {
+      const h = await setup();
+      const answer = ask(h);
+      await tick(25_000);
+      const response = await answer;
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(body.errorCode).toBe("tab_offline");
+      expect(body.reason).toBe("no_socket");
+      expect(body.diagnostics).toMatchObject({
+        hadSocket: false,
+        socketCount: 0,
+      });
+      expect(body.diagnostics.waitedMs).toBeLessThanOrEqual(25_000);
+    });
+
+    it("reports legacy_background_tab when pre-#6818 tab stays hidden", async () => {
+      const h = await setup();
+      addApp(h, { visible: false });
+      const answer = ask(h);
+      await tick(25_000);
+      const response = await answer;
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(body.errorCode).toBe("tab_offline");
+      expect(body.reason).toBe("legacy_background_tab");
+      expect(body.diagnostics).toMatchObject({
+        hadSocket: true,
+        socketCount: 1,
+        tabVisible: false,
+      });
+      expect(body.message).toContain("reload every open Codex Cryptica tab");
+    });
+
+    it("returns wrong_vault_active immediately with zero pushes", async () => {
+      const h = await setup();
+      const page = {
+        readyState: 1,
+        close: vi.fn(),
+        send(data) {
+          const { id, type } = JSON.parse(data);
+          if (type !== "read") return;
+          h.relay.webSocketMessage(
+            page,
+            JSON.stringify({
+              id,
+              text: JSON.stringify({
+                wrongVaultActive: true,
+                outboundImageConsented: true,
+              }),
+            }),
+          );
+        },
+      };
+      h.relay.ctx.getWebSockets().push(page);
+      const answer = ask(h);
+      await tick(10);
+      const response = await answer;
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(body.errorCode).toBe("tab_offline");
+      expect(body.reason).toBe("wrong_vault_active");
+      expect(body.diagnostics.hadSocket).toBe(true);
+      expect(h.pushes).toHaveLength(0);
+    });
+
+    it.each(["url", "resource"])(
+      "reports operation_timeout for %s export when upload stalls for 15s and leaves zero staged bytes",
+      async (mode) => {
+        const h = await setup();
+        let dispatched = false;
+        const page = {
+          readyState: 1,
+          close: vi.fn(),
+          send(data) {
+            const { id, type, name } = JSON.parse(data);
+            if (type !== "read") return;
+            if (name === "awake") {
+              h.relay.webSocketMessage(
+                page,
+                JSON.stringify({
+                  id,
+                  text: JSON.stringify({
+                    tabLive: true,
+                    tabVisible: false,
+                    outboundImageConsented: true,
+                  }),
+                }),
+              );
+            } else if (name === "stage_entity_image_export") {
+              dispatched = true;
+            }
+          },
+        };
+        h.relay.ctx.getWebSockets().push(page);
+        const answer = h.relay.outboundExport({
+          client: "c1",
+          session: "11111111-2222-3333-4444-555555555555",
+          command: {
+            name: "export_entity_image",
+            value: JSON.stringify({ entityId: "e1", imageId: "i1", mode }),
+          },
+        });
+        await vi.waitFor(() => expect(dispatched).toBe(true));
+        await tick(15_000);
+        const response = await answer;
+        expect(response.status).toBe(503);
+        const body = await response.json();
+        expect(body.errorCode).toBe("tab_offline");
+        expect(body.reason).toBe("operation_timeout");
+        expect(body.diagnostics.hadSocket).toBe(true);
+        expect(body.blob).toBeUndefined();
+        expect(body.downloadUrl).toBeUndefined();
+        expect(h.relay.outbound.pendingExportUploads.size).toBe(0);
+        expect(h.relay.stagedExports.size).toBe(0);
+        expect(h.relay.stagedExportBytes).toBe(0);
+      },
+    );
+
+    it("shares diagnostics and reason propagation for get_map_preview", async () => {
+      const h = await setup();
+      addApp(h, { visible: false });
+      const answer = h.relay.outboundPreview({
+        client: "c1",
+        command: {
+          name: "get_map_preview",
+          value: JSON.stringify({ mapId: "m1" }),
+        },
+      });
+      await tick(25_000);
+      const response = await answer;
+      expect(response.status).toBe(503);
+      const body = await response.json();
+      expect(body.errorCode).toBe("tab_offline");
+      expect(body.reason).toBe("legacy_background_tab");
+      expect(body.diagnostics).toMatchObject({
+        hadSocket: true,
+        socketCount: 1,
+        tabVisible: false,
+      });
+    });
   });
 });

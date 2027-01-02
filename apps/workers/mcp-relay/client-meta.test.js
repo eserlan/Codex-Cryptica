@@ -5,6 +5,7 @@ import {
   clientMetaToHeaders,
   compareClientCapability,
   diagnosticHeaders,
+  getSocketConnSeq,
   getSocketMeta,
   getWorkerMeta,
   hasRequiredCapability,
@@ -59,6 +60,21 @@ describe("client-meta", () => {
       false,
     );
     expect(hasRequiredCapability(LEGACY_CLIENT_META, "get_entity")).toBe(true);
+    expect(hasRequiredCapability(LEGACY_CLIENT_META, "outbound_image")).toBe(
+      false,
+    );
+    expect(
+      hasRequiredCapability(
+        { protocolVersion: 2, capabilities: ["tab_live_media"] },
+        "outbound_image",
+      ),
+    ).toBe(true);
+    expect(
+      hasRequiredCapability(
+        { protocolVersion: 2, capabilities: ["tab_live_media"] },
+        "export_entity_image",
+      ),
+    ).toBe(true);
     expect(
       hasRequiredCapability(
         { protocolVersion: 2, capabilities: ["search_entities"] },
@@ -99,7 +115,7 @@ describe("client-meta", () => {
     expect(compareClientCapability(v2Base, v2Base)).toBe(0);
   });
 
-  it("stores socket metadata via attachment with WeakMap fallback", () => {
+  it("stores socket metadata and monotonic connSeq via attachment with WeakMap fallback", () => {
     let attached = null;
     const ws = {
       serializeAttachment: (v) => {
@@ -115,10 +131,13 @@ describe("client-meta", () => {
     setSocketMeta(ws, meta);
     expect(getSocketMeta(ws)).toEqual(meta);
     expect(attached.clientMeta).toEqual(meta);
+    const firstSeq = getSocketConnSeq(ws);
+    expect(firstSeq).toBeGreaterThan(0);
 
     const mockWs = {};
     setSocketMeta(mockWs, meta);
     expect(getSocketMeta(mockWs)).toEqual(meta);
+    expect(getSocketConnSeq(mockWs)).toBeGreaterThan(firstSeq);
   });
 
   it("stores worker metadata per relay via WeakMap", () => {

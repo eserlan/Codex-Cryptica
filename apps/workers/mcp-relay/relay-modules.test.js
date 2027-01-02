@@ -11,6 +11,7 @@ import * as router from "./relay-router.js";
 import * as session from "./relay-session.js";
 import * as sockets from "./relay-sockets.js";
 import * as vaults from "./relay-vault-selection.js";
+import { newExportId, newSecret, sha256Bytes } from "./outbound-export.js";
 import { PAUSED } from "./paused.js";
 
 function setup() {
@@ -232,6 +233,91 @@ describe("extracted relay operations", () => {
       expect(waiting.ws).toBeNull();
       expect(waiting.done).not.toHaveBeenCalled();
     });
+    it("does not purge a newer live socket's exports or bump revocationEpoch when an older replaced socket closes", async () => {
+      const { relay, connections } = setup();
+      await pair(relay);
+      const liveSession = await relay.live();
+      const oldWs = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      const newWs = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      sockets.adopt(relay, oldWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      sockets.adopt(relay, newWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      oldWs.readyState = 3;
+
+      relay.outbound.reservePendingUpload({
+        exportId: "ex_old_pending",
+        uploadTokenHash: new Uint8Array([1]),
+        downloadTokenHash: new Uint8Array([2]),
+        mode: "url",
+        ws: oldWs,
+      });
+      relay.outbound.reservePendingUpload({
+        exportId: "ex_new_pending",
+        uploadTokenHash: new Uint8Array([3]),
+        downloadTokenHash: new Uint8Array([4]),
+        mode: "url",
+        ws: newWs,
+      });
+      const newBytes = new Uint8Array([9, 8, 7]);
+      relay.outbound.stagedExports.set("ex_new_staged", {
+        bytes: newBytes,
+        byteLength: 3,
+        ownerWs: newWs,
+        timer: setTimeout(() => {}, 60_000),
+      });
+      relay.outbound.stagedExportBytes = 3;
+
+      const epochBefore = relay.outbound.revocationEpoch;
+      sockets.release(relay, oldWs);
+
+      expect(relay.outbound.revocationEpoch).toBe(epochBefore);
+      expect(relay.outbound.pendingExportUploads.has("ex_old_pending")).toBe(
+        false,
+      );
+      expect(relay.outbound.pendingExportUploads.has("ex_new_pending")).toBe(
+        true,
+      );
+      expect(relay.outbound.stagedExports.has("ex_new_staged")).toBe(true);
+      expect([...newBytes]).toEqual([9, 8, 7]);
+
+      // When the active (sole remaining live) socket closes, its exports purge and epoch bumps.
+      connections.splice(connections.indexOf(oldWs), 1);
+      sockets.release(relay, newWs);
+      expect(relay.outbound.revocationEpoch).toBe(epochBefore + 1);
+      expect(relay.outbound.pendingExportUploads.size).toBe(0);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      expect([...newBytes]).toEqual([0, 0, 0]);
+    });
+    it("prefers the newest open tab_live_media socket and falls back to the newest open legacy socket", async () => {
+      const { relay, connections } = setup();
+      await pair(relay);
+      const liveSession = await relay.live();
+      const legacy1 = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      const legacy2 = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      sockets.adopt(relay, legacy1, liveSession, { protocolVersion: 0 });
+      // Simulate legacy1 still present in list while legacy2 connects.
+      connections.push(legacy1);
+      legacy1.readyState = 1;
+      sockets.adopt(relay, legacy2, liveSession, { protocolVersion: 0 });
+      connections.push(legacy1);
+      legacy1.readyState = 1;
+      expect(sockets.socket(relay, "outbound_image")).toBe(legacy2);
+
+      const mediaWs = { readyState: 1, send: vi.fn(), close: vi.fn() };
+      sockets.adopt(relay, mediaWs, liveSession, {
+        protocolVersion: 2,
+        capabilities: ["tab_live_media"],
+      });
+      connections.push(legacy2);
+      legacy2.readyState = 1;
+      expect(sockets.socket(relay, "outbound_image")).toBe(mediaWs);
+      expect(sockets.socket(relay)).toBe(mediaWs);
+    });
   });
 
   describe("direct buffers", () => {
@@ -288,22 +374,62 @@ describe("extracted relay operations", () => {
       expect(relay.pending.size).toBe(0);
       expect(vi.getTimerCount()).toBe(0);
     });
-    it("ends probes when a socket cannot send", async () => {
+    it("ends probes with distinct reasons for send failure, closed socket, and timeout", async () => {
       const { relay } = setup();
-      expect(
-        (
-          await foreground.probeSocket(
-            relay,
-            {
-              send() {
-                throw new Error("closed");
-              },
-            },
-            client.id,
-          )
-        ).status,
-      ).toBe(503);
+      const sendFailed = await foreground.probeSocket(
+        relay,
+        {
+          send() {
+            throw new Error("closed");
+          },
+        },
+        client.id,
+      );
+      expect(sendFailed.status).toBe(503);
+      expect(sendFailed.reason).toBe("probe_send_failed");
       expect(relay.pending.size).toBe(0);
+
+      const closedWs = await foreground.probeSocket(
+        relay,
+        { readyState: 3, send: vi.fn() },
+        client.id,
+      );
+      expect(closedWs.status).toBe(503);
+      expect(closedWs.reason).toBe("probe_socket_closed");
+
+      const slowWs = { readyState: 1, send: vi.fn() };
+      const probePromise = foreground.probeSocket(
+        relay,
+        slowWs,
+        client.id,
+        undefined,
+        undefined,
+        "isOutboundProbe",
+        { timeoutMs: 400, envelope: { contractVersion: 2, vaultId: "v-1" } },
+      );
+      expect(JSON.parse(slowWs.send.mock.calls[0][0]).envelope).toEqual({
+        contractVersion: 2,
+        vaultId: "v-1",
+      });
+      await vi.advanceTimersByTimeAsync(400);
+      const timedOut = await probePromise;
+      expect(timedOut.status).toBe(503);
+      expect(timedOut.reason).toBe("probe_timeout");
+      expect(relay.pending.size).toBe(0);
+
+      const midCloseWs = { readyState: 1, send: vi.fn() };
+      const midClosePromise = foreground.probeSocket(
+        relay,
+        midCloseWs,
+        client.id,
+        undefined,
+        undefined,
+        "isOutboundProbe",
+      );
+      sockets.release(relay, midCloseWs);
+      const midClosed = await midClosePromise;
+      expect(midClosed.status).toBe(503);
+      expect(midClosed.reason).toBe("probe_socket_closed");
     });
   });
 
@@ -341,6 +467,32 @@ describe("extracted relay operations", () => {
           .status,
       ).toBe(503);
     });
+    it("labels 15s upload/operation timeouts with operation_timeout and hadSocket: true", async () => {
+      const { relay, connections } = setup();
+      connections.push({ readyState: 1 });
+      const telemetry = vi.fn();
+      const res = page.finishOutboundOutcome(
+        relay,
+        { status: 503, text: null, reason: "operation_timeout" },
+        telemetry,
+        "url",
+        null,
+        { startedAt: Date.now() - 15_000 },
+      );
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body.reason).toBe("operation_timeout");
+      expect(body.diagnostics.hadSocket).toBe(true);
+      expect(body.diagnostics.waitedMs).toBe(15_000);
+      expect(body.message).not.toContain("was not open");
+      expect(telemetry).toHaveBeenCalledWith(
+        503,
+        true,
+        0,
+        "url",
+        "operation_timeout",
+      );
+    });
   });
 
   describe("outbound export finalization", () => {
@@ -363,8 +515,253 @@ describe("extracted relay operations", () => {
       expect((await response.json()).blob).toBe("AQID");
       expect([...bytes]).toEqual([0, 0, 0]);
     });
-    it("refuses an expired staged export", () => {
+    it("wipes bytes, invokes cancel, and keeps capacity bounded until in-flight cleanup settles", async () => {
       const { relay } = setup();
+      const oldWs = { readyState: 1 };
+      const newWs = { readyState: 1 };
+      const cancelSpy = vi.fn();
+      const entry = { ownerWs: oldWs, invalidated: false, cancel: cancelSpy };
+      relay.outbound.inFlightUploads.set("ex_stale", entry);
+      relay.outbound.inFlightUploads.set("ex_active", {
+        ownerWs: newWs,
+        invalidated: false,
+        cancel: null,
+      });
+      expect(relay.outbound.hasCapacity()).toBe(false);
+
+      // Purging oldWs invalidates and cancels oldWs's upload, keeping it counted until cleanup settles.
+      relay.outbound.purgeForSocket(oldWs, true);
+      expect(entry.invalidated).toBe(true);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+      expect(relay.outbound.inFlightUploads.has("ex_stale")).toBe(true);
+      expect(relay.outbound.inFlightUploads.has("ex_active")).toBe(true);
+      expect(relay.outbound.hasCapacity()).toBe(false);
+
+      const bytes = new Uint8Array([9, 8, 7, 6]);
+      const res = await relay.outbound.stageValidatedUpload(
+        "ex_stale",
+        {
+          mode: "url",
+          downloadTokenHash: new Uint8Array([1]),
+          ownerWs: oldWs,
+        },
+        { bytes, mimeType: "image/png", sha256: "hash" },
+        relay.outbound.revocationEpoch,
+        {
+          liveSession: async () => ({ id: "s1" }),
+          hasSocket: () => true,
+          inFlightEntry: entry,
+        },
+      );
+      expect(res.status).toBe(503);
+      expect([...bytes]).toEqual([0, 0, 0, 0]);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      expect(relay.outbound.stagedExportBytes).toBe(0);
+
+      // Once cleanup settles and deletes the entry, capacity is freed.
+      relay.outbound.inFlightUploads.delete("ex_stale");
+      expect(relay.outbound.hasCapacity()).toBe(true);
+    });
+    it("wipes assembled bytes synchronously on purge during gated liveSession and post-read revalidateScope", async () => {
+      const { relay } = setup();
+      const ws = { readyState: 1 };
+      const browserSecret = "b-secret";
+      const browserHash = (await sha256Bytes(browserSecret)).join(",");
+      const png = new Uint8Array(24);
+      png.set([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+        0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1,
+      ]);
+      const pngHex = [...(await sha256Bytes(png))]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      const reserve = async (mode, envelope) => {
+        const exportId = newExportId("11111111-2222-3333-4444-555555555555");
+        const uploadToken = newSecret();
+        relay.outbound.reservePendingUpload({
+          exportId,
+          uploadTokenHash: await sha256Bytes(uploadToken),
+          downloadTokenHash: await sha256Bytes(newSecret()),
+          mode,
+          ws,
+          envelope,
+        });
+        return { exportId, uploadToken };
+      };
+
+      // Case 1: purgeForSocket during gated liveSession in stageValidatedUpload
+      const c1 = await reserve("url");
+      let releaseLive;
+      const liveGate = new Promise((resolve) => {
+        releaseLive = resolve;
+      });
+      let signalLiveEntered;
+      const liveEntered = new Promise((resolve) => {
+        signalLiveEntered = resolve;
+      });
+      let liveCalls = 0;
+      const up1 = relay.outbound.handleUpload(
+        new Request(`https://relay/outbound/${c1.exportId}`, {
+          method: "POST",
+          headers: {
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c1.uploadToken,
+            "X-Export-Sha256": pngHex,
+          },
+          body: png.slice(),
+        }),
+        c1.exportId,
+        {
+          liveSession: async () => {
+            liveCalls++;
+            if (liveCalls === 2) {
+              signalLiveEntered();
+              await liveGate;
+            }
+            return { browser: browserHash };
+          },
+          hasSocket: () => true,
+        },
+      );
+      await liveEntered;
+      const bytes1 = relay.outbound.inFlightUploads.get(c1.exportId).bytes;
+      expect(bytes1).toEqual(png);
+      relay.outbound.purgeForSocket(ws, true);
+      expect([...bytes1].every((b) => b === 0)).toBe(true);
+      expect(relay.outbound.inFlightUploads.get(c1.exportId).bytes).toBeNull();
+      releaseLive();
+      expect((await up1).status).toBe(503);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+      // Case 2: purgeAll during gated post-read revalidateScope returns 403 without calling liveSession again
+      const c2 = await reserve("url", { grantId: "g1", vaultId: "v1" });
+      let releaseScope;
+      const scopeGate = new Promise((resolve) => {
+        releaseScope = resolve;
+      });
+      let signalScopeEntered;
+      const scopeEntered = new Promise((resolve) => {
+        signalScopeEntered = resolve;
+      });
+      let scopeCalls = 0;
+      const liveSession2 = vi.fn(async () => ({ browser: browserHash }));
+      const up2 = relay.outbound.handleUpload(
+        {
+          headers: new Headers({
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c2.uploadToken,
+            "X-Export-Sha256": pngHex,
+          }),
+          body: null,
+          arrayBuffer: async () => png.slice().buffer,
+        },
+        c2.exportId,
+        {
+          liveSession: liveSession2,
+          hasSocket: () => true,
+          revalidateScope: async () => {
+            scopeCalls++;
+            if (scopeCalls === 2) {
+              signalScopeEntered();
+              await scopeGate;
+            }
+            return { ok: true };
+          },
+        },
+      );
+      await scopeEntered;
+      const bytes2 = relay.outbound.inFlightUploads.get(c2.exportId).bytes;
+      expect(bytes2).toEqual(png);
+      relay.outbound.purgeAll();
+      expect([...bytes2].every((b) => b === 0)).toBe(true);
+      releaseScope();
+      const res2 = await up2;
+      expect(res2.status).toBe(403);
+      expect((await res2.json()).errorCode).toBe("consent_required");
+      expect(liveSession2).toHaveBeenCalledTimes(1);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+      // Case 3: oversize !request.body buffer is wiped before returning 422
+      const c3 = await reserve("url");
+      const oversize = new Uint8Array(10 * 1024 * 1024 + 1);
+      oversize[0] = 0x89;
+      oversize[oversize.length - 1] = 0x42;
+      const res3 = await relay.outbound.handleUpload(
+        {
+          headers: new Headers({
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c3.uploadToken,
+            "X-Export-Sha256": pngHex,
+          }),
+          body: null,
+          arrayBuffer: async () => oversize.buffer,
+        },
+        c3.exportId,
+        {
+          liveSession: async () => ({ browser: browserHash }),
+          hasSocket: () => true,
+        },
+      );
+      expect(res3.status).toBe(422);
+      expect(oversize[0]).toBe(0);
+      expect(oversize[oversize.length - 1]).toBe(0);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+      // Case 4: synchronous reader.cancel throw does not block purgeAll from wiping staged exports
+      const c4 = await reserve("url");
+      let readerStarted;
+      const started = new Promise((resolve) => {
+        readerStarted = resolve;
+      });
+      let finishRead;
+      const readGate = new Promise((resolve) => {
+        finishRead = resolve;
+      });
+      const stagedBytes = new Uint8Array([1, 2, 3, 4]);
+      relay.outbound.stagedExports.set("ex_sibling", {
+        bytes: stagedBytes,
+        byteLength: 4,
+        ownerWs: ws,
+        timer: setTimeout(() => {}, 60_000),
+      });
+      relay.outbound.stagedExportBytes = 4;
+      const up4 = relay.outbound.handleUpload(
+        {
+          headers: new Headers({
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c4.uploadToken,
+            "X-Export-Sha256": pngHex,
+          }),
+          body: {
+            getReader: () => ({
+              read: () => {
+                readerStarted();
+                return readGate;
+              },
+              cancel: () => {
+                throw new Error("sync cancel boom");
+              },
+            }),
+          },
+        },
+        c4.exportId,
+        {
+          liveSession: async () => ({ browser: browserHash }),
+          hasSocket: () => true,
+        },
+      );
+      await started;
+      expect(() => relay.outbound.purgeAll()).not.toThrow();
+      expect([...stagedBytes]).toEqual([0, 0, 0, 0]);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      finishRead({ done: true, value: undefined });
+      expect((await up4).status).toBe(503);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+    });
+    it("refuses a missing staged export with no_socket when offline and export_purged when a socket is live", () => {
+      const { relay, connections } = setup();
       const failJson = vi.fn(() => new Response(null, { status: 503 }));
       expect(
         exports.finalizeResourceExport(
@@ -381,6 +778,40 @@ describe("extracted relay operations", () => {
         expect.any(String),
         false,
         "resource",
+        expect.objectContaining({
+          reason: "no_socket",
+          diagnostics: expect.objectContaining({
+            hadSocket: false,
+            socketCount: 0,
+          }),
+        }),
+      );
+
+      connections.push({ readyState: 1 });
+      failJson.mockClear();
+      expect(
+        exports.finalizeUrlExport(
+          relay,
+          "purged",
+          "tok",
+          {},
+          {},
+          { logTelemetry: vi.fn(), failJson },
+        ).status,
+      ).toBe(503);
+      expect(failJson).toHaveBeenCalledWith(
+        503,
+        "tab_offline",
+        expect.any(String),
+        true,
+        "url",
+        expect.objectContaining({
+          reason: "export_purged",
+          diagnostics: expect.objectContaining({
+            hadSocket: true,
+            socketCount: 1,
+          }),
+        }),
       );
     });
   });
@@ -463,7 +894,11 @@ describe.each(["direct", "outbound"])(
       const ws = { readyState: 1, send: vi.fn() };
       const result = start(relay, ws);
       await vi.runAllTimersAsync();
-      expect(await result).toEqual({ status: 503, text: null });
+      expect(await result).toEqual({
+        status: 503,
+        text: null,
+        reason: "operation_timeout",
+      });
       expect(relay.pending.size).toBe(0);
       expect(JSON.parse(ws.send.mock.calls[1][0]).type).toBe(
         kind === "direct" ? "cancel_direct_transfer" : "cancel_outbound_export",
