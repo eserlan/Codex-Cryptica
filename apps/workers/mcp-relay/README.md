@@ -90,7 +90,7 @@ this manual check once against the user's authorised publishing vault:
 
 ## Naming the vault (#6699)
 
-With `MULTI_VAULT_ENABLED` on, every tool that changes a vault takes a `vaultId` from `list_vaults` (`vault-field.js`). With it off, the field is not in the tool definitions and is refused.
+With `MULTI_VAULT_ENABLED` on, every tool that changes a vault takes a `vaultId` from `list_vaults` (`vault-field.js`), and outbound image export tools (`export_entity_image`, `export_map_image`) accept an optional `vaultId` expected-vault assertion so inline preview exports stay pinned to the previewed vault across vault switches. With it off, the field is not in the tool definitions and is refused.
 
 - **One vault connected**: it can be left out. The relay fills it in.
 - **Several connected**: a change without it is refused with `expected_vault_required`. The selected vault belongs to the connection, not to one chat, so another chat may have switched it.
@@ -290,7 +290,7 @@ Some MCP hosts (notably mobile ChatGPT clients) allow the model to inspect a ret
 - `resources/list` and `resources/read` serve one static, vault-data-free UI resource at `ui://codex-cryptica/image-viewer.html` with strict inline-only CSP (`default-src 'none'; img-src data: blob:; connect-src 'none'`, empty `connectDomains` and `resourceDomains`) and zero browser storage (`localStorage`/`IndexedDB`/cookies).
 - `get_entity_image_preview` and `get_map_preview` link to the viewer via `_meta.ui.resourceUri` (and the ChatGPT compatibility alias `_meta["openai/outputTemplate"]`).
 - Both preview tools keep returning the standard `[text, image]` content blocks unchanged for model inspection and non-UI clients, while attaching base64-free `structuredContent` (`isPreview: true`) and bounded component-only `_meta.ui.preview` (`<= 32 KiB` / `<= 44,000` base64 chars) so widget runtimes hydrate reliably whether the host forwards `content[]` image blocks or `structuredContent` + `_meta` (`window.openai.toolOutput` / `toolResponseMetadata`).
-- The viewer clearly labels previews as **Preview** alongside full source dimensions (never pretending to have full resolution), badges `hiddenFromPlayers` assets as **GM-only · Hidden from players**, supports accessible `alt` text, zoom (`100%`–`400%`), expanded/fullscreen display (`ui/request-display-mode` + `Escape`), and integrates full-resolution export (`export_entity_image` / `export_map_image`) with a graceful chat-prompt fallback.
+- The viewer clearly labels previews as **Preview** alongside full source dimensions (never pretending to have full resolution), badges `hiddenFromPlayers` assets as **GM-only · Hidden from players**, supports accessible `alt` text, zoom (`100%`–`400%`), expanded/fullscreen display (`ui/request-display-mode` + `Escape`), and integrates full-resolution export (`export_entity_image` / `export_map_image`) pinned to the preview's `vaultId` in multi-vault mode (`vault_mismatch` on active-vault changes) with a graceful chat-prompt fallback.
 
 **Mobile & desktop staging check (disposable vault):**
 

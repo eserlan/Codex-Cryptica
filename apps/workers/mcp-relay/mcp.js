@@ -31,7 +31,11 @@ import { readDiagnosticHeaders } from "./client-meta.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { fillIn } from "./fill-in.js";
 import { overToolLimit } from "./limits.js";
-import { takeVaultField, withVaultField } from "./vault-field.js";
+import {
+  takeVaultField,
+  withExportVaultField,
+  withVaultField,
+} from "./vault-field.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import { dispatchVaultContextTool } from "./vaults.js";
 import {
@@ -1272,41 +1276,42 @@ async function executeWriteTool(env, props, name, args, envelope) {
   };
 }
 
+const OUTBOUND_EXPORT_TOOLS = new Set(["export_entity_image", MAP_EXPORT]);
+
 async function executeReadTool(env, props, readTool, args, envelope) {
   const value = readArgument(readTool, args);
   if (value === null) return failure(-32602, "Invalid arguments");
   if (Object.hasOwn(PREVIEW_FIELDS, readTool.name)) {
     return callImagePreview(env, props, readTool.name, value, envelope);
   }
-  if (readTool.name === "export_entity_image" || readTool.name === MAP_EXPORT) {
+  if (OUTBOUND_EXPORT_TOOLS.has(readTool.name)) {
     return callOutboundImageExport(env, props, readTool.name, value, envelope);
   }
   return { result: await read(env, props, readTool.name, value, envelope) };
 }
 
-async function callTool(env, props, params) {
-  const name = params?.name;
-  if (VAULT_CONTEXT_TOOL_NAMES.has(name)) {
-    if (!isMultiVaultEnabled(env)) {
-      return failure(-32602, "Unknown tool");
-    }
-    return dispatchVaultContextTool(env, props, name, params?.arguments);
+async function callReadTool(env, props, readTool, params) {
+  let readArgs = params?.arguments;
+  let expectedVaultId;
+  if (OUTBOUND_EXPORT_TOOLS.has(readTool.name)) {
+    const taken = takeVaultField(readArgs, isMultiVaultEnabled(env));
+    if (!taken) return failure(-32602, "Invalid arguments");
+    readArgs = taken.args;
+    expectedVaultId = taken.expectedVaultId;
   }
-  const isWrite = WRITE_TOOLS.has(name);
-  if (isWrite && !props.canWrite) {
-    return failure(-32602, "Unknown tool");
-  }
-  const readTool = isWrite ? null : tools.find((t) => t.name === name);
-  if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
+  const scoped = await resolveCallEnvelope(
+    env,
+    props,
+    readTool.name,
+    params,
+    expectedVaultId,
+  );
+  if (!scoped.ok) return scoped.response;
+  return executeReadTool(env, props, readTool, readArgs, scoped.envelope);
+}
 
-  if (!isWrite) {
-    const scoped = await resolveCallEnvelope(env, props, name, params);
-    if (!scoped.ok) return scoped.response;
-    const { envelope } = scoped;
-    return executeReadTool(env, props, readTool, params.arguments, envelope);
-  }
-
-  const taken = takeVaultField(params.arguments, isMultiVaultEnabled(env));
+async function callWriteTool(env, props, name, params) {
+  const taken = takeVaultField(params?.arguments, isMultiVaultEnabled(env));
   if (!taken) return failure(-32602, "Invalid edit");
   const scoped = await resolveCallEnvelope(
     env,
@@ -1324,8 +1329,31 @@ async function callTool(env, props, params) {
   return executeWriteTool(env, props, name, args, scoped.envelope);
 }
 
+async function callTool(env, props, params) {
+  const name = params?.name;
+  if (VAULT_CONTEXT_TOOL_NAMES.has(name)) {
+    if (!isMultiVaultEnabled(env)) {
+      return failure(-32602, "Unknown tool");
+    }
+    return dispatchVaultContextTool(env, props, name, params?.arguments);
+  }
+  const isWrite = WRITE_TOOLS.has(name);
+  if (isWrite && !props.canWrite) {
+    return failure(-32602, "Unknown tool");
+  }
+  if (isWrite) return callWriteTool(env, props, name, params);
+  const readTool = tools.find((t) => t.name === name);
+  if (!readTool) return failure(-32602, "Unknown tool");
+  return callReadTool(env, props, readTool, params);
+}
+
 function listTools(env, props) {
   const isMultiVault = isMultiVaultEnabled(env);
+  const readTools = isMultiVault
+    ? tools.map((t) =>
+        OUTBOUND_EXPORT_TOOLS.has(t.name) ? withExportVaultField(t) : t,
+      )
+    : tools;
   const contextTools = isMultiVault ? vaultContextTools : [];
   const writeTools = [
     updateTool,
@@ -1343,11 +1371,11 @@ function listTools(env, props) {
     result: {
       tools: props.canWrite
         ? [
-            ...tools,
+            ...readTools,
             ...contextTools,
             ...(isMultiVault ? writeTools.map(withVaultField) : writeTools),
           ]
-        : [...tools, ...contextTools],
+        : [...readTools, ...contextTools],
     },
   };
 }

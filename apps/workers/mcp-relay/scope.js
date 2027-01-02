@@ -153,6 +153,24 @@ function resolveUnregisteredGrantsScope(
   return resolveLegacyScope(isWrite, clientCanWrite);
 }
 
+function validateExpectedVault(grant, contractVersion, expectedVaultId) {
+  if (
+    contractVersion !== MCP_CONTRACT_VERSION ||
+    expectedVaultId === undefined ||
+    expectedVaultId === grant.vaultId
+  ) {
+    return null;
+  }
+  return {
+    ok: false,
+    status: 409,
+    errorCode: "vault_mismatch",
+    vaultId: grant.vaultId,
+    contractVersion,
+    message: `Export refused. Active vault is ${grant.vaultId}, not ${expectedVaultId}.`,
+  };
+}
+
 function buildAdmittedScopeResult({
   session,
   sessionId,
@@ -174,16 +192,16 @@ function buildAdmittedScopeResult({
   const effectiveScope =
     clientCanWrite && grant.scope === "read_write" ? "read_write" : "read";
 
-  if (isWrite) {
-    const writeError = validateWriteGrant(
-      grant,
-      effectiveScope,
-      contractVersion,
-      expectedVaultId,
-      activeGrants.length === 1,
-    );
-    if (writeError) return writeError;
-  }
+  const scopeError = isWrite
+    ? validateWriteGrant(
+        grant,
+        effectiveScope,
+        contractVersion,
+        expectedVaultId,
+        activeGrants.length === 1,
+      )
+    : validateExpectedVault(grant, contractVersion, expectedVaultId);
+  if (scopeError) return scopeError;
 
   // The app checks this again, also when the client had no need to name it.
   const checkedVaultId =

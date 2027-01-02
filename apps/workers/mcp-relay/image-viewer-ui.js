@@ -669,6 +669,28 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
         }
       });
 
+      function isValidVaultId(val) {
+        return typeof val === "string" && val.trim().length > 0 && val.length <= 128 && !/[\\r\\n\\0]/.test(val);
+      }
+
+      function extractExportVaultId(res) {
+        if (!res || typeof res !== "object") return null;
+        if (typeof res.vaultId === "string") return res.vaultId;
+        if (res.structuredContent && typeof res.structuredContent.vaultId === "string") {
+          return res.structuredContent.vaultId;
+        }
+        if (Array.isArray(res.content)) {
+          for (var i = 0; i < res.content.length; i++) {
+            var b = res.content[i];
+            if (b && b.type === "text" && typeof b.text === "string") {
+              var parsed = safeJsonParse(b.text);
+              if (parsed && typeof parsed.vaultId === "string") return parsed.vaultId;
+            }
+          }
+        }
+        return null;
+      }
+
       function extractDownloadUrl(res) {
         if (!res || typeof res !== "object" || res.isError) return null;
         if (Array.isArray(res.content)) {
@@ -706,15 +728,35 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
 
       exportBtn.addEventListener("click", function () {
         if (!currentMeta) return;
-        var isMap = currentMeta.kind === "map" || typeof currentMeta.mapId === "string";
+        var activeMeta = currentMeta;
+        var hasVaultField =
+          Object.prototype.hasOwnProperty.call(activeMeta, "vaultId") &&
+          activeMeta.vaultId !== undefined &&
+          activeMeta.vaultId !== null;
+        if (hasVaultField && !isValidVaultId(activeMeta.vaultId)) {
+          downloadLink.hidden = true;
+          downloadLink.removeAttribute("href");
+          exportNoteEl.textContent =
+            "Preview vault scope is invalid; request a fresh preview before exporting.";
+          exportNoteEl.hidden = false;
+          notifySize();
+          return;
+        }
+        var expectedVaultId = hasVaultField ? activeMeta.vaultId : null;
+        var isMap = activeMeta.kind === "map" || typeof activeMeta.mapId === "string";
         var toolName = isMap ? "export_map_image" : "export_entity_image";
         var args = isMap
-          ? { mapId: currentMeta.mapId, mode: "url" }
-          : { entityId: currentMeta.entityId, imageId: currentMeta.imageId, mode: "url" };
-        if (isMap && typeof currentMeta.revision === "string") {
-          args.expectedRevision = currentMeta.revision;
+          ? { mapId: activeMeta.mapId, mode: "url" }
+          : { entityId: activeMeta.entityId, imageId: activeMeta.imageId, mode: "url" };
+        if (isMap && typeof activeMeta.revision === "string") {
+          args.expectedRevision = activeMeta.revision;
+        }
+        if (expectedVaultId) {
+          args.vaultId = expectedVaultId;
         }
 
+        downloadLink.hidden = true;
+        downloadLink.removeAttribute("href");
         exportBtn.disabled = true;
         exportNoteEl.textContent = "Requesting single-use full-resolution export…";
         exportNoteEl.hidden = false;
@@ -724,7 +766,22 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
           : sendRpcRequest("tools/call", { name: toolName, arguments: args }, 4000);
 
         callPromise.then(function (res) {
+          if (currentMeta !== activeMeta) return;
           exportBtn.disabled = false;
+          if (res && res.isError) {
+            exportNoteEl.textContent = extractErrorMessage(res);
+            exportNoteEl.hidden = false;
+            notifySize();
+            return;
+          }
+          var returnedVaultId = extractExportVaultId(res);
+          if (expectedVaultId && returnedVaultId && returnedVaultId !== expectedVaultId) {
+            exportNoteEl.textContent =
+              "Active vault changed (" + returnedVaultId + "); generate a fresh preview before exporting.";
+            exportNoteEl.hidden = false;
+            notifySize();
+            return;
+          }
           var url = extractDownloadUrl(res);
           if (url) {
             downloadLink.href = url;
@@ -734,14 +791,9 @@ const IMAGE_VIEWER_HTML = `<!doctype html>
             notifySize();
             return;
           }
-          if (res && res.isError) {
-            exportNoteEl.textContent = extractErrorMessage(res);
-            exportNoteEl.hidden = false;
-            notifySize();
-            return;
-          }
           showExportFallbackHint();
         }).catch(function () {
+          if (currentMeta !== activeMeta) return;
           exportBtn.disabled = false;
           showExportFallbackHint();
         });

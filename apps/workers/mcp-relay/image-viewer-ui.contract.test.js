@@ -738,4 +738,282 @@ describe("MCP Apps inline image & map viewer (#6794)", () => {
       silentDom.dom.window.close();
     }
   });
+
+  it("binds viewer full-resolution export to the previewed vaultId and rejects cross-vault exports after switch_vault", async () => {
+    const { relay, browserKey, attachTab, rpc } = await createPairedRelay({
+      multiVault: true,
+    });
+    const legacyRelay = await createPairedRelay({ multiVault: false });
+
+    await relay.grants.sync(
+      {
+        version: 1,
+        grants: [
+          {
+            grantId: "grant-a",
+            vaultId: "vault-a",
+            scope: "read",
+            expiresAt: Date.now() + 60_000,
+          },
+          {
+            grantId: "grant-b",
+            vaultId: "vault-b",
+            scope: "read",
+            expiresAt: Date.now() + 60_000,
+          },
+        ],
+      },
+      await relay.live(),
+    );
+    const switchedA = await rpc("tools/call", {
+      name: "switch_vault",
+      arguments: { vaultId: "vault-a" },
+    });
+    expect(switchedA.json?.result?.isError).toBe(false);
+
+    const validPng = new Uint8Array(24 + 64);
+    validPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const pngView = new DataView(validPng.buffer);
+    pngView.setUint32(8, 13, false);
+    validPng.set([0x49, 0x48, 0x44, 0x52], 12);
+    pngView.setUint32(16, 1600, false);
+    pngView.setUint32(20, 1200, false);
+    const validPngSha = createHash("sha256").update(validPng).digest("hex");
+
+    const stagedExportCalls = [];
+    attachTab((ws, msg) => {
+      if (msg.name === "get_entity_image_preview") {
+        void relay.webSocketMessage(
+          ws,
+          JSON.stringify({
+            id: msg.id,
+            text: JSON.stringify({
+              status: "ok",
+              entityId: "tavern",
+              imageId: "img_sign",
+              role: "illustration",
+              sourceSha256: validPngSha,
+              width: 320,
+              height: 240,
+              sourceWidth: 1600,
+              sourceHeight: 1200,
+              mimeType: "image/jpeg",
+              byteLength: SAMPLE_JPEG_BYTES.byteLength,
+              previewBase64: SAMPLE_JPEG_BASE64,
+            }),
+          }),
+        );
+        return;
+      }
+      if (msg.name === "stage_entity_image_export") {
+        const parsed = JSON.parse(msg.value);
+        stagedExportCalls.push(parsed);
+        void (async () => {
+          const up = await relay.fetch(
+            new Request(`https://relay.example/outbound/${parsed.exportId}`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "image/png",
+                "X-Browser-Secret": browserKey.split(".")[1],
+                "X-Relay-Export-Upload-Token": parsed.uploadToken,
+                "X-Export-Sha256": validPngSha,
+              },
+              body: validPng,
+            }),
+          );
+          expect(up.status).toBe(204);
+          await relay.webSocketMessage(
+            ws,
+            JSON.stringify({
+              id: msg.id,
+              text: JSON.stringify({
+                status: "staged",
+                exportId: parsed.exportId,
+                entityId: parsed.entityId,
+                imageId: parsed.imageId,
+                sha256: validPngSha,
+                mimeType: "image/png",
+                byteLength: validPng.byteLength,
+                width: 1600,
+                height: 1200,
+                fileName: "tavern-sign.png",
+              }),
+            }),
+          );
+        })();
+      }
+    });
+
+    // 1. Multi-vault preview carries vaultId: "vault-a" in structuredContent
+    const previewRes = (
+      await rpc("tools/call", {
+        name: "get_entity_image_preview",
+        arguments: { entityId: "tavern", imageId: "img_sign" },
+      })
+    ).json.result;
+    expect(previewRes.isError).toBe(false);
+    expect(previewRes.structuredContent.vaultId).toBe("vault-a");
+
+    // 2. Bad-input table for export vaultId assertion (internal name, malformed values, legacy mode)
+    for (const badArgs of [
+      {
+        entityId: "tavern",
+        imageId: "img_sign",
+        expectedVaultId: "vault-a",
+      },
+      { entityId: "tavern", imageId: "img_sign", vaultId: "" },
+      { entityId: "tavern", imageId: "img_sign", vaultId: null },
+      { entityId: "tavern", imageId: "img_sign", vaultId: 42 },
+      { entityId: "tavern", imageId: "img_sign", vaultId: "bad\nid" },
+      { entityId: "tavern", imageId: "img_sign", vaultId: "v".repeat(129) },
+    ]) {
+      const bad = await rpc("tools/call", {
+        name: "export_entity_image",
+        arguments: badArgs,
+      });
+      expect(bad.json.error?.code).toBe(-32602);
+    }
+    const legacyNamed = await legacyRelay.rpc("tools/call", {
+      name: "export_map_image",
+      arguments: { mapId: "map-1", vaultId: "vault-a" },
+    });
+    expect(legacyNamed.json.error?.code).toBe(-32602);
+
+    // 3. Mount viewer on vault-a preview and route widget tools/call through real relay
+    const html = (
+      await rpc("resources/read", { uri: IMAGE_VIEWER_RESOURCE_URI })
+    ).json.result.contents[0].text;
+    const { dom, document, hostMessages, sendFromHost } = mountViewerDom(html);
+    try {
+      const initReq = hostMessages.find((m) => m.method === "ui/initialize");
+      sendFromHost({
+        jsonrpc: "2.0",
+        id: initReq.id,
+        result: { protocolVersion: "2026-01-26", hostContext: {} },
+      });
+      sendFromHost({
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: previewRes,
+      });
+
+      const exportBtn = document.getElementById("export-btn");
+      const dl = document.getElementById("download-link");
+      const note = document.getElementById("export-note");
+
+      // While vault-a is still active, export includes vaultId: "vault-a" and succeeds
+      exportBtn.click();
+      const firstExportRpc = hostMessages.find(
+        (m) =>
+          m.method === "tools/call" && m.params?.name === "export_entity_image",
+      );
+      expect(firstExportRpc?.params?.arguments).toEqual({
+        entityId: "tavern",
+        imageId: "img_sign",
+        mode: "url",
+        vaultId: "vault-a",
+      });
+      const relayOk = await rpc("tools/call", firstExportRpc.params);
+      expect(relayOk.json.result.isError).toBe(false);
+      expect(stagedExportCalls).toHaveLength(1);
+      expect(stagedExportCalls[0].vaultId).toBe("vault-a");
+      sendFromHost({
+        jsonrpc: "2.0",
+        id: firstExportRpc.id,
+        result: relayOk.json.result,
+      });
+      await vi.waitFor(() => expect(dl.hidden).toBe(false));
+
+      // 4. Switch active vault to vault-b (which also has "tavern" / "img_sign");
+      // clicking Export on the vault-a preview is rejected with vault_mismatch before staging
+      const switchedB = await rpc("tools/call", {
+        name: "switch_vault",
+        arguments: { vaultId: "vault-b" },
+      });
+      expect(switchedB.json?.result?.isError).toBe(false);
+
+      hostMessages.length = 0;
+      exportBtn.click();
+      expect(dl.hidden).toBe(true);
+      expect(dl.getAttribute("href")).toBeNull();
+      const secondExportRpc = hostMessages.find(
+        (m) =>
+          m.method === "tools/call" && m.params?.name === "export_entity_image",
+      );
+      expect(secondExportRpc?.params?.arguments).toEqual({
+        entityId: "tavern",
+        imageId: "img_sign",
+        mode: "url",
+        vaultId: "vault-a",
+      });
+
+      const relayMismatch = await rpc("tools/call", secondExportRpc.params);
+      expect(relayMismatch.json.result.isError).toBe(true);
+      expect(
+        JSON.parse(relayMismatch.json.result.content[0].text),
+      ).toMatchObject({
+        status: "invalid",
+        errorCode: "vault_mismatch",
+        vaultId: "vault-b",
+      });
+      // Vault B's tab was never asked to stage an export
+      expect(stagedExportCalls).toHaveLength(1);
+
+      sendFromHost({
+        jsonrpc: "2.0",
+        id: secondExportRpc.id,
+        result: relayMismatch.json.result,
+      });
+      await vi.waitFor(() =>
+        expect(note.textContent).toContain("vault_mismatch"),
+      );
+      expect(dl.hidden).toBe(true);
+
+      // 5. Defense-in-depth: even if a custom host returned a non-error payload for vault-b, viewer refuses link
+      hostMessages.length = 0;
+      exportBtn.click();
+      const thirdExportRpc = hostMessages.find(
+        (m) => m.method === "tools/call",
+      );
+      sendFromHost({
+        jsonrpc: "2.0",
+        id: thirdExportRpc.id,
+        result: {
+          isError: false,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                vaultId: "vault-b",
+                downloadUrl: "https://relay.example/export/wrong-vault",
+              }),
+            },
+          ],
+        },
+      });
+      await vi.waitFor(() =>
+        expect(note.textContent).toContain("Active vault changed (vault-b)"),
+      );
+      expect(dl.hidden).toBe(true);
+
+      // 6. Malformed vaultId in untrusted preview metadata fails closed without issuing tools/call
+      sendFromHost({
+        jsonrpc: "2.0",
+        method: "ui/notifications/tool-result",
+        params: {
+          ...previewRes,
+          structuredContent: {
+            ...previewRes.structuredContent,
+            vaultId: "   ",
+          },
+        },
+      });
+      hostMessages.length = 0;
+      exportBtn.click();
+      expect(hostMessages.some((m) => m.method === "tools/call")).toBe(false);
+      expect(note.textContent).toContain("Preview vault scope is invalid");
+    } finally {
+      dom.window.close();
+    }
+  });
 });
