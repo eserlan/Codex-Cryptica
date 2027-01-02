@@ -14,6 +14,7 @@ export type ChangeReceiptKind =
   | "move"
   | "entry"
   | "link"
+  | "relationship"
   | "image-transfer";
 
 export interface ChangeReceipt {
@@ -42,6 +43,7 @@ const VALID_KINDS = new Set<string>([
   "move",
   "entry",
   "link",
+  "relationship",
   "image-transfer",
 ]);
 

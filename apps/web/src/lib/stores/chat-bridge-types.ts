@@ -8,6 +8,7 @@ import type {
   CommitMapImage,
   CommitMove,
   CommitNote,
+  CommitRelationship,
   MapPreviewReader,
   OutboundImageReader,
   PreviewImageEncoder,
@@ -54,6 +55,7 @@ export interface ChatBridgeStoreDependencies {
   writeLabels: CommitLabels;
   writeAliases: CommitAliases;
   writeMove: CommitMove;
+  writeRelationship: CommitRelationship;
   create: NonNullable<BridgeDependencies["createRecord"]>;
   writeEntityImage: (callbacks?: {
     onAdded?: (undo: AddedEntityImageUndoInfo) => void;

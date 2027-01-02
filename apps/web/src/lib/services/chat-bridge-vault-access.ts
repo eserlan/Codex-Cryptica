@@ -17,5 +17,6 @@ export {
   createInactiveVaultCommitAliases,
   createInactiveVaultCommitMove,
 } from "./chat-bridge-vault-mutations";
+export { createInactiveVaultCommitRelationship } from "./chat-bridge-vault-relationships";
 export { createInactiveVaultCreateRecord } from "./chat-bridge-vault-create";
 export { resolveVaultLocalImageSegments } from "#lib/stores/chat-bridge-outbound-images.js";

@@ -24,6 +24,8 @@ import { endMessage } from "./chat-bridge-messages";
 import { createVaultNoteSource } from "./chat-bridge-note-source";
 import { ChatBridgeTransfers } from "./chat-bridge-transfers";
 import type { ChatBridgeStoreDependencies } from "./chat-bridge-types";
+import { entityEditingRegistry } from "./entity-editing-registry";
+import { vault } from "./vault.svelte";
 
 vi.mock("#lib/utils/image-processing.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("#lib/utils/image-processing.js")>()),
@@ -254,6 +256,56 @@ describe("write callbacks", () => {
     expect(deps.notifyEdit).toHaveBeenCalledWith(
       "Claude saved changes to Harbour.",
     );
+  });
+  it("stops a relationship change when permission ends during it", async () => {
+    let allowed = true;
+    const writeRelationship = vi.fn(async (_command, current) => {
+      expect(current()).toBe(true);
+      allowed = false;
+      return { status: current() ? "saved" : "unavailable" } as never;
+    });
+    const deps = dependencies({ writeRelationship, isAllowed: () => allowed });
+    const commits = createChatBridgeCommits(deps, () => "Claude");
+    expect(await commits.commitRelationship!({} as never, () => true)).toEqual({
+      status: "unavailable",
+    });
+    expect(deps.notifyEdit).not.toHaveBeenCalled();
+  });
+  it("leaves an entry alone that is open in an editor", async () => {
+    vi.spyOn(vault, "activeVaultId", "get").mockReturnValue("a");
+    vi.spyOn(vault, "isInitialized", "get").mockReturnValue(true);
+    vi.spyOn(vault, "isGuest", "get").mockReturnValue(false);
+    vi.spyOn(vault, "entities", "get").mockReturnValue({ king: {} } as never);
+    const release = entityEditingRegistry.begin("king");
+    const command = { sourceId: "king", targetId: "duke" } as never;
+    const { writeRelationship } = createChatBridgeDefaults();
+    expect(await writeRelationship(command, () => true)).toEqual({
+      status: "editing",
+    });
+    release();
+  });
+  it("announces a relationship change only once it is saved", async () => {
+    const writeRelationship = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "conflict" })
+      .mockResolvedValue({ status: "saved" });
+    const deps = dependencies({ writeRelationship });
+    const commits = createChatBridgeCommits(deps, () => "Claude");
+    const send = (name: string) =>
+      commits.commitRelationship!(
+        { name } as Parameters<
+          NonNullable<typeof commits.commitRelationship>
+        >[0],
+        () => true,
+      );
+    await send("update_relationship");
+    expect(deps.notifyEdit).not.toHaveBeenCalled();
+    await send("update_relationship");
+    await send("delete_relationship");
+    expect(vi.mocked(deps.notifyEdit).mock.calls).toEqual([
+      ["Claude changed a relationship."],
+      ["Claude removed a relationship."],
+    ]);
   });
   it("does not announce rejected writes or unchanged moves", async () => {
     const deps = dependencies({

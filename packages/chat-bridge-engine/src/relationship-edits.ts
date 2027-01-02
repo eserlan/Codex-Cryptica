@@ -45,6 +45,8 @@ export type RelationshipPlan<Link extends EdgeLink> =
       ok: true;
       /** False when the link is already as asked, so nothing needs saving. */
       changed: boolean;
+      /** The one link that was named, as it was. */
+      link: Link;
       /** Every link the source entry holds afterwards. */
       links: Link[];
       saved: SavedRelationship;
@@ -98,6 +100,7 @@ async function planUpdate<Link extends EdgeLink>(
   return {
     ok: true,
     changed,
+    link,
     links: after,
     saved: {
       status: "saved",
@@ -132,6 +135,7 @@ export async function planRelationshipEdit<Link extends EdgeLink>(
   return {
     ok: true,
     changed: true,
+    link: links[at],
     links: links.filter((_, i) => i !== at),
     saved: { status: "saved", id: sourceId, targetId, edgeId, deleted: true },
   };

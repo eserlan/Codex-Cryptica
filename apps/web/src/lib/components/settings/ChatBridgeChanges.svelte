@@ -5,7 +5,10 @@
     chatBridgeChanges,
     type ChatBridgeChanges,
   } from "#lib/stores/chat-bridge-changes.svelte.js";
-  import { formatPendingChangesExport } from "#lib/stores/pending-changes-gate.js";
+  import {
+    describeRelationshipChange,
+    formatPendingChangesExport,
+  } from "#lib/stores/pending-changes-gate.js";
   import { vault as defaultVault } from "#lib/stores/vault.svelte.js";
   import { downloadText } from "#lib/utils/download.js";
 
@@ -69,6 +72,7 @@
     labels: "This entry no longer exists.",
     aliases: "This entry no longer exists.",
     entry: "The entry it belongs inside no longer exists.",
+    relationship: "The entry that holds this relationship no longer exists.",
   };
 
   const CONFLICT_EXPLAIN: Record<string, string> = {
@@ -76,6 +80,8 @@
     labels: "You changed this entry too, so your labels were kept.",
     aliases: "You changed this entry too, so your aliases were kept.",
     entry: "You already have an entry with this name.",
+    relationship:
+      "This relationship has changed since, so your version was kept.",
   };
 
   // fallow-ignore-next-line complexity -- Pre-existing problem explanation lookup; covered by ChatBridgeChanges.test.ts.
@@ -103,7 +109,8 @@
     return (
       change.kind !== "edit" &&
       change.kind !== "labels" &&
-      change.kind !== "aliases"
+      change.kind !== "aliases" &&
+      change.kind !== "relationship"
     );
   }
 
@@ -133,6 +140,8 @@
       const to = change.newParentId ?? "vault root";
       return `Move from ${from} to ${to}`;
     }
+    if (change.kind === "relationship")
+      return describeRelationshipChange(change);
     if (change.kind !== "entry") return "";
     const { content, gmOnlyLore } = change.command;
     return [content, gmOnlyLore && "GM-only lore:\n" + gmOnlyLore]
@@ -143,6 +152,10 @@
   function headingOf(change: StoredChange): string {
     if (change.kind === "entry") return "New entry: " + change.title;
     if (change.kind === "link") return "New relationship: " + change.title;
+    if (change.kind === "relationship") {
+      const verb = "deleted" in change.saved ? "Removed" : "Changed";
+      return `${verb} relationship: ${change.title} to ${change.targetTitle}`;
+    }
     if (change.kind === "image-transfer")
       return "Image request: " + change.title;
     if (change.kind === "labels") return `${change.title} (labels)`;

@@ -52,6 +52,7 @@
     move: "move",
     entry: "entry",
     link: "relationship",
+    relationship: "relationship change",
     "image-transfer": "image",
   };
 

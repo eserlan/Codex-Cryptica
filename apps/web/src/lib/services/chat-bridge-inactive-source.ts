@@ -28,6 +28,7 @@ import {
   type CommitAliases,
   type CommitLabels,
   type CommitMove,
+  type CommitRelationship,
   type CommitNote,
   type CreateRecord,
   type ListNotesOptions,
@@ -64,6 +65,7 @@ import {
   createInactiveVaultCommitAliases,
   createInactiveVaultCommitLabels,
   createInactiveVaultCommitMove,
+  createInactiveVaultCommitRelationship,
   createInactiveVaultCommitNote,
   createInactiveVaultCreateRecord,
   listInactiveVaultEntities,
@@ -574,6 +576,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
     commitLabels?: CommitLabels;
     commitAliases?: CommitAliases;
     commitMove?: CommitMove;
+    commitRelationship?: CommitRelationship;
     createRecord?: CreateRecord;
     release(): void;
   } | null> {
@@ -793,6 +796,10 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       accessDeps,
     );
     const baseCommitMove = createInactiveVaultCommitMove(envelope, accessDeps);
+    const baseCommitRelationship = createInactiveVaultCommitRelationship(
+      envelope,
+      accessDeps,
+    );
     const baseCreateRecord = createInactiveVaultCreateRecord(
       envelope,
       accessDeps,
@@ -842,6 +849,16 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       return outcome;
     };
 
+    const commitRelationship: CommitRelationship = async (command, current) => {
+      if (released) return { status: "unavailable" };
+      const outcome = await baseCommitRelationship(
+        command,
+        () => !released && current(),
+      );
+      if (outcome.status === "saved") invalidateSnapshot();
+      return outcome;
+    };
+
     const createRecord: CreateRecord = async (command, current) => {
       if (released) return { status: "unavailable" };
       const outcome = await baseCreateRecord(
@@ -858,6 +875,7 @@ export class InactiveVaultAccessProvider implements VaultAccessProvider {
       commitLabels,
       commitAliases,
       commitMove,
+      commitRelationship,
       createRecord,
       release: () => {
         released = true;

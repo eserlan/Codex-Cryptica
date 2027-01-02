@@ -26,10 +26,11 @@ export {
   type StoredChange,
   type StoredVault,
 } from "./changes";
-export { hasLink, normalTitle } from "./links";
+export { areSameLinks, hasLink, linksTo, normalTitle } from "./links";
 export {
   planRelationshipEdit,
   type CommitRelationship,
+  type RelationshipRefusal,
   type RelationshipRefusalReason,
 } from "./relationship-edits";
 export {
