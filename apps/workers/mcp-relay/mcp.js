@@ -33,7 +33,11 @@ import { readDiagnosticHeaders } from "./client-meta.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { fillIn } from "./fill-in.js";
 import { overToolLimit } from "./limits.js";
-import { takeVaultField, withVaultField } from "./vault-field.js";
+import {
+  takeVaultField,
+  withExportVaultField,
+  withVaultField,
+} from "./vault-field.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import { dispatchVaultContextTool } from "./vaults.js";
 import { handleGetVaultContextTool } from "./vault-context-discovery.js";
@@ -63,6 +67,13 @@ import {
   encodeDiagnosticArgument,
 } from "./diagnostics-tools.js";
 import { subgraphReadTools, encodeSubgraphArgument } from "./subgraph-tools.js";
+import {
+  buildPreviewUiResultFields,
+  listUiResources,
+  MCP_UI_EXTENSION_CAPABILITY,
+  readUiResource,
+  withImageViewerMeta,
+} from "./image-viewer-ui.js";
 import {
   directTransferThrough,
   outboundExportThrough,
@@ -381,7 +392,7 @@ const tools = [
   ...mapReadTools,
   ...diagnosticsReadTools,
   ...subgraphReadTools,
-];
+].map(withImageViewerMeta);
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
   "Codex Cryptica did not answer in time. The device may only just be waking up, so try this once more. If it fails again, ask the user to keep Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab).";
@@ -456,7 +467,11 @@ function initialize(params) {
     protocolVersion: supported.includes(params?.protocolVersion)
       ? params.protocolVersion
       : supported[0],
-    capabilities: { tools: {} },
+    capabilities: {
+      tools: {},
+      resources: {},
+      extensions: MCP_UI_EXTENSION_CAPABILITY,
+    },
     serverInfo: {
       name: "codex-cryptica-vault",
       version: RELAY_SERVER_VERSION,
@@ -1091,6 +1106,7 @@ async function callImagePreview(env, props, name, value, envelope = null) {
           mimeType: payload.mimeType,
         },
       ],
+      ...buildPreviewUiResultFields(name, metadata, payload),
     },
   };
 }
@@ -1274,13 +1290,15 @@ async function executeWriteTool(env, props, name, args, envelope) {
   };
 }
 
+const OUTBOUND_EXPORT_TOOLS = new Set(["export_entity_image", MAP_EXPORT]);
+
 async function executeReadTool(env, props, readTool, args, envelope) {
   const value = readArgument(readTool, args);
   if (value === null) return failure(-32602, "Invalid arguments");
   if (Object.hasOwn(PREVIEW_FIELDS, readTool.name)) {
     return callImagePreview(env, props, readTool.name, value, envelope);
   }
-  if (readTool.name === "export_entity_image" || readTool.name === MAP_EXPORT) {
+  if (OUTBOUND_EXPORT_TOOLS.has(readTool.name)) {
     return callOutboundImageExport(env, props, readTool.name, value, envelope);
   }
   return { result: await read(env, props, readTool.name, value, envelope) };
@@ -1294,20 +1312,28 @@ async function callVaultContextTool(env, props, name, params) {
   return dispatchVaultContextTool(env, props, name, params?.arguments);
 }
 
-async function callReadToolByName(env, props, params, name, readTool) {
-  const scoped = await resolveCallEnvelope(env, props, name, params);
-  if (!scoped.ok) return scoped.response;
-  return executeReadTool(
+async function callReadTool(env, props, readTool, params) {
+  let readArgs = params?.arguments;
+  let expectedVaultId;
+  if (OUTBOUND_EXPORT_TOOLS.has(readTool.name)) {
+    const taken = takeVaultField(readArgs, isMultiVaultEnabled(env));
+    if (!taken) return failure(-32602, "Invalid arguments");
+    readArgs = taken.args;
+    expectedVaultId = taken.expectedVaultId;
+  }
+  const scoped = await resolveCallEnvelope(
     env,
     props,
-    readTool,
-    params.arguments,
-    scoped.envelope,
+    readTool.name,
+    params,
+    expectedVaultId,
   );
+  if (!scoped.ok) return scoped.response;
+  return executeReadTool(env, props, readTool, readArgs, scoped.envelope);
 }
 
-async function callWriteToolByName(env, props, params, name) {
-  const taken = takeVaultField(params.arguments, isMultiVaultEnabled(env));
+async function callWriteTool(env, props, name, params) {
+  const taken = takeVaultField(params?.arguments, isMultiVaultEnabled(env));
   if (!taken) return failure(-32602, "Invalid edit");
   const scoped = await resolveCallEnvelope(
     env,
@@ -1337,11 +1363,45 @@ async function callTool(env, props, params) {
   if (isWrite && !props.canWrite) {
     return failure(-32602, "Unknown tool");
   }
-  const readTool = isWrite ? null : tools.find((t) => t.name === name);
-  if (!isWrite && !readTool) return failure(-32602, "Unknown tool");
-  return isWrite
-    ? callWriteToolByName(env, props, params, name)
-    : callReadToolByName(env, props, params, name, readTool);
+  if (isWrite) return callWriteTool(env, props, name, params);
+  const readTool = tools.find((t) => t.name === name);
+  if (!readTool) return failure(-32602, "Unknown tool");
+  return callReadTool(env, props, readTool, params);
+}
+
+function listTools(env, props) {
+  const isMultiVault = isMultiVaultEnabled(env);
+  const readTools = isMultiVault
+    ? tools.map((t) =>
+        OUTBOUND_EXPORT_TOOLS.has(t.name) ? withExportVaultField(t) : t,
+      )
+    : tools;
+  const contextTools = isMultiVault
+    ? [getVaultContextTool, ...vaultContextTools]
+    : [getVaultContextTool];
+  const writeTools = [
+    updateTool,
+    patchFieldTool,
+    updateLabelsTool,
+    updateAliasesTool,
+    moveEntityTool,
+    ...creationTools,
+    ...imageTransferWriteTools,
+    ...addImageWriteTools,
+    ...imageManageWriteTools,
+    ...mapWriteTools,
+  ];
+  return {
+    result: {
+      tools: props.canWrite
+        ? [
+            ...readTools,
+            ...contextTools,
+            ...(isMultiVault ? writeTools.map(withVaultField) : writeTools),
+          ]
+        : [...readTools, ...contextTools],
+    },
+  };
 }
 
 function dispatch(env, props, method, params) {
@@ -1350,37 +1410,14 @@ function dispatch(env, props, method, params) {
       return { result: initialize(params) };
     case "ping":
       return { result: {} };
-    case "tools/list": {
-      const isMultiVault = isMultiVaultEnabled(env);
-      const contextTools = isMultiVault
-        ? [getVaultContextTool, ...vaultContextTools]
-        : [getVaultContextTool];
-      const writeTools = [
-        updateTool,
-        patchFieldTool,
-        updateLabelsTool,
-        updateAliasesTool,
-        moveEntityTool,
-        ...creationTools,
-        ...imageTransferWriteTools,
-        ...addImageWriteTools,
-        ...imageManageWriteTools,
-        ...mapWriteTools,
-      ];
-      return {
-        result: {
-          tools: props.canWrite
-            ? [
-                ...tools,
-                ...contextTools,
-                ...(isMultiVault ? writeTools.map(withVaultField) : writeTools),
-              ]
-            : [...tools, ...contextTools],
-        },
-      };
-    }
+    case "tools/list":
+      return listTools(env, props);
     case "tools/call":
       return callTool(env, props, params);
+    case "resources/list":
+      return listUiResources();
+    case "resources/read":
+      return readUiResource(params);
     default:
       return failure(-32601, "Unknown method");
   }

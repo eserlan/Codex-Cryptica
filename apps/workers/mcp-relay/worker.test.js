@@ -655,7 +655,10 @@ describe("/mcp", () => {
     expect((await call("update_entity", { id: "voice" })).error.code).toBe(
       -32602,
     );
-    expect((await rpc("resources/list")).error.code).toBe(-32601);
+    expect(
+      (await rpc("resources/list")).result.resources.map((r) => r.uri),
+    ).toEqual(["ui://codex-cryptica/image-viewer.html"]);
+    expect((await rpc("prompts/list")).error.code).toBe(-32601);
   });
 
   it("rejects extra, empty and oversized arguments", async () => {

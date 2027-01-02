@@ -90,7 +90,7 @@ this manual check once against the user's authorised publishing vault:
 
 ## Naming the vault (#6699)
 
-With `MULTI_VAULT_ENABLED` on, every tool that changes a vault takes a `vaultId` from `list_vaults` (`vault-field.js`). With it off, the field is not in the tool definitions and is refused.
+With `MULTI_VAULT_ENABLED` on, every tool that changes a vault takes a `vaultId` from `list_vaults` (`vault-field.js`), and outbound image export tools (`export_entity_image`, `export_map_image`) accept an optional `vaultId` expected-vault assertion so inline preview exports stay pinned to the previewed vault across vault switches. With it off, the field is not in the tool definitions and is refused.
 
 `get_vault_context` is always available (in both single-vault and multi-vault sessions) to inspect active vault context, granted OAuth scopes, consent state, tab/background runtime readiness, client compatibility, and per-capability availability without revealing ungranted or revoked vaults. Staging deploys with `MULTI_VAULT_ENABLED = "true"`; production stays `"false"` until staging rehearsal completes.
 
@@ -283,6 +283,22 @@ None of them sends file paths, markers, tokens, fog, grid or hex notes. Pins bel
 4. Open another vault, then disconnect. Both must stop the tools and purge any staged export (`404`). Reconnect and try step 1 again.
 5. Attach an image to the location without a map, and ask ChatGPT to make it the map. View Map must show it. Reload and check again. The notice has no Undo.
 6. Add a pin, then ask ChatGPT to replace the map's picture. The pin must still be there, and Undo must bring the old picture back.
+
+## Inline image and map viewer (#6794)
+
+Some MCP hosts (notably mobile ChatGPT clients) allow the model to inspect a returned MCP `image` block without rendering it inline in the conversation. To present authorised vault previews directly inside ChatGPT without public URLs, model-generated HTML workarounds, or base64 in model-visible text:
+
+- `initialize` advertises `capabilities.resources` and `capabilities.extensions["io.modelcontextprotocol/ui"]` (`text/html;profile=mcp-app`).
+- `resources/list` and `resources/read` serve one static, vault-data-free UI resource at `ui://codex-cryptica/image-viewer.html` with strict inline-only CSP (`default-src 'none'; img-src data: blob:; connect-src 'none'`, empty `connectDomains` and `resourceDomains`) and zero browser storage (`localStorage`/`IndexedDB`/cookies).
+- `get_entity_image_preview` and `get_map_preview` link to the viewer via `_meta.ui.resourceUri` (and the ChatGPT compatibility alias `_meta["openai/outputTemplate"]`).
+- Both preview tools keep returning the standard `[text, image]` content blocks unchanged for model inspection and non-UI clients, while attaching base64-free `structuredContent` (`isPreview: true`) and bounded component-only `_meta.ui.preview` (`<= 32 KiB` / `<= 44,000` base64 chars) so widget runtimes hydrate reliably whether the host forwards `content[]` image blocks or `structuredContent` + `_meta` (`window.openai.toolOutput` / `toolResponseMetadata`).
+- The viewer clearly labels previews as **Preview** alongside full source dimensions (never pretending to have full resolution), badges `hiddenFromPlayers` assets as **GM-only · Hidden from players**, supports accessible `alt` text, zoom (`100%`–`400%`), expanded/fullscreen display (`ui/request-display-mode` + `Escape`), and integrates full-resolution export (`export_entity_image` / `export_map_image`) pinned to the preview's `vaultId` in multi-vault mode (`vault_mismatch` on active-vault changes) with a graceful chat-prompt fallback.
+
+**Mobile & desktop staging check (disposable vault):**
+
+1. Pair ChatGPT on mobile and desktop against a disposable staging vault with a native linked map (zero entity image attachments) and an entity portrait/floorplan.
+2. Ask ChatGPT to show the linked map (`list_entity_maps` -> `get_map_preview`) and the entity image (`list_entity_images` -> `get_entity_image_preview`). Confirm the inline viewer renders the exact preview proportionally inside the conversation on both mobile and desktop, shows **Preview** + dimensions (and **GM-only** on hidden items), and supports zoom and **Expand** / fullscreen.
+3. Confirm the assistant can still visually describe the preview from the standard MCP `image` block, and that full-resolution export remains available via `export_entity_image` / `export_map_image`.
 
 ## Pairing
 
