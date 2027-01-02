@@ -282,7 +282,7 @@ bun run lint:changed
 bun run fallow:audit
 
 # Scoped workspace checks (PR 1: packages/schema):
-cd packages/schema && bun test src/chat-bridge-vaults.test.ts src/subpath-exports.test.ts && bun run lint:types
+cd packages/schema && bun test src/chat-bridge-vaults.test.ts src/subpath-exports.test.ts && bun run lint
 
 # Cross-workspace consumer & contract tests (PR 2: apps/workers/mcp-relay — run explicitly):
 cd apps/workers/mcp-relay && bunx vitest run \
