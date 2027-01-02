@@ -68,6 +68,7 @@ describe("an app that is older than the relay", () => {
   };
 
   it.each([
+    ["get_subgraph", { roots: ["tavern"] }],
     ["analyze_graph", { sections: ["orphans"], limit: 50 }],
     ["audit_vault", { categories: ["zeroConnections"], limit: 25 }],
     ["search_entities", { maxConnections: 0, draftPolicy: "exclude" }],
@@ -97,6 +98,7 @@ describe("an app that is older than the relay", () => {
       "search_entities",
       "audit_vault",
       "analyze_graph",
+      "get_subgraph",
       "list_labels",
     ]) {
       expect(hasRequiredCapability(advertised, cmd)).toBe(true);

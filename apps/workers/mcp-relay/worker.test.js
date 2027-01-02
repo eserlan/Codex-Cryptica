@@ -314,6 +314,7 @@ describe("/mcp", () => {
       "export_map_image",
       "audit_vault",
       "analyze_graph",
+      "get_subgraph",
       "get_vault_context",
     ]);
     const deniedImg = await legacy("tools/call", {
@@ -420,6 +421,7 @@ describe("/mcp", () => {
       "export_map_image",
       "audit_vault",
       "analyze_graph",
+      "get_subgraph",
       "get_vault_context",
       "list_vaults",
       "get_active_vault",
@@ -455,6 +457,7 @@ describe("/mcp", () => {
       "move_entity",
       "audit_vault",
       "analyze_graph",
+      "get_subgraph",
     ]) {
       const { inputSchema } = result.tools.find((tool) => tool.name === name);
       for (const [input, schema] of Object.entries(inputSchema.properties))
@@ -3438,7 +3441,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(29);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(30);
   });
 
   it("limits the password and pairing pages as well", async () => {

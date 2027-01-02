@@ -115,6 +115,7 @@ try {
       "export_map_image",
       "audit_vault",
       "analyze_graph",
+      "get_subgraph",
       "update_entity",
       "update_entity_labels",
       "update_entity_aliases",

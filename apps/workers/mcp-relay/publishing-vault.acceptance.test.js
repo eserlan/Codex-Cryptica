@@ -49,6 +49,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "export_map_image",
         "audit_vault",
         "analyze_graph",
+        "get_subgraph",
         "get_vault_context",
         "update_entity",
         "patch_entity_field",
@@ -79,6 +80,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "export_map_image",
         "audit_vault",
         "analyze_graph",
+        "get_subgraph",
         "get_vault_context",
       ]);
 

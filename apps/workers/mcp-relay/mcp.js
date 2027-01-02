@@ -66,6 +66,7 @@ import {
   diagnosticsReadTools,
   encodeDiagnosticArgument,
 } from "./diagnostics-tools.js";
+import { subgraphReadTools, encodeSubgraphArgument } from "./subgraph-tools.js";
 import {
   buildPreviewUiResultFields,
   listUiResources,
@@ -390,6 +391,7 @@ const tools = [
   ...outboundImageReadTools,
   ...mapReadTools,
   ...diagnosticsReadTools,
+  ...subgraphReadTools,
 ].map(withImageViewerMeta);
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 const NOT_ANSWERING =
@@ -407,6 +409,7 @@ const VAULT_WIDE_READS = new Set([
   searchEntitiesTool.name,
   listLabelsTool.name,
   ...diagnosticsReadTools.map((t) => t.name),
+  ...subgraphReadTools.map((t) => t.name),
 ]);
 const UNAVAILABLE_MESSAGES = {
   429: TOO_MANY,
@@ -669,6 +672,9 @@ function readArgument(tool, args) {
   }
   if (tool.name === "audit_vault" || tool.name === "analyze_graph") {
     return encodeDiagnosticArgument(tool.name, args, objectArgument);
+  }
+  if (tool.name === "get_subgraph") {
+    return encodeSubgraphArgument(args, objectArgument);
   }
   if (isMapRead(tool.name)) return encodeMapRead(tool.name, args);
   if (Object.hasOwn(IMAGE_READ_PARSERS, tool.name)) {
