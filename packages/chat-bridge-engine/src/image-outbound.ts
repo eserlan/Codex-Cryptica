@@ -512,6 +512,33 @@ function mapUploadFailure(
   };
 }
 
+export function verifyOutboundExportScope(
+  parsed: { vaultId?: string; grantId?: string },
+  deps: Pick<
+    OutboundImageDependencies,
+    "envelope" | "getGrant" | "includeVaultId"
+  >,
+):
+  | { ok: true; targetVaultId: string; responseVaultId: string | undefined }
+  | { ok: false; reply: string } {
+  const grant = deps.getGrant();
+  const targetVaultId = deps.envelope?.vaultId ?? grant.vaultId;
+  const targetGrantId = deps.envelope?.grantId ?? grant.grantId;
+  const responseVaultId = resolveOutboundResponseVaultId(
+    deps as OutboundImageDependencies,
+  );
+  if (hasExportScopeMismatch(parsed, targetVaultId, targetGrantId)) {
+    return {
+      ok: false,
+      reply: errorReply(
+        "scope_mismatch",
+        "Nothing was changed. Export scope did not match the authorised vault.",
+        responseVaultId,
+      ),
+    };
+  }
+  return { ok: true, targetVaultId, responseVaultId };
+}
 function hasExportScopeMismatch(
   parsed: { vaultId?: string; grantId?: string },
   targetVaultId: string,
@@ -525,6 +552,58 @@ function hasExportScopeMismatch(
     targetGrantId !== undefined &&
     parsed.grantId !== targetGrantId
   );
+}
+
+/**
+ * Streams raw validated bytes to single-use `POST /outbound/:exportId`,
+ * zeroing the temporary upload copy afterwards and returning either `{ ok: true }`
+ * or `{ ok: false, reply }` on abort / relay rejection.
+ */
+export async function uploadOutboundExportBytes(
+  target: { exportId: string; uploadToken: string },
+  bytes: Uint8Array,
+  sourceSha256: string,
+  deps: Pick<
+    StageOutboundExportDependencies,
+    "fetch" | "relayUrl" | "sessionKey"
+  >,
+  guard: ReturnType<typeof createOutboundGuard>,
+  responseVaultId: string | undefined,
+): Promise<{ ok: true } | { ok: false; reply: string }> {
+  const uploadCopy = new Uint8Array(bytes.byteLength);
+  uploadCopy.set(bytes);
+  try {
+    const uploadStep = await raceWithAbort(
+      deps.fetch(`${deps.relayUrl}/outbound/${target.exportId}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Browser-Secret": deps.sessionKey,
+          "X-Relay-Export-Upload-Token": target.uploadToken,
+          "X-Export-Sha256": sourceSha256,
+        },
+        body: uploadCopy,
+        credentials: "omit",
+        signal: guard.signal,
+      }),
+      guard.signal,
+    );
+    if (uploadStep.aborted || !guard.checkAllowed()) {
+      return { ok: false, reply: guard.abortReply() };
+    }
+    const response = uploadStep.value;
+    if (!response.ok) {
+      const bodyText = await response.text().catch(() => "");
+      const mapped = mapUploadFailure(response.status, bodyText);
+      return {
+        ok: false,
+        reply: errorReply(mapped.errorCode, mapped.message, responseVaultId),
+      };
+    }
+    return { ok: true };
+  } finally {
+    uploadCopy.fill(0);
+  }
 }
 
 async function uploadStagedExportBytes(
@@ -546,55 +625,34 @@ async function uploadStagedExportBytes(
   guard: ReturnType<typeof createOutboundGuard>,
   responseVaultId: string | undefined,
 ): Promise<string> {
-  const uploadCopy = new Uint8Array(asset.bytes.byteLength);
-  uploadCopy.set(asset.bytes);
-  try {
-    const uploadStep = await raceWithAbort(
-      deps.fetch(`${deps.relayUrl}/outbound/${parsed.exportId}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-Browser-Secret": deps.sessionKey,
-          "X-Relay-Export-Upload-Token": parsed.uploadToken,
-          "X-Export-Sha256": validated.sourceSha256,
-        },
-        body: uploadCopy,
-        credentials: "omit",
-        signal: guard.signal,
-      }),
-      guard.signal,
-    );
-    if (uploadStep.aborted || !guard.checkAllowed()) {
-      return guard.abortReply();
-    }
-    const response = uploadStep.value;
-    if (!response.ok) {
-      const bodyText = await response.text().catch(() => "");
-      const mapped = mapUploadFailure(response.status, bodyText);
-      return errorReply(mapped.errorCode, mapped.message, responseVaultId);
-    }
+  const uploaded = await uploadOutboundExportBytes(
+    parsed,
+    asset.bytes,
+    validated.sourceSha256,
+    deps,
+    guard,
+    responseVaultId,
+  );
+  if (!uploaded.ok) return uploaded.reply;
 
-    return attachVaultIdToReply(
-      JSON.stringify({
-        status: "staged",
-        exportId: parsed.exportId,
-        entityId: parsed.entityId,
-        imageId: parsed.imageId,
-        role: asset.role,
-        mimeType: validated.mimeType,
-        width: validated.width,
-        height: validated.height,
-        byteLength: validated.bytes,
-        sha256: validated.sourceSha256,
-        mode: parsed.mode,
-        ...(asset.fileName ? { fileName: asset.fileName } : {}),
-        ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
-      }),
-      responseVaultId,
-    );
-  } finally {
-    uploadCopy.fill(0);
-  }
+  return attachVaultIdToReply(
+    JSON.stringify({
+      status: "staged",
+      exportId: parsed.exportId,
+      entityId: parsed.entityId,
+      imageId: parsed.imageId,
+      role: asset.role,
+      mimeType: validated.mimeType,
+      width: validated.width,
+      height: validated.height,
+      byteLength: validated.bytes,
+      sha256: validated.sourceSha256,
+      mode: parsed.mode,
+      ...(asset.fileName ? { fileName: asset.fileName } : {}),
+      ...(asset.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+    }),
+    responseVaultId,
+  );
 }
 
 /**
@@ -605,9 +663,6 @@ export async function handleStageEntityImageExport(
   rawValue: string,
   deps: StageOutboundExportDependencies,
 ): Promise<string> {
-  const grant = deps.getGrant();
-  const targetVaultId = deps.envelope?.vaultId ?? grant.vaultId;
-  const targetGrantId = deps.envelope?.grantId ?? grant.grantId;
   const responseVaultId = resolveOutboundResponseVaultId(deps);
   const parsed = parseStageEntityImageExport(parseJson(rawValue));
   if (!parsed) {
@@ -617,13 +672,8 @@ export async function handleStageEntityImageExport(
       responseVaultId,
     );
   }
-  if (hasExportScopeMismatch(parsed, targetVaultId, targetGrantId)) {
-    return errorReply(
-      "scope_mismatch",
-      "Nothing was changed. Export scope did not match the authorised vault.",
-      responseVaultId,
-    );
-  }
+  const scope = verifyOutboundExportScope(parsed, deps);
+  if (!scope.ok) return scope.reply;
   const guard = createOutboundGuard(
     deps,
     deps.timeoutMs ?? OUTBOUND_EXPORT_TIMEOUT_MS,

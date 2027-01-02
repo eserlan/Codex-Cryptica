@@ -138,12 +138,16 @@ export * from "./vault-graph-analysis";
 export { readBoundedImageBytes } from "./image-transfer-bytes";
 export {
   MAP_READ_ERROR_CODES,
+  parseExportMapImage,
   parseGetMapPreview,
   parseListEntityMaps,
   parseSetEntityMapImage,
+  parseStageMapImageExport,
+  type ExportMapImageInput,
   type GetMapPreviewInput,
   type ListEntityMapsInput,
   type MapReadErrorCode,
   type SetEntityMapImageInput,
   type SetMapImageErrorCode,
+  type StageMapImageExportInput,
 } from "./chat-bridge-maps";

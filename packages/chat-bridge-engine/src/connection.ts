@@ -8,6 +8,7 @@ import {
   handleGetEntityImagePreview,
   handleStageEntityImageExport,
 } from "./image-outbound";
+import { handleStageMapImageExport } from "./map-export";
 import { handleGetMapPreview } from "./map-preview";
 import {
   ImageTransfers,
@@ -62,6 +63,7 @@ const READS = new Set([
   "list_entity_images",
   "list_entity_maps",
   "get_map_preview",
+  "stage_map_image_export",
   "get_entity_image_preview",
   "stage_entity_image_export",
   "audit_vault",
@@ -83,7 +85,31 @@ const FOREGROUND_ONLY_IMAGE_OPS: Record<string, string> = {
   get_entity_image_preview: "get_entity_image_preview",
   stage_entity_image_export: "stage_entity_image_export",
   get_map_preview: "get_map_preview",
+  export_map_image: "export_map_image",
+  stage_map_image_export: "stage_map_image_export",
 };
+
+const OUTBOUND_IMAGE_COMMANDS = new Set([
+  "get_entity_image_preview",
+  "get_map_preview",
+  "stage_entity_image_export",
+  "stage_map_image_export",
+]);
+
+function extractOutboundExportId(name: string, value: string): string | null {
+  if (
+    name !== "stage_entity_image_export" &&
+    name !== "stage_map_image_export"
+  ) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(value) as { exportId?: unknown };
+    return typeof parsed?.exportId === "string" ? parsed.exportId : null;
+  } catch {
+    return null;
+  }
+}
 
 // The last delay repeats until the share expires.
 const RETRY_MS = [500, 2000, 5000, 10_000, 20_000];
@@ -736,26 +762,15 @@ export class ChatBridgeConnection {
     current: () => boolean,
     grant: ShareGrant = attempt.share.grant,
   ): Promise<string | null> | undefined {
-    if (!attempt.hasClient) return undefined;
-    if (
-      name !== "get_entity_image_preview" &&
-      name !== "get_map_preview" &&
-      name !== "stage_entity_image_export"
-    ) {
+    if (!attempt.hasClient || !OUTBOUND_IMAGE_COMMANDS.has(name)) {
       return undefined;
     }
 
     const controller = new AbortController();
-    let exportId: string | null = null;
-    if (name === "stage_entity_image_export") {
-      try {
-        const parsed = JSON.parse(value) as { exportId?: unknown };
-        if (typeof parsed?.exportId === "string") exportId = parsed.exportId;
-      } catch {
-        exportId = null;
-      }
-    }
-    attempt.activeOutboundExports.set(controller, exportId);
+    attempt.activeOutboundExports.set(
+      controller,
+      extractOutboundExportId(name, value),
+    );
     const sharedDeps = {
       source: this.deps.source,
       getGrant: () =>
@@ -771,22 +786,29 @@ export class ChatBridgeConnection {
       signal: controller.signal,
       envelope,
     };
-    const run = () => {
-      if (name === "get_entity_image_preview")
-        return handleGetEntityImagePreview(value, sharedDeps);
-      if (name === "get_map_preview")
-        return handleGetMapPreview(value, {
+    const exportDeps = {
+      ...sharedDeps,
+      relayUrl: this.deps.relayUrl,
+      sessionKey: attempt.share.key,
+      fetch: this.send,
+    };
+    const handlers: Record<string, () => Promise<string>> = {
+      get_entity_image_preview: () =>
+        handleGetEntityImagePreview(value, sharedDeps),
+      get_map_preview: () =>
+        handleGetMapPreview(value, {
           ...sharedDeps,
           readMapForPreview: this.deps.readMapForPreview,
-        });
-      return handleStageEntityImageExport(value, {
-        ...sharedDeps,
-        relayUrl: this.deps.relayUrl,
-        sessionKey: attempt.share.key,
-        fetch: this.send,
-      });
+        }),
+      stage_map_image_export: () =>
+        handleStageMapImageExport(value, {
+          ...exportDeps,
+          readMapForPreview: this.deps.readMapForPreview,
+        }),
+      stage_entity_image_export: () =>
+        handleStageEntityImageExport(value, exportDeps),
     };
-    return run().finally(() => {
+    return handlers[name]().finally(() => {
       attempt.activeOutboundExports.delete(controller);
     });
   }

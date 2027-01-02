@@ -105,6 +105,12 @@ export {
 } from "./outbound-readiness";
 export { toSharedMap, type SharedMap } from "./map-reads";
 export {
+  buildMapCoordinateSpace,
+  handleStageMapImageExport,
+  type MapCoordinateSpace,
+  type StageMapExportDependencies,
+} from "./map-export";
+export {
   addVaultGrant,
   buildRelayGrantSyncPayload,
   createEmptyGrantRegistry,

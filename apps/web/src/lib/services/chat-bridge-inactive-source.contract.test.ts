@@ -593,6 +593,9 @@ describe("InactiveVaultAccessProvider contract", () => {
       "detach_entity_image",
       "get_entity_image_preview",
       "export_entity_image",
+      "get_map_preview",
+      "export_map_image",
+      "stage_map_image_export",
     ] as const) {
       expect(refuseForegroundOnlyImageOperation("vault-b", op)).toMatchObject({
         status: "unavailable",

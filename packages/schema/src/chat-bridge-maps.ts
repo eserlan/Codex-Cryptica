@@ -1,3 +1,9 @@
+import {
+  EXPORT_ENTITY_IMAGE_MODES,
+  RELAY_EXPORT_ID_RE,
+  RELAY_EXPORT_TOKEN_RE,
+  type ExportEntityImageMode,
+} from "./chat-bridge-outbound-images";
 import { parseExpectedVaultId } from "./chat-bridge-scope";
 
 /** Map requests a paired client can make. */
@@ -22,6 +28,22 @@ export interface ListEntityMapsInput {
 export interface GetMapPreviewInput {
   mapId: string;
   expectedRevision?: string;
+}
+
+export interface ExportMapImageInput {
+  mapId: string;
+  expectedRevision?: string;
+  mode: ExportEntityImageMode;
+}
+
+export interface StageMapImageExportInput {
+  mapId: string;
+  expectedRevision?: string;
+  exportId: string;
+  uploadToken: string;
+  mode: ExportEntityImageMode;
+  vaultId?: string;
+  grantId?: string;
 }
 
 function strictObject(
@@ -59,6 +81,77 @@ export function parseGetMapPreview(args: unknown): GetMapPreviewInput | null {
   return isCleanString(obj.expectedRevision, MAX_REVISION_CHARS)
     ? { mapId: obj.mapId, expectedRevision: obj.expectedRevision }
     : null;
+}
+
+function parseExportMode(value: unknown): ExportEntityImageMode | null {
+  if (value === undefined) return "url";
+  return typeof value === "string" &&
+    (EXPORT_ENTITY_IMAGE_MODES as readonly string[]).includes(value)
+    ? (value as ExportEntityImageMode)
+    : null;
+}
+
+/** Strictly validates arguments for `export_map_image`, defaulting `mode` to `"url"`. */
+export function parseExportMapImage(args: unknown): ExportMapImageInput | null {
+  const obj = strictObject(args, ["mapId", "expectedRevision", "mode"]);
+  if (!obj || !isCleanString(obj.mapId, MAX_MAP_ID_CHARS)) return null;
+  const mode = parseExportMode(obj.mode);
+  if (!mode) return null;
+  if (obj.expectedRevision === undefined) {
+    return { mapId: obj.mapId, mode };
+  }
+  return isCleanString(obj.expectedRevision, MAX_REVISION_CHARS)
+    ? { mapId: obj.mapId, expectedRevision: obj.expectedRevision, mode }
+    : null;
+}
+
+/** Strictly validates relay-to-browser `stage_map_image_export` payloads. */
+export function parseStageMapImageExport(
+  args: unknown,
+): StageMapImageExportInput | null {
+  const obj = strictObject(args, [
+    "mapId",
+    "expectedRevision",
+    "exportId",
+    "uploadToken",
+    "mode",
+    "vaultId",
+    "grantId",
+  ]);
+  if (!obj || !isCleanString(obj.mapId, MAX_MAP_ID_CHARS)) return null;
+  if (
+    obj.expectedRevision !== undefined &&
+    !isCleanString(obj.expectedRevision, MAX_REVISION_CHARS)
+  ) {
+    return null;
+  }
+  if (
+    typeof obj.exportId !== "string" ||
+    !RELAY_EXPORT_ID_RE.test(obj.exportId) ||
+    typeof obj.uploadToken !== "string" ||
+    !RELAY_EXPORT_TOKEN_RE.test(obj.uploadToken) ||
+    typeof obj.mode !== "string" ||
+    !(EXPORT_ENTITY_IMAGE_MODES as readonly string[]).includes(obj.mode)
+  ) {
+    return null;
+  }
+  const vaultId =
+    obj.vaultId !== undefined ? parseExpectedVaultId(obj.vaultId) : undefined;
+  if (obj.vaultId !== undefined && vaultId === null) return null;
+  const grantId =
+    obj.grantId !== undefined ? parseExpectedVaultId(obj.grantId) : undefined;
+  if (obj.grantId !== undefined && grantId === null) return null;
+  return {
+    mapId: obj.mapId,
+    ...(typeof obj.expectedRevision === "string"
+      ? { expectedRevision: obj.expectedRevision }
+      : {}),
+    exportId: obj.exportId,
+    uploadToken: obj.uploadToken,
+    mode: obj.mode as ExportEntityImageMode,
+    ...(typeof vaultId === "string" ? { vaultId } : {}),
+    ...(typeof grantId === "string" ? { grantId } : {}),
+  };
 }
 
 const IMAGE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;

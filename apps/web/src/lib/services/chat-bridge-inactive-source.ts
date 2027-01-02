@@ -81,7 +81,10 @@ export type ForegroundOnlyImageOperation =
   | "detach_entity_image"
   | "get_entity_image_preview"
   | "export_entity_image"
-  | "stage_entity_image_export";
+  | "stage_entity_image_export"
+  | "get_map_preview"
+  | "export_map_image"
+  | "stage_map_image_export";
 
 export interface InactiveImageRefusal {
   readonly status: "unavailable";
