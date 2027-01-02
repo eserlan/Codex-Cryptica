@@ -380,6 +380,10 @@ describe("MCP Relay /grants/sync & MULTI_VAULT_ENABLED gating", () => {
     expect(store.allowsSync({ name: "get_entity" }, "vault-a")).toBe(true);
     expect(store.allowsSync({ name: "get_entity" }, "vault-b")).toBe(false);
     expect(store.allowsSync({ name: "update_entity" }, "vault-a")).toBe(false);
+    const allows = (name) => store.allowsSync({ name }, "vault-a");
+    expect(allows("list_relationships")).toBe(true);
+    expect(allows("update_relationship")).toBe(false);
+    expect(allows("delete_relationship")).toBe(false);
 
     const mixedStore = new GrantMetadataStore({
       get: async () => ({

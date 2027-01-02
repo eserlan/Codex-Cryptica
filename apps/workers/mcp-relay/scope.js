@@ -9,6 +9,8 @@ const WRITE_TOOL_NAMES = new Set([
   "move_entity",
   "create_entity",
   "create_relationship",
+  "update_relationship",
+  "delete_relationship",
   "request_image_transfer",
   "add_entity_image",
   "update_entity_image",

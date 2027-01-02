@@ -35,6 +35,7 @@ export const GRACE_MS = 1500;
 export const MAX_WAITING = 40;
 export const READS = new Set([
   "get_entity",
+  "list_relationships",
   "get_entity_field",
   "search_entities",
   "list_labels",

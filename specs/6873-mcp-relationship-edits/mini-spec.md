@@ -99,9 +99,10 @@ Hashing is asynchronous, so a writer checks the grant, the vault and the live `c
 
 ### PR 3: Relay tools and documentation
 
-- [ ] A way to reach links beyond the connection cap (paging, or a filter by the other entry).
-- [ ] Register both tools for read-write grants only; argument validation; outdated-app reply.
-- [ ] README, in-app Help, smoke test; staging evidence from a real client.
+- [x] `list_relationships`: pages through every link of an entry, or only those to one other entry. A read, so also for read-only grants.
+- [x] Register both tools for read-write grants only; argument validation; outdated-app reply.
+- [x] README, in-app Help, consent wording, smoke test.
+- [ ] Staging evidence from a real client, after the deploy.
 
 Each PR: gate below, then the independent `codex-review` (sweeps 0–8) and its receipt.
 

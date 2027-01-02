@@ -916,7 +916,7 @@ describe("ChatGPT answers from the service worker", () => {
         refused: "true",
         protocolVersion: "2",
         capabilities:
-          "structured_errors,vault_wide_reads,search_entities,search_graph,list_labels,audit_vault,analyze_graph,get_entity_field,get_subgraph,edit_relationships",
+          "structured_errors,vault_wide_reads,search_entities,search_graph,list_labels,audit_vault,analyze_graph,get_entity_field,get_subgraph,edit_relationships,list_relationships",
         clientVersion: expect.stringMatching(/^0\.40\.1\+/),
       },
     ]);

@@ -10,7 +10,7 @@ tags: [claude, mcp, connector, connect, ai, privacy, setup]
 
 Claude can look things up in your vault and add to it while you chat. This is still being tested. You can use it if **Settings → AI** lets you choose between ChatGPT and Claude.
 
-It works like [connecting ChatGPT](/help/connect-chatgpt), and shares the same things: every entry in the vault you connect, including drafts, entries hidden from players and GM-only lore, and its images. Claude can also create, rename, move and edit entries, and its changes are saved at once.
+It works like [connecting ChatGPT](/help/connect-chatgpt), and shares the same things: every entry in the vault you connect, including drafts, entries hidden from players and GM-only lore, and its images. Claude can also create, rename, move and edit entries, and [create, change and remove relationships](/help/connect-chatgpt), and its changes are saved at once.
 
 What it reads goes through our Cloudflare relay to Anthropic, the company behind Claude. The vault itself stays in your browser. The [privacy policy](/privacy) says what we keep.
 

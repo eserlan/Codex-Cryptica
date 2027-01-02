@@ -247,12 +247,16 @@ describe("ChatBridgeConnection", () => {
     expect(sentTo(sockets[0])).toEqual([paused]);
   });
 
-  it("never sends what loaded across a switch away and back", async () => {
+  it.each([
+    read,
+    { ...read, name: "list_relationships", value: '{"id":"voice"}' },
+  ])("never sends what loaded across a switch: $name", async (command) => {
     const { bridge, pair, openVault, receive, readNote, sockets } = setup();
     await pair();
     let finish = (_: unknown) => {};
     readNote.mockReturnValueOnce(new Promise((r) => (finish = r)) as never);
-    await receive(read);
+    await receive(command);
+    await until(() => readNote.mock.calls.length === 1);
     openVault("vault-b");
     bridge.checkVault();
     openVault("vault-a");

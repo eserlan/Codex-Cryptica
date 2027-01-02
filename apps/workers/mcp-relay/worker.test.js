@@ -303,6 +303,7 @@ describe("/mcp", () => {
     ).toEqual([
       "search_entities",
       "get_entity",
+      "list_relationships",
       "get_entity_field",
       "list_labels",
       "list_entity_images",
@@ -405,11 +406,12 @@ describe("/mcp", () => {
     );
   });
 
-  it("offers all twenty-one tools after consent", async () => {
+  it("offers every tool after consent", async () => {
     const { result } = await rpc("tools/list");
     expect(result.tools.map((tool) => tool.name)).toEqual([
       "search_entities",
       "get_entity",
+      "list_relationships",
       "get_entity_field",
       "list_labels",
       "list_entity_images",
@@ -433,6 +435,8 @@ describe("/mcp", () => {
       "move_entity",
       "create_entity",
       "create_relationship",
+      "update_relationship",
+      "delete_relationship",
       "request_image_transfer",
       "add_entity_image",
       "update_entity_image",
@@ -473,6 +477,8 @@ describe("/mcp", () => {
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
+      "update_relationship",
+      "delete_relationship",
       "add_entity_image",
       "update_entity_image",
       "detach_entity_image",
@@ -3441,7 +3447,7 @@ describe("rate limits", () => {
     expect(refused.length).toBeGreaterThan(0);
     expect(refused[0].headers.get("retry-after")).toBe("60");
     expect((await fetch(base + "/fixture")).status).toBe(200);
-    expect((await rpc("tools/list")).result.tools).toHaveLength(30);
+    expect((await rpc("tools/list")).result.tools).toHaveLength(33);
   });
 
   it("limits the password and pairing pages as well", async () => {

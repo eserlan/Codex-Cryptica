@@ -105,6 +105,19 @@ describe("an app that is older than the relay", () => {
     }
   });
 
+  it.each([
+    ["list_relationships", "list_relationships"],
+    ["update_relationship", "edit_relationships"],
+    ["delete_relationship", "edit_relationships"],
+  ])("prefers a tab that can do %s", (name, needed) => {
+    const withCapabilities = (capabilities) =>
+      hasRequiredCapability({ protocolVersion: 2, capabilities }, name);
+    expect(withCapabilities([...CLIENT_CAPABILITIES])).toBe(true);
+    expect(
+      withCapabilities(CLIENT_CAPABILITIES.filter((cap) => cap !== needed)),
+    ).toBe(false);
+  });
+
   it("surfaces safe X-CC-* diagnostics on 404 vault-wide refusals and 503 timeouts", async () => {
     const headers404 = diagnosticHeaders({
       responder: "foreground",

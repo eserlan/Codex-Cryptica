@@ -300,7 +300,7 @@ describe("alias & rename continuity MCP wire-layer acceptance (#6751)", () => {
     }
   });
 
-  it("advertises 21 RW / 11 RO tools with expected schemas and enforces RO rejection", async () => {
+  it("advertises the read-write and read-only tools with expected schemas and enforces RO rejection", async () => {
     const h = createRelayHarness();
     cleanups.push(h.cleanup);
     const vault = h.createVaultState();
@@ -309,8 +309,8 @@ describe("alias & rename continuity MCP wire-layer acceptance (#6751)", () => {
 
     const rwTools = (await h.rpc("tools/list", {}, rw.ctx)).result.tools;
     const roTools = (await h.rpc("tools/list", {}, ro.ctx)).result.tools;
-    expect(rwTools).toHaveLength(27);
-    expect(roTools).toHaveLength(15);
+    expect(rwTools).toHaveLength(30);
+    expect(roTools).toHaveLength(16);
 
     const aliasTool = rwTools.find((t) => t.name === "update_entity_aliases");
     expect(aliasTool.inputSchema.required).toEqual(["id"]);

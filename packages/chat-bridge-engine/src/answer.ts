@@ -1,4 +1,8 @@
 import {
+  describeRelationships,
+  parseListRelationships,
+} from "./relationship-list";
+import {
   normalizeEntityLabels,
   type ConnectionSummary,
   type RequestEnvelope,
@@ -1116,6 +1120,18 @@ async function dispatchStandardRead(
       cursorVaultId: envelope?.vaultId ?? grant.vaultId,
       responseVaultId: targetVaultId,
     });
+  }
+  if (command.name === "list_relationships") {
+    const args = parseListRelationships(command.value);
+    const note =
+      args && (await readShared(args.id, grant, source, now, envelope));
+    return note
+      ? describeRelationships(
+          { ...args, id: note.id },
+          source.connectionsOf(note.id),
+          targetVaultId,
+        )
+      : null;
   }
   if (command.name !== "get_entity") {
     return buildOutdatedReply(
