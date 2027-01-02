@@ -173,9 +173,10 @@ function toInactiveNoteSummary(
 }
 
 /**
- * Returns a bounded foreground-required error payload for image mutations,
- * direct image transfers, previews, and exports attempted while a vault is
- * inactive or backgrounded. Metadata reads (`list_entity_images`) remain available.
+ * Returns a bounded refusal payload for image mutations, direct image transfers,
+ * previews, and exports attempted while a vault is inactive (another vault is
+ * open or no tab holds that vault). Metadata reads (`list_entity_images`) remain
+ * available.
  */
 export function refuseForegroundOnlyImageOperation(
   vaultId: string,
@@ -188,7 +189,7 @@ export function refuseForegroundOnlyImageOperation(
     vaultId,
     operation,
     message:
-      "Image transfer, preview, export, and image mutation operations require Codex Cryptica to be open in the foreground with that vault active.",
+      "Image transfer, preview, export, and image mutation operations require Codex Cryptica to be open in a browser tab with that vault active.",
   };
 }
 

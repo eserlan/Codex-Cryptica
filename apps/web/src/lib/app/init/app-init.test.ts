@@ -59,6 +59,7 @@ const waitingChanges = vi.hoisted(() => ({
   start: vi.fn(),
   clearForVault: vi.fn(),
   deleteKey: vi.fn(async () => {}),
+  getKey: vi.fn(async (_key: string): Promise<unknown> => undefined),
   pendingVaultId: null as string | null,
 }));
 vi.mock("#lib/utils/entity-db.js", async (original) => {
@@ -66,6 +67,7 @@ vi.mock("#lib/utils/entity-db.js", async (original) => {
   const count = async () => waitingChanges.count;
   const appSettings = {
     where: () => ({ startsWith: () => ({ count }) }),
+    get: (key: string) => waitingChanges.getKey(key),
     delete: waitingChanges.deleteKey,
   };
   return { ...real, entityDb: { ...real.entityDb, appSettings } };
@@ -237,6 +239,34 @@ describe("app-init", () => {
       listenersCleanup.push(() => localStorage.clear());
       listenersCleanup.push(initializeGlobalListeners());
       await vi.waitFor(() => expect(resumeChatBridge).toHaveBeenCalledOnce());
+    });
+
+    it("resumes chat-bridge when only CHAT_BRIDGE_BACKGROUND_KEY exists in IndexedDB", async () => {
+      waitingChanges.getKey.mockResolvedValueOnce({
+        key: "chat-bridge-background",
+        value: { key: "k1", grant: { vaultId: "a", expiresAt: 99999 } },
+      });
+      listenersCleanup.push(initializeGlobalListeners(null));
+      await vi.waitFor(() => expect(resumeChatBridge).toHaveBeenCalledOnce());
+      expect(waitingChanges.start).toHaveBeenCalledOnce();
+    });
+
+    it("does not resume chat-bridge if disposed before CHAT_BRIDGE_BACKGROUND_KEY lookup finishes", async () => {
+      let resolveRow!: (value: unknown) => void;
+      waitingChanges.getKey.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRow = resolve;
+          }),
+      );
+      const cleanup = initializeGlobalListeners(null);
+      cleanup();
+      resolveRow({
+        key: "chat-bridge-background",
+        value: { key: "k1", grant: { vaultId: "a", expiresAt: 99999 } },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(resumeChatBridge).not.toHaveBeenCalled();
     });
 
     it("saves changes from ChatGPT only when some are waiting", async () => {

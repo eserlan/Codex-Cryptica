@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_BACKGROUND_KEY,
+  CHAT_BRIDGE_GRANTS_KEY,
 } from "../config/chat-bridge";
 import { ChatBridgeBackground } from "./chat-bridge-background";
 
@@ -189,6 +190,84 @@ describe("ChatBridgeBackground", () => {
       codeExpiresAt: 0,
     });
     expect(listeners.size).toBe(0);
+  });
+
+  it("allows reclaim when a holding tab is paused or disconnected, while blocking when active or legacy 'me'", async () => {
+    const { background, deps } = setup();
+    await background.save(share, "visible");
+
+    // Paused on another vault -> yields so reopened tab on the paired vault can claim.
+    const releasePaused = background.hold(() => ({
+      activeOnVault: false,
+      paused: true,
+      connected: true,
+    }));
+    expect(await background.findAbandoned()).toEqual({
+      ...share,
+      pairingCode: "",
+      codeExpiresAt: 0,
+    });
+    releasePaused();
+
+    // Disconnected / reconnecting -> yields.
+    const releaseDisconnected = background.hold(() => ({
+      activeOnVault: true,
+      paused: false,
+      connected: false,
+    }));
+    expect(await background.findAbandoned()).toEqual({
+      ...share,
+      pairingCode: "",
+      codeExpiresAt: 0,
+    });
+    releaseDisconnected();
+
+    // Actively holding paired vault -> blocks reclaim.
+    const releaseActive = background.hold(() => ({
+      activeOnVault: true,
+      paused: false,
+      connected: true,
+    }));
+    expect(await background.findAbandoned()).toBeNull();
+    releaseActive();
+
+    // Legacy tab responding with string "me" -> blocks reclaim.
+    const legacy = deps.openChannel()!;
+    legacy.onmessage = ({ data }) => {
+      if (data === "who") legacy.postMessage("me");
+    };
+    expect(await background.findAbandoned()).toBeNull();
+    legacy.close();
+  });
+
+  it("fails closed on findAbandoned when grant registry in IndexedDB is corrupt", async () => {
+    const { background, rows } = setup();
+    await background.save(share, "visible");
+    rows.set(CHAT_BRIDGE_GRANTS_KEY, {
+      key: CHAT_BRIDGE_GRANTS_KEY,
+      value: { corrupt: true },
+      updatedAt: 500,
+    });
+    expect(await background.findAbandoned()).toBeNull();
+  });
+
+  it("stands down on findAbandoned when BroadcastChannel probing is unavailable or throws", async () => {
+    const { deps } = setup();
+    const unavailable = new (
+      await import("./chat-bridge-background")
+    ).ChatBridgeBackground({ ...deps, openChannel: () => null });
+    await unavailable.save(share, "visible");
+    expect(await unavailable.findAbandoned()).toBeNull();
+
+    const throwing = new (
+      await import("./chat-bridge-background")
+    ).ChatBridgeBackground({
+      ...deps,
+      openChannel: () => {
+        throw new Error("blocked");
+      },
+    });
+    expect(await throwing.findAbandoned()).toBeNull();
   });
 
   it("drops an expired share quietly", async () => {

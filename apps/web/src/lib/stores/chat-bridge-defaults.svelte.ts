@@ -100,7 +100,8 @@ export const createChatBridgeDefaults = (): ChatBridgeStoreDependencies => ({
     }, "chat-bridge-vault-switch"),
   onVaultLoaded: (listener) =>
     vaultEventBus.subscribe((event) => {
-      if (event.type === "VAULT_SWITCHED") listener();
+      if (event.type === "VAULT_SWITCHED" || event.type === "SYNC_COMPLETE")
+        listener(event.vaultId);
     }, "chat-bridge-vault-loaded"),
   onVaultDeleted: (listener) =>
     vaultEventBus.subscribe((event) => {
@@ -155,13 +156,18 @@ function onWake(listener: () => void): () => void {
   const onVisible = () => {
     if (document.visibilityState === "visible") listener();
   };
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) listener();
+  };
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("online", listener);
+  window.addEventListener("pageshow", onPageShow);
   // A phone thaws a frozen page here, before anything else happens.
   document.addEventListener("resume", listener);
   return () => {
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("online", listener);
+    window.removeEventListener("pageshow", onPageShow);
     document.removeEventListener("resume", listener);
   };
 }
@@ -175,11 +181,17 @@ function onHide(listener: () => void): () => void {
 }
 
 function whenVaultReady(listener: () => void): () => void {
-  let done = false;
+  let lastReadyVaultId: string | null = null;
   const stop = $effect.root(() => {
     $effect(() => {
-      if (done || !vault.isInitialized || !vault.activeVaultId) return;
-      done = true;
+      const readyVaultId =
+        vault.isInitialized && vault.activeVaultId ? vault.activeVaultId : null;
+      if (!readyVaultId) {
+        lastReadyVaultId = null;
+        return;
+      }
+      if (readyVaultId === lastReadyVaultId) return;
+      lastReadyVaultId = readyVaultId;
       untrack(listener);
     });
   });

@@ -84,22 +84,31 @@ function dependencies(
 }
 
 describe("browser defaults and connection messages", () => {
-  it("wakes only for visible transitions and removes all wake listeners", () => {
+  it("wakes only for visible transitions or persisted pageshow and removes all wake listeners", () => {
     const deps = dependencies();
     const wake = vi.fn();
     const stop = deps.onWake(wake);
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
+    const nonPersisted = new Event("pageshow");
+    Object.defineProperty(nonPersisted, "persisted", { value: false });
+    window.dispatchEvent(nonPersisted);
     expect(wake).not.toHaveBeenCalled();
+
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     document.dispatchEvent(new Event("visibilitychange"));
     window.dispatchEvent(new Event("online"));
     document.dispatchEvent(new Event("resume"));
-    expect(wake).toHaveBeenCalledTimes(3);
+    const persisted = new Event("pageshow");
+    Object.defineProperty(persisted, "persisted", { value: true });
+    window.dispatchEvent(persisted);
+    expect(wake).toHaveBeenCalledTimes(4);
+
     stop();
     window.dispatchEvent(new Event("online"));
     document.dispatchEvent(new Event("resume"));
-    expect(wake).toHaveBeenCalledTimes(3);
+    window.dispatchEvent(persisted);
+    expect(wake).toHaveBeenCalledTimes(4);
   });
   it("calls hide listeners only while hidden and releases them", () => {
     const hide = vi.fn();
@@ -114,12 +123,30 @@ describe("browser defaults and connection messages", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     expect(hide).toHaveBeenCalledOnce();
   });
-  it("formats client-specific endings and preserves relay failure guidance", () => {
+  it("notifies onVaultLoaded for both VAULT_SWITCHED and SYNC_COMPLETE", async () => {
+    const { vaultEventBus } = await import("./vault/events.svelte");
+    const loaded = vi.fn();
+    const stop = dependencies().onVaultLoaded(loaded);
+    vaultEventBus.emit({ type: "SYNC_COMPLETE", vaultId: "a" });
+    vaultEventBus.emit({ type: "VAULT_SWITCHED", vaultId: "b" });
+    expect(loaded.mock.calls).toEqual([["a"], ["b"]]);
+    stop();
+    vaultEventBus.reset(false);
+  });
+  it("formats client-specific endings and surfaces newer_client_active reload guidance", () => {
     expect(endMessage("expired", "Claude")).toBe(
       "Claude was disconnected because the connection was not used.",
     );
     expect(endMessage("unverified", "Claude")).toContain(
       "Allow challenges.cloudflare.com",
+    );
+    expect(endMessage("opened-elsewhere", "ChatGPT")).toBe(
+      "Another tab took over the ChatGPT connection.",
+    );
+    expect(
+      endMessage("opened-elsewhere", "ChatGPT", "newer_client_active"),
+    ).toBe(
+      "Another tab with a newer version of Codex Cryptica took over the ChatGPT connection. Reload this tab to update it; you do not need to connect again.",
     );
   });
 });

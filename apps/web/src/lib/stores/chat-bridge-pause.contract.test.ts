@@ -18,13 +18,18 @@ function memory() {
 const read = { type: "read", id: "1", name: "get_entity", value: "king" };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-function setup(tabStorage = memory(), openVault = "a") {
+function setup(
+  tabStorage = memory(),
+  openVault = "a",
+  extraDeps: Record<string, unknown> = {},
+) {
   let open = openVault;
   const sockets: {
     sent: Record<string, unknown>[];
     onmessage: ((event: { data: unknown }) => void) | null;
   }[] = [];
   const posts: string[] = [];
+  const notify = vi.fn();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
@@ -83,10 +88,11 @@ function setup(tabStorage = memory(), openVault = "a") {
       return () => {};
     },
     isAllowed: () => true,
-    notify: vi.fn(),
+    notify,
     tabStorage,
     deviceStorage: memory(),
     prove: async () => ({ turnstile: "token" }),
+    ...extraDeps,
   });
   const receive = async (message: object) => {
     sockets.at(-1)!.onmessage!({ data: JSON.stringify(message) });
@@ -95,7 +101,13 @@ function setup(tabStorage = memory(), openVault = "a") {
   return {
     store,
     posts,
+    sockets,
+    notify,
     tabStorage,
+    receive,
+    setOpenVault: (id: string) => {
+      open = id;
+    },
     connect: () => receive({ type: "state", client: "ChatGPT" }),
     ask: async () => {
       await receive(read);
@@ -144,6 +156,34 @@ describe("switching vaults while ChatGPT is connected", () => {
     s.store.disconnect();
   });
 
+  it("lifts paused state when cold-boot loadFiles emits SYNC_COMPLETE for the paired vault only", async () => {
+    const before = setup();
+    await before.store.start();
+    await before.connect();
+    vaultEventBus.reset(false);
+
+    // Reopen while activeVaultId is initially another vault / null, so bridge starts paused.
+    const after = setup(before.tabStorage, "b");
+    after.store.resume();
+    await after.connect();
+    expect(after.store.state.paused).toBe(true);
+
+    // SYNC_COMPLETE for another vault keeps it paused.
+    vaultEventBus.emit({ type: "SYNC_COMPLETE", vaultId: "b" });
+    expect(after.store.state.paused).toBe(true);
+
+    // Reopening paired vault via loadFiles() emits VAULT_OPENING then SYNC_COMPLETE (no VAULT_SWITCHED).
+    after.setOpenVault("a");
+    vaultEventBus.emit({ type: "VAULT_OPENING", vaultId: "a" });
+    expect(after.store.state.paused).toBe(true);
+    vaultEventBus.emit({ type: "SYNC_COMPLETE", vaultId: "a" });
+    expect(Boolean(after.store.state.paused)).toBe(false);
+    expect(await after.ask()).toMatchObject({
+      text: expect.stringContaining("From vault a"),
+    });
+    after.store.disconnect();
+  });
+
   it("survives a reload in the other vault", async () => {
     const before = setup();
     await before.store.start();
@@ -164,6 +204,74 @@ describe("switching vaults while ChatGPT is connected", () => {
     });
     expect(after.posts).toEqual([]);
     after.store.disconnect();
+  });
+
+  it("retries abandoned-share pickup and reconnects on persisted pageshow", async () => {
+    const share = {
+      key: "k-wake",
+      grant: { vaultId: "a", expiresAt: Date.now() + 60_000 },
+      pairingCode: "",
+      codeExpiresAt: 0,
+    };
+    const findAbandoned = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(share);
+    const s = setup(memory(), "a", {
+      background: {
+        askPermission: async () => {},
+        isSupported: false,
+        isAllowed: false,
+        load: async () => null,
+        findAbandoned,
+        forget: async () => {},
+        vaultDeleted: async () => {},
+        hold: () => () => {},
+      },
+    });
+    const stopResume = s.store.resume();
+    await tick();
+    expect(s.store.isActive).toBe(false);
+
+    // Non-persisted pageshow does not trigger pickup.
+    const initialLoad = new Event("pageshow");
+    Object.defineProperty(initialLoad, "persisted", { value: false });
+    window.dispatchEvent(initialLoad);
+    await tick();
+    expect(s.store.isActive).toBe(false);
+
+    // Persisted bfcache restore retries pickup and connects.
+    const bfcacheRestore = new Event("pageshow");
+    Object.defineProperty(bfcacheRestore, "persisted", { value: true });
+    window.dispatchEvent(bfcacheRestore);
+    await tick();
+    expect(findAbandoned).toHaveBeenCalledTimes(2);
+    expect(s.store.isActive).toBe(true);
+
+    const socketsBeforeWake = s.sockets.length;
+    s.sockets.at(-1)!.onclose?.();
+    await tick();
+    window.dispatchEvent(bfcacheRestore);
+    expect(s.sockets.length).toBeGreaterThan(socketsBeforeWake);
+    stopResume();
+    s.store.disconnect();
+  });
+
+  it("surfaces reload guidance when ended with newer_client_active", async () => {
+    const s = setup();
+    await s.store.start();
+    await s.connect();
+    await s.receive({
+      type: "ended",
+      reason: "Replaced",
+      detail: "newer_client_active",
+    });
+    expect(s.store.state.endReason).toBe("opened-elsewhere");
+    expect(s.store.state.endDetail).toBe("newer_client_active");
+    expect(s.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining("Reload this tab to update it"),
+      "error",
+    );
   });
 
   it("ends when the vault is deleted, but not when another one is", async () => {

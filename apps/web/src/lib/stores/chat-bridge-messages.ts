@@ -1,8 +1,19 @@
-import { type BridgeEndReason } from "chat-bridge-engine";
+import { type BridgeEndDetail, type BridgeEndReason } from "chat-bridge-engine";
 
 /** What to tell the user when a connection with this chat app has ended. */
-export const endMessage = (reason: BridgeEndReason, client: string): string =>
-  END_MESSAGES[reason].replaceAll("{client}", client);
+export const endMessage = (
+  reason: BridgeEndReason,
+  client: string,
+  detail?: BridgeEndDetail,
+): string => {
+  if (reason === "opened-elsewhere" && detail === "newer_client_active") {
+    return "Another tab with a newer version of Codex Cryptica took over the {client} connection. Reload this tab to update it; you do not need to connect again.".replaceAll(
+      "{client}",
+      client,
+    );
+  }
+  return END_MESSAGES[reason].replaceAll("{client}", client);
+};
 
 const END_MESSAGES: Record<BridgeEndReason, string> = {
   disconnected: "{client} is disconnected.",
