@@ -20,11 +20,15 @@ import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { debugStore } from "#lib/stores/debug.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { getImageDimensions } from "#lib/utils/image-processing.js";
-import { assetIOAdapter } from "#lib/stores/vault/adapters.svelte.js";
 import {
   checkEntityImageLimits,
   type ReadImageDimensions,
 } from "./entity-image-limits.js";
+import {
+  deleteVaultFile,
+  discardSavedImage,
+  type DeleteVaultFile,
+} from "./vault-image-file.js";
 
 export const ENTITY_IMAGE_ROLE_LABELS: Record<EntityImageRole, string> = {
   portrait: "Portrait",
@@ -97,10 +101,7 @@ export interface EntityGalleryDeps {
   ) => Promise<SavedGalleryVaultImage>;
   readDimensions: ReadImageDimensions;
   getActiveVaultHandle: () => Promise<FileSystemDirectoryHandle | undefined>;
-  deleteVaultFile: (
-    path: string,
-    vaultHandle: FileSystemDirectoryHandle,
-  ) => Promise<void>;
+  deleteVaultFile: DeleteVaultFile;
   updateEntity: (id: string, updates: EntityImagePatch) => Promise<unknown>;
   notify: (message: string, type: "success" | "info" | "error") => void;
   now: () => number;
@@ -131,13 +132,7 @@ const defaultDeps: EntityGalleryDeps = {
     vault.saveImageToVault(file, id, name, options),
   readDimensions: getImageDimensions,
   getActiveVaultHandle: () => vault.getActiveVaultHandle(),
-  deleteVaultFile: async (path, vaultHandle) => {
-    await assetIOAdapter.deleteFile?.(
-      path.split("/"),
-      vaultHandle,
-      vaultHandle.name,
-    );
-  },
+  deleteVaultFile,
   updateEntity: (id, updates) => vault.updateEntity(id, updates),
   notify: (message, type) => notificationStore.notify(message, type),
   now: () => systemClock.now(),
@@ -212,24 +207,6 @@ function validateGalleryFile(file: File): string | null {
     return "Choose a PNG, JPEG, or WebP image file.";
   }
   return null;
-}
-
-/** Removes a new upload that no entry links to. Failing to is not an error. */
-async function discardSavedImage(
-  saved: SavedGalleryVaultImage,
-  vaultHandle: FileSystemDirectoryHandle | undefined,
-  deleteVaultFile: EntityGalleryDeps["deleteVaultFile"],
-): Promise<void> {
-  if (!vaultHandle) return;
-  for (const path of [saved.thumbnail, saved.image]) {
-    if (!path) continue;
-    await deleteVaultFile(path, vaultHandle).catch((err) =>
-      debugStore.error(
-        "[entity-image-gallery] Failed to remove unused image:",
-        err,
-      ),
-    );
-  }
 }
 
 function pickOptionalAttachmentFields(

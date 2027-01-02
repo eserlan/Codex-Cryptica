@@ -265,9 +265,7 @@
 
   const handleUploadCover = async (file: File) => {
     const result = await controller.uploadCover(file);
-    if (!result.success) {
-      worldStore.error = "Failed to upload cover image.";
-    }
+    if (result.error) worldStore.error = result.error;
   };
 
   const handleRecentLimitChange = (limit: number) => {

@@ -13,7 +13,7 @@ The front page is the first thing you see when a vault opens. It gives you a wor
 ### What You Can Do
 
 - Edit the world briefing directly from the page.
-- Upload a cover image, paste an image URL, or ask the Oracle to generate one.
+- Upload a cover image (up to 25 MB and 52 megapixels), paste an image URL, or ask the Oracle to generate one.
 - Give any entity the `frontpage` label to pin it to the top of recent entities and use its chronicle/body text in the card preview.
 - Use the navigation buttons to move into the Graph view, open the map, or open the canvas.
 

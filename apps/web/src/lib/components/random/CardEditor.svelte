@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { Card, Diagnostic, RandomSource } from "random-source-engine";
   import { parseReferences } from "random-source-engine";
   import {
@@ -9,6 +10,8 @@
   import SourceIdentityFields from "./SourceIdentityFields.svelte";
   import CardImage from "./CardImage.svelte";
   import DeckView from "./DeckView.svelte";
+  import { saveUploadedImage } from "#lib/components/entity-detail/vault-image-file.js";
+  import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
 
   /**
    * Authoring surface for one deck (#2247, FR-008).
@@ -54,6 +57,8 @@
 
   let expanded = $state<string | undefined>();
   let imageError = $state("");
+  let isClosed = false;
+  onDestroy(() => (isClosed = true));
 
   /**
    * Attaches a picture to one card through the vault's asset handling.
@@ -65,9 +70,20 @@
   async function attachImage(card: Card, file: File | undefined) {
     if (!file) return;
     imageError = "";
+    const vaultId = vault.activeVaultId;
+    const isStale = () =>
+      isClosed ||
+      vault.activeVaultId !== vaultId ||
+      !cards.some((c) => c.id === card.id);
+    const tooLarge = await checkEntityImageLimits(file);
+    if (isStale()) return;
+    if (tooLarge) {
+      imageError = `${tooLarge} The card is unchanged.`;
+      return;
+    }
     try {
-      const saved = await vault.saveImageToVault(file, card.id, file.name);
-      patchCard(card.id, { imagePath: saved.image });
+      const saved = await saveUploadedImage(file, card.id, isStale, vault);
+      if (saved) patchCard(card.id, { imagePath: saved.image });
     } catch (err) {
       console.error("[RandomSources] Card image failed", err);
       imageError = `"${file.name}" could not be saved. Your vault may be out of space; the card is unchanged.`;

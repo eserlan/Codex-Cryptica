@@ -3,6 +3,7 @@ import {
   buildFilteredRows,
   buildImageAssignments,
   buildImportedTable,
+  describeImageProblems,
   findUnmatchedImages,
   nextUniqueName,
   splitCard,
@@ -112,5 +113,21 @@ describe("ImportWizard logic", () => {
       name: "Existing 2",
     });
     expect(createSource).toHaveBeenCalledWith("Existing 2");
+  });
+});
+
+describe("describeImageProblems", () => {
+  it.each([
+    [{ refused: 0, failed: 0 }, null],
+    [
+      { refused: 1, failed: 0 },
+      "1 picture could not be read or went over the limit of 25 MB and 52 megapixels. The cards imported without them.",
+    ],
+    [
+      { refused: 2, failed: 1 },
+      "2 pictures could not be read or went over the limit of 25 MB and 52 megapixels. 1 picture could not be saved — your vault may be out of space. The cards imported without them.",
+    ],
+  ])("%o", (problems, message) => {
+    expect(describeImageProblems(problems)).toBe(message);
   });
 });

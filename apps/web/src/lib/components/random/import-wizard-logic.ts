@@ -174,3 +174,25 @@ export function buildImportedTable(input: {
   const name = input.target ? input.uniqueName(input.name) : input.name;
   return { ...input.createSource(name), selection, entries: input.entries };
 }
+
+/** What to say about pictures that were left out of an import, if any were. */
+export function describeImageProblems(problems: {
+  refused: number;
+  failed: number;
+}): string | null {
+  const pictures = (count: number) =>
+    `${count} picture${count === 1 ? "" : "s"}`;
+  const parts: string[] = [];
+  if (problems.refused > 0) {
+    parts.push(
+      `${pictures(problems.refused)} could not be read or went over the limit of 25 MB and 52 megapixels.`,
+    );
+  }
+  if (problems.failed > 0) {
+    parts.push(
+      `${pictures(problems.failed)} could not be saved — your vault may be out of space.`,
+    );
+  }
+  if (parts.length === 0) return null;
+  return [...parts, "The cards imported without them."].join(" ");
+}
