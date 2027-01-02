@@ -4,6 +4,7 @@ import {
   buildOxfmtArgs,
   buildOxlintArgs,
   filterAnswerPageFiles,
+  filterConcurrencyPatternFiles,
   filterFormattableFiles,
   filterLintableFiles,
   filterUiPatternFiles,
@@ -41,6 +42,26 @@ describe("lint-changed", () => {
         "docs/local-pr-checks.md",
       ]),
     ).toEqual([component, module]);
+  });
+
+  test("selects changed production files for the concurrency pattern check and excludes tests/mocks/scripts", () => {
+    const relay = "apps/workers/mcp-relay/paused.js";
+    const svelte = "apps/web/src/lib/components/seo/QuickNamesPanel.svelte";
+    const runtime = "packages/runtime/src/index.ts";
+    expect(
+      filterConcurrencyPatternFiles([
+        relay,
+        svelte,
+        runtime,
+        "apps/workers/mcp-relay/pause-on-vault-switch.contract.test.js",
+        "apps/web/src/lib/components/seo/QuickNamesPanel.test.ts",
+        "packages/generator-engine/src/public-names.spec.ts",
+        "apps/web/src/tests/mocks/web-locks.ts",
+        "apps/web/src/lib/services/deleted-service.ts",
+        "scripts/check-concurrency-patterns.mjs",
+        "docs/local-pr-checks.md",
+      ]),
+    ).toEqual([relay, svelte, runtime]);
   });
 
   test("detects changes to discovery content that need mesh and intent checks", () => {
