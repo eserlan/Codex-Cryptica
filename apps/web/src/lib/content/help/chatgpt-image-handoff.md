@@ -26,6 +26,15 @@ When you pair Codex Cryptica with ChatGPT, ChatGPT can inspect, attach, update, 
 3. For a browser-local handoff while Codex Cryptica is open, a notification toast appears with **Choose image** and the **Local Image Handoff** dialog opens automatically. If the app was in the background, a push notification prompts you to open Codex Cryptica so the dialog can open once the pairing resumes.
 4. In the **Local Image Handoff** dialog, drop a file or choose **Choose image file**. Codex Cryptica checks the file signature, pixel dimensions, and byte size locally, converts it to WebP (or PNG if WebP encoding is unavailable in your browser), displays the validated dimensions and SHA-256 prefix, and marks it ready when you choose **Done**.
 
+## Exporting a map background
+
+ChatGPT can also export a linked map's original background image. Ask it to find the entry's maps with `list_entity_maps`, then export the chosen map with `export_map_image` using its `mapId` (and, optionally, the listed `revision`). It can call `get_map_preview` first to check which map it found. The exported image is full resolution and contains the background only; pins, tokens, grid, and fog are not flattened into it. The result includes pixel dimensions, a SHA-256 hash, and coordinate-space information when available.
+
+- **URL mode** (default): returns a single-use download link, valid for 120 seconds, for images up to 10 MiB.
+- **Resource mode**: embeds the image in the response for images up to 48 KiB.
+
+Keep the paired vault open in a Codex Cryptica browser tab while exporting; it can be behind another tab. Maps marked hidden from players are secrets, so do not share their details with players.
+
 ## Attaching, editing, replacing, and detaching
 
 - **Attach**: ChatGPT attaches a ready transfer to the chosen entry with a role (such as `portrait`, `exterior`, `floorplan`, `handout`, `interior`, or `other`), optional label, caption, alt text, visibility, and attribution. Existing primary images and prose stay untouched unless you choose to make the new image the primary cover.
