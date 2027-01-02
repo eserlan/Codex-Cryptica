@@ -65,7 +65,7 @@ describe("a picture added to a card", () => {
     await fireEvent.change(screen.getByTestId("card-image-input"), {
       target: { files: [picture("tower.png")] },
     });
-    return { onChange, view };
+    return { onChange, view, source };
   }
 
   it("is saved when it is within the limits", async () => {
@@ -116,6 +116,19 @@ describe("a picture added to a card", () => {
       expect.objectContaining({ name: "v1" }),
       "v1",
     );
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is removed again when its card is deleted during the save", async () => {
+    const saving = Promise.withResolvers<{ image: string }>();
+    mocks.vault.saveImageToVault.mockReturnValueOnce(saving.promise);
+    const { onChange, view, source } = await addPicture();
+    await vi.waitFor(() =>
+      expect(mocks.vault.saveImageToVault).toHaveBeenCalled(),
+    );
+    await view.rerender({ source: { ...source, cards: [] }, onChange });
+    saving.resolve({ image: "images/a.webp" });
+    await vi.waitFor(() => expect(deleted()).toEqual(["images/a.webp"]));
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -188,6 +201,23 @@ describe("pictures imported with a deck", () => {
     await vi.waitFor(() =>
       expect(deleted().sort()).toEqual(["images/a.webp", "images/b.webp"]),
     );
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
+  it("removes earlier pictures when closed during a later check", async () => {
+    const { onImport, view, confirm } = await importDeck();
+    mocks.vault.saveImageToVault.mockResolvedValueOnce({
+      image: "images/a.webp",
+    });
+    vi.mocked(getImageDimensions)
+      .mockResolvedValueOnce({ width: 10, height: 10 })
+      .mockImplementationOnce(async () => {
+        view.unmount();
+        return { width: 10, height: 10 };
+      });
+    await fireEvent.click(confirm);
+    await vi.waitFor(() => expect(deleted()).toEqual(["images/a.webp"]));
+    expect(mocks.vault.saveImageToVault).toHaveBeenCalledTimes(1);
     expect(onImport).not.toHaveBeenCalled();
   });
 

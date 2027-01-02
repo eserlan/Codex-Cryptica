@@ -71,7 +71,10 @@
     if (!file) return;
     imageError = "";
     const vaultId = vault.activeVaultId;
-    const isStale = () => isClosed || vault.activeVaultId !== vaultId;
+    const isStale = () =>
+      isClosed ||
+      vault.activeVaultId !== vaultId ||
+      !cards.some((c) => c.id === card.id);
     const tooLarge = await checkEntityImageLimits(file);
     if (isStale()) return;
     if (tooLarge) {
