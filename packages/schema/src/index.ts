@@ -57,6 +57,12 @@ export {
   type Creation,
 } from "./chat-bridge-creation";
 export {
+  parseRelationshipCommand,
+  type DeleteRelationship,
+  type RelationshipCommand,
+  type UpdateRelationship,
+} from "./chat-bridge-relationships";
+export {
   ACCEPTED_IMAGE_TRANSFER_MIME_TYPES,
   addEntityImageTool,
   addImageWriteTools,

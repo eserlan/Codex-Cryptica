@@ -6,6 +6,7 @@ import {
   type ImageFocus,
   type LegacyArtDirectionInput,
 } from "schema";
+import { edgeRefsOf, type EdgeLink, type EdgeRef } from "./edges";
 import { normalizeParentId } from "./edits";
 import {
   summarizeEntityImages,
@@ -35,13 +36,7 @@ export interface VaultEntry {
   images?: readonly EntityImageAttachment[];
   createdAt?: number;
   updatedAt?: number;
-  connections?: {
-    target: string;
-    type: string;
-    label?: string;
-    hidden?: boolean;
-    gmOnly?: boolean;
-  }[];
+  connections?: EdgeLink[];
 }
 
 /** The entry as the client may see it, with its text given separately. */
@@ -97,7 +92,8 @@ export function connectionsOf<Entry extends VaultEntry>(
   const add = (
     otherId: string,
     direction: SharedConnection["direction"],
-    link: { type: string; label?: string; hidden?: boolean; gmOnly?: boolean },
+    link: Omit<EdgeLink, "target">,
+    edge?: EdgeRef,
   ) => {
     const other = find(otherId);
     // A deleted entry can leave a link behind.
@@ -110,17 +106,19 @@ export function connectionsOf<Entry extends VaultEntry>(
       relation: link.type,
       label: link.label,
       hidden: isPrivateConnection(link) || isSecret(other),
+      ...(edge ? { edge } : {}),
     });
   };
   const entry = find(id);
   if (!entry) return links;
   if (entry.parent) add(entry.parent, "to", { type: "is inside" });
-  for (const link of entry.connections ?? []) add(link.target, "to", link);
+  for (const { link, edge } of edgeRefsOf(id, entry.connections))
+    add(link.target, "to", link, edge);
   for (const other of all) {
     if (other.id === id) continue;
     if (other.parent === id) add(other.id, "from", { type: "is inside" });
-    for (const link of other.connections ?? [])
-      if (link.target === id) add(other.id, "from", link);
+    for (const { link, edge } of edgeRefsOf(other.id, other.connections, id))
+      add(other.id, "from", link, edge);
   }
   return links;
 }

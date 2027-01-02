@@ -18,6 +18,7 @@ import {
 import { makeEntityRevision, normalizeParentId } from "./edits";
 import {
   computeEntityTruncationLimit,
+  describeConnections,
   ENTITY_REPLY_BUDGET_CHARS,
   truncatedFieldMaskForLimit,
 } from "./entity-revision";
@@ -79,9 +80,7 @@ const MAX_CANDIDATES = 30;
 const EXCERPT_CHARS = 240;
 const MAX_ENTITY_LABELS = 64;
 const MAX_SEARCH_LABELS = 20;
-const MAX_LABEL_CHARS = 160;
 // Counted as sent. It leaves most of an answer for the entry's own text.
-const MAX_CONNECTIONS_CHARS = 20_000;
 
 /** Whether the grant (and optional immutable envelope) still covers the target vault now. */
 export function isGrantCurrent(
@@ -862,31 +861,6 @@ async function search(
   );
 }
 
-/** As many links as fit, and how many were left out. */
-function describeConnections(connections: SharedConnection[]) {
-  const kept: object[] = [];
-  let size = 0;
-  for (const link of connections) {
-    const entry = {
-      id: link.id,
-      title: link.title.slice(0, EXCERPT_CHARS),
-      type: link.type,
-      direction: link.direction,
-      relation: link.relation.slice(0, MAX_LABEL_CHARS),
-      ...(link.label ? { label: link.label.slice(0, MAX_LABEL_CHARS) } : {}),
-      ...secrecy(link),
-    };
-    size += JSON.stringify(JSON.stringify(entry)).length;
-    if (size > MAX_CONNECTIONS_CHARS) break;
-    kept.push(entry);
-  }
-  const omitted = connections.length - kept.length;
-  return {
-    connections: kept,
-    ...(omitted > 0 ? { connectionsOmitted: omitted } : {}),
-  };
-}
-
 function overflowAnswer(note: SharedNote, vaultId?: string): string {
   return JSON.stringify({
     ...(vaultId ? { vaultId } : {}),
@@ -913,7 +887,7 @@ async function describe(
   options?: AnswerCommandOptions,
 ): Promise<string> {
   const { id, title, type, content, lore } = note;
-  const links = describeConnections(connections);
+  const links = await describeConnections(connections);
   const aliases = boundAliases(note.aliases, MAX_ENTITY_ALIASES);
   const labels = boundLabels(note.labels, MAX_ENTITY_LABELS);
   const parentId = normalizeParentId(note.parentId);

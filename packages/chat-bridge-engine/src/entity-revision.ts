@@ -4,6 +4,11 @@ import {
   sanitizeId,
 } from "schema";
 import {
+  EDGE_TOKENS_PLACEHOLDER,
+  edgeTokensOf,
+  type EdgeTokens,
+} from "./edges";
+import {
   MAX_REPLY_CHARS,
   type SharedConnection,
   type SharedNote,
@@ -50,20 +55,29 @@ function boundList(
   };
 }
 
-/** As many links as fit within `MAX_CONNECTIONS_CHARS`, and how many were left out. */
+const describeConnection = (link: SharedConnection, tokens?: EdgeTokens) => ({
+  id: link.id,
+  title: link.title.slice(0, EXCERPT_CHARS),
+  type: link.type,
+  direction: link.direction,
+  relation: link.relation.slice(0, MAX_LABEL_CHARS),
+  ...(link.label ? { label: link.label.slice(0, MAX_LABEL_CHARS) } : {}),
+  ...secrecyOf(link),
+  ...tokens,
+});
+
+/**
+ * As many links as fit within `MAX_CONNECTIONS_CHARS`, and how many were left
+ * out. Placeholders stand in for the edge tokens, which are as long.
+ */
 function describeBoundedConnections(connections: SharedConnection[]) {
   const kept: object[] = [];
   let size = 0;
   for (const link of connections) {
-    const entry = {
-      id: link.id,
-      title: link.title.slice(0, EXCERPT_CHARS),
-      type: link.type,
-      direction: link.direction,
-      relation: link.relation.slice(0, MAX_LABEL_CHARS),
-      ...(link.label ? { label: link.label.slice(0, MAX_LABEL_CHARS) } : {}),
-      ...secrecyOf(link),
-    };
+    const entry = describeConnection(
+      link,
+      link.edge && EDGE_TOKENS_PLACEHOLDER,
+    );
     size += JSON.stringify(JSON.stringify(entry)).length;
     if (size > MAX_CONNECTIONS_CHARS) break;
     kept.push(entry);
@@ -72,6 +86,20 @@ function describeBoundedConnections(connections: SharedConnection[]) {
   return {
     connections: kept,
     ...(omitted > 0 ? { connectionsOmitted: omitted } : {}),
+  };
+}
+
+/** The same links, with the tokens that an edit of each has to name. */
+export async function describeConnections(connections: SharedConnection[]) {
+  const bounded = describeBoundedConnections(connections);
+  const kept = connections.slice(0, bounded.connections.length);
+  return {
+    ...bounded,
+    connections: await Promise.all(
+      kept.map(async (link) =>
+        describeConnection(link, link.edge && (await edgeTokensOf(link.edge))),
+      ),
+    ),
   };
 }
 

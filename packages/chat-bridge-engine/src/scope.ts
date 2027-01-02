@@ -19,6 +19,7 @@ import { effectiveGrantScope } from "./grants";
 import type { CommitAliases } from "./alias-edits";
 import type { CommitLabels } from "./label-edits";
 import type { CommitMove } from "./move-edits";
+import type { CommitRelationship } from "./relationship-edits";
 import type { NoteSource, ShareGrant } from "./types";
 
 export type VaultAvailabilityState =
@@ -50,6 +51,7 @@ export interface VaultAccessProvider {
     commitLabels?: CommitLabels;
     commitAliases?: CommitAliases;
     commitMove?: CommitMove;
+    commitRelationship?: CommitRelationship;
     createRecord?: CreateRecord;
     release(): void;
   } | null>;

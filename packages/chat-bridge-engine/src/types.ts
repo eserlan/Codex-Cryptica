@@ -7,6 +7,7 @@ import type {
   VaultGrantScope,
 } from "schema";
 import type { CreateRecord } from "./creations";
+import type { EdgeRef } from "./edges";
 import type { CommitNote } from "./edits";
 import type { EntityImageDiscoverySource } from "./image-discovery";
 import type { CommitEntityImage } from "./image-mutations";
@@ -20,6 +21,7 @@ import type { CommitAliases } from "./alias-edits";
 import type { CommitLabels } from "./label-edits";
 import type { SharedMap } from "./map-reads";
 import type { CommitMove } from "./move-edits";
+import type { CommitRelationship } from "./relationship-edits";
 import type { VaultAccessProvider } from "./scope";
 /** The relay drops any larger message, so an answer must stay below this. */
 export const MAX_REPLY_CHARS = 64_000;
@@ -87,6 +89,8 @@ export interface SharedConnection {
   label?: string;
   /** True when the link, or the entry at its other end, is a secret. */
   hidden: boolean;
+  /** The stored link itself. Nesting is not a link, so it has none. */
+  edge?: EdgeRef;
 }
 
 /** Options for bounded `NoteSource.listNotes` enumeration. */
@@ -305,6 +309,7 @@ export interface BridgeDependencies {
   commitLabels?: CommitLabels;
   commitAliases?: CommitAliases;
   commitMove?: CommitMove;
+  commitRelationship?: CommitRelationship;
   createRecord?: CreateRecord;
   commitEntityImage?: CommitEntityImage;
   transfers?: TransferSessionStore;
