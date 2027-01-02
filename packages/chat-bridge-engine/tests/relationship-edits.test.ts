@@ -274,6 +274,14 @@ describe("RelationshipEdits", () => {
     expect(commit).toHaveBeenCalledTimes(1);
   });
 
+  it("does not answer a new share from an older one without a scope", async () => {
+    const commit = vi.fn<CommitRelationship>(async () => saved);
+    const receipts = new Receipts();
+    await run(new RelationshipEdits(commit, receipts), command);
+    await run(new RelationshipEdits(commit, receipts), command);
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
+
   it("lets a refused request be tried again", async () => {
     const commit = vi
       .fn<CommitRelationship>()
