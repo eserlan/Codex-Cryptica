@@ -17,7 +17,7 @@ export const DIAGNOSTIC_COMMANDS = [
   "get_subgraph",
 ];
 const OUTBOUND_CAPABILITY_COMMANDS = ["outbound_image"];
-export const REQUIRED_CAPABILITY_TOKENS = [
+const REQUIRED_CAPABILITY_TOKENS = [
   "audit_vault",
   "analyze_graph",
   "search_graph",
