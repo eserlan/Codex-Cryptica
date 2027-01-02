@@ -1,7 +1,13 @@
+import {
+  getSocketMeta,
+  getWorkerMeta,
+  parseClientMeta,
+} from "./client-meta.js";
 import { clientRefusal } from "./relay-protocol.js";
 import { renewIfNeeded } from "./relay-session.js";
 import { isMultiVaultEnabled } from "./grants.js";
 import { isPausedReply } from "./paused.js";
+import { parseOutboundProbeAckWithReason } from "./outbound-diagnostics.js";
 import { resolveRelayScope } from "./scope.js";
 import {
   normalizeSelectionRecord,
@@ -9,6 +15,8 @@ import {
   resolveEffectiveSelection,
 } from "./vaults.js";
 import { PROBE_MS, empty } from "./relay-protocol.js";
+
+const WORKER_SEEN_RECENT_MS = 120_000;
 
 // Operations receive the owning Relay explicitly; transient state remains on the durable object.
 
@@ -132,8 +140,219 @@ export async function vaultContextRoute(relay, { client }) {
     activeGrants,
     effectiveVaultId: effectiveGrant?.vaultId ?? null,
     selection: relay.selection,
+    grantVersion: relay.grants?.version ?? 0,
     hasSocket: !!relay.socket(),
   });
+}
+
+function parseDirectProbeAck(message) {
+  if (isPausedReply(message)) {
+    return {
+      ok: true,
+      paused: true,
+      reason: "open_vault_required",
+    };
+  }
+  if (message?.refused === true) {
+    return { ok: false, reason: "probe_refused" };
+  }
+  if (typeof message?.text !== "string") {
+    return { ok: false, reason: "probe_invalid" };
+  }
+  try {
+    const parsed = JSON.parse(message.text);
+    const consented = parsed?.directTransferConsented === true;
+    return {
+      ok: true,
+      tabLive: parsed?.tabLive === true,
+      tabVisible: parsed?.tabVisible === true,
+      directTransferConsented: consented,
+      ...(consented
+        ? { wrongVaultActive: parsed?.wrongVaultActive === true }
+        : {}),
+      ...(parsed?.paused === true
+        ? { paused: true, reason: "open_vault_required" }
+        : {}),
+    };
+  } catch {
+    return { ok: false, reason: "probe_invalid" };
+  }
+}
+
+function sendSingleRuntimeProbe(relay, ws, client, kind, envelope) {
+  return new Promise((resolve) => {
+    const id = crypto.randomUUID();
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      relay.pending.delete(id);
+      resolve(payload);
+    };
+    const timer = setTimeout(
+      () => finish({ ok: false, reason: "probe_timeout" }),
+      PROBE_MS,
+    );
+    const item = {
+      id,
+      client,
+      command: { name: "awake", value: kind },
+      ws,
+      sent: false,
+      isRuntimeProbe: true,
+      done: (statusCode) =>
+        finish({
+          ok: false,
+          reason:
+            statusCode === 503 ? "probe_socket_closed" : "probe_unavailable",
+        }),
+      onRuntimeProbeAck: (message) => {
+        if (kind === "direct_image") {
+          return finish(parseDirectProbeAck(message));
+        }
+        const ack = parseOutboundProbeAckWithReason(message);
+        if (ack.ack) {
+          const consented = ack.ack.outboundImageConsented === true;
+          return finish({
+            ok: true,
+            tabLive: ack.ack.tabLive === true,
+            tabVisible: ack.ack.tabVisible === true,
+            outboundImageConsented: consented,
+            ...(consented
+              ? { wrongVaultActive: ack.ack.wrongVaultActive === true }
+              : {}),
+          });
+        }
+        if (isPausedReply(message)) {
+          return finish({
+            ok: true,
+            paused: true,
+            reason: "open_vault_required",
+          });
+        }
+        return finish({
+          ok: false,
+          reason: ack.reason ?? "probe_invalid",
+        });
+      },
+    };
+    relay.pending.set(id, item);
+    try {
+      ws.send(
+        JSON.stringify({
+          type: "read",
+          id,
+          name: item.command.name,
+          value: item.command.value,
+          ...(envelope ? { envelope } : {}),
+        }),
+      );
+    } catch {
+      finish({ ok: false, reason: "probe_socket_closed" });
+    }
+  });
+}
+
+export async function runtimeContextRoute(relay, { client }) {
+  const session = await relay.live();
+  const status = clientRefusal(session, client);
+  if (status) return empty(status);
+  const renewal = renewIfNeeded(relay, session);
+  if (renewal) await renewal;
+  const sessionAfterRenew = await relay.live();
+  const statusAfterRenew = clientRefusal(sessionAfterRenew, client);
+  if (statusAfterRenew) return empty(statusAfterRenew);
+
+  const multiVault = isMultiVaultEnabled(relay.env);
+  if (multiVault) {
+    await relay.ensureGrantsLoaded();
+    await relay.reconcileSelection();
+  }
+  const hasPushSubscription = await relay.waker.hasSubscription();
+  const sessionAfterChecks = await relay.live();
+  const statusAfterChecks = clientRefusal(sessionAfterChecks, client);
+  if (statusAfterChecks) return empty(statusAfterChecks);
+
+  const liveSockets = relay.ctx
+    .getWebSockets()
+    .filter((ws) => ws.readyState === 1);
+  const primary = relay.socket();
+  const clientMeta = primary ? parseClientMeta(getSocketMeta(primary)) : null;
+  const workerMeta = parseClientMeta(getWorkerMeta(relay));
+  const workerSeenAt = relay.waker?.arrivedAt ?? 0;
+  const seenRecently =
+    workerSeenAt > 0 && Date.now() - workerSeenAt <= WORKER_SEEN_RECENT_MS;
+
+  const grantVersion = multiVault ? (relay.grants?.version ?? 0) : 0;
+  const { activeGrants, effectiveGrant } = multiVault
+    ? resolveEffectiveSelection(relay.selection, relay.grants.cached)
+    : { activeGrants: [], effectiveGrant: null };
+
+  return Response.json({
+    multiVaultEnabled: multiVault,
+    grantVersion,
+    activeGrants: multiVault ? activeGrants : [],
+    effectiveVaultId: multiVault ? (effectiveGrant?.vaultId ?? null) : null,
+    selection: multiVault
+      ? relay.selection
+      : { selectedVaultId: null, selectionVersion: 0 },
+    hasSocket: !!primary,
+    socketCount: liveSockets.length,
+    clientMeta,
+    workerMeta:
+      workerMeta.protocolVersion > 0 ||
+      workerMeta.clientVersion !== null ||
+      workerMeta.capabilities.length > 0
+        ? workerMeta
+        : null,
+    backgroundWorker: {
+      pushSubscribed: hasPushSubscription,
+      seenRecently,
+    },
+  });
+}
+
+export async function runtimeProbeRoute(relay, { client, vaultId }) {
+  const session = await relay.live();
+  const status = clientRefusal(session, client);
+  if (status) return empty(status);
+  const multiVault = isMultiVaultEnabled(relay.env);
+  let envelope = null;
+  if (multiVault) {
+    await relay.ensureGrantsLoaded();
+    await relay.reconcileSelection();
+    const sessionAfter = await relay.live();
+    const statusAfter = clientRefusal(sessionAfter, client);
+    if (statusAfter) return empty(statusAfter);
+    const { activeGrants, effectiveGrant } = resolveEffectiveSelection(
+      relay.selection,
+      relay.grants.cached,
+    );
+    const targetGrant =
+      (vaultId && activeGrants.find((g) => g.vaultId === vaultId)) ||
+      effectiveGrant;
+    if (targetGrant) {
+      envelope = {
+        contractVersion: 2,
+        vaultId: targetGrant.vaultId,
+        expectedVaultId: targetGrant.vaultId,
+        sessionId: sessionAfter.id ?? "",
+        clientId: client,
+        grantVersion: relay.grants.version,
+        scope: "read",
+      };
+    }
+  }
+  const ws = relay.socket();
+  if (!ws) {
+    return Response.json({ online: false, direct: null, outbound: null });
+  }
+  const [direct, outbound] = await Promise.all([
+    sendSingleRuntimeProbe(relay, ws, client, "direct_image", envelope),
+    sendSingleRuntimeProbe(relay, ws, client, "outbound_image", envelope),
+  ]);
+  return Response.json({ online: true, direct, outbound });
 }
 
 export async function selectVaultRoute(relay, { client, vaultId }) {

@@ -109,6 +109,7 @@ export function announce(relay, ws, { client, until }) {
 
 export function handlePendingReply(relay, item, message) {
   if (item.isAvailabilityProbe) return item.onAvailabilityAck(message);
+  if (item.isRuntimeProbe) return item.onRuntimeProbeAck(message);
   if (item.isDirectProbe || item.isOutboundProbe)
     return item.onProbeAck(message);
   // The app says this only when it is certain that nothing was changed.
@@ -185,7 +186,8 @@ function mustFailOnDisconnect(item) {
     item.isDirectTransfer ||
     item.isOutboundProbe ||
     item.isOutboundOp ||
-    item.isAvailabilityProbe
+    item.isAvailabilityProbe ||
+    item.isRuntimeProbe
   );
 }
 

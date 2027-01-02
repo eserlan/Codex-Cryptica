@@ -24,6 +24,8 @@ import {
   normalizeEntityLabel,
 } from "schema/src/labels";
 import {
+  GET_VAULT_CONTEXT_TOOL_NAME,
+  getVaultContextTool,
   VAULT_CONTEXT_TOOL_NAMES,
   vaultContextTools,
 } from "schema/src/chat-bridge-vaults";
@@ -34,6 +36,7 @@ import { overToolLimit } from "./limits.js";
 import { takeVaultField, withVaultField } from "./vault-field.js";
 import { PAUSED, PAUSED_MESSAGE } from "./paused.js";
 import { dispatchVaultContextTool } from "./vaults.js";
+import { handleGetVaultContextTool } from "./vault-context-discovery.js";
 import {
   updateTool,
   encodeEdit,
@@ -442,6 +445,8 @@ const unavailable = (
   return { isError: true, ...text(message) };
 };
 
+export const RELAY_SERVER_VERSION = "0.1.0";
+
 function initialize(params) {
   const supported = ["2025-03-26", "2025-06-18", "2025-11-25"];
   return {
@@ -449,7 +454,10 @@ function initialize(params) {
       ? params.protocolVersion
       : supported[0],
     capabilities: { tools: {} },
-    serverInfo: { name: "codex-cryptica-vault", version: "0.1.0" },
+    serverInfo: {
+      name: "codex-cryptica-vault",
+      version: RELAY_SERVER_VERSION,
+    },
   };
 }
 
@@ -1274,6 +1282,9 @@ async function executeReadTool(env, props, readTool, args, envelope) {
 
 async function callTool(env, props, params) {
   const name = params?.name;
+  if (name === GET_VAULT_CONTEXT_TOOL_NAME) {
+    return handleGetVaultContextTool(env, props, params?.arguments);
+  }
   if (VAULT_CONTEXT_TOOL_NAMES.has(name)) {
     if (!isMultiVaultEnabled(env)) {
       return failure(-32602, "Unknown tool");
@@ -1320,7 +1331,9 @@ function dispatch(env, props, method, params) {
       return { result: {} };
     case "tools/list": {
       const isMultiVault = isMultiVaultEnabled(env);
-      const contextTools = isMultiVault ? vaultContextTools : [];
+      const contextTools = isMultiVault
+        ? [getVaultContextTool, ...vaultContextTools]
+        : [getVaultContextTool];
       const writeTools = [
         updateTool,
         patchFieldTool,
@@ -1381,9 +1394,12 @@ export const apiHandler = {
       return Response.json({ jsonrpc: "2.0", id: msg.id, ...tooMany(msg) });
     const canWrite =
       ctx.props.canWrite === true && ctx.auth.scope.includes("vault:write");
+    const oauthScopes = ["vault:read", "vault:write"].filter((scope) =>
+      ctx.auth.scope.includes(scope),
+    );
     const outcome = await dispatch(
       env,
-      { ...ctx.props, canWrite },
+      { ...ctx.props, canWrite, oauthScopes },
       msg.method,
       msg.params,
     );

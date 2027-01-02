@@ -103,6 +103,11 @@ export class Waker {
     return true;
   }
 
+  /** Reports whether a wake-up subscription exists without exposing its address. */
+  async hasSubscription() {
+    return Boolean(await this.storage.get("push"));
+  }
+
   /** Waits until there may be work, for as long as a worker should stay up. */
   listen() {
     // The newest worker wins. The old one asks again or has already stopped.

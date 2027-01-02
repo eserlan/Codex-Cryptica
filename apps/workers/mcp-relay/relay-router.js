@@ -83,6 +83,8 @@ export async function dispatchJsonRoute(relay, path, body) {
     "/request/take": () => relay.connectRequest.take(body),
     "/resolve-scope": () => relay.resolveScopeRoute(body),
     "/vault-context": () => relay.vaultContextRoute(body),
+    "/runtime-context": () => relay.runtimeContextRoute(body),
+    "/runtime-probe": () => relay.runtimeProbeRoute(body),
     "/select-vault": () => relay.selectVaultRoute(body),
     "/vault-availability": () => relay.vaultAvailabilityRoute(body),
     "/active-vault": async () => {

@@ -83,6 +83,12 @@ export class Relay {
   vaultContextRoute(...args) {
     return vaultSelection.vaultContextRoute(this, ...args);
   }
+  runtimeContextRoute(...args) {
+    return vaultSelection.runtimeContextRoute(this, ...args);
+  }
+  runtimeProbeRoute(...args) {
+    return vaultSelection.runtimeProbeRoute(this, ...args);
+  }
   selectVaultRoute(...args) {
     return vaultSelection.selectVaultRoute(this, ...args);
   }
