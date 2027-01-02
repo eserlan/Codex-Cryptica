@@ -239,6 +239,7 @@ describe("GraphStore", () => {
       entities,
       expect.any(Set),
       FOCUS_EDGE_CAP,
+      false,
     );
   });
 
