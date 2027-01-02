@@ -1091,6 +1091,7 @@ export class ChatBridgeConnection {
       aliasEdits: Attempt["aliasEdits"];
       moves: Attempt["moves"];
       imageMutations: Attempt["imageMutations"];
+      relationships: Attempt["relationships"];
     },
   ): boolean {
     const grantAllowed =
@@ -1103,6 +1104,7 @@ export class ChatBridgeConnection {
       attempt.aliasEdits === snapshot.aliasEdits &&
       attempt.moves === snapshot.moves &&
       attempt.imageMutations === snapshot.imageMutations &&
+      attempt.relationships === snapshot.relationships &&
       this.current.status === "paired" &&
       grantAllowed
     );
@@ -1134,6 +1136,7 @@ export class ChatBridgeConnection {
       aliasEdits: attempt.aliasEdits,
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
+      relationships: attempt.relationships,
     };
     return () =>
       this.isAttemptUnchanged(attempt, socket, command, snapshot) &&
@@ -1209,6 +1212,7 @@ export class ChatBridgeConnection {
       aliasEdits: Attempt["aliasEdits"];
       moves: Attempt["moves"];
       imageMutations: Attempt["imageMutations"];
+      relationships: Attempt["relationships"];
     },
   ): boolean {
     return (
@@ -1216,7 +1220,8 @@ export class ChatBridgeConnection {
       attempt.labelEdits === snapshot.labelEdits &&
       attempt.aliasEdits === snapshot.aliasEdits &&
       attempt.moves === snapshot.moves &&
-      attempt.imageMutations === snapshot.imageMutations
+      attempt.imageMutations === snapshot.imageMutations &&
+      attempt.relationships === snapshot.relationships
     );
   }
 
@@ -1233,6 +1238,7 @@ export class ChatBridgeConnection {
       aliasEdits: attempt.aliasEdits,
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
+      relationships: attempt.relationships,
     };
     const activeCurrent = () =>
       this.isLive(attempt, socket) &&
@@ -1339,7 +1345,7 @@ export class ChatBridgeConnection {
         command.name,
         command.value,
         scoped,
-        scopedCurrent,
+        () => scopedCurrent() && attempt.canWrite === true,
         scope,
       );
       if (written !== undefined) return written;

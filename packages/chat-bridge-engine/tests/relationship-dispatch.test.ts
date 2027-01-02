@@ -79,7 +79,11 @@ async function connect(
   const receive = (message: object) =>
     socket.onmessage?.({ data: JSON.stringify(message) });
   receive({ type: "state", client: "ChatGPT", canWrite });
-  return async (name: string, value: string | object, envelope?: object) => {
+  const ask = async (
+    name: string,
+    value: string | object,
+    envelope?: object,
+  ) => {
     const text = typeof value === "string" ? value : JSON.stringify(value);
     const before = sent.length;
     receive({ type: "read", id: "1", name, value: text, envelope });
@@ -89,6 +93,10 @@ async function connect(
     const reply = JSON.parse(sent.at(-1)!);
     return (reply.text ? JSON.parse(reply.text) : reply) as Answer;
   };
+  return Object.assign(ask, {
+    setCanWrite: (enabled: boolean) =>
+      receive({ type: "state", client: "ChatGPT", canWrite: enabled }),
+  });
 }
 
 const edit = (requestId: string, { edgeId, revision }: EdgeAnswer) => ({
@@ -164,6 +172,29 @@ describe("relationship commands over a connection", () => {
     expect(vault.commit).not.toHaveBeenCalled();
   });
 
+  it("refuses a relationship save when write permission is revoked mid-commit", async () => {
+    const vault = makeVault("vault-a", rivals());
+    let markStarted!: () => void;
+    let finishPlanning!: () => void;
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    const planning = new Promise<void>((resolve) => (finishPlanning = resolve));
+    const commit: CommitRelationship = async (command, current) => {
+      markStarted();
+      await planning;
+      if (!current()) return { status: "unavailable" };
+      return vault.commit(command, current);
+    };
+    const ask = await connect(vault.source, { commitRelationship: commit });
+    const [rival] = (await ask("get_entity", "king")).connections;
+    const pending = ask("delete_relationship", edit("r1", rival));
+    await started;
+    ask.setCanWrite(false);
+    finishPlanning();
+
+    expect(await pending).toMatchObject({ status: "unavailable" });
+    expect(vault.links()).toHaveLength(2);
+  });
+
   it("says the app is outdated while it cannot save such a change", async () => {
     const vault = makeVault("vault-a", rivals());
     const ask = await connect(vault.source, {});
@@ -212,6 +243,49 @@ describe("relationship commands over a connection", () => {
     expect(open.commit).not.toHaveBeenCalled();
     expect(open.links()).toHaveLength(2);
     expect(release).toHaveBeenCalledTimes(4);
+  });
+
+  it("refuses an inactive scoped relationship save after permission is revoked", async () => {
+    const open = makeVault("vault-a", rivals());
+    const other = makeVault("vault-b", rivals());
+    let markStarted!: () => void;
+    let finishPlanning!: () => void;
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    const planning = new Promise<void>((resolve) => (finishPlanning = resolve));
+    const commit: CommitRelationship = async (command, current) => {
+      markStarted();
+      await planning;
+      if (!current()) return { status: "unavailable" };
+      return other.commit(command, current);
+    };
+    const ask = await connect(open.source, {
+      commitRelationship: open.commit,
+      getAuthorisedVaultIds: () => ["vault-a", "vault-b"],
+      vaultAccess: {
+        getAvailability: async (vaultId) => ({
+          vaultId,
+          displayName: null,
+          availability: "ready",
+        }),
+        openScopedSource: async () => ({
+          source: other.source,
+          commitRelationship: commit,
+          release: () => undefined,
+        }),
+      },
+    });
+    const [rival] = (await ask("get_entity", "king", envelope)).connections;
+    const pending = ask(
+      "delete_relationship",
+      { ...edit("r1", rival), expectedVaultId: "vault-b" },
+      envelope,
+    );
+    await started;
+    ask.setCanWrite(false);
+    finishPlanning();
+
+    expect(await pending).toMatchObject({ status: "unavailable" });
+    expect(other.links()).toHaveLength(2);
   });
 
   it("knows a repeated request after its vault was opened", async () => {
