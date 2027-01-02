@@ -10,6 +10,7 @@ import { storedVault } from "../src/background";
 import type { DiagnosticCommandOps } from "../src/diagnostics-shared";
 import { parseGetSubgraphArgs } from "../src/subgraph-parser";
 import { executeGetSubgraph } from "../src/subgraph-command";
+import { measureUtf8Bytes } from "../src/utf8";
 import type {
   NoteSource,
   SharedNote,
@@ -486,7 +487,7 @@ describe("executeGetSubgraph", () => {
     ).toBeNull();
   });
 
-  it("handles maxBytes trimming safely without emitting an infinite pagination loop", async () => {
+  it("falls back to a compact node summary when the first node exceeds maxBytes so later nodes stay reachable", async () => {
     const summaries = [
       makeSummary({
         id: "big",
@@ -503,6 +504,63 @@ describe("executeGetSubgraph", () => {
       ["small", makeNote({ id: "small", title: "Small Node", content: "ok" })],
     ]);
     const ops = makeOps(summaries, notes);
+    const rawPage1 = (await executeGetSubgraph(
+      JSON.stringify({
+        roots: ["big"],
+        maxBytes: 1024,
+        includeText: true,
+      }),
+      ops,
+    ))!;
+    expect(measureUtf8Bytes(rawPage1)).toBeLessThanOrEqual(1024);
+    const page1 = JSON.parse(rawPage1);
+    expect(page1.nodes).toHaveLength(1);
+    expect(page1.nodes[0]).toEqual({
+      id: "big",
+      title: "Huge Node",
+      type: "location",
+      depth: 0,
+      compactFallback: true,
+    });
+    expect(page1.nodes[0].text).toBeUndefined();
+    expect(page1.nodes[0].gmOnlyLore).toBeUndefined();
+    expect(page1.truncated).toBe(true);
+    expect(page1.truncationReasons).toContain("maxBytes");
+    expect(page1.nextCursor).toMatch(/^v2:/);
+
+    const page2 = JSON.parse(
+      (await executeGetSubgraph(
+        JSON.stringify({
+          roots: ["big"],
+          maxBytes: 1024,
+          includeText: true,
+          cursor: page1.nextCursor,
+        }),
+        ops,
+      ))!,
+    );
+    expect(page2.nodes.map((n: { id: string }) => n.id)).toEqual(["small"]);
+    expect(page2.nodes[0].text).toBe("ok");
+  });
+
+  it("suppresses nextCursor when even the compact fallback exceeds maxBytes", async () => {
+    const summaries = [
+      makeSummary({
+        id: "big",
+        title: "Huge Title",
+        connections: [{ target: "small", type: "ally" }],
+      }),
+      makeSummary({ id: "small", title: "Small Node" }),
+    ];
+    const notes = new Map([
+      [
+        "big",
+        makeNote({ id: "big", title: "Huge Title", content: "x".repeat(4000) }),
+      ],
+      ["small", makeNote({ id: "small", title: "Small Node", content: "ok" })],
+    ]);
+    // With maxReplyChars=500, budget is 500 - 200 = 300 chars, so even the compact node cannot fit.
+    const ops = makeOps(summaries, notes, { maxReplyChars: 500 });
     const reply = JSON.parse(
       (await executeGetSubgraph(
         JSON.stringify({
@@ -517,6 +575,25 @@ describe("executeGetSubgraph", () => {
     expect(reply.truncated).toBe(true);
     expect(reply.truncationReasons).toContain("maxBytes");
     expect(reply.nextCursor).toBeUndefined();
+  });
+
+  it("measureUtf8Bytes matches TextEncoder byteLength without allocation", () => {
+    const enc = new TextEncoder();
+    const samples = [
+      undefined,
+      "",
+      "hello ascii",
+      "café résumé",
+      "€100 日本語",
+      "🎲🐉✨",
+      "\ud800",
+      "\udc00",
+      "\udc00\ud800",
+      "a\ud83d\ude00b\ud800c",
+    ];
+    for (const s of samples) {
+      expect(measureUtf8Bytes(s)).toBe(s ? enc.encode(s).byteLength : 0);
+    }
   });
 
   it("supports prototype-safe IDs and returns vault_too_large when exceeding limits", async () => {

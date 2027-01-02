@@ -33,6 +33,7 @@ import {
   type SubgraphTruncationReason,
 } from "./subgraph-traversal";
 import { MAX_REPLY_CHARS, type SharedNote } from "./types";
+import { measureUtf8Bytes } from "./utf8";
 
 const EXCERPT_CHARS = 240;
 const MAX_NODE_ALIASES = 16;
@@ -61,13 +62,8 @@ function shouldHydrateNode(
   return req.includeText || req.includeLore || req.includeRevision;
 }
 
-const utf8Encoder = new TextEncoder();
-
 function measureNoteBytes(note: SharedNote): number {
-  return (
-    utf8Encoder.encode(note.content).byteLength +
-    utf8Encoder.encode(note.lore).byteLength
-  );
+  return measureUtf8Bytes(note.content) + measureUtf8Bytes(note.lore);
 }
 
 async function readSubgraphBatch(
@@ -346,8 +342,23 @@ function measurePayloadBudget(payload: Record<string, unknown>): number {
   const serialized = JSON.stringify(payload);
   return Math.max(
     JSON.stringify(serialized).length,
-    utf8Encoder.encode(serialized).byteLength,
+    measureUtf8Bytes(serialized),
   );
+}
+
+function toCompactSubgraphNode(
+  node: Record<string, unknown>,
+): Record<string, unknown> {
+  const compact: Record<string, unknown> = {
+    id: node.id,
+    title: node.title,
+    type: node.type,
+    depth: node.depth,
+    compactFallback: true,
+  };
+  if (node.hiddenFromPlayers === true) compact.hiddenFromPlayers = true;
+  if (node.isDraft === true) compact.isDraft = true;
+  return compact;
 }
 
 function dropTailChunk<T>(items: T[], fractionDivisor: number): void {
@@ -383,6 +394,14 @@ function trimSubgraphPayloadToBudget(
   }
   while (measurePayloadBudget(payload) > budget && state.nodes.length > 0) {
     reasons.add("maxBytes");
+    if (state.nodes.length === 1 && state.nodes[0].compactFallback !== true) {
+      const compact = toCompactSubgraphNode(state.nodes[0]);
+      state.nodes[0] = compact;
+      payload = build(state);
+      if (measurePayloadBudget(payload) <= budget) {
+        break;
+      }
+    }
     state.nodes.pop();
     payload = build(state);
   }
