@@ -234,3 +234,62 @@ describe("pending-changes-gate (#6746 PR 4)", () => {
     expect(store.has(`${CHAT_BRIDGE_RECEIPTS_PREFIX}vault-b`)).toBe(true);
   });
 });
+
+describe("relationship changes in the export", () => {
+  const change: StoredChange = {
+    kind: "relationship",
+    requestId: "rel",
+    payload: "",
+    title: "King",
+    targetTitle: "Duke",
+    problem: "conflict",
+    command: {
+      name: "update_relationship",
+      requestId: "rel",
+      sourceId: "king",
+      targetId: "duke",
+      edgeId: "e_1",
+      revision: "r",
+      relation: "friendly",
+      hidden: true,
+    },
+    link: { target: "duke", type: "enemy", label: "Rival" },
+    before: [{ target: "duke", type: "enemy", label: "Rival" }],
+    after: [{ target: "duke", type: "friendly", label: "Rival", hidden: true }],
+    saved: {
+      status: "saved",
+      id: "king",
+      targetId: "duke",
+      edgeId: "e_2",
+      revision: "r2",
+      relation: "friendly",
+      label: "Rival",
+      hidden: true,
+    },
+  };
+
+  it("says what the relationship was and becomes", () => {
+    const { text, hasGmOnly } = formatPendingChangesExport([change]);
+    expect(text).toContain("king -> duke");
+    expect(text).toContain("Before: enemy (Rival)");
+    expect(text).toContain("After: friendly (Rival) [HIDDEN FROM PLAYERS]");
+    expect(hasGmOnly).toBe(true);
+  });
+
+  it("marks a GM-only relationship that is removed", () => {
+    const { text } = formatPendingChangesExport([
+      {
+        ...change,
+        link: { ...change.link, gmOnly: true },
+        saved: {
+          status: "saved",
+          id: "king",
+          targetId: "duke",
+          edgeId: "e_1",
+          deleted: true,
+        },
+      },
+    ]);
+    expect(text).toContain("Remove: enemy (Rival) [HIDDEN FROM PLAYERS]");
+  });
+});

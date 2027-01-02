@@ -46,6 +46,37 @@ const entry: StoredChange = {
     gmOnlyLore: "Secret",
   },
 };
+const relationshipChange: StoredChange = {
+  kind: "relationship",
+  requestId: "rel",
+  payload: "",
+  title: "King",
+  targetTitle: "Duke",
+  problem: "conflict",
+  command: {
+    name: "update_relationship",
+    requestId: "rel",
+    sourceId: "king",
+    targetId: "duke",
+    edgeId: "e_1",
+    revision: "r",
+    relation: "friendly",
+    hidden: true,
+  },
+  link: { target: "duke", type: "enemy", label: "Rival" },
+  before: [{ target: "duke", type: "enemy", label: "Rival" }],
+  after: [{ target: "duke", type: "friendly", label: "Rival", hidden: true }],
+  saved: {
+    status: "saved",
+    id: "king",
+    targetId: "duke",
+    edgeId: "e_2",
+    revision: "r2",
+    relation: "friendly",
+    label: "Rival",
+    hidden: true,
+  },
+};
 const labelsChange: StoredChange = {
   kind: "labels",
   requestId: "l",
@@ -183,6 +214,37 @@ describe("ChatBridgeChanges", () => {
       name: "Save a copy",
     });
     expect(saveBtn.disabled).toBe(true);
+  });
+
+  it("shows a relationship change that clashed, without a retry that cannot work", () => {
+    setup([relationshipChange]);
+    expect(screen.getByText("Changed relationship: King to Duke")).toBeTruthy();
+    expect(
+      screen.getByText(/This relationship has changed since, so your version/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Before: enemy \(Rival\)/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Try again|Apply|Replace/ }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: /Discard/ })).toBeTruthy();
+  });
+
+  it("offers to add a removed relationship after the connection ended", async () => {
+    const removed: StoredChange = {
+      ...relationshipChange,
+      problem: "ended",
+      saved: {
+        status: "saved",
+        id: "king",
+        targetId: "duke",
+        edgeId: "e_1",
+        deleted: true,
+      },
+    };
+    const { changes, click } = setup([removed]);
+    expect(screen.getByText("Removed relationship: King to Duke")).toBeTruthy();
+    await click("Add to vault");
+    expect(changes.add).toHaveBeenCalledWith([removed]);
   });
 
   it("shows Save a copy with GM-only warning and exports waiting-only changes", async () => {

@@ -15,6 +15,7 @@ export const CLIENT_CAPABILITIES = [
   "get_entity_field",
   "get_subgraph",
   "patch_entity_field",
+  "edit_relationships",
   "tab_live_media",
 ] as const;
 

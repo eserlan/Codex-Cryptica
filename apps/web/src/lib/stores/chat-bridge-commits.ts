@@ -11,6 +11,7 @@ export function createChatBridgeCommits(
   | "commitLabels"
   | "commitAliases"
   | "commitMove"
+  | "commitRelationship"
 > {
   const whileAllowed = (current: () => boolean) => () =>
     deps.isAllowed() && current();
@@ -125,6 +126,20 @@ export function createChatBridgeCommits(
       const result = await deps.writeAliases(before, edit, allowed);
       if (result.status === "saved")
         deps.notifyEdit(`${client} updated aliases on ${before.title}.`);
+      return result;
+    },
+    commitRelationship: async (command, current) => {
+      const client = clientName();
+      const result = await deps.writeRelationship(
+        command,
+        whileAllowed(current),
+      );
+      if (result.status === "saved")
+        deps.notifyEdit(
+          command.name === "delete_relationship"
+            ? `${client} removed a relationship.`
+            : `${client} changed a relationship.`,
+        );
       return result;
     },
     commitMove: async (before, edit, current) => {

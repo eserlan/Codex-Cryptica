@@ -2,7 +2,9 @@ import { normalizeEntityAliases, normalizeEntityLabels } from "schema";
 import {
   applyAliasMutation,
   applyLabelMutation,
+  areSameLinks,
   changeIdentityKey,
+  linksTo,
   matchesChangeIdentity,
   normalizeParentId,
   normalTitle,
@@ -38,6 +40,7 @@ import {
   RequestLifecycle,
 } from "./chat-bridge-change-lifecycle";
 import { vaultCreator } from "./chat-bridge-create";
+import { vaultRelationshipWriter } from "./chat-bridge-relationship-write";
 import { updateQueueWithReceipt } from "./chat-bridge-receipts";
 import {
   sameAliases,
@@ -91,6 +94,7 @@ export interface ChatBridgeChangesDependencies {
   writeLabels: ReturnType<typeof vaultLabelWriter>;
   writeAliases: ReturnType<typeof vaultAliasWriter>;
   writeMove: ReturnType<typeof vaultMover>;
+  writeRelationship: ReturnType<typeof vaultRelationshipWriter>;
   create: ReturnType<typeof vaultCreator>;
   settings: typeof entityDb.appSettings;
   /** Runs this in one tab at a time, and not at all when another is busy. */
@@ -114,6 +118,7 @@ const defaults = (): ChatBridgeChangesDependencies => ({
   writeLabels: vaultLabelWriter(vault, isEditing),
   writeAliases: vaultAliasWriter(vault, isEditing),
   writeMove: vaultMover(vault, isEditing),
+  writeRelationship: vaultRelationshipWriter(vault, isEditing),
   create: vaultCreator(vault, isEditing),
   settings: entityDb.appSettings,
   alone: (run, vaultId) => tryAcquirePendingChangesLock(vaultId, run),
@@ -193,6 +198,7 @@ const CHANGE_ENTITY_ID_EXTRACTORS: {
   move: (c) => [c.edit.id, c.edit.newParentId],
   entry: (c) => [c.id, c.command.parentId],
   link: (c) => [c.command.sourceId, c.command.targetId],
+  relationship: (c) => [c.command.sourceId, c.command.targetId],
   "image-transfer": (c) => [c.command.entityId],
 };
 
@@ -827,6 +833,8 @@ export class ChatBridgeChanges {
     if (change.kind === "aliases") return this.saveAliases(change, current);
     if (change.kind === "move") return this.saveMove(change, current);
     if (change.kind === "entry") return this.saveEntry(change, current);
+    if (change.kind === "relationship")
+      return this.saveRelationship(change, current);
     if (change.kind === "image-transfer")
       return this.adoptImageTransfer(change, current);
     return this.saveLink(change, current);
@@ -965,6 +973,24 @@ export class ChatBridgeChanges {
       return this.doneOnDisk(command.sourceId, current);
     if (status === "saved") return "done";
     return status === "invalid" ? "missing" : "later";
+  }
+
+  private async saveRelationship(
+    { command, after }: Kind<"relationship">,
+    current: () => boolean,
+  ): Promise<Outcome> {
+    const { notes, writeRelationship } = this.deps;
+    const { sourceId, targetId } = command;
+    if (!Object.hasOwn(notes.entities, sourceId)) return "missing";
+    const { status } = await writeRelationship(command, current);
+    if (status === "saved") return "done";
+    if (status !== "conflict" && status !== "invalid") return "later";
+    // It may have been saved just before the page was closed.
+    const live = notes.entities[sourceId];
+    if (!live) return "missing";
+    return areSameLinks(linksTo(live.connections, targetId), after)
+      ? this.doneOnDisk(sourceId, current)
+      : "conflict";
   }
 
   private retryLater(): void {

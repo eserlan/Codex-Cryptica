@@ -36,6 +36,7 @@ import {
   createVaultOutboundImageReader,
   encodeOutboundPreviewImage,
 } from "./chat-bridge-outbound-images";
+import { vaultRelationshipWriter } from "./chat-bridge-relationship-write";
 import type { ChatBridgeStoreDependencies } from "./chat-bridge-types";
 import {
   vaultAliasWriter,
@@ -55,6 +56,9 @@ export const createChatBridgeDefaults = (): ChatBridgeStoreDependencies => ({
     entityEditingRegistry.isEditing(id),
   ),
   writeMove: vaultMover(vault, (id) => entityEditingRegistry.isEditing(id)),
+  writeRelationship: vaultRelationshipWriter(vault, (id) =>
+    entityEditingRegistry.isEditing(id),
+  ),
   writeEntityImage: (callbacks) => {
     const editing = (id: string) => entityEditingRegistry.isEditing(id);
     return {

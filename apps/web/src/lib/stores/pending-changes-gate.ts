@@ -141,6 +141,32 @@ function formatLinkBody(
   };
 }
 
+const describeLink = ({
+  type,
+  label,
+  hidden,
+}: {
+  type: string;
+  label?: string;
+  hidden?: boolean;
+}) =>
+  (label ? `${type} (${label})` : type) +
+  (hidden ? " [HIDDEN FROM PLAYERS]" : "");
+
+/** What an edited or removed relationship was, and what it becomes. */
+export function describeRelationshipChange({
+  link,
+  saved,
+}: Extract<StoredChange, { kind: "relationship" }>): string {
+  const before = describeLink({
+    ...link,
+    hidden: link.hidden || link.gmOnly,
+  });
+  if ("deleted" in saved) return `Remove: ${before}`;
+  const after = describeLink({ ...saved, type: saved.relation });
+  return `Before: ${before}\nAfter: ${after}`;
+}
+
 const CHANGE_BODY_FORMATTERS: {
   [K in StoredChange["kind"]]: (
     change: Extract<StoredChange, { kind: K }>,
@@ -158,6 +184,10 @@ const CHANGE_BODY_FORMATTERS: {
   }),
   entry: formatEntryBody,
   link: formatLinkBody,
+  relationship: (c) => ({
+    body: `${c.command.sourceId} -> ${c.command.targetId}\n${describeRelationshipChange(c)}`,
+    gmOnly: Boolean(c.link.hidden || c.link.gmOnly),
+  }),
   "image-transfer": (c) => ({
     body: `Image request: ${c.title}`,
     gmOnly: false,

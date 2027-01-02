@@ -34,6 +34,7 @@ export function touchedKeys(change: StoredChange): string[] {
         title(change.command.title),
       ];
     case "link":
+    case "relationship":
       return [...id(change.command.sourceId), ...id(change.command.targetId)];
     case "image-transfer":
       return id(change.command.entityId);

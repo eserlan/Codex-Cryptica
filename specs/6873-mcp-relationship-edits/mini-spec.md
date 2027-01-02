@@ -55,10 +55,14 @@ A chat app connected over MCP can create a relationship but cannot correct or re
 - `packages/chat-bridge-engine/src/relationship-edits.ts`: `planRelationshipEdit` (pure; used by every write path) and `RelationshipEdits` (queue and receipts).
 - `packages/chat-bridge-engine/src/queued-writes.ts`: the queue taken out of `Creations`, now shared.
 - `packages/chat-bridge-engine/src/{entries,answer,entity-revision,connection,scope,types}.ts`: reads and dispatch.
-- PR 2: `changes.ts`, `skipped-changes.ts`, `change-receipts.ts`, `outdated-app.ts`, `capabilities.ts`; `apps/web` writers in `chat-bridge-write.ts`, `chat-bridge-vault-mutations.ts`, `chat-bridge-changes.svelte.ts`, and the wording in `ChatBridgeChanges.svelte` and `ChatBridgePending.svelte`.
+- PR 2: `changes.ts`, `skipped-changes.ts`, `change-receipts.ts`, `outdated-app.ts`, `capabilities.ts`; `apps/web` writers in `chat-bridge-relationship-write.ts` and `chat-bridge-vault-relationships.ts`, the queue in `chat-bridge-changes.svelte.ts`, and the wording in `ChatBridgeChanges.svelte` and `ChatBridgePending.svelte`.
 - PR 3: `apps/workers/mcp-relay` tools, grants and docs, plus in-app Help.
 
 **Persistence**: PR 2 adds one kind to the stored-change queue. An app version that does not know the commands answers `app_outdated`, because they join `KNOWN_COMMANDS` only in PR 2.
+
+A stored change keeps every link from the source to the target, before and after. The waiting view swaps one list for the other, and only while the vault still holds the first. If the page closed between saving and recording, the vault already holds the second, so the change counts as saved and is not repeated. Anything else is a conflict for the user, whose version stays.
+
+The app advertises `edit_relationships`, so that the relay in PR 3 can tell which apps have this. Deleting a link in the open vault sends `CONNECTION_REMOVED`, as the app does itself, so that the link is not suggested again.
 
 **Consumers outside the package**: `connectionsOf` is asserted in `apps/web` (`chat-bridge-inactive-source.contract.test.ts`, `chat-bridge.test.ts`, `chat-answers.contract.test.ts`, `chat-bridge-publishing-labels.contract.test.ts`, `chat-bridge-truncated-revision.contract.test.ts`) and in `apps/workers/mcp-relay` (`worker.test.js`, `alias-continuity.acceptance.test.js`, `publishing-vault.acceptance.test.js`). Run these explicitly.
 
@@ -83,15 +87,15 @@ Hashing is asynchronous, so a writer checks the grant, the vault and the live `c
 
 ### PR 1: Engine contract
 
-- [ ] Failing tests for edge identity, planning, the queue and dispatch, including duplicates, stale revisions and a share that ends midway.
-- [ ] Schema parser, `edges.ts`, `relationship-edits.ts`, shared queue.
-- [ ] `edgeId` and `revision` in `get_entity`; dispatch for the open vault and scoped vaults.
+- [x] Failing tests for edge identity, planning, the queue and dispatch, including duplicates, stale revisions and a share that ends midway.
+- [x] Schema parser, `edges.ts`, `relationship-edits.ts`, shared queue.
+- [x] `edgeId` and `revision` in `get_entity`; dispatch for the open vault and scoped vaults.
 
 ### PR 2: App persistence and the stored queue
 
-- [ ] Writers for the open vault and a vault that is not open, both through `planRelationshipEdit`. Each request to a vault that is not open has its own queue, so the writer holds the vault lock from read to save.
-- [ ] Stored-change kind, its wording in Settings, and recovery after a crash between saving and recording the outcome.
-- [ ] Contract test: open, not open and stored paths give the same result, and the graph audit reflects it.
+- [x] Writers for the open vault and a vault that is not open, both through `planRelationshipEdit`. Each request to a vault that is not open has its own queue, so the writer holds the vault lock from read to save.
+- [x] Stored-change kind, its wording in Settings, and recovery after a crash between saving and recording the outcome.
+- [x] Contract test: open, not open and stored paths give the same result, and the graph audit reflects it.
 
 ### PR 3: Relay tools and documentation
 

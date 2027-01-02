@@ -562,6 +562,7 @@ const DONE = {
   edit: "changed",
   entry: "created",
   link: "linked",
+  relationship: "changed a relationship of",
   labels: "updated labels on",
   aliases: "updated aliases on",
   move: "moved",
@@ -572,6 +573,11 @@ const describe = (change: StoredChange, client: string) => {
     return `${client} renamed ${change.title} to ${change.edit.body}`;
   if (change.kind === "image-transfer")
     return `${client} wants an image for ${change.title}`;
+  if (
+    change.kind === "relationship" &&
+    change.command.name === "delete_relationship"
+  )
+    return `${client} removed a relationship of ${change.title}`;
   return `${client} ${DONE[change.kind]} ${change.title}`;
 };
 

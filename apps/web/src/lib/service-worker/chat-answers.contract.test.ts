@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { edgeRefsOf, edgeTokensOf } from "chat-bridge-engine/src/edges";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeImageRevision } from "schema";
 import {
@@ -618,6 +619,43 @@ describe("ChatGPT answers from the service worker", () => {
     ]);
   });
 
+  it("says whether a relationship was changed or removed", async () => {
+    await allow();
+    const links = [{ target: "duke", type: "enemy" }];
+    const [{ edge }] = edgeRefsOf("king", links);
+    const ends = { sourceId: "king", targetId: "duke" };
+    const update = {
+      requestId: "rel-1",
+      ...ends,
+      ...(await edgeTokensOf(edge)),
+      label: "Rival",
+    };
+    const first = setup([], 200, [
+      { name: "update_relationship", value: JSON.stringify(update) },
+    ]);
+    await first.push();
+    const { edgeId, revision } = JSON.parse(first.sent[0].text);
+    const second = setup([], 200, [
+      {
+        name: "delete_relationship",
+        value: JSON.stringify({
+          requestId: "rel-2",
+          ...ends,
+          edgeId,
+          revision,
+        }),
+      },
+    ]);
+    await second.push();
+    const titles = [first, second].map(
+      ({ showNotification }) => showNotification.mock.calls.at(-1)![0],
+    );
+    expect(titles).toEqual([
+      "ChatGPT changed a relationship of king",
+      "ChatGPT removed a relationship of king",
+    ]);
+  });
+
   it("answers label-filtered, combined, and paginated search_entities from Dexie while respecting vault isolation and defaultVisibility", async () => {
     await allow();
     const { sent, push } = setup([
@@ -878,7 +916,7 @@ describe("ChatGPT answers from the service worker", () => {
         refused: "true",
         protocolVersion: "2",
         capabilities:
-          "structured_errors,vault_wide_reads,search_entities,search_graph,list_labels,audit_vault,analyze_graph,get_entity_field,get_subgraph",
+          "structured_errors,vault_wide_reads,search_entities,search_graph,list_labels,audit_vault,analyze_graph,get_entity_field,get_subgraph,edit_relationships",
         clientVersion: expect.stringMatching(/^0\.40\.1\+/),
       },
     ]);

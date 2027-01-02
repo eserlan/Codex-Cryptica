@@ -14,6 +14,7 @@ import {
 } from "schema";
 import { revisionOfScoped } from "chat-bridge-engine";
 import { answerCommand } from "chat-bridge-engine/src/answer";
+import { edgeRefsOf, edgeTokensOf } from "chat-bridge-engine/src/edges";
 import {
   CHAT_BRIDGE_AI_DISABLED_KEY,
   CHAT_BRIDGE_CHANGES_PREFIX,
@@ -497,6 +498,38 @@ describe("InactiveVaultAccessProvider contract", () => {
     opened.release();
     expect(opened.source.activeVaultId()).toBeNull();
     expect(await opened.source.readNote("hero")).toBeNull();
+  });
+
+  it("changes one relationship, and shows it to the next read", async () => {
+    const opened = await provider.openScopedSource(
+      makeEnvelope(now, "vault-b", "read_write"),
+    );
+    if (!opened?.commitRelationship) throw new Error("expected writable");
+    const [{ edge }] = edgeRefsOf("hero", [{ target: "keep", type: "guards" }]);
+    const command = {
+      name: "update_relationship" as const,
+      requestId: "rel-1",
+      sourceId: "hero",
+      targetId: "keep",
+      ...(await edgeTokensOf(edge)),
+      relation: "enemy",
+    };
+    await opened.source.listLabels?.();
+    expect(opened.source.connectionsOf("hero")).toMatchObject([
+      { relation: "guards" },
+    ]);
+    expect(await opened.commitRelationship(command, () => true)).toMatchObject({
+      status: "saved",
+      relation: "enemy",
+    });
+    await opened.source.listLabels?.();
+    expect(opened.source.connectionsOf("hero")).toMatchObject([
+      { relation: "enemy" },
+    ]);
+    opened.release();
+    expect(await opened.commitRelationship(command, () => true)).toEqual({
+      status: "unavailable",
+    });
   });
 
   it("aborts mid-flight writes on revocation and respects entityEditingRegistry only for activeVaultId", async () => {

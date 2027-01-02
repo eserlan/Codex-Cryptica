@@ -4,9 +4,11 @@ import {
   normalizeEntityLabels,
   parseCreation,
   parseImageTransferRequest,
+  parseRelationshipCommand,
   sanitizeId,
   type Creation,
   type ImageTransferRequestInput,
+  type RelationshipCommand,
   type RequestEnvelope,
   type VaultGrantScope,
 } from "schema";
@@ -54,7 +56,13 @@ import {
   type MoveEdit,
   type MoveRefusalReason,
 } from "./move-edits";
-import { hasLink, normalTitle } from "./links";
+import { areSameLinks, hasLink, linksTo, normalTitle } from "./links";
+import type { EdgeLink } from "./edges";
+import {
+  planRelationshipEdit,
+  type RelationshipRefusalReason,
+  type SavedRelationship,
+} from "./relationship-edits";
 import { answerIfOutdated, type AppOutdated } from "./outdated-app";
 import {
   classifyRequestReplay,
@@ -110,6 +118,17 @@ export type StoredChange = {
     }
   | { kind: "entry"; id: string; command: NewEntry }
   | { kind: "link"; command: NewLink }
+  | {
+      kind: "relationship";
+      command: RelationshipCommand;
+      targetTitle: string;
+      /** The link that it edits or removes, as it was. */
+      link: EdgeLink;
+      /** Every link from the source to the target, before and after. */
+      before: EdgeLink[];
+      after: EdgeLink[];
+      saved: SavedRelationship;
+    }
   | {
       kind: "image-transfer";
       transferId: string;
@@ -243,6 +262,23 @@ function applyLink({ command }: Kind<"link">, byId: Entries) {
   byId.set(source.id, { ...source, connections });
 }
 
+function applyRelationship(
+  { command, before, after }: Kind<"relationship">,
+  byId: Entries,
+) {
+  const source = byId.get(command.sourceId);
+  // The page may have saved it a moment ago, or the user changed the links.
+  if (
+    !source ||
+    !areSameLinks(linksTo(source.connections, command.targetId), before)
+  )
+    return;
+  const others = (source.connections ?? []).filter(
+    (link) => link.target !== command.targetId,
+  );
+  byId.set(source.id, { ...source, connections: [...others, ...after] });
+}
+
 /** The vault as it will be once the waiting changes are saved. */
 export function withChanges({ entries, texts, changes }: StoredVault) {
   const byId = new Map(entries.map((entry) => [entry.id, entry])) as Entries;
@@ -255,21 +291,23 @@ export function withChanges({ entries, texts, changes }: StoredVault) {
     else if (change.kind === "move") applyMove(change, byId);
     else if (change.kind === "entry") applyEntry(change, byId, newTexts);
     else if (change.kind === "link") applyLink(change, byId);
+    else if (change.kind === "relationship") applyRelationship(change, byId);
   }
   return { byId, texts: newTexts };
 }
 
 type View = ReturnType<typeof withChanges>;
+type RefusalReason = MoveRefusalReason | RelationshipRefusalReason;
 type Refusal = {
   status: "invalid" | "conflict";
   message: string;
-  reason?: MoveRefusalReason;
+  reason?: RefusalReason;
   errorCode?: string;
 };
 
 const invalid = (
   message: string,
-  reason?: MoveRefusalReason,
+  reason?: RefusalReason,
   errorCode?: string,
 ): Refusal => ({
   status: "invalid",
@@ -277,7 +315,7 @@ const invalid = (
   ...(errorCode ? { errorCode } : {}),
   message: NOTHING + message,
 });
-const conflict = (message: string, reason?: MoveRefusalReason): Refusal => ({
+const conflict = (message: string, reason?: RefusalReason): Refusal => ({
   status: "conflict",
   ...(reason ? { reason } : {}),
   message: NOTHING + message,
@@ -285,7 +323,7 @@ const conflict = (message: string, reason?: MoveRefusalReason): Refusal => ({
 const sortedJson = (value: object) =>
   JSON.stringify(value, Object.keys(value).sort());
 
-const common = (request: Creation | Edit) => ({
+const common = (request: Creation | Edit | RelationshipCommand) => ({
   requestId: request.requestId,
   payload: sortedJson(request),
 });
@@ -527,6 +565,46 @@ function planLink(command: NewLink, { byId }: View): StoredChange | Refusal {
   return { kind: "link", ...common(command), title: source.title, command };
 }
 
+const RELATIONSHIP_REFUSALS: Record<RelationshipRefusalReason, string> = {
+  missing_entity: "That entry does not exist.",
+  missing_relationship:
+    "That relationship does not exist. Read the entry again to see its relationships.",
+  stale_revision:
+    "The relationship is not as it was in that revision. Read the entry again and use the new revision.",
+  duplicate_relationship: "The same relationship already exists.",
+  gm_only:
+    "The user keeps that relationship for the GM only. Only they can show it to players.",
+};
+
+async function planRelationship(
+  { name, value }: BridgeCommand,
+  { byId }: View,
+): Promise<StoredChange | Refusal> {
+  const command = parseRelationshipCommand(name, parseJson(value));
+  if (!command) return invalid("The relationship change is not valid.");
+  const { sourceId, targetId } = command;
+  const source = byId.get(sourceId);
+  if (!source)
+    return invalid(RELATIONSHIP_REFUSALS.missing_entity, "missing_entity");
+  const plan = await planRelationshipEdit(command, source.connections);
+  if (!plan.ok) {
+    const { status, reason = "stale_revision" } = plan.refusal;
+    const refuse = status === "invalid" ? invalid : conflict;
+    return refuse(RELATIONSHIP_REFUSALS[reason], reason);
+  }
+  return {
+    kind: "relationship",
+    ...common(command),
+    title: source.title,
+    targetTitle: byId.get(targetId)?.title ?? targetId,
+    command,
+    link: linksTo([plan.link], targetId)[0],
+    before: linksTo(source.connections, targetId),
+    after: linksTo(plan.links, targetId),
+    saved: plan.saved,
+  };
+}
+
 function planEntry(command: NewEntry, { byId }: View): StoredChange | Refusal {
   const { title, parentId } = command;
   // The page finds a parent by its cleaned-up ID.
@@ -602,6 +680,7 @@ const stored = (change: StoredChange) =>
         appOrigin: change.appOrigin,
       })
     : JSON.stringify({
+        ...(change.kind === "relationship" ? change.saved : {}),
         status: "stored",
         id: idOf(change),
         ...(change.kind === "labels" ? { labels: change.afterLabels } : {}),
@@ -637,6 +716,11 @@ function planCommand(
     return planAliases(command.value, view, revisionOptions);
   if (command.name === "move_entity")
     return planMove(command.value, view, revisionOptions);
+  if (
+    command.name === "update_relationship" ||
+    command.name === "delete_relationship"
+  )
+    return planRelationship(command, view);
   if (command.name === "request_image_transfer")
     return planImageTransfer(command.value, view, now, appOrigin);
   return planCreation(command, view);
@@ -940,6 +1024,11 @@ export async function storeChange(
   return null;
 }
 
+const relationshipPayload = (name: string, value: string) => {
+  const command = parseRelationshipCommand(name, parseJson(value));
+  return command ? sortedJson(command) : null;
+};
+
 const CANONICAL_PAYLOADS: Record<string, (value: string) => string | null> = {
   update_entity_labels: (value) => {
     const edit = parseLabelEdit(value);
@@ -957,6 +1046,10 @@ const CANONICAL_PAYLOADS: Record<string, (value: string) => string | null> = {
     const edit = parseEdit(value);
     return edit ? canonicalEditPayload(edit) : null;
   },
+  update_relationship: (value) =>
+    relationshipPayload("update_relationship", value),
+  delete_relationship: (value) =>
+    relationshipPayload("delete_relationship", value),
   request_image_transfer: (value) => {
     const parsed = parseImageTransferRequest(parseJson(value));
     return parsed ? sortedJson(parsed) : null;

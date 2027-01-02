@@ -195,14 +195,13 @@ describe("relationship commands over a connection", () => {
     expect(vault.links()).toHaveLength(2);
   });
 
-  it("says the app is outdated while it cannot save such a change", async () => {
+  it("refuses when this page cannot save such a change", async () => {
     const vault = makeVault("vault-a", rivals());
     const ask = await connect(vault.source, {});
     const [rival] = (await ask("get_entity", "king")).connections;
-    expect(await ask("delete_relationship", edit("r1", rival))).toMatchObject({
-      status: "unavailable",
-      errorCode: "app_outdated",
-    });
+    const answer = await ask("delete_relationship", edit("r1", rival));
+    expect(answer).toMatchObject({ refused: true });
+    expect(answer).not.toHaveProperty("status");
   });
 
   it("writes to an authorised vault that is not open, and only once", async () => {
