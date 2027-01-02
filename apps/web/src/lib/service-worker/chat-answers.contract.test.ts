@@ -2467,4 +2467,313 @@ describe("ChatGPT answers from the service worker", () => {
     });
     expect(await waiting()).toBeUndefined();
   });
+
+  describe("Pending-changes Web Lock serialization", () => {
+    let originalLocksDescriptor: PropertyDescriptor | undefined;
+
+    const installFakeWebLocks = (opts?: {
+      onRequest?: (name: string, options?: LockOptions) => void;
+      abortOnRequest?: boolean;
+    }) => {
+      const queues = new Map<string, Promise<void>>();
+      const held = new Set<string>();
+      const requestedNames: string[] = [];
+
+      const request = vi.fn(
+        async <T>(
+          name: string,
+          optionsOrCallback: LockOptions | ((lock: Lock | null) => Promise<T>),
+          maybeCallback?: (lock: Lock | null) => Promise<T>,
+        ): Promise<T> => {
+          const lockOptions =
+            typeof optionsOrCallback === "function"
+              ? undefined
+              : optionsOrCallback;
+          const callback =
+            typeof optionsOrCallback === "function"
+              ? optionsOrCallback
+              : maybeCallback!;
+          requestedNames.push(name);
+          opts?.onRequest?.(name, lockOptions);
+          if (opts?.abortOnRequest) {
+            throw new DOMException("Lock request aborted", "AbortError");
+          }
+          const prev = queues.get(name) ?? Promise.resolve();
+          let release!: () => void;
+          const current = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          queues.set(name, current);
+          await prev;
+          held.add(name);
+          try {
+            return await callback({ name, mode: "exclusive" } as Lock);
+          } finally {
+            held.delete(name);
+            if (queues.get(name) === current) queues.delete(name);
+            release();
+          }
+        },
+      );
+
+      Object.defineProperty(globalThis.navigator, "locks", {
+        configurable: true,
+        value: { request },
+      });
+      return { request, held, requestedNames };
+    };
+
+    beforeEach(() => {
+      originalLocksDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis.navigator,
+        "locks",
+      );
+    });
+
+    afterEach(async () => {
+      if (originalLocksDescriptor) {
+        Object.defineProperty(
+          globalThis.navigator,
+          "locks",
+          originalLocksDescriptor,
+        );
+      } else {
+        delete (globalThis.navigator as { locks?: unknown }).locks;
+      }
+      const db = await getDB();
+      await db.clear("vaults");
+      await db.clear("settings");
+    });
+
+    it("serializes SW queue append behind withPendingChangesLock(vaultId)", async () => {
+      const locks = installFakeWebLocks();
+      await allow();
+      const { withPendingChangesLock } =
+        await import("../stores/chat-bridge-changes-lock");
+
+      let lockEntered!: () => void;
+      let releaseLock!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        lockEntered = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+
+      const holder = withPendingChangesLock("vault-a", async () => {
+        lockEntered();
+        await gate;
+      });
+      await entered;
+
+      const { sent, push } = setup([], 200, [
+        {
+          name: "create_entity",
+          value: JSON.stringify({ requestId: "sw-lock-1", title: "Harbour" }),
+        },
+      ]);
+      const pushPromise = push();
+
+      await vi.waitFor(() => {
+        expect(locks.requestedNames).toEqual([
+          "codex-chat-bridge-changes:vault-a",
+          "codex-chat-bridge-changes:vault-a",
+        ]);
+      });
+      expect(await waiting("vault-a")).toBeUndefined();
+      expect(sent).toEqual([]);
+
+      releaseLock();
+      await holder;
+      await pushPromise;
+
+      expect(JSON.parse(sent[0].text)).toMatchObject({
+        status: "stored",
+        id: "harbour",
+      });
+      expect(await waiting("vault-a")).toMatchObject([
+        { requestId: "sw-lock-1", title: "Harbour" },
+      ]);
+    });
+
+    it("does not append to a vault deleted while SW waits for the lock (single-vault and multi-vault)", async () => {
+      const locks = installFakeWebLocks();
+      const { withPendingChangesLock } =
+        await import("../stores/chat-bridge-changes-lock");
+
+      // Single-vault mode: share removed while waiting on lock.
+      await allow();
+      let singleEntered!: () => void;
+      let releaseSingle!: () => void;
+      const singleEnteredPromise = new Promise<void>((resolve) => {
+        singleEntered = resolve;
+      });
+      const singleHolder = withPendingChangesLock("vault-a", async () => {
+        singleEntered();
+        await new Promise<void>((resolve) => {
+          releaseSingle = resolve;
+        });
+      });
+      await singleEnteredPromise;
+
+      const single = setup([], 200, [
+        {
+          name: "create_entity",
+          value: JSON.stringify({ requestId: "sw-del-a", title: "Ghost A" }),
+        },
+      ]);
+      const singlePush = single.push();
+      await vi.waitFor(() => {
+        expect(locks.requestedNames).toEqual([
+          "codex-chat-bridge-changes:vault-a",
+          "codex-chat-bridge-changes:vault-a",
+        ]);
+      });
+      expect(await waiting("vault-a")).toBeUndefined();
+
+      await entityDb.appSettings.delete(CHAT_BRIDGE_BACKGROUND_KEY);
+      await entityDb.appSettings.delete(CHAT_BRIDGE_CHANGES_PREFIX + "vault-a");
+      releaseSingle();
+      await singleHolder;
+      await singlePush;
+
+      expect(await waiting("vault-a")).toBeUndefined();
+      expect(single.sent).toMatchObject([
+        { key: "k1", id: "w0", refused: "true" },
+      ]);
+      expect(single.sent[0].text).toBeUndefined();
+
+      // Multi-vault mode: vault record deleted from CodexCryptica.vaults while waiting on lock.
+      const now = Date.now();
+      const codexDb = await getDB();
+      await codexDb.put("vaults", {
+        id: "vault-b",
+        name: "Vault B",
+        createdAt: 1,
+        lastOpenedAt: 1,
+        entityCount: 1,
+      });
+      await allow({ ...share, defaultVisibility: "visible", paused: true });
+      await entityDb.appSettings.put({
+        key: CHAT_BRIDGE_GRANTS_KEY,
+        value: {
+          schemaVersion: 1,
+          migratedFromLegacy: false,
+          syncVersion: 1,
+          connections: {
+            k1: {
+              connectionId: "k1",
+              sessionKey: "k1",
+              clientId: "client-1",
+              clientLabel: "ChatGPT",
+              createdAt: now - 1000,
+              expiresAt: now + 60_000,
+            },
+          },
+          grants: {
+            "g-b": {
+              grantId: "g-b",
+              connectionId: "k1",
+              clientId: "client-1",
+              vaultId: "vault-b",
+              scope: "read_write",
+              version: 1,
+              createdAt: now - 1000,
+            },
+          },
+        },
+        updatedAt: now,
+      });
+
+      let multiEntered!: () => void;
+      let releaseMulti!: () => void;
+      const multiEnteredPromise = new Promise<void>((resolve) => {
+        multiEntered = resolve;
+      });
+      const multiHolder = withPendingChangesLock("vault-b", async () => {
+        multiEntered();
+        await new Promise<void>((resolve) => {
+          releaseMulti = resolve;
+        });
+      });
+      await multiEnteredPromise;
+
+      const handlers = createChatAnswerVaultHandlers({
+        multiVaultEnabled: true,
+      });
+      const envB = {
+        contractVersion: 2 as const,
+        requestId: "req-b-del-lock",
+        connectionId: "k1",
+        clientId: "client-1",
+        grantId: "g-b",
+        vaultId: "vault-b",
+        scope: "read_write" as const,
+        expectedVaultId: "vault-b",
+        grantVersion: 1,
+        admittedAt: now - 500,
+        expiresAt: now + 60_000,
+      };
+      const addPromise = handlers.addChange(
+        share,
+        {
+          kind: "entry",
+          requestId: "req-b-del-lock",
+          payload: "{}",
+          title: "Ghost B",
+          id: "ghost-b",
+          vaultId: "vault-b",
+          grantId: "g-b",
+          connectionId: "k1",
+          clientId: "client-1",
+          scope: "read_write",
+          command: {
+            name: "create_entity",
+            requestId: "req-b-del-lock",
+            title: "Ghost B",
+            expectedVaultId: "vault-b",
+          },
+        },
+        [],
+        envB,
+      );
+
+      await vi.waitFor(() => {
+        expect(
+          locks.requestedNames.filter(
+            (name) => name === "codex-chat-bridge-changes:vault-b",
+          ),
+        ).toHaveLength(2);
+      });
+      expect(await waiting("vault-b")).toBeUndefined();
+
+      await codexDb.delete("vaults", "vault-b");
+      await entityDb.appSettings.delete(CHAT_BRIDGE_CHANGES_PREFIX + "vault-b");
+      releaseMulti();
+      await multiHolder;
+
+      expect(await addPromise).toBe("ended");
+      expect(await waiting("vault-b")).toBeUndefined();
+    });
+
+    it("fails cleanly without a stored ack when acquiring the pending-changes lock times out", async () => {
+      installFakeWebLocks({ abortOnRequest: true });
+      await allow();
+
+      const { sent, push } = setup([], 200, [
+        {
+          name: "create_entity",
+          value: JSON.stringify({
+            requestId: "sw-timeout-1",
+            title: "Blocked By Timeout",
+          }),
+        },
+      ]);
+      await push();
+
+      expect(await waiting("vault-a")).toBeUndefined();
+      expect(sent).toMatchObject([{ key: "k1", id: "w0", refused: "true" }]);
+      expect(sent[0].text).toBeUndefined();
+    });
+  });
 });

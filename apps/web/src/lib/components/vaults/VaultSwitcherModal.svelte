@@ -7,6 +7,8 @@
     checkPendingChangesBeforeAction,
     countPendingChangesForVault,
   } from "#lib/stores/pending-changes-gate.js";
+  import { isVaultWriteLockTimeoutError } from "#lib/services/chat-bridge-vault-lock.js";
+  import { withPendingChangesLock } from "#lib/stores/chat-bridge-changes-lock.js";
   import { modalUIStore } from "#lib/stores/ui/modal-ui.svelte.js";
   import ModalShell from "#lib/components/ui/ModalShell.svelte";
   import {
@@ -213,18 +215,35 @@
 
       let confirmed = await confirmDelete(shownCount);
       while (confirmed) {
-        const latestCount = await countPendingChangesForVault(id);
-        if (latestCount === shownCount) {
+        const outcome = await withPendingChangesLock(id, async () => {
+          const latestCount = await countPendingChangesForVault(id);
+          if (latestCount !== shownCount) {
+            return { reconfirmCount: latestCount };
+          }
           await vault.deleteVault(id);
-          break;
-        }
-        shownCount = latestCount;
+          // Finish queue, receipt, and share/grant cleanup before releasing the lock.
+          try {
+            const { ChatBridgeBackground } =
+              await import("#lib/services/chat-bridge-background.js");
+            await new ChatBridgeBackground().vaultDeleted(id);
+          } catch (cleanupError) {
+            console.warn(
+              "[VaultSwitcherModal] Could not complete chat-bridge cleanup after deleting vault",
+              cleanupError,
+            );
+          }
+          return { reconfirmCount: null };
+        });
+        if (outcome.reconfirmCount === null) break;
+        shownCount = outcome.reconfirmCount;
         confirmed = await confirmDelete(shownCount);
       }
     } catch (e) {
       console.error(e);
       notificationStore.notify(
-        "Could not delete the vault. Please try again.",
+        isVaultWriteLockTimeoutError(e)
+          ? "Could not delete the vault because chat-app changes are still busy. Please try again."
+          : "Could not delete the vault. Please try again.",
         "error",
       );
     } finally {

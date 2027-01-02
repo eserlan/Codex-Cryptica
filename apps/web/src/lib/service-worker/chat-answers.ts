@@ -35,6 +35,8 @@ import type {
   EntityContentRecord,
   GraphEntityRecord,
 } from "../utils/entity-db";
+import { isVaultWriteLockTimeoutError } from "#lib/services/chat-bridge-vault-lock.js";
+import { withPendingChangesLock } from "#lib/stores/chat-bridge-changes-lock.js";
 import { isVaultAppPath } from "./routing";
 
 /** What the page stores while it lets this worker answer for it. */
@@ -432,7 +434,7 @@ export function createChatAnswerVaultHandlers(
     };
   }
 
-  /** One transaction, so that Disconnect or the page can never come between. */
+  /** One locked critical section and transaction, so page pulls/deletes cannot race appends. */
   async function addChange(
     { key, grant: { vaultId: shareVaultId } }: BackgroundShare,
     change: StoredChange,
@@ -442,54 +444,70 @@ export function createChatAnswerVaultHandlers(
     const targetVaultId =
       multiVaultEnabled && envelope?.vaultId ? envelope.vaultId : shareVaultId;
 
+    if (!targetVaultId?.trim()) {
+      return "ended";
+    }
     if (change.vaultId !== undefined && change.vaultId !== targetVaultId) {
       return "ended";
     }
-    if (multiVaultEnabled && !(await vaultExists(targetVaultId))) {
-      return "ended";
-    }
 
-    const result = await withEntryDb(async (db): Promise<AddResult> => {
-      const { store, done } = db.transaction("appSettings", "readwrite");
-      const row = CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId;
-      const [share, saved, disabled, grantsRow] = await Promise.all([
-        store.get(CHAT_BRIDGE_BACKGROUND_KEY),
-        store.get(row),
-        store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
-        store.get(CHAT_BRIDGE_GRANTS_KEY),
-      ]);
-      const waiting = changesIn(saved);
-      if (
-        disabled?.value !== false ||
-        share?.value?.key !== key ||
-        !hasValidActiveGrant(
-          grantsRow,
-          share.value,
-          Date.now(),
-          true,
-          envelope,
-          multiVaultEnabled,
-        )
-      )
-        return "ended";
-      // In single-vault mode, another vault being open pauses background writes.
-      if (!multiVaultEnabled && share.value.paused) return "ended";
-      if (!sameChanges(waiting, seen)) return "changed";
-      if (waiting.length >= MAX_STORED_CHANGES) return "full";
-      await store.put({
-        key: row,
-        value: [
-          ...waiting,
-          share.value.client
-            ? { ...change, client: share.value.client }
-            : change,
-        ],
-        updatedAt: Date.now(),
+    try {
+      return await withPendingChangesLock(targetVaultId, async () => {
+        if (
+          (multiVaultEnabled || options.vaultExists !== undefined) &&
+          !(await vaultExists(targetVaultId))
+        ) {
+          return "ended";
+        }
+
+        const result = await withEntryDb(async (db): Promise<AddResult> => {
+          const { store, done } = db.transaction("appSettings", "readwrite");
+          const row = CHAT_BRIDGE_CHANGES_PREFIX + targetVaultId;
+          const [share, saved, disabled, grantsRow] = await Promise.all([
+            store.get(CHAT_BRIDGE_BACKGROUND_KEY),
+            store.get(row),
+            store.get(CHAT_BRIDGE_AI_DISABLED_KEY),
+            store.get(CHAT_BRIDGE_GRANTS_KEY),
+          ]);
+          const waiting = changesIn(saved);
+          if (
+            disabled?.value !== false ||
+            share?.value?.key !== key ||
+            !hasValidActiveGrant(
+              grantsRow,
+              share.value,
+              Date.now(),
+              true,
+              envelope,
+              multiVaultEnabled,
+            )
+          )
+            return "ended";
+          // In single-vault mode, another vault being open pauses background writes.
+          if (!multiVaultEnabled && share.value.paused) return "ended";
+          if (!sameChanges(waiting, seen)) return "changed";
+          if (waiting.length >= MAX_STORED_CHANGES) return "full";
+          await store.put({
+            key: row,
+            value: [
+              ...waiting,
+              share.value.client
+                ? { ...change, client: share.value.client }
+                : change,
+            ],
+            updatedAt: Date.now(),
+          });
+          await done;
+          return "added";
+        });
+        return result ?? "ended";
       });
-      await done;
-      return "added";
-    });
-    return result ?? "ended";
+    } catch (error) {
+      if (isVaultWriteLockTimeoutError(error)) {
+        return "ended";
+      }
+      throw error;
+    }
   }
 
   return { openVault, addChange };
