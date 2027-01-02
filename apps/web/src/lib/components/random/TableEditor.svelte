@@ -495,7 +495,3 @@
     onClose={() => (showGenerateDialog = false)}
   />
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

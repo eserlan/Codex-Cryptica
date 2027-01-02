@@ -77,6 +77,7 @@
    * with the machine offline (FR-020, SC-005). Storage gets the half that
    * actually matters: come back later and you are where you left off.
    */
+  // svelte-ignore state_referenced_locally
   let mode = $state<SourceMode>(
     resolveMode(
       page.url.searchParams,

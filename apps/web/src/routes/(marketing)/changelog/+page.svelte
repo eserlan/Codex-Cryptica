@@ -173,8 +173,6 @@
 </div>
 
 <style>
-  @reference "../../../app.css";
-
   /* Smooth scrolling for anchor links */
   :global(html) {
     scroll-behavior: smooth;

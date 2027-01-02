@@ -231,7 +231,3 @@
     {/if}
   </PublicPageContainer>
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

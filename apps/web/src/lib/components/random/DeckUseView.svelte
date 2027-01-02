@@ -60,7 +60,3 @@
     {...copyText ? { copyText } : {}}
   />
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

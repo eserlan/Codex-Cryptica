@@ -72,7 +72,3 @@
     </li>
   {/each}
 </ul>
-
-<style>
-  @reference "../../../app.css";
-</style>

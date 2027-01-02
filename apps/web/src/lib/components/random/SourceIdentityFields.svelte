@@ -20,8 +20,8 @@
     onRename?: (name: string) => boolean;
   } = $props();
 
-  let lastCommittedName = $state(source.name);
-  let nameDraft = $state(source.name);
+  let lastCommittedName = $state(untrack(() => source.name));
+  let nameDraft = $state(untrack(() => source.name));
   let labelDraft = $state("");
 
   // Follows the source: another source selected, or a rename that landed.
@@ -116,7 +116,3 @@
     />
   </div>
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

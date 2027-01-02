@@ -201,7 +201,3 @@
     </div>
   {/if}
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

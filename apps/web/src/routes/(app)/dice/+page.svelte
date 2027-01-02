@@ -76,7 +76,3 @@
     Codex Cryptica // Session Play Tools
   </footer>
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

@@ -53,7 +53,3 @@
     Secured Connection // Your data is safe and local
   </footer>
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

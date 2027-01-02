@@ -84,7 +84,3 @@
     </div>
   {/each}
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>
