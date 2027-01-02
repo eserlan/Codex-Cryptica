@@ -27,17 +27,22 @@ project-specific findings below.
 The PR reviewer (dev-agents "Luna") repeatedly finds the defects below after this review passes.
 Run these sweeps on every review; they are where most second and third review rounds come from.
 
-0. **Mechanical checks first**: Run `bun run lint:changed`. Besides Oxlint (TS/JS), ESLint (Svelte) and oxfmt it runs
-   `scripts/check-ui-patterns.mjs` on the changed lines (theme contrast including `danger`/`warning`,
-   `state-contrast` on `hover:`/`disabled:`/`focus-visible:`, `border-contrast` on outlined
-   interactive controls, `modal-focus` on raw `aria-modal`/`role="dialog"`, `renderMarkdown`
-   without `allowImages: false`, responsive `order-*`, `setTimeout` without cleanup, root-path
-   `goto`/`redirect` without `resolve()`), and the
-   discovery audit when discovery content changes. `test:changed` covers the sitemap against the
-   discovery registry. See [docs/local-pr-checks.md](../../../docs/local-pr-checks.md). Do not
-   re-derive by hand what these already compute, but the UI pattern rules are regex heuristics:
-   a pass is not proof. See
-   [Regex Checks Over Source Code](references/patterns.md#regex-checks-over-source-code-local-lint-rules).
+0. **Mechanical checks first**: Run `bun run lint:changed`. Besides Oxlint (TS/JS), ESLint (Svelte) and oxfmt it runs:
+   - `scripts/check-ui-patterns.mjs` on changed lines (theme contrast including `danger`/`warning`,
+     `state-contrast` on `hover:`/`disabled:`/`focus-visible:`, `border-contrast` on outlined
+     interactive controls, `modal-focus` on raw `aria-modal`/`role="dialog"`, `renderMarkdown`
+     without `allowImages: false`, responsive `order-*`, `setTimeout` without cleanup, root-path
+     `goto`/`redirect` without `resolve()`).
+   - `scripts/check-concurrency-patterns.mjs` (TypeScript AST-based) on changed/untracked
+     production lines (`lock-map-fallback`, `locks-fail-open`, `broadcast-channel-fail-open`).
+   - The discovery audit when discovery content changes (`test:changed` covers the sitemap against
+     the discovery registry, Help corpus tests on `apps/web/src/lib/content/help/` edits, and
+     co-located `*.contract.test.*` suites for `mcp-relay`, `chat-bridge*`, and `cloud-backup*`).
+     See [docs/local-pr-checks.md](../../../docs/local-pr-checks.md) and
+     [post-6856-invariants.md](references/post-6856-invariants.md). Do not re-derive by hand what
+     these already compute, though UI pattern rules are regex heuristics and AST concurrency checks
+     cannot follow cross-file aliases: a pass is not proof. See
+     [Regex Checks Over Source Code](references/patterns.md#regex-checks-over-source-code-local-lint-rules).
 1. **Revert check (tests)**: For each changed hunk, name the test that fails if the hunk is
    reverted. No name means a missing or non-discriminating test. See
    [The Revert Check](references/patterns.md#the-revert-check-would-any-test-fail) for the recurring
@@ -120,11 +125,19 @@ observed result in the review notes. For a UI change, include the worst rendered
 pair and state when contrast applies. For a recovery or data boundary change, include the
 failing or edge input and what reaches the real sink. Say when a check could not be run.
 
-When the review passes with zero open findings, stamp the reviewed `HEAD` commit so `.husky/pre-push` can verify it:
+### Independent Reviewer & Structured Stamp (Pre-PR Sign-Off)
+
+For local pre-PR sign-off, **spawn an independent read-only reviewer subagent** (never self-stamp as the implementer) to run `code-review` and `codex-review` (Sweeps `0`–`8`) against `git diff origin/staging...HEAD`, fix any findings, and record the structured v1 receipt on a clean tracked working tree (`git status --porcelain --untracked-files=no` empty):
 
 ```bash
-bun scripts/codex-review-stamp.mjs
+bun scripts/codex-review-stamp.mjs \
+  --reviewer subagent:codex-reviewer \
+  --report-stdin \
+  --sweeps 0,1,2,3,4,5,6,7,8 \
+  --base origin/staging
 ```
+
+(`--sweeps 0,1,2,3,4,5,6,7,8` may be omitted on the CLI when `REPORT_JSON` already includes `"sweeps":["0","1","2","3","4","5","6","7","8"]`. Also supported: `--report-json <path>` or `--reviewer human:<id> --verdict clean --sweeps 0,1,2,3,4,5,6,7,8 --categories <csv>`. Self-stamp IDs `self`, `implementer`, and `author` are rejected. `.husky/pre-push` runs `bun scripts/codex-review-stamp.mjs --check` against `<git-dir>/codex-review-stamp`.)
 
 ## Review Output Guidelines
 
@@ -137,7 +150,10 @@ When executing a code review under this skill, strictly follow these constraints
 
 ## Reference Patterns
 
-For detailed examples of anti-patterns and the preferred implementations, refer to [patterns.md](references/patterns.md).
+For detailed examples of anti-patterns and preferred implementations, refer to:
+
+- [patterns.md](references/patterns.md) — general Svelte 5, Oracle, privacy, UI contrast, lifecycle, and review-evidence patterns
+- [post-6856-invariants.md](references/post-6856-invariants.md) — post-#6856 invariants (cross-context critical sections & fail-closed coordination, continuous multi-stage async buffer/capacity lifetimes, injective storage-path encoding, and code-to-Help limit/format parity)
 
 ## Example Commands
 
@@ -155,12 +171,15 @@ automation can persist and summarize the result:
 DEV_AGENTS_REVIEW_REPORT_BEGIN
 FINDINGS: <short human-readable summary, or none>
 FIXES: <short human-readable summary, or none>
-REPORT_JSON: {"verdict":"clean|findings","findings":[],"categories_checked":[],"validation":[],"fixes":[]}
+REPORT_JSON: {"verdict":"clean|findings","findings":[],"categories_checked":[],"validation":[],"fixes":[],"sweeps":["0","1","2","3","4","5","6","7","8"]}
 DEV_AGENTS_REVIEW_REPORT_END
 ```
 
-The JSON must be valid and contain the keys shown above. Each finding must
-include string fields `severity`, `category`, `location`, `impact`, and
-`remediation`; each fix must include string fields `location` and `summary`.
-Use empty arrays when there are no findings or fixes. Do not include
-credentials, tokens, private user data, or other secrets.
+The JSON must be valid and contain the 5 required keys (`verdict`, `findings`,
+`categories_checked`, `validation`, `fixes`). The `"sweeps"` array is optional
+and additive for `dev-agents` compatibility (required by
+`scripts/codex-review-stamp.mjs` unless `--sweeps 0,1,2,3,4,5,6,7,8` is passed
+on the CLI). Each finding must include string fields `severity`, `category`,
+`location`, `impact`, and `remediation`; each fix must include string fields
+`location` and `summary`. Use empty arrays when there are no findings or fixes.
+Do not include credentials, tokens, private user data, or other secrets.

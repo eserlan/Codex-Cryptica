@@ -10,7 +10,7 @@ Write mini-specs to `specs/<issue-or-feature-slug>/mini-spec.md` unless the user
 
 1. **Constitution II (Test-Driven Development)**: Every behavioural change MUST include unit tests covering both the expected success path and at least one meaningful failure, cancellation or error path.
 2. **Impacted-only validation**: Never suggest or run repository-wide test, lint or type-check suites (`bun run test`, `bun run lint`, `bun run lint:types`). Always use `bun run test:changed`, `bun run lint:changed` and a type-check scoped to the affected workspace.
-3. **Pre-PR `codex-review` gate**: Before pushing or opening a PR, run `codex-review` (Sweeps 0–8) on `git diff origin/staging...HEAD`, resolve findings, and record the stamp with `bun scripts/codex-review-stamp.mjs`.
+3. **Pre-PR `codex-review` gate**: Before pushing or opening a PR, spawn an independent read-only reviewer subagent to run `codex-review` (Sweeps `0`–`8`) on `git diff origin/staging...HEAD` (never self-stamp), resolve findings, and record the structured v1 receipt with `bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`.
 4. **UI patterns**:
    - Always Svelte 5 Runes (`$state`, `$derived`, `$effect`).
    - Tailwind 4 semantic tokens (`bg-theme-surface`, `text-theme-primary`, etc.).
@@ -29,7 +29,7 @@ Write mini-specs to `specs/<issue-or-feature-slug>/mini-spec.md` unless the user
 
 - **Data contracts & state flow**: name the Svelte 5 Runes, store managers or schema types, and the persistence (IndexedDB, OPFS, `localStorage` or transient session state). Say if a migration is needed.
 - **UI conventions**: Tailwind 4 semantic tokens and Iconify classes, per guardrail 4.
-- **Task 5 (local review)**: `codex-review` on `git diff origin/staging...HEAD`, then `bun scripts/codex-review-stamp.mjs`.
+- **Task 5 (local review)**: independent read-only reviewer subagent runs `codex-review` (Sweeps `0`–`8`) on `git diff origin/staging...HEAD`, then record the structured v1 receipt via `bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`.
 
 ## Verification gate
 
@@ -39,6 +39,7 @@ bun run test:changed
 bun run lint:changed
 bunx svelte-check --tsconfig ./tsconfig.svelte-check.json --tsgo --threshold error # in apps/web; `bun run lint:types` inside any other affected workspace
 bun run fallow:audit
-# codex-review (Sweeps 0–8) on git diff origin/staging...HEAD, then:
-bun scripts/codex-review-stamp.mjs
+# Independent read-only reviewer subagent runs codex-review (Sweeps 0–8) on git diff origin/staging...HEAD, then pipe DEV_AGENTS_REVIEW_REPORT into:
+bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging
+bun scripts/codex-review-stamp.mjs --check
 ```

@@ -29,11 +29,15 @@ existing PR) already exists for the current work.
    - Invoke the `codex-review` skill against the branch's changes. It first
      incorporates the canonical general `code-review` pass and the constitution
      check — do not duplicate that logic here, just consume its findings.
-   - Run it at **low effort, inline, no agent fan-out** (per `codex-review`'s own
-     token-budget guidance): read the diff and touched files directly rather than
-     dispatching parallel Agent tool calls. This is meant to be a fast final safety
-     net on a branch already tested by hand, not an exhaustive audit. Only use a
-     heavier effort level or fan out to subagents if the user explicitly asks for it.
+   - For any pre-push or pre-PR sign-off that needs a `codex-review-stamp` receipt,
+     **spawn an independent read-only reviewer subagent** to run `codex-review`
+     (Sweeps `0`–`8`) against `git diff origin/staging...HEAD` (never self-stamp as
+     the implementer) and pipe its clean report into
+     `bun scripts/codex-review-stamp.mjs --reviewer subagent:codex-reviewer --report-stdin --sweeps 0,1,2,3,4,5,6,7,8 --base origin/staging`.
+   - Only run at **low effort, inline, no agent fan-out** when the user explicitly
+     asks for a fast inline safety-net check; label any such inline pass
+     explicitly as **non-stamping** (it cannot produce a `codex-review-stamp`
+     receipt or substitute for the independent reviewer gate before pushing).
 
 4. **Ingest other reviewers' feedback**
    - GitHub exposes review feedback in three separate places `gh` surfaces
