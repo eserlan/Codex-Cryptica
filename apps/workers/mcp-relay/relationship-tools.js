@@ -11,7 +11,7 @@ const listRelationshipsTool = {
   name: "list_relationships",
   title: "List relationships",
   description:
-    'List the links of one entry, each with the edgeId and revision that update_relationship and delete_relationship need. Use it when get_entity reports connectionsOmitted, or with otherId for only the links between two entries. Direction "to" means this entry holds the link, "from" the reverse. Follow nextOffset until it is missing. What an entry is inside is not listed, as move_entity changes that. Anything marked hiddenFromPlayers is a secret the players must not learn.',
+    'List the links of one entry, each with the edgeId and revision that update_relationship and delete_relationship need. Use it when get_entity reports connectionsOmitted, or with otherId for only the links between two entries. Direction "to" means this entry holds the link, "from" the reverse. Follow nextOffset until it is missing, and read every page before you change a link. After a change, start again without offset. What an entry is inside is not listed, as move_entity changes that. Anything marked hiddenFromPlayers is a secret the players must not learn.',
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,

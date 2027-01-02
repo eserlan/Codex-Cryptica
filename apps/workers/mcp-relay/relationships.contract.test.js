@@ -7,6 +7,7 @@ import { connectionsOf, toSharedNote } from "chat-bridge-engine/src/entries";
 // fallow-ignore-next-line boundary-violation
 import * as relationshipEdits from "chat-bridge-engine/src/relationship-edits";
 import { apiHandler } from "./mcp.js";
+import { resolveRelayScope } from "./scope.js";
 
 const { planRelationshipEdit, RelationshipEdits } = relationshipEdits;
 const VAULT_ID = "vault-relationships";
@@ -248,5 +249,45 @@ describe("relationship tools", () => {
     const answer = await connect().call("list_relationships", { id: "nobody" });
     expect(answer.isError).toBe(true);
     expect(answer.text).toContain("No entry with that ID");
+  });
+
+  describe("with more than one vault", () => {
+    const resolve = (toolName, scope, expectedVaultId) =>
+      resolveRelayScope({
+        env: { MULTI_VAULT: "true", MULTI_VAULT_ENABLED: "true" },
+        session: { client: { id: "c", canWrite: true } },
+        grantsState: {
+          version: 1,
+          grants: ["a", "b"].map((vaultId) => ({
+            grantId: `grant-${vaultId}`,
+            vaultId,
+            scope,
+            expiresAt: Date.now() + 60_000,
+          })),
+        },
+        activeVaultId: "a",
+        sessionId: "s",
+        clientId: "c",
+        canWrite: true,
+        toolName,
+        expectedVaultId,
+        protocolContractVersion: 2,
+      });
+
+    it.each(["update_relationship", "delete_relationship"])(
+      "%s needs a read-write grant and the name of the vault",
+      (name) => {
+        expect(resolve(name, "read", "a").errorCode).toBe("insufficient_scope");
+        expect(resolve(name, "read_write").errorCode).toBe(
+          "expected_vault_required",
+        );
+        expect(resolve(name, "read_write", "b").ok).toBe(false);
+        expect(resolve(name, "read_write", "a").ok).toBe(true);
+      },
+    );
+
+    it("lists relationships with a read-only grant", () => {
+      expect(resolve("list_relationships", "read").ok).toBe(true);
+    });
   });
 });

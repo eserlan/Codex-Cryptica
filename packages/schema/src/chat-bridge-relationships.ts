@@ -150,7 +150,7 @@ export const relationshipTools = [
         hidden: {
           type: "boolean",
           description:
-            "True hides the link from players. False shows it to them, so use it only when the user asks.",
+            "True hides the link from players and also takes it off the user's own graph, so tell them. False shows it to both, so use it only when the user asks.",
         },
       },
     },

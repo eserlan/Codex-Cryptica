@@ -48,6 +48,7 @@ To try it, start a new chat in ChatGPT, type **@**, pick the plugin and ask abou
 Ask ChatGPT to change the type or label of a relationship, hide it from players or show it, or remove it. Only the one you mean changes, even when the same two entries have several.
 
 - It cannot turn a relationship around. Ask it to remove that one and create a new one instead.
+- Hiding a relationship also takes it off your own graph. To keep it there but away from players, edit the connection yourself and choose **GM only**.
 - It cannot show players a relationship that is marked GM-only. Only you can do that.
 - If you changed the relationship after ChatGPT read it, your version stays and ChatGPT has to read it again. If its change was waiting on this device, **Settings → AI** lists it, so that you can copy or discard it.
 

@@ -131,7 +131,7 @@ Read-write grants (`vault:read` + `vault:write`, `16` tools) expose `move_entity
 
 `update_relationship` and `delete_relationship` are for read-write grants. `list_relationships` is a read, so every grant has it.
 
-- **Naming a link**: every link in `get_entity` and `list_relationships` has an `edgeId` and its own `revision`, the same from either end. Two links between the same entries have different IDs. `sourceId` is the entry that holds the link: the one you read when `direction` is `to`, the other one when it is `from`.
+- **Naming a link**: every link in `list_relationships` has an `edgeId` and its own `revision`, the same from either end. So has every link in `get_entity`, except for what an entry is inside or contains. Two links between the same entries have different IDs. `sourceId` is the entry that holds the link: the one you read when `direction` is `to`, the other one when it is `from`.
 
 ```json
 {
@@ -144,10 +144,10 @@ Read-write grants (`vault:read` + `vault:write`, `16` tools) expose `move_entity
 }
 ```
 
-- **What can change**: `relation`, `label` (`null` removes it) and `hidden`. An update needs at least one. `delete_relationship` takes none of them.
+- **What can change**: `relation`, `label` (`null` removes it) and `hidden`. An update needs at least one. `hidden` also takes the link off the GM's own graph. The app's **GM only** setting does not, but these tools cannot set it. `delete_relationship` takes none of them.
 - **New tokens**: a new relation or label gives the link a new `edgeId`. The answer to an update has the tokens for the next change.
 - **Unlike `move_entity`**, both ask for `revision` and `requestId`. The revision counts identical links, so a repeated delete cannot remove the next copy.
-- **Limits**: `get_entity` lists as many links as fit in 20,000 characters and gives the rest as `connectionsOmitted`. `list_relationships` has pages of that size: send `nextOffset` back as `offset`. With `otherId` it lists only the links between two entries.
+- **Limits**: `get_entity` lists as many links as fit in 20,000 characters and gives the rest as `connectionsOmitted`. `list_relationships` has pages of that size: send `nextOffset` back as `offset`. With `otherId` it lists only the links between two entries. Read every page before changing anything: an offset skips links when earlier ones are removed.
 - **Not covered**: reversing a link, family relations as a new `relation`, and what an entry is inside (`move_entity`).
 
 | `reason`                 | `status`   | Meaning                                                     |

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { answerIfOutdated } from "../src/outdated-app";
 import { connectionsOf, type VaultEntry } from "../src/entries";
 import {
   describeRelationships,
@@ -61,6 +62,10 @@ describe("list_relationships", () => {
       total: 2,
       relationships: [],
     });
+  });
+
+  it("is a command that this version knows", () => {
+    expect(answerIfOutdated("list_relationships")).toBeNull();
   });
 
   it("refuses arguments it does not know", () => {

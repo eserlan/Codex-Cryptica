@@ -63,7 +63,7 @@ try {
   const res = await consent(code);
   assert.equal(res.status, 200);
   assert.equal((await consent(code)).status, 403);
-  await page.getByText("Paired with Pilot").waitFor({ timeout: 5000 });
+  await page.getByText("Paired with ChatGPT").waitFor({ timeout: 5000 });
   const location = new URL(res.redirectTo);
   assert.equal(location.searchParams.get("state"), "test-state");
   const exchange = (code_verifier) =>
@@ -106,6 +106,7 @@ try {
       "search_entities",
       "get_entity",
       "list_relationships",
+      "get_entity_field",
       "list_labels",
       "list_entity_images",
       "get_image_transfer_status",
@@ -117,7 +118,12 @@ try {
       "audit_vault",
       "analyze_graph",
       "get_subgraph",
+      "get_vault_context",
+      "list_vaults",
+      "get_active_vault",
+      "switch_vault",
       "update_entity",
+      "patch_entity_field",
       "update_entity_labels",
       "update_entity_aliases",
       "move_entity",
