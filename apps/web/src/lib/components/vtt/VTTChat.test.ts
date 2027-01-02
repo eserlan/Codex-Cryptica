@@ -53,4 +53,14 @@ describe("VTTChat", () => {
 
     expect(modalUIStore.showDiceModal).toBe(true);
   });
+
+  it("shows keyboard focus on the dice and send buttons", () => {
+    render(VTTChat);
+
+    for (const name of ["Open Dice Roller", "Send Message"]) {
+      expect(screen.getByRole("button", { name }).className).toContain(
+        "focus-visible:ring-2",
+      );
+    }
+  });
 });
