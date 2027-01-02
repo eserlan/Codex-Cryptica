@@ -42,6 +42,7 @@ export const READS = new Set([
   "list_entity_maps",
   "audit_vault",
   "analyze_graph",
+  "get_subgraph",
   "get_image_transfer_status",
 ]);
 // Binary image commits require live tab memory (`InMemoryTransferSessionStore`)

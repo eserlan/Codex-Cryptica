@@ -480,12 +480,18 @@ describe("a write the tab did not report on", () => {
       command: { name: "analyze_graph", value: "{}" },
     });
     expect(graphAllowed.status).toBe(200);
+    const subgraphAllowed = await send("/read", {
+      client: chatgpt.id,
+      command: { name: "get_subgraph", value: '{"roots":["tavern"]}' },
+    });
+    expect(subgraphAllowed.status).toBe(200);
     expect(tab.asked.map((m) => m.name)).toEqual([
       "list_labels",
       "search_entities",
       "list_entity_images",
       "audit_vault",
       "analyze_graph",
+      "get_subgraph",
     ]);
 
     for (const name of [

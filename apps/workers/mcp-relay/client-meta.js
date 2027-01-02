@@ -26,6 +26,7 @@ const COMMAND_CAPABILITIES = Object.freeze({
   search_entities: Object.freeze(["search_entities", "search_graph"]),
   audit_vault: Object.freeze(["audit_vault"]),
   analyze_graph: Object.freeze(["analyze_graph"]),
+  get_subgraph: Object.freeze(["get_subgraph"]),
   list_labels: Object.freeze(["list_labels"]),
   get_entity_field: Object.freeze(["get_entity_field"]),
   patch_entity_field: Object.freeze(["patch_entity_field"]),
