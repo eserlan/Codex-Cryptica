@@ -73,6 +73,22 @@ describe("GuestVaultStore", () => {
     });
   });
 
+  it("finds an image by file name before matching another file's id (#6602)", async () => {
+    await store.loadBundle({
+      ...mockBundle,
+      assetManifest: [
+        { assetId: "images_a.webp", filename: "images/a.webp" },
+        { assetId: "images_a.webp-p1", filename: "images_a.webp" },
+      ],
+    } as never);
+    expect(store.resolveImageUrl("images_a.webp")).toMatch(
+      /\/assets\/images_a\.webp-p1$/,
+    );
+    expect(store.resolveImageUrl("images/a.webp")).toMatch(
+      /\/assets\/images_a\.webp$/,
+    );
+  });
+
   it("should build search results and perform client-side searches", async () => {
     await store.loadBundle(mockBundle);
 

@@ -25,7 +25,7 @@ import {
   createMapAssetPreparer,
   storedPathIds,
 } from "#lib/services/cloud-backup-map-assets.js";
-import { assetIdForPath } from "#lib/services/cloud-backup-payload.js";
+import { assetIdForPath } from "#lib/services/asset-ids.js";
 import { isMapMediaPath } from "#lib/services/map-media-path.js";
 import { CloudBackupMediaCache } from "./cloud-backup-media-cache";
 import { runArtworkBackup } from "./cloud-backup-artwork-scope";

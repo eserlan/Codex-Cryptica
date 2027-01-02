@@ -8,8 +8,8 @@ import {
   DELTA_MAX_ENTITIES,
   collectAssetPaths,
   isLocalAssetPath,
-  assetIdForPath,
 } from "./cloud-backup-payload";
+import { createAssetIds } from "./asset-ids";
 
 const entity = (id: string, image?: string) =>
   ({ id, title: id, image }) as never;
@@ -44,17 +44,49 @@ describe("isLocalAssetPath", () => {
   });
 });
 
-describe("assetIdForPath", () => {
-  it("produces a stable, filesystem-safe id", () => {
-    expect(assetIdForPath("./assets/my map.png")).toBe("assets_my_map.png");
-    expect(assetIdForPath("/assets/a.png")).toBe(
-      assetIdForPath("assets/a.png"),
+describe("files whose names clash (#6602)", () => {
+  const paths = ["images/my_map.png", "images/my map.png"];
+
+  it("sends each file's own bytes under its own id", async () => {
+    const payload = await buildCloudBackupPayload(
+      "Vault",
+      paths.map((path, i) => entity(`e${i}`, path)),
+      {
+        resolveImageUrl: async (path) => path,
+        fetch: (async (url: string) => ({
+          ok: true,
+          blob: async () => new Blob([url], { type: "image/png" }),
+        })) as unknown as typeof fetch,
+      },
     );
+    // What the backup holds afterwards, read back as a restore does.
+    const stored = new Map(
+      payload.assets.map((a) => [a.assetId, new TextDecoder().decode(a.bytes)]),
+    );
+    expect(
+      payload.bundle.assetManifest.map((a) => [a.path, stored.get(a.assetId)]),
+    ).toEqual(paths.map((path) => [path, path]));
   });
 
-  it("never emits a path separator", () => {
-    // The worker rejects asset ids containing "/".
-    expect(assetIdForPath("a/b/c.png")).not.toContain("/");
+  it("asks for a full save until the clashing file is stored under its own id", async () => {
+    const assetIdOf = createAssetIds(paths);
+    const build = (stored: string[]) =>
+      buildCloudBackupDelta(
+        "Vault",
+        [{ kind: "entity", id: "e1", deleted: false }],
+        {
+          getEntity: () => entity("e1", paths[1]),
+          hydrateEntities: {
+            isContentLoaded: () => true,
+            readFullEntity: async () => null,
+          },
+          uploadedAssetIds: new Set(stored),
+          referencedAssetIds: [],
+          assetIdOf,
+        },
+      );
+    expect(await build(["images_my_map.png"])).toBeNull();
+    expect(await build(paths.map(assetIdOf))).not.toBeNull();
   });
 });
 
