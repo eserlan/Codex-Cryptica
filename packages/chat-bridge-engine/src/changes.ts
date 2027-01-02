@@ -54,6 +54,7 @@ import {
   type MoveEdit,
   type MoveRefusalReason,
 } from "./move-edits";
+import { hasLink, normalTitle } from "./links";
 import { answerIfOutdated, type AppOutdated } from "./outdated-app";
 import {
   classifyRequestReplay,
@@ -152,20 +153,6 @@ const MAX_TRIES = 3;
 const STORED =
   "Stored on the user's device. It joins the vault when they next open Codex Cryptica, and reading the entry already shows it. Do not send it again.";
 const NOTHING = "Nothing was changed. ";
-
-export const normalTitle = (title: string) =>
-  title.normalize("NFC").trim().toLowerCase();
-
-export const hasLink = (
-  links: VaultEntry["connections"],
-  { targetId, relation, label }: NewLink,
-) =>
-  !!links?.some(
-    (link) =>
-      link.target === targetId &&
-      link.type === relation &&
-      normalTitle(link.label ?? "") === normalTitle(label ?? ""),
-  );
 
 type Entries = Map<string, VaultEntry>;
 type Kind<K extends StoredChange["kind"]> = Extract<StoredChange, { kind: K }>;

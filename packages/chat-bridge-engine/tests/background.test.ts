@@ -976,8 +976,11 @@ describe("changes in the background", () => {
       ),
     ]);
     await initial.runLocal();
-    const dukeRev = initial.answers()[0].revision as string;
-    const secretRev = initial.answers()[1].revision as string;
+    // Reads of one batch are answered as each is ready, not in order.
+    const revisionOf = (id: string) =>
+      initial.answers().find((answer) => answer.id === id)!.revision as string;
+    const dukeRev = revisionOf("duke");
+    const secretRev = revisionOf("vault-secret");
 
     const addHiddenToDuke = send("u1", "update_entity_labels", {
       id: "duke",

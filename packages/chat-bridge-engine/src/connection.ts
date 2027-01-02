@@ -18,6 +18,7 @@ import {
 import { NoteAliasEdits } from "./alias-edits";
 import { NoteLabelEdits } from "./label-edits";
 import { NoteMoves } from "./move-edits";
+import { RelationshipEdits } from "./relationship-edits";
 import { answerCommand, isGrantCurrent } from "./answer";
 import {
   buildClientConnectQuery,
@@ -167,6 +168,11 @@ interface RelayMessage {
   exportId?: string;
 }
 
+const RELATIONSHIP_EDITS: ReadonlySet<string> = new Set([
+  "update_relationship",
+  "delete_relationship",
+]);
+
 type ScopedSource = NonNullable<
   Awaited<
     ReturnType<
@@ -195,6 +201,7 @@ interface Attempt {
   aliasEdits?: NoteAliasEdits;
   moves?: NoteMoves;
   creations?: Creations;
+  relationships?: RelationshipEdits;
   imageTransfers?: ImageTransfers;
   imageMutations?: ImageMutations;
   heartbeat?: Heartbeat;
@@ -224,6 +231,7 @@ export class ChatBridgeConnection {
   private current: BridgeState = OFF;
   private attempt: Attempt | null = null;
   private scopedPatchReceipts = new Receipts();
+  private scopedRelationshipReceipts = new Receipts();
   private starts = 0;
   private readonly send: NonNullable<BridgeDependencies["fetch"]>;
   private readonly createSocket: NonNullable<
@@ -575,6 +583,7 @@ export class ChatBridgeConnection {
       commitLabels,
       commitAliases,
       commitMove,
+      commitRelationship,
       createRecord,
       commitEntityImage,
       source,
@@ -617,6 +626,15 @@ export class ChatBridgeConnection {
       canWrite && !!createRecord,
       attempt.creations,
       () => new Creations(createRecord!),
+    );
+    attempt.relationships = keep(
+      canWrite && !!commitRelationship,
+      attempt.relationships,
+      () =>
+        new RelationshipEdits(
+          commitRelationship!,
+          this.scopedRelationshipReceipts,
+        ),
     );
     attempt.imageTransfers = keep(
       !!message.client,
@@ -721,6 +739,9 @@ export class ChatBridgeConnection {
       attempt.creations
     ) {
       return attempt.creations.apply(name, value, current, scope);
+    }
+    if (RELATIONSHIP_EDITS.has(name) && attempt.relationships) {
+      return attempt.relationships.apply(name, value, current, scope);
     }
     const writers: Record<
       string,
@@ -1070,6 +1091,7 @@ export class ChatBridgeConnection {
       aliasEdits: Attempt["aliasEdits"];
       moves: Attempt["moves"];
       imageMutations: Attempt["imageMutations"];
+      relationships: Attempt["relationships"];
     },
   ): boolean {
     const grantAllowed =
@@ -1082,6 +1104,7 @@ export class ChatBridgeConnection {
       attempt.aliasEdits === snapshot.aliasEdits &&
       attempt.moves === snapshot.moves &&
       attempt.imageMutations === snapshot.imageMutations &&
+      attempt.relationships === snapshot.relationships &&
       this.current.status === "paired" &&
       grantAllowed
     );
@@ -1113,6 +1136,7 @@ export class ChatBridgeConnection {
       aliasEdits: attempt.aliasEdits,
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
+      relationships: attempt.relationships,
     };
     return () =>
       this.isAttemptUnchanged(attempt, socket, command, snapshot) &&
@@ -1188,6 +1212,7 @@ export class ChatBridgeConnection {
       aliasEdits: Attempt["aliasEdits"];
       moves: Attempt["moves"];
       imageMutations: Attempt["imageMutations"];
+      relationships: Attempt["relationships"];
     },
   ): boolean {
     return (
@@ -1195,7 +1220,8 @@ export class ChatBridgeConnection {
       attempt.labelEdits === snapshot.labelEdits &&
       attempt.aliasEdits === snapshot.aliasEdits &&
       attempt.moves === snapshot.moves &&
-      attempt.imageMutations === snapshot.imageMutations
+      attempt.imageMutations === snapshot.imageMutations &&
+      attempt.relationships === snapshot.relationships
     );
   }
 
@@ -1212,6 +1238,7 @@ export class ChatBridgeConnection {
       aliasEdits: attempt.aliasEdits,
       moves: attempt.moves,
       imageMutations: attempt.imageMutations,
+      relationships: attempt.relationships,
     };
     const activeCurrent = () =>
       this.isLive(attempt, socket) &&
@@ -1247,6 +1274,12 @@ export class ChatBridgeConnection {
         scopedCurrent,
         scope,
       );
+    }
+    if (RELATIONSHIP_EDITS.has(name) && scoped.commitRelationship) {
+      return new RelationshipEdits(
+        scoped.commitRelationship,
+        this.scopedRelationshipReceipts,
+      ).apply(name, value, scopedCurrent, scope);
     }
     const writers: Record<string, (() => Promise<string | null>) | undefined> =
       {
@@ -1312,7 +1345,7 @@ export class ChatBridgeConnection {
         command.name,
         command.value,
         scoped,
-        scopedCurrent,
+        () => scopedCurrent() && attempt.canWrite === true,
         scope,
       );
       if (written !== undefined) return written;

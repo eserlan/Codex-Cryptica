@@ -21,13 +21,17 @@ export {
   type OpenedVault,
 } from "./background";
 export {
-  hasLink,
   MAX_STORED_CHANGES,
-  normalTitle,
   type AddResult,
   type StoredChange,
   type StoredVault,
 } from "./changes";
+export { hasLink, normalTitle } from "./links";
+export {
+  planRelationshipEdit,
+  type CommitRelationship,
+  type RelationshipRefusalReason,
+} from "./relationship-edits";
 export {
   CHANGE_RECEIPT_TTL_MS,
   changeIdentityKey,

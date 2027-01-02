@@ -1,5 +1,6 @@
 import { changeIdentityKey } from "./change-receipts";
-import { normalTitle, type StoredChange } from "./changes";
+import type { StoredChange } from "./changes";
+import { normalTitle } from "./links";
 
 const id = (value: string | null | undefined) => (value ? [`id:${value}`] : []);
 const title = (value: string) => `title:${normalTitle(value)}`;

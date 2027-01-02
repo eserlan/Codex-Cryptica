@@ -19,7 +19,7 @@ const types = [
   "event",
   "faction",
 ];
-const relations = [
+export const RELATIONSHIP_TYPES = [
   "neutral",
   "friendly",
   "enemy",
@@ -101,7 +101,7 @@ export const creationTools = [
         ...common,
         sourceId: key,
         targetId: key,
-        relation: { type: "string", enum: relations },
+        relation: { type: "string", enum: RELATIONSHIP_TYPES },
         label: { ...key, maxLength: 120 },
       },
     },
