@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { FrontPageController } from "./front-page-controller";
 
+const { deleteFile } = vi.hoisted(() => ({
+  deleteFile: vi.fn(async (_path: string[]) => undefined),
+}));
+vi.mock("#lib/stores/vault/adapters.svelte.js", () => ({
+  assetIOAdapter: { deleteFile },
+}));
+
 function makeController(overrides: Partial<any> = {}) {
   const worldStore = {
     load: vi.fn().mockResolvedValue(undefined),
@@ -21,6 +28,7 @@ function makeController(overrides: Partial<any> = {}) {
     allEntities: [],
     entities: {},
     saveImageToVault: vi.fn(),
+    getActiveVaultHandle: vi.fn(async () => ({ name: "vault-1" })),
     resolveImageUrl: vi.fn(),
     ...overrides.vault,
   };
@@ -142,6 +150,7 @@ describe("FrontPageController.uploadCover", () => {
   it.each(["check", "save"])(
     "changes nothing when another vault opens during the %s",
     async (step) => {
+      deleteFile.mockClear();
       const vault: Record<string, unknown> = {
         saveImageToVault: vi.fn(async () => {
           made.vault.activeVaultId = "vault-2";
@@ -162,6 +171,9 @@ describe("FrontPageController.uploadCover", () => {
         step === "check" ? 0 : 1,
       );
       expect(made.worldStore.setCoverImage).not.toHaveBeenCalled();
+      expect(deleteFile.mock.calls.map(([path]) => path.join("/"))).toEqual(
+        step === "check" ? [] : ["images/cover.webp"],
+      );
     },
   );
 

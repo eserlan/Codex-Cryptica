@@ -37,6 +37,10 @@
     type IdGenerator,
   } from "#lib/utils/runtime-deps.js";
   import { vault } from "#lib/stores/vault.svelte.js";
+  import {
+    saveUploadedImage,
+    type SavedUpload,
+  } from "#lib/components/entity-detail/vault-image-file.js";
   import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
   import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 
@@ -255,7 +259,10 @@
     pasted = `${prefix}${titles.join("\n")}`;
   }
 
-  /** Undefined when the wizard closed or another vault opened meanwhile. */
+  /**
+   * Undefined when the wizard closed or another vault opened meanwhile. The
+   * pictures saved until then are removed again, as no card will use them.
+   */
   async function attachImages(cards: Card[]): Promise<Card[] | undefined> {
     const problems = { refused: 0, failed: 0 };
     const withImages: Card[] = [];
@@ -265,6 +272,11 @@
     );
     const vaultId = vault.activeVaultId;
     const isStale = () => isClosed || vault.activeVaultId !== vaultId;
+    const uploads: SavedUpload[] = [];
+    const abandon = async () => {
+      for (const upload of uploads) await upload.discard();
+      return undefined;
+    };
 
     for (const [index, card] of cards.entries()) {
       const file = files[index];
@@ -273,21 +285,23 @@
         continue;
       }
       const tooLarge = await checkEntityImageLimits(file);
-      if (isStale()) return undefined;
+      if (isStale()) return abandon();
       if (tooLarge) {
         problems.refused++;
         withImages.push(card);
         continue;
       }
       try {
-        const saved = await vault.saveImageToVault(file, card.id, file.name);
+        const saved = await saveUploadedImage(file, card.id, isStale, vault);
+        if (!saved) return abandon();
+        uploads.push(saved);
         withImages.push({ ...card, imagePath: saved.image });
       } catch (err) {
         console.error("[RandomSources] Card image failed", err);
         problems.failed++;
         withImages.push(card);
       }
-      if (isStale()) return undefined;
+      if (isStale()) return abandon();
     }
 
     const message = describeImageProblems(problems);

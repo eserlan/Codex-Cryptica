@@ -10,6 +10,7 @@
   import SourceIdentityFields from "./SourceIdentityFields.svelte";
   import CardImage from "./CardImage.svelte";
   import DeckView from "./DeckView.svelte";
+  import { saveUploadedImage } from "#lib/components/entity-detail/vault-image-file.js";
   import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
 
   /**
@@ -78,9 +79,8 @@
       return;
     }
     try {
-      const saved = await vault.saveImageToVault(file, card.id, file.name);
-      if (isStale()) return;
-      patchCard(card.id, { imagePath: saved.image });
+      const saved = await saveUploadedImage(file, card.id, isStale, vault);
+      if (saved) patchCard(card.id, { imagePath: saved.image });
     } catch (err) {
       console.error("[RandomSources] Card image failed", err);
       imageError = `"${file.name}" could not be saved. Your vault may be out of space; the card is unchanged.`;

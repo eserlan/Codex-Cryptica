@@ -13,6 +13,10 @@ import {
   createWorldBriefingPrompt,
 } from "./front-page-prompts";
 import { buildRetrievedWorldContext } from "./front-page-context";
+import {
+  saveUploadedImage,
+  type ImageVault,
+} from "#lib/components/entity-detail/vault-image-file.js";
 import { checkEntityImageLimits } from "#lib/components/entity-detail/entity-image-limits.js";
 
 /** Minimal interface matching the vault store subset used by context retrieval. */
@@ -63,16 +67,12 @@ export interface FrontPageControllerDeps {
     isLoading: boolean;
     isSaving: boolean;
   };
-  vault: VaultLike & {
-    activeVaultId: string | null;
-    vaultName: string | null;
-    saveImageToVault: (
-      file: File,
-      category: string,
-      filename: string,
-    ) => Promise<{ image: string }>;
-    resolveImageUrl: (imagePath: string) => Promise<string | undefined>;
-  };
+  vault: VaultLike &
+    ImageVault & {
+      activeVaultId: string | null;
+      vaultName: string | null;
+      resolveImageUrl: (imagePath: string) => Promise<string | undefined>;
+    };
   themeStore: {
     activeTheme: { id?: string; name: string; description: string };
   };
@@ -245,12 +245,13 @@ export class FrontPageController {
       const tooLarge = await checkImage(file);
       if (isStale()) return { success: false };
       if (tooLarge) return { success: false, error: tooLarge };
-      const saved = await vault.saveImageToVault(
+      const saved = await saveUploadedImage(
         file,
         `world-${vaultId}`,
-        file.name,
+        isStale,
+        vault,
       );
-      if (isStale()) return { success: false };
+      if (!saved) return { success: false };
       await worldStore.setCoverImage(saved.image);
       return { success: true };
     } catch (err) {

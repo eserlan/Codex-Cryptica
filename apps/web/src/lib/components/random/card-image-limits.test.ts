@@ -9,12 +9,21 @@ import ImportWizard from "./ImportWizard.svelte";
 const mocks = vi.hoisted(() => ({
   vault: {
     activeVaultId: "v1" as string | null,
-    // DeckView reads the draw state; no handle means an untouched deck.
-    getActiveVaultHandle: vi.fn(async () => undefined),
+    // DeckView also reads the draw state here; it finds no file.
+    getActiveVaultHandle: vi.fn(async () => ({
+      name: "v1",
+      getDirectoryHandle: async () => {
+        throw new DOMException("No such folder", "NotFoundError");
+      },
+    })),
     saveImageToVault: vi.fn(async () => ({ image: "images/card.webp" })),
     resolveImageUrl: vi.fn(async () => ""),
   },
   notify: vi.fn(),
+  deleteFile: vi.fn(async () => undefined),
+}));
+vi.mock("#lib/stores/vault/adapters.svelte.js", () => ({
+  assetIOAdapter: { deleteFile: mocks.deleteFile },
 }));
 vi.mock("#lib/stores/vault.svelte.js", () => ({ vault: mocks.vault }));
 vi.mock("#lib/stores/ui/notification.svelte.js", () => ({
@@ -27,6 +36,10 @@ vi.mock("#lib/utils/image-processing.js", async (importOriginal) => ({
 }));
 
 const HUGE = { width: 20_000, height: 20_000 };
+const deleted = () =>
+  (mocks.deleteFile.mock.calls as unknown as [string[]][]).map(([path]) =>
+    path.join("/"),
+  );
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 const picture = (name: string) => new File(["x"], name, { type: "image/png" });
 
@@ -91,13 +104,18 @@ describe("a picture added to a card", () => {
   it("changes no card in another vault opened during the save", async () => {
     mocks.vault.saveImageToVault.mockImplementationOnce(async () => {
       mocks.vault.activeVaultId = "v2";
-      return { image: "images/card.webp" };
+      return { image: "images/a.webp", thumbnail: "images/a_thumb.webp" };
     });
     const { onChange } = await addPicture();
+    // Nothing links to the files, so they are removed from the first vault.
     await vi.waitFor(() =>
-      expect(mocks.vault.saveImageToVault).toHaveBeenCalled(),
+      expect(deleted()).toEqual(["images/a_thumb.webp", "images/a.webp"]),
     );
-    await settled();
+    expect(mocks.deleteFile).toHaveBeenCalledWith(
+      ["images", "a.webp"],
+      expect.objectContaining({ name: "v1" }),
+      "v1",
+    );
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -137,6 +155,7 @@ describe("pictures imported with a deck", () => {
     const { onImport, confirm } = await importDeck();
     await fireEvent.click(confirm);
     await vi.waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
     const [tower, star] = onImport.mock.calls[0][0].cards;
     expect(tower.imagePath).toBeUndefined();
     expect(star.imagePath).toBe("images/card.webp");
@@ -165,10 +184,10 @@ describe("pictures imported with a deck", () => {
         return { image: "images/b.webp" };
       });
     await fireEvent.click(confirm);
+    // Also the one that was saved before the vault changed.
     await vi.waitFor(() =>
-      expect(mocks.vault.saveImageToVault).toHaveBeenCalledTimes(2),
+      expect(deleted().sort()).toEqual(["images/a.webp", "images/b.webp"]),
     );
-    await settled();
     expect(onImport).not.toHaveBeenCalled();
   });
 
@@ -182,6 +201,7 @@ describe("pictures imported with a deck", () => {
       expect.stringContaining("1 picture could not be saved"),
       "error",
     );
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
     logged.mockRestore();
   });
 
