@@ -65,6 +65,7 @@
   </div>
 
   <!-- Body -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
     class="custom-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 sm:space-y-12 sm:p-8"
     role="region"

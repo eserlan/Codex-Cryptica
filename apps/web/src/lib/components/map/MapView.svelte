@@ -90,6 +90,7 @@
   const interactions = new MapInteractionManager({
     painter,
     getContainer: () => container,
+    // svelte-ignore state_referenced_locally
     hexCrawlStore: hexCrawl.store,
     onMoveSettled: (ids) => {
       const sources = visionSourceTokens.filter((token) =>
@@ -212,12 +213,14 @@
     },
     getMapId: () => mapStore.activeMapId,
   });
+  // svelte-ignore state_referenced_locally
   hexCrawl.journey.setMovementHandler(async (_route, from, to, tokenId) => {
     const result = await journeyMovement.step(tokenId, from, to);
     return result.moved
       ? { moved: true, arrivalSaved: result.arrivalSaved, error: result.error }
       : { moved: false, error: result.reason };
   });
+  // svelte-ignore state_referenced_locally
   hexCrawl.journey.setRetryArrivalHandler((mapId, hex) =>
     journeyMovement.retryArrival(mapId, hex),
   );

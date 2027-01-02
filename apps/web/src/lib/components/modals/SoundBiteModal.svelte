@@ -56,7 +56,6 @@
       style:background-image="var(--bg-theme-surface)"
       in:fly={{ y: 40, duration: 250 }}
       out:fly={{ y: 40, duration: 180 }}
-      onclick={(e) => e.stopPropagation()}
     >
       <!--
         {#key entityId} forces DetailSoundBite to be fully destroyed and
