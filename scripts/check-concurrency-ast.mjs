@@ -66,7 +66,7 @@ export function unwrapExpr(node) {
   return cur;
 }
 
-function isNavigatorExpr(expr) {
+export function isNavigatorExpr(expr) {
   const u = unwrapExpr(expr);
   if (ts.isIdentifier(u)) return u.text === "navigator";
   if (ts.isPropertyAccessExpression(u) && u.name.text === "navigator") {
@@ -88,11 +88,11 @@ function isLocksObject(expr) {
 
 export function isLocksTarget(expr) {
   const u = unwrapExpr(expr);
-  if (isLocksObject(u) || isNavigatorExpr(u)) return true;
   return (
-    ts.isPropertyAccessExpression(u) &&
-    u.name.text === "request" &&
-    isLocksObject(u.expression)
+    isLocksObject(u) ||
+    (ts.isPropertyAccessExpression(u) &&
+      u.name.text === "request" &&
+      isLocksObject(u.expression))
   );
 }
 
@@ -329,7 +329,7 @@ export function containsLocksRef(root) {
     }
     ts.forEachChild(node, visit);
   };
-  ts.forEachChild(root, visit);
+  visit(root);
   return found;
 }
 

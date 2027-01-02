@@ -321,4 +321,101 @@ describe("check-concurrency-patterns adversarial bypass & false-positive table",
       expect(res.stderr.toString()).toContain("❌");
     }
   });
+
+  it("suppresses lock-map-fallback with a single declaration-line reasoned ignore, not an empty reason", () => {
+    const ignored = [
+      "const fallbackLocks = new Map<string, Promise<void>>(); // cross-context-fallback-ok: single-tab preview cache",
+      "export function run(k: string, fn: () => Promise<void>) {",
+      "  if (navigator.locks) return navigator.locks.request(k, fn);",
+      "  const prev = fallbackLocks.get(k) ?? Promise.resolve();",
+      "  fallbackLocks.set(k, prev.then(fn));",
+      "}",
+    ].join("\n");
+    expect(rules(ignored)).toEqual([]);
+
+    const emptyReason = [
+      "const fallbackLocks = new Map<string, Promise<void>>(); // cross-context-fallback-ok:",
+      "export function run(k: string, fn: () => Promise<void>) {",
+      "  if (navigator.locks) return navigator.locks.request(k, fn);",
+      "  const prev = fallbackLocks.get(k) ?? Promise.resolve();",
+      "  fallbackLocks.set(k, prev.then(fn));",
+      "}",
+    ].join("\n");
+    expect(rules(emptyReason)).toContain("lock-map-fallback");
+  });
+
+  it("catches fail-open else branches even when the then branch does not return", () => {
+    expect(
+      rules(`
+        export async function run(k: string, fn: () => Promise<void>) {
+          if (navigator.locks) {
+            await navigator.locks.request(k, fn);
+          } else {
+            await fn();
+          }
+        }
+      `),
+    ).toContain("locks-fail-open");
+
+    expect(
+      rules(`
+        export function probe(openChannel: () => BroadcastChannel | null) {
+          const ch = openChannel();
+          if (ch) {
+            ch.postMessage("who");
+          } else {
+            return "free";
+          }
+          return "unknown";
+        }
+      `),
+    ).toContain("broadcast-channel-fail-open");
+  });
+
+  it("does not false-positive on unrelated bare navigator checks in files that also use navigator.locks", () => {
+    const clipboardAndUserAgent = `
+      export function withLock(k: string, fn: () => Promise<void>) {
+        if (!navigator.locks) throw new Error("locks-unavailable");
+        return navigator.locks.request(k, fn);
+      }
+      export function hasClipboard() {
+        if (typeof navigator === "undefined") return false;
+        return Boolean(navigator.clipboard);
+      }
+      export function isMobileAgent() {
+        if (!navigator || !navigator.userAgent) return false;
+        return /Mobile/.test(navigator.userAgent);
+      }
+    `;
+    expect(rules(clipboardAndUserAgent)).toEqual([]);
+  });
+
+  it("catches unbraced switch case and default clause fallthroughs", () => {
+    expect(
+      rules(`
+        export function dispatch(mode: string, k: string, fn: () => Promise<void>) {
+          switch (mode) {
+            case "a":
+              if (navigator.locks) return navigator.locks.request(k, fn);
+              return fn();
+            default:
+              throw new Error("unknown");
+          }
+        }
+      `),
+    ).toContain("locks-fail-open");
+
+    expect(
+      rules(`
+        export function probe(mode: string, openChannel: () => BroadcastChannel | null) {
+          switch (mode) {
+            default:
+              const ch = openChannel();
+              if (ch) return "held";
+              return "free";
+          }
+        }
+      `),
+    ).toContain("broadcast-channel-fail-open");
+  });
 });

@@ -26,6 +26,7 @@ import {
   isBroadcastTarget,
   isLocksRequestCall,
   isLocksTarget,
+  isNavigatorExpr,
   nodeReferencesAnyName,
   unwrapExpr,
 } from "./check-concurrency-ast.mjs";
@@ -57,13 +58,22 @@ function analyzeSourceFile(sourceFile, lineOffset) {
     problems.push({ rule, line: lineOf(node), message });
   const isBc = (expr) => isBroadcastTarget(expr, channelVars);
 
+  const isLocksOrNav = (expr) => isLocksTarget(expr) || isNavigatorExpr(expr);
+
   const checkStatementList = (stmts) => {
     for (let i = 0; i < stmts.length; i += 1) {
       const stmt = stmts[i];
       if (!ts.isIfStatement(stmt)) continue;
       const rest = stmts.slice(i + 1);
       if (hasLocks) {
-        const cond = evalCond(stmt.expression, isLocksTarget);
+        const hasSiblingLocks =
+          containsLocksRef(stmt.expression) ||
+          (stmt.elseStatement && containsLocksRef(stmt.elseStatement)) ||
+          rest.some(containsLocksRef);
+        const cond = evalCond(
+          stmt.expression,
+          hasSiblingLocks ? isLocksOrNav : isLocksTarget,
+        );
         if (cond.unavailable) {
           const hit = findFailOpenNode(stmt.thenStatement, {
             allowUnlockedCall: true,
@@ -75,13 +85,14 @@ function analyzeSourceFile(sourceFile, lineOffset) {
               "navigator.locks unavailability guard fails open (runs unlocked or reports free). Throw, reject, or use a durable cross-tab lock.",
             );
           }
-        } else if (
-          cond.available &&
-          alwaysTerminatesWithReturn(stmt.thenStatement) &&
-          containsLocksRef(stmt.thenStatement)
-        ) {
-          const targets = stmt.elseStatement ? [stmt.elseStatement] : rest;
+        } else if (cond.available && containsLocksRef(stmt.thenStatement)) {
+          const targets = stmt.elseStatement
+            ? [stmt.elseStatement]
+            : alwaysTerminatesWithReturn(stmt.thenStatement)
+              ? rest
+              : [];
           if (
+            targets.length > 0 &&
             !targets.some((s) => nodeReferencesAnyName(s, mapFallback.names))
           ) {
             for (const t of targets) {
@@ -111,11 +122,12 @@ function analyzeSourceFile(sourceFile, lineOffset) {
               'BroadcastChannel unavailability guard asserts lock freedom (false/"free"/"not-held"). Return "unknown" or throw so callers fail closed.',
             );
           }
-        } else if (
-          cond.available &&
-          alwaysTerminatesWithReturn(stmt.thenStatement)
-        ) {
-          const targets = stmt.elseStatement ? [stmt.elseStatement] : rest;
+        } else if (cond.available) {
+          const targets = stmt.elseStatement
+            ? [stmt.elseStatement]
+            : alwaysTerminatesWithReturn(stmt.thenStatement)
+              ? rest
+              : [];
           for (const t of targets) {
             const hit = findFailOpenNode(t, { allowUnlockedCall: false });
             if (hit) {
@@ -133,7 +145,12 @@ function analyzeSourceFile(sourceFile, lineOffset) {
   };
 
   const visit = (node) => {
-    if (ts.isBlock(node) || ts.isSourceFile(node)) {
+    if (
+      ts.isBlock(node) ||
+      ts.isSourceFile(node) ||
+      ts.isCaseClause(node) ||
+      ts.isDefaultClause(node)
+    ) {
       checkStatementList(node.statements);
     }
     if (ts.isConditionalExpression(node)) {
@@ -225,7 +242,7 @@ function analyzeSourceFile(sourceFile, lineOffset) {
 
   const ignoredLines = collectValidIgnoreLines(sourceFile, lineOffset);
   return problems.filter(
-    (p) => !(p.lines ?? [p.line]).every((ln) => ignoredLines.has(ln)),
+    (p) => !(p.lines ?? [p.line]).some((ln) => ignoredLines.has(ln)),
   );
 }
 
