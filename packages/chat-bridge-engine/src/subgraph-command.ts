@@ -285,6 +285,36 @@ function buildReplyPayload(
   };
 }
 
+function trimSubgraphPayloadToBudget(
+  build: (
+    nodes: Record<string, unknown>[],
+    boundarySlice: unknown[],
+    omittedBoundaryCount: number,
+  ) => Record<string, unknown>,
+  formattedNodes: Record<string, unknown>[],
+  allBoundary: readonly unknown[],
+  reasons: Set<SubgraphTruncationReason>,
+  budget: number,
+): Record<string, unknown> {
+  const boundary = [...allBoundary];
+  let omittedBoundaryCount = 0;
+  let payload = build(formattedNodes, boundary, omittedBoundaryCount);
+
+  while (doubleJsonLength(payload) > budget && boundary.length > 0) {
+    reasons.add("maxBytes");
+    const drop = Math.max(1, Math.ceil(boundary.length / 4));
+    boundary.splice(Math.max(0, boundary.length - drop), drop);
+    omittedBoundaryCount = allBoundary.length - boundary.length;
+    payload = build(formattedNodes, boundary, omittedBoundaryCount);
+  }
+  while (doubleJsonLength(payload) > budget && formattedNodes.length > 0) {
+    reasons.add("maxBytes");
+    formattedNodes.pop();
+    payload = build(formattedNodes, boundary, omittedBoundaryCount);
+  }
+  return payload;
+}
+
 /**
  * Executes the read-only `get_subgraph` command over the authorised vault
  * source with bounded indexing, BFS traversal, hydration, and double-JSON
@@ -395,12 +425,10 @@ export async function executeGetSubgraph(
     Math.max(0, (ops.maxReplyChars ?? MAX_REPLY_CHARS) - REPLY_OVERHEAD_CHARS),
   );
 
-  const boundary = [...traversal.boundary];
-  let omittedBoundaryCount = 0;
-
   const buildPayload = (
     nodes: Record<string, unknown>[],
     boundarySlice: unknown[],
+    omittedBoundaryCount: number,
   ) => {
     const idSet = new Set(nodes.map((n) => String(n.id)));
     const { edges, truncated: edgesTruncated } = filterEdgesForNodes(
@@ -431,19 +459,13 @@ export async function executeGetSubgraph(
     return built;
   };
 
-  let payload = buildPayload(formattedNodes, boundary);
-  while (doubleJsonLength(payload) > budget && boundary.length > 0) {
-    reasons.add("maxBytes");
-    const drop = Math.max(1, Math.ceil(boundary.length / 4));
-    boundary.splice(Math.max(0, boundary.length - drop), drop);
-    omittedBoundaryCount = traversal.boundary.length - boundary.length;
-    payload = buildPayload(formattedNodes, boundary);
-  }
-  while (doubleJsonLength(payload) > budget && formattedNodes.length > 0) {
-    reasons.add("maxBytes");
-    formattedNodes.pop();
-    payload = buildPayload(formattedNodes, boundary);
-  }
+  const payload = trimSubgraphPayloadToBudget(
+    buildPayload,
+    formattedNodes,
+    traversal.boundary,
+    reasons,
+    budget,
+  );
 
   // Guard against emitting an unchanged nextCursor when a single node alone exceeds maxBytes.
   if (formattedNodes.length === 0 && totalMatchedNodes > resolved.offset) {
