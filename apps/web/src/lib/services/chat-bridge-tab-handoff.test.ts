@@ -4,6 +4,7 @@ import {
   isActiveHolderReply,
   isShareHeldElsewhere,
   isTabHolderQuery,
+  probeTabShareHolder,
   toTabHolderReply,
   type TabHandoffChannel,
 } from "./chat-bridge-tab-handoff";
@@ -68,8 +69,11 @@ describe("chat-bridge-tab-handoff", () => {
       connected: true,
     }));
 
+    expect(await probeTabShareHolder(openChannel, 20)).toBe("held");
     expect(await isShareHeldElsewhere(openChannel, 20)).toBe(true);
     expect(posted).toEqual([
+      "who",
+      { type: "holder", activeOnVault: true, paused: false, connected: true },
       "who",
       { type: "holder", activeOnVault: true, paused: false, connected: true },
     ]);
@@ -86,6 +90,7 @@ describe("chat-bridge-tab-handoff", () => {
     ]) {
       const { openChannel } = createChannelBus();
       const stop = holdTabShare(openChannel, () => state);
+      expect(await probeTabShareHolder(openChannel, 15)).toBe("free");
       expect(await isShareHeldElsewhere(openChannel, 15)).toBe(false);
       stop();
     }
@@ -99,6 +104,7 @@ describe("chat-bridge-tab-handoff", () => {
     };
 
     expect(isActiveHolderReply("me")).toBe(true);
+    expect(await probeTabShareHolder(openChannel, 20)).toBe("held");
     expect(await isShareHeldElsewhere(openChannel, 20)).toBe(true);
     legacy.close();
   });
@@ -130,18 +136,20 @@ describe("chat-bridge-tab-handoff", () => {
       }
     };
 
+    expect(await probeTabShareHolder(openChannel, 40)).toBe("held");
     expect(await isShareHeldElsewhere(openChannel, 40)).toBe(true);
     yielding.close();
     active.close();
   });
 
-  it("fails safe when BroadcastChannel is unavailable or throws", async () => {
+  it("reports unknown and fails closed when BroadcastChannel is unavailable or throws", async () => {
     const stopNull = holdTabShare(
       () => null,
       () => ({ activeOnVault: true, paused: false, connected: true }),
     );
     stopNull();
-    expect(await isShareHeldElsewhere(() => null, 10)).toBe(false);
+    expect(await probeTabShareHolder(() => null, 10)).toBe("unknown");
+    expect(await isShareHeldElsewhere(() => null, 10)).toBe(true);
 
     const warn = vi.fn();
     const stopThrow = holdTabShare(
@@ -154,9 +162,26 @@ describe("chat-bridge-tab-handoff", () => {
     stopThrow();
     expect(warn).toHaveBeenCalledOnce();
     expect(
+      await probeTabShareHolder(() => {
+        throw new Error("blocked");
+      }, 10),
+    ).toBe("unknown");
+    expect(
       await isShareHeldElsewhere(() => {
         throw new Error("blocked");
       }, 10),
-    ).toBe(false);
+    ).toBe(true);
+
+    const close = vi.fn();
+    const brokenChannel = (): TabHandoffChannel => ({
+      onmessage: null,
+      postMessage() {
+        throw new Error("InvalidStateError");
+      },
+      close,
+    });
+    expect(await probeTabShareHolder(brokenChannel, 10)).toBe("unknown");
+    expect(await isShareHeldElsewhere(brokenChannel, 10)).toBe(true);
+    expect(close).toHaveBeenCalledTimes(2);
   });
 });

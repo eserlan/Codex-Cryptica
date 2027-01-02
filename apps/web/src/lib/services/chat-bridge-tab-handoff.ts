@@ -86,40 +86,47 @@ export function holdTabShare(
   };
 }
 
+export type TabHolderProbeResult = "held" | "free" | "unknown";
+
 /**
- * Probes open tabs via `BroadcastChannel`. Resolves `true` immediately if an
- * active, unpaused, connected tab (or a legacy `"me"` tab) answers; yielding
- * paused/disconnected replies do not stop waiting for another active tab until
- * `replyMs` elapses.
+ * Probes open tabs via `BroadcastChannel`. Resolves `"held"` immediately if an
+ * active, unpaused, connected tab (or a legacy `"me"` tab) answers, `"free"`
+ * once `replyMs` elapses without an active holder, or `"unknown"` when
+ * `BroadcastChannel` is unavailable or probing throws (so callers fail closed
+ * and avoid interrupting an unseen healthy tab).
  */
-export async function isShareHeldElsewhere(
+export async function probeTabShareHolder(
   openChannel: () => TabHandoffChannel | null,
   replyMs = 400,
-): Promise<boolean> {
+): Promise<TabHolderProbeResult> {
   let channel: TabHandoffChannel | null = null;
   try {
     channel = openChannel();
   } catch {
-    return false;
+    return "unknown";
   }
-  if (!channel) return false;
+  if (!channel) return "unknown";
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await new Promise<boolean>((resolve) => {
+    return await new Promise<TabHolderProbeResult>((resolve) => {
       let settled = false;
-      const finish = (held: boolean) => {
+      const finish = (status: TabHolderProbeResult) => {
         if (settled) return;
         settled = true;
         if (timer !== undefined) clearTimeout(timer);
-        resolve(held);
+        resolve(status);
       };
-      timer = setTimeout(() => finish(false), replyMs);
+      timer = setTimeout(() => finish("free"), replyMs);
       channel!.onmessage = (event: { data: unknown }) => {
-        if (isActiveHolderReply(event?.data)) finish(true);
+        if (isActiveHolderReply(event?.data)) finish("held");
       };
       // Keep the `"who"` string query so pre-handoff tabs still reply `"me"`.
-      channel!.postMessage("who");
+      try {
+        channel!.postMessage("who");
+      } catch {
+        finish("unknown");
+      }
     });
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -129,4 +136,15 @@ export async function isShareHeldElsewhere(
       // Ignore already-closed channel.
     }
   }
+}
+
+/**
+ * Returns `true` when another tab actively holds the share OR ownership cannot
+ * be determined (`"unknown"`), blocking automatic takeover unless `"free"`.
+ */
+export async function isShareHeldElsewhere(
+  openChannel: () => TabHandoffChannel | null,
+  replyMs = 400,
+): Promise<boolean> {
+  return (await probeTabShareHolder(openChannel, replyMs)) !== "free";
 }

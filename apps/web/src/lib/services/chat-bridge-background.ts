@@ -18,7 +18,7 @@ import type { StoredBackgroundShare } from "#lib/service-worker/chat-answers.js"
 import { entityDb, type AppSettingRecord } from "#lib/utils/entity-db.js";
 import {
   holdTabShare,
-  isShareHeldElsewhere,
+  probeTabShareHolder,
   type TabHandoffChannel,
   type TabHolderState,
 } from "./chat-bridge-tab-handoff";
@@ -363,8 +363,11 @@ export class ChatBridgeBackground {
       await this.forget(key);
       return null;
     }
-    if (await isShareHeldElsewhere(this.deps.openChannel, REPLY_MS))
+    if (
+      (await probeTabShareHolder(this.deps.openChannel, REPLY_MS)) !== "free"
+    ) {
       return null;
+    }
     return {
       key,
       grant,

@@ -251,6 +251,25 @@ describe("ChatBridgeBackground", () => {
     expect(await background.findAbandoned()).toBeNull();
   });
 
+  it("stands down on findAbandoned when BroadcastChannel probing is unavailable or throws", async () => {
+    const { deps } = setup();
+    const unavailable = new (
+      await import("./chat-bridge-background")
+    ).ChatBridgeBackground({ ...deps, openChannel: () => null });
+    await unavailable.save(share, "visible");
+    expect(await unavailable.findAbandoned()).toBeNull();
+
+    const throwing = new (
+      await import("./chat-bridge-background")
+    ).ChatBridgeBackground({
+      ...deps,
+      openChannel: () => {
+        throw new Error("blocked");
+      },
+    });
+    expect(await throwing.findAbandoned()).toBeNull();
+  });
+
   it("drops an expired share quietly", async () => {
     const { background, rows } = setup();
     await background.save(
