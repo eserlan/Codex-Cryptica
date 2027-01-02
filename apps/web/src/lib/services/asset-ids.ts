@@ -22,11 +22,17 @@ const fileKey = (path: string): string =>
   normalizeImagePathKey(path) ?? path.trim();
 
 /**
+ * The ending of an id made by `clashIdFor`. No file keeps a plain id that ends
+ * like this, so a file cannot be named to take another file's id.
+ */
+const MADE_ID = /-p[0-9a-f]{14}$/;
+
+/**
  * `folder/file` with no unusual characters. The first `_` in its id is always
  * the slash, so no two of these share an id and they can keep the plain one.
  */
 const isPlainPath = (key: string): boolean =>
-  /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/.test(key);
+  /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/.test(key) && !MADE_ID.test(key);
 
 /** cyrb53: a short, stable, non-cryptographic hash that needs no `await`. */
 function shortHash(text: string): string {
@@ -47,8 +53,8 @@ function shortHash(text: string): string {
   return hash.toString(16).padStart(14, "0");
 }
 
-/** The servers refuse ids over 255 characters. */
-const MAX_PLAIN_PART = 200;
+/** Publishing refuses ids over 128 characters; the ending takes 16. */
+const MAX_PLAIN_PART = 112;
 
 /** The id a file gets when its plain id clashes, or null when it never needs one. */
 function clashIdFor(path: string): string | null {
@@ -72,7 +78,8 @@ export function createAssetIds(
   }
   return (path) => {
     const id = assetIdForPath(path);
-    return clashing.has(id) ? (clashIdFor(path) ?? id) : id;
+    const needsOwnId = clashing.has(id) || MADE_ID.test(id);
+    return needsOwnId ? (clashIdFor(path) ?? id) : id;
   };
 }
 

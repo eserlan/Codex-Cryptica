@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hasValidAssetId } from "../../../../workers/oracle-proxy/src/publish-asset-policy";
 import {
   assetIdCandidates,
   assetIdForPath,
@@ -52,11 +53,22 @@ describe("createAssetIds (#6602)", () => {
       [...ids].reverse(),
     );
     for (const id of ids) {
-      expect(id).toMatch(/^[a-zA-Z0-9._-]+$/);
-      expect(id.length).toBeLessThanOrEqual(255);
+      // The publishing worker's own rule.
+      expect(hasValidAssetId(id), id).toBe(true);
       // This ending marks a map file's content hash and is cut off elsewhere.
       expect(id).not.toMatch(/--[0-9a-f]{16}$/);
     }
+  });
+
+  it("cannot be tricked by a file named like a made id", () => {
+    const clash = ["images/my_map.png", "images/my map.png"];
+    const made = idsOf(clash)[1]!;
+    const paths = [...clash, made.replace("images_", "images/"), made];
+    const ids = idsOf(paths);
+    expect(ids.slice(0, 2)).toEqual(idsOf(clash));
+    expect(new Set(ids).size).toBe(paths.length);
+    // Another device finds each file by the same id.
+    paths.forEach((path, i) => expect(assetIdCandidates(path)[0]).toBe(ids[i]));
   });
 
   it("keeps the plain id for an ordinary name in a clash", () => {
