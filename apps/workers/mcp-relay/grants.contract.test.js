@@ -82,7 +82,7 @@ async function pairClient(base, { clientName = "ChatGPT" } = {}) {
 }
 
 describe("MCP Relay /grants/sync & MULTI_VAULT_ENABLED gating", () => {
-  it("defaults MULTI_VAULT_ENABLED to false in staging and production wrangler.toml", () => {
+  it("enables MULTI_VAULT_ENABLED in staging and keeps production false in wrangler.toml", () => {
     const staging = unstable_readConfig({
       config: file("wrangler.toml"),
       env: "staging",
@@ -91,16 +91,17 @@ describe("MCP Relay /grants/sync & MULTI_VAULT_ENABLED gating", () => {
       config: file("wrangler.toml"),
       env: "production",
     });
-    expect(staging.vars.MULTI_VAULT_ENABLED).toBe("false");
+    expect(staging.vars.MULTI_VAULT_ENABLED).toBe("true");
     expect(production.vars.MULTI_VAULT_ENABLED).toBe("false");
-    expect(isMultiVaultEnabled(staging.vars)).toBe(false);
+    expect(isMultiVaultEnabled(staging.vars)).toBe(true);
+    expect(isMultiVaultEnabled(production.vars)).toBe(false);
     expect(isMultiVaultEnabled({ MULTI_VAULT_ENABLED: "true" })).toBe(true);
   });
 
   describe("when MULTI_VAULT_ENABLED is false (default)", () => {
     let relay;
     beforeAll(async () => {
-      relay = await startWorker();
+      relay = await startWorker({ MULTI_VAULT_ENABLED: "false" });
     }, 60_000);
     afterAll(() => relay?.stop());
 

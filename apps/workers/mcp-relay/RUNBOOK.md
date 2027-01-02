@@ -96,6 +96,26 @@ disposable vault:
 If ChatGPT does not know a new tool, open the plugin there, select **Refresh**
 and start a new chat.
 
+## Multi-vault staging rollout and `get_vault_context` (#6874)
+
+Staging deploys with `MULTI_VAULT_ENABLED = "true"` in `wrangler.toml`;
+production stays `"false"` until the staging rehearsal passes.
+
+1. Deploy the staging relay (`--env staging`). Note: **do not** use `--keep-vars`
+   on the first deploy that flips `MULTI_VAULT_ENABLED` from `"false"` to `"true"`,
+   or Cloudflare keeps the old variable.
+2. Enable `chatBridgeMultiVault: true` in Cloudflare KV `flags:staging` (or test
+   with `?flag=chatBridgeMultiVault:1`). Existing pairings from before multi-vault
+   was enabled stay usable and report `selectionState: "legacy_single_vault"` /
+   `reason: "legacy_single_vault_unregistered"` until re-paired or synced.
+3. Open the connector in ChatGPT/Claude, select **Refresh**, and start a new chat
+   so the client picks up `get_vault_context`, `list_vaults`, `get_active_vault`,
+   and `switch_vault`.
+4. Call `get_vault_context` to verify active vault context, OAuth scopes,
+   capability status, consent state, and client compatibility.
+5. Roll back by setting `MULTI_VAULT_ENABLED = "false"` in `wrangler.toml` and
+   redeploying without `--keep-vars` (or running `wrangler rollback`).
+
 ## Turn Claude on or off (#6649)
 
 `ALLOW_CLAUDE = "true"` in the environment's `vars` lets Claude and Claude Code

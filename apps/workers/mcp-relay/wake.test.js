@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Relay } from "./relay.js";
-import { isPushAddress, publicPushKey } from "./wake.js";
+import { isPushAddress, publicPushKey, Waker } from "./wake.js";
 
 // The worker stores this, so that it knows when a renewed share ends.
 const expiresAt = expect.any(Number);
@@ -97,6 +97,14 @@ describe("waking a phone", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("reports whether a push subscription exists without exposing its address", async () => {
+    let storedAddress;
+    const waker = new Waker({ get: async () => storedAddress }, {});
+    expect(await waker.hasSubscription()).toBe(false);
+    storedAddress = address;
+    expect(await waker.hasSubscription()).toBe(true);
   });
 
   describe("a change that only the page can make, while paused (#6658)", () => {

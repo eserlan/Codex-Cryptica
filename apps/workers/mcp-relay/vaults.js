@@ -247,18 +247,36 @@ async function handleListVaultsTool(env, props, rawArgs) {
   const activeItem = effectiveVaultId
     ? vaults.find((v) => v.vaultId === effectiveVaultId)
     : undefined;
+  const grantVersion =
+    typeof ctx.grantVersion === "number" ? ctx.grantVersion : 0;
+  const isLegacyUnregistered = grantVersion === 0 && activeGrants.length === 0;
   const selectionState = activeItem
     ? toSelectionState(activeItem.availability)
-    : "no_selection";
+    : isLegacyUnregistered
+      ? "legacy_single_vault"
+      : "no_selection";
 
   return textResult({
     vaults,
     activeVaultId: activeItem ? effectiveVaultId : null,
     selectionState,
+    ...(isLegacyUnregistered
+      ? { reason: "legacy_single_vault_unregistered" }
+      : {}),
   });
 }
 
-function formatUnselectedVaultReply(activeGrants) {
+function formatUnselectedVaultReply(activeGrants, grantVersion = 0) {
+  if (grantVersion === 0 && activeGrants.length === 0) {
+    return textResult({
+      selected: false,
+      vaultId: null,
+      displayName: null,
+      scope: null,
+      state: "legacy_single_vault",
+      reason: "legacy_single_vault_unregistered",
+    });
+  }
   return textResult({
     selected: false,
     vaultId: null,
@@ -313,8 +331,11 @@ async function handleGetActiveVaultTool(env, props, rawArgs) {
   const activeGrant = effectiveVaultId
     ? (activeGrants.find((g) => g.vaultId === effectiveVaultId) ?? null)
     : null;
+  const grantVersion =
+    typeof ctx.grantVersion === "number" ? ctx.grantVersion : 0;
 
-  if (!activeGrant) return formatUnselectedVaultReply(activeGrants);
+  if (!activeGrant)
+    return formatUnselectedVaultReply(activeGrants, grantVersion);
   return resolveSelectedVaultReply(env, props, ctx, activeGrant);
 }
 
