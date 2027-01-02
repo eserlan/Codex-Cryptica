@@ -1,5 +1,6 @@
 import type { CloudBackupTombstone, LocalCloudBackupRecord } from "schema";
 import {
+  equalContent,
   fetchCloudBackupChanges,
   getLocalCloudBackupRecord,
   readRemoteLastPushedAt,
@@ -142,6 +143,34 @@ function dropHeld<T>(
     delete sides.base[id];
   }
   return heldBase;
+}
+
+function sameIdSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const id of a) {
+    if (!b.has(id)) return false;
+  }
+  return true;
+}
+
+function sameEntitySide(a: MergeSide, b: MergeSide): boolean {
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  for (const id of keysA) {
+    if (!(id in b)) return false;
+    const left = a[id];
+    const right = b[id];
+    if (Boolean(left) !== Boolean(right)) return false;
+    if (left && right && !equalContent(left, right)) return false;
+  }
+  return true;
+}
+
+function sidesChanged(
+  a: { mine: MergeSide; base: MergeSide },
+  b: { mine: MergeSide; base: MergeSide },
+): boolean {
+  return !sameEntitySide(a.mine, b.mine) || !sameEntitySide(a.base, b.base);
 }
 
 /** Pulls other devices' entity changes and merges them into the local vault. */
@@ -499,6 +528,100 @@ export class CloudBackupPulls {
     return entityPart.held || maps.held || canvases.held;
   }
 
+  private async readFreshPendingIds(
+    readPendingEntityIds: CloudBackupDeps["readPendingEntityIds"],
+    vaultId: string,
+    fallback: ReadonlySet<string>,
+  ): Promise<ReadonlySet<string>> {
+    if (!readPendingEntityIds) return fallback;
+    let ids: ReadonlySet<string> | null;
+    try {
+      ids = await readPendingEntityIds(vaultId);
+    } catch {
+      console.warn(
+        "[CloudBackup] Pending chat-bridge changes failed to verify before apply; aborting pull",
+      );
+      throw new Error(
+        "Could not verify pending chat-app changes before syncing.",
+      );
+    }
+    if (!(ids instanceof Set)) {
+      console.warn(
+        "[CloudBackup] Pending chat-bridge changes could not be verified before apply; aborting pull",
+      );
+      throw new Error(
+        "Could not verify pending chat-app changes before syncing.",
+      );
+    }
+    return ids;
+  }
+
+  private runWithPendingLock<T>(
+    vaultId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const withLock = this.deps?.withPendingChangesLock;
+    return withLock ? withLock(vaultId, work) : work();
+  }
+
+  private async commitMergedEntities(input: {
+    vaultId: string;
+    resync: boolean;
+    copyAuthorName?: string;
+    pendingEntityIds: ReadonlySet<string>;
+    ids: readonly string[];
+    initialSplit: ReturnType<typeof splitHeld<MergeEntity>>;
+    initialSides: { mine: MergeSide; base: MergeSide };
+    initialPlan: ReturnType<typeof planPull>;
+  }) {
+    const {
+      vaultId,
+      resync,
+      copyAuthorName,
+      pendingEntityIds,
+      ids,
+      initialSplit,
+      initialSides,
+      initialPlan,
+    } = input;
+    const { remote, activeVaultId, readPendingEntityIds } = this.deps!;
+    if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
+    const freshPendingIds = await this.readFreshPendingIds(
+      readPendingEntityIds,
+      vaultId,
+      pendingEntityIds,
+    );
+    if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
+    const freshSplit = splitHeld(
+      initialSplit.kept,
+      (entity) => entity.id,
+      initialSplit.tombstones,
+      (id) => remote!.isEditing(id),
+    );
+    const allHeld = new Set([...initialSplit.held, ...freshSplit.held]);
+    const freshSides = await this.readSides(vaultId, ids, resync);
+    const heldBase = dropHeld(freshSides, allHeld);
+    const needsReplan =
+      freshSplit.held.size > 0 ||
+      !sameIdSet(pendingEntityIds, freshPendingIds) ||
+      sidesChanged(initialSides, freshSides);
+    const plan = needsReplan
+      ? planPull({
+          entities: freshSplit.kept,
+          tombstoneIds: freshSplit.tombstoneIds,
+          ...freshSides,
+          resync,
+          newId: remote!.newId,
+          ...(copyAuthorName ? { copyAuthorName } : {}),
+          protectedDeleteIds: freshPendingIds,
+        })
+      : initialPlan;
+    if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
+    await remote!.apply(vaultId, plan.changes);
+    if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
+    return { freshSplit, allHeld, freshSides, heldBase, freshPendingIds, plan };
+  }
+
   private async mergeEntities(
     vaultId: string,
     fed: Fed,
@@ -511,56 +634,74 @@ export class CloudBackupPulls {
     baseEntities: MergeEntity[];
   }> {
     const { remote, base, activeVaultId } = this.deps!;
-    const { held, kept, tombstones, tombstoneIds } = splitHeld(
+    const initialSplit = splitHeld(
       fed.entities,
       (entity) => entity.id,
       fed.tombstones,
       (id) => remote!.isEditing(id),
     );
-    const entities = kept;
-    const ids = [...entities.map((entity) => entity.id), ...tombstoneIds];
-    const sides = await this.readSides(vaultId, ids, resync);
+    const ids = [
+      ...initialSplit.kept.map((entity) => entity.id),
+      ...initialSplit.tombstoneIds,
+    ];
+    const initialSides = await this.readSides(vaultId, ids, resync);
     // Whatever an open editor holds stays out of the merge and the base.
-    const heldBase = dropHeld(sides, held);
+    dropHeld(initialSides, initialSplit.held);
 
-    const plan = planPull({
-      entities,
-      tombstoneIds,
-      ...sides,
+    const initialPlan = planPull({
+      entities: initialSplit.kept,
+      tombstoneIds: initialSplit.tombstoneIds,
+      ...initialSides,
       resync,
       newId: remote!.newId,
       ...(copyAuthorName ? { copyAuthorName } : {}),
       protectedDeleteIds: pendingEntityIds,
     });
     if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
+    // Download remote assets outside the pending-changes lock so network latency never blocks chat writes.
     await this.fetchAssets(vaultId, [
-      ...plan.changes.updates,
-      ...plan.changes.creates,
+      ...initialPlan.changes.updates,
+      ...initialPlan.changes.creates,
     ]);
     if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
-    await remote!.apply(vaultId, plan.changes);
-    if (activeVaultId() !== vaultId) throw new Error("The vault changed.");
+
+    const { freshSplit, allHeld, freshSides, heldBase, freshPendingIds, plan } =
+      await this.runWithPendingLock(vaultId, () =>
+        this.commitMergedEntities({
+          vaultId,
+          resync,
+          copyAuthorName,
+          pendingEntityIds,
+          ids,
+          initialSplit,
+          initialSides,
+          initialPlan,
+        }),
+      );
 
     const protectedFromDelete = new Set(
-      [...pendingEntityIds].filter((id) => sides.mine[id]),
+      [...freshPendingIds].filter((id) => freshSides.mine[id]),
     );
     if (!resync) {
-      const appliedTombstoneIds = tombstoneIds.filter(
+      const appliedTombstoneIds = freshSplit.tombstoneIds.filter(
         (id) => !protectedFromDelete.has(id),
       );
-      await base!.recordSent(vaultId, entities, appliedTombstoneIds);
-      this.notifyDeletes(vaultId, tombstones, plan.changes.deletes);
+      await base!.recordSent(vaultId, freshSplit.kept, appliedTombstoneIds);
+      this.notifyDeletes(vaultId, freshSplit.tombstones, plan.changes.deletes);
     }
-    const entityIds = new Set(entities.map((entity) => entity.id));
+    const entityIds = new Set(freshSplit.kept.map((entity) => entity.id));
     const protectedBase = resync
       ? [...protectedFromDelete]
-          .filter((id) => sides.base[id] && !held.has(id) && !entityIds.has(id))
-          .map((id) => sides.base[id]!)
+          .filter(
+            (id) =>
+              freshSides.base[id] && !allHeld.has(id) && !entityIds.has(id),
+          )
+          .map((id) => freshSides.base[id]!)
       : [];
     return {
-      held: held.size > 0,
+      held: allHeld.size > 0,
       notice: plan.notice,
-      baseEntities: [...entities, ...heldBase, ...protectedBase],
+      baseEntities: [...freshSplit.kept, ...heldBase, ...protectedBase],
     };
   }
 

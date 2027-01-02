@@ -223,6 +223,23 @@ export interface CloudBackupDeps {
    */
   flushPendingChanges?: (vaultId: string) => Promise<FlushPendingChangesResult>;
   /**
+   * Optional per-vault serialization lock shared with chat-bridge queue writes
+   * so the pull's fresh read, plan, and apply cannot interleave with delayed
+   * queue commits. Waits with a bounded timeout and rejects on timeout.
+   */
+  withPendingChangesLock?: <T>(
+    vaultId: string,
+    work: () => Promise<T>,
+  ) => Promise<T>;
+  /**
+   * Optional read-only snapshot of pending chat-bridge entity IDs for
+   * `vaultId`, invoked inside `withPendingChangesLock` without starting a
+   * save. Returns `null` (or rejects) when pending IDs cannot be verified.
+   */
+  readPendingEntityIds?: (
+    vaultId: string,
+  ) => Promise<ReadonlySet<string> | null>;
+  /**
    * Vault-writing side of restore. Injected rather than imported so this store
    * has no direct dependency on the vault store, and so tests can assert the
    * ordering (fetch, then create, then import) without a real vault.

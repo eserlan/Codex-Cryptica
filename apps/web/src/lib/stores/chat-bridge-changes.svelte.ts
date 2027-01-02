@@ -18,6 +18,12 @@ import {
   CHAT_BRIDGE_NEW_CHANGES,
   chatClientName,
 } from "#lib/config/chat-bridge.js";
+import { isVaultWriteLockTimeoutError } from "#lib/services/chat-bridge-vault-lock.js";
+import {
+  tryAcquirePendingChangesLock,
+  withLocalPendingChangesLock,
+  withPendingChangesLock,
+} from "./chat-bridge-changes-lock";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { vault } from "#lib/stores/vault.svelte.js";
 import { entityDb } from "#lib/utils/entity-db.js";
@@ -42,7 +48,6 @@ import {
 } from "./chat-bridge-write";
 import { entityEditingRegistry } from "./entity-editing-registry";
 
-const LOCK = "codex-chat-bridge-changes";
 // For an entry that is being edited, or a file that could not be read.
 const RETRY_MS = 15_000;
 // The chat app is waiting for an answer meanwhile.
@@ -88,7 +93,7 @@ export interface ChatBridgeChangesDependencies {
   create: ReturnType<typeof vaultCreator>;
   settings: typeof entityDb.appSettings;
   /** Runs this in one tab at a time, and not at all when another is busy. */
-  alone: (run: () => Promise<void>) => Promise<void>;
+  alone: (run: () => Promise<void>, vaultId?: string) => Promise<void>;
   /** Reports each moment that may bring something to save. */
   listen: (listener: () => void) => () => void;
   notify: (message: string, type: "info" | "error") => void;
@@ -110,12 +115,7 @@ const defaults = (): ChatBridgeChangesDependencies => ({
   writeMove: vaultMover(vault, isEditing),
   create: vaultCreator(vault, isEditing),
   settings: entityDb.appSettings,
-  alone: async (run) => {
-    if (!navigator.locks) return run();
-    await navigator.locks.request(LOCK, { ifAvailable: true }, async (lock) => {
-      if (lock) await run();
-    });
-  },
+  alone: (run, vaultId) => tryAcquirePendingChangesLock(vaultId, run),
   listen,
   notify: (message, type) => notificationStore.notify(message, type),
 });
@@ -363,6 +363,27 @@ export class ChatBridgeChanges {
     return { drained: false, known: true, pendingEntityIds };
   }
 
+  /**
+   * Acquires the per-vault serialization lock shared with `save`, `add`, and
+   * `useTheirs` (waiting with a bounded timeout). Rejects on lock timeout.
+   */
+  withPendingLock<T>(vaultId: string, work: () => Promise<T>): Promise<T> {
+    return withPendingChangesLock(vaultId, work);
+  }
+
+  /**
+   * Reads entity IDs touched by unapplied changes for `vaultId` without
+   * triggering a save. Returns `null` if the vault is not open or reading fails.
+   */
+  async readPendingEntityIds(
+    vaultId: string,
+  ): Promise<ReadonlySet<string> | null> {
+    if (this.openVault() !== vaultId) return null;
+    const ids = await this.safePendingEntityIds(vaultId);
+    if (!ids || this.openVault() !== vaultId) return null;
+    return ids;
+  }
+
   private async safePendingEntityIds(
     vaultId: string,
   ): Promise<Set<string> | null> {
@@ -408,10 +429,25 @@ export class ChatBridgeChanges {
   }
 
   /** Applies the chat app's text, additive label delta, or move on top of the user's version. */
-  useTheirs(change: StoredChange): Promise<void> {
-    return this.run(() =>
-      this.whileSaving(change, () => this.applyChosen(change)),
-    );
+  async useTheirs(change: StoredChange): Promise<void> {
+    const vaultId = this.openVault();
+    if (!vaultId || isForOtherVault(change, vaultId)) return;
+    try {
+      await withPendingChangesLock(vaultId, () =>
+        this.run(() =>
+          this.whileSaving(change, () => this.applyChosen(change)),
+        ),
+      );
+    } catch (error) {
+      if (isVaultWriteLockTimeoutError(error)) {
+        this.deps.notify(
+          "Other changes are being saved. Try again in a moment.",
+          "error",
+        );
+        return;
+      }
+      throw error;
+    }
   }
 
   private async applyChosen(change: StoredChange): Promise<void> {
@@ -532,18 +568,16 @@ export class ChatBridgeChanges {
     const vaultId = this.openVault();
     if (!vaultId || this.isAdding) return;
     this.isAdding = true;
-    const { alone, notify } = this.deps;
+    const { notify } = this.deps;
     const wanted = new Set(
       changes.map((change) =>
         changeIdentityKey(change.requestId, change.grantId),
       ),
     );
-    let started = false;
     try {
-      await alone(async () => {
-        started = true;
-        await this.run(() => this.addWanted(wanted, vaultId));
-      });
+      const started = await this.runAlone(vaultId, () =>
+        this.run(() => this.addWanted(wanted, vaultId)),
+      );
       if (!started)
         notify(
           "Other changes are being saved. Try again in a moment.",
@@ -555,6 +589,24 @@ export class ChatBridgeChanges {
     } finally {
       this.isAdding = false;
     }
+  }
+
+  private async runAlone(
+    vaultId: string,
+    work: () => Promise<void>,
+  ): Promise<boolean> {
+    let started = false;
+    await this.deps.alone(async () => {
+      try {
+        await withLocalPendingChangesLock(vaultId, async () => {
+          started = true;
+          await work();
+        });
+      } catch (error) {
+        if (!isVaultWriteLockTimeoutError(error)) throw error;
+      }
+    }, vaultId);
+    return started;
   }
 
   private async addWanted(wanted: Set<string>, vaultId: string): Promise<void> {
@@ -681,10 +733,8 @@ export class ChatBridgeChanges {
     if (!vaultId) return false;
     const tally = newTally();
     const held: StoredChange[] = [];
-    let started = false;
-    await this.deps.alone(async () => {
-      started = true;
-      await this.run(async () => {
+    const started = await this.runAlone(vaultId, () =>
+      this.run(async () => {
         for (;;) {
           // Read again each time, as the worker can add more meanwhile.
           const next = (await this.load(vaultId)).find(
@@ -695,8 +745,8 @@ export class ChatBridgeChanges {
           if (reason) await this.hold(next, vaultId, reason, held);
           else await this.process(next, vaultId, tally);
         }
-      });
-    });
+      }),
+    );
     // Another tab that is saving may close before it has finished.
     if (!started || tally.skipped.size > 0) this.retryLater();
     if (this.openVault() === vaultId) await this.show(vaultId);

@@ -90,6 +90,10 @@ async function setupHarness(
       title: string;
     }[];
     resync?: boolean;
+    ensureAssets?: () => Promise<Record<string, string>>;
+    omitPendingLock?: boolean;
+    withPendingChangesLock?: CloudBackupDeps["withPendingChangesLock"];
+    readPendingEntityIds?: CloudBackupDeps["readPendingEntityIds"];
   } = {},
 ) {
   const order: string[] = [];
@@ -173,6 +177,8 @@ async function setupHarness(
     );
     return result;
   };
+  let ensureAssetsImpl: () => Promise<Record<string, string>> =
+    opts.ensureAssets ?? (async () => ({}));
 
   const remoteList = [
     ...(remoteEntity ? [remoteEntity] : []),
@@ -221,6 +227,16 @@ async function setupHarness(
     base,
     notifyDeletes,
     flushPendingChanges: (vaultId) => flushImpl(vaultId),
+    ...(!opts.omitPendingLock
+      ? {
+          withPendingChangesLock:
+            opts.withPendingChangesLock ??
+            ((vaultId, work) => changes.withPendingLock(vaultId, work)),
+          readPendingEntityIds:
+            opts.readPendingEntityIds ??
+            ((vaultId) => changes.readPendingEntityIds(vaultId)),
+        }
+      : {}),
     remote: {
       readLocal: async (_vaultId, ids) => {
         order.push(`readLocal:${entities.king?.content ?? "missing"}`);
@@ -240,7 +256,7 @@ async function setupHarness(
         }
         for (const id of deletes) delete entities[id];
       },
-      ensureAssets: async () => ({}),
+      ensureAssets: async () => ensureAssetsImpl(),
       readLocalWhole: async () => ({}),
       applyWhole: async () => ({ hashes: {}, failed: [] }),
       isWholeOpen: () => false,
@@ -279,6 +295,9 @@ async function setupHarness(
     setFlush: (fn: NonNullable<CloudBackupDeps["flushPendingChanges"]>) => {
       flushImpl = fn;
     },
+    setEnsureAssets: (fn: () => Promise<Record<string, string>>) => {
+      ensureAssetsImpl = fn;
+    },
   };
 }
 
@@ -304,6 +323,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(h.order).toEqual([
       "flush:start",
       "flush:done:From chat.:drained=true",
+      "readLocal:From chat.",
       "readLocal:From chat.",
       "apply",
     ]);
@@ -519,6 +539,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
       "flush:start",
       "flush:done:Old.:drained=false",
       "readLocal:Old.",
+      "readLocal:Old.",
       "apply",
     ]);
     expect(h.entities.king.title).toBe("High King");
@@ -529,7 +550,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     warn.mockRestore();
   });
 
-  it("logs a warning and continues through 3-way merge when settle() times out during a slow write, protecting the pending edit", async () => {
+  it("serializes with an in-flight slow write after settle() times out and merges the completed chat edit", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     let finishWrite = () => {};
     let holdWrite = true;
@@ -564,31 +585,32 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
         expect(h.notes.loadEntityContent).toHaveBeenCalled(),
       );
       vi.advanceTimersByTime(2_000);
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
+        ),
+      );
+      // Pull has not applied yet because the slow chat write still holds the lock.
+      await vi.waitFor(() => expect(h.order).toContain("readLocal:Old."));
+      expect(h.order).not.toContain("apply");
+
+      finishWrite();
       outcome = await pullPromise;
     } finally {
       vi.useRealTimers();
     }
 
     expect(outcome).toEqual({ kind: "done" });
-    expect(warn).toHaveBeenCalledWith(
-      "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
-    );
     expect(h.order).toEqual([
       "flush:start",
       "flush:done:Old.:drained=false",
       "readLocal:Old.",
+      "readLocal:From chat.",
       "apply",
     ]);
     expect(h.entities.king.title).toBe("High King");
-    expect(h.entities.king.content).toBe("Old.");
-
-    finishWrite();
-    await h.changes.save();
-    // Revision check holds the late chat edit as a conflict rather than overwriting the merged entry.
-    expect(h.entities.king.title).toBe("High King");
-    expect(h.entities.king.content).toBe("Old.");
-    expect(h.changes.problems).toHaveLength(1);
-    expect(h.changes.problems[0]?.problem).toBe("conflict");
+    expect(h.entities.king.content).toBe("From chat.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
     warn.mockRestore();
   });
 
@@ -610,6 +632,7 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(h.order).toEqual([
       "flush:start",
       "flush:done:Old.:drained=true",
+      "readLocal:Old.",
       "readLocal:Old.",
       "apply",
     ]);
@@ -762,5 +785,258 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(h.entities.king.content).toBe("From chat.");
     expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
     warn.mockRestore();
+  });
+
+  it("merges a delayed chat edit that finishes and removes its queue row during asset download without overwriting it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setupHarness({
+      id: "king",
+      title: "High King",
+      type: "character",
+      content: "Old.",
+      lore: "Secret.",
+    });
+    const pending = await makePendingContentEdit(
+      h.entities.king,
+      "New chat edit.",
+    );
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+    // Simulate settle() timing out before the delayed chat edit finishes writing.
+    h.setFlush(async () => ({
+      drained: false,
+      known: true,
+      pendingEntityIds: new Set(["king"]),
+    }));
+    // Complete the chat edit (writing to vault and removing its queue row) mid-pull during asset download.
+    h.setEnsureAssets(async () => {
+      h.order.push("assets:start");
+      await h.changes.save();
+      h.order.push(`assets:done:${h.entities.king.content}`);
+      return {};
+    });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.order).toEqual([
+      "readLocal:Old.",
+      "assets:start",
+      "assets:done:New chat edit.",
+      "readLocal:New chat edit.",
+      "apply",
+    ]);
+    expect(h.entities.king.title).toBe("High King");
+    expect(h.entities.king.content).toBe("New chat edit.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it("preserves a delayed conflicting chat edit as a conflict copy when it finishes during asset download", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setupHarness({
+      id: "king",
+      title: "King",
+      type: "character",
+      content: "From cloud.",
+      lore: "Secret.",
+    });
+    const pending = await makePendingContentEdit(
+      h.entities.king,
+      "New chat edit.",
+    );
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+    h.setFlush(async () => ({
+      drained: false,
+      known: true,
+      pendingEntityIds: new Set(["king"]),
+    }));
+    h.setEnsureAssets(async () => {
+      await h.changes.save();
+      return {};
+    });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.entities.king.content).toBe("From cloud.");
+    expect(h.entities["copy-1"]?.content).toBe("New chat edit.");
+    expect(h.state.mergeNotice?.copies).toHaveLength(1);
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it("protects an entity from a remote tombstone when a new chat edit arrives during asset download", async () => {
+    const queen = createEntity("Queen", "character", { content: "Q0" }, {});
+    queen.id = "queen";
+    const h = await setupHarness(null, {
+      extraEntities: [queen],
+      extraRemoteEntities: [
+        {
+          id: "queen",
+          title: "Queen Regent",
+          type: "character",
+          content: "Q0",
+          lore: "",
+        },
+      ],
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+    });
+    const pending = await makePendingContentEdit(
+      h.entities.king,
+      "Late arrival.",
+    );
+    h.setEnsureAssets(async () => {
+      await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+      return {};
+    });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.entities.king).toBeDefined();
+    expect(h.entities.king.content).toBe("Old.");
+    expect(await h.base.get(VAULT_ID, "king")).toMatchObject({ title: "King" });
+    expect(h.entities.queen.title).toBe("Queen Regent");
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+
+    await h.changes.save();
+    expect(h.entities.king.content).toBe("Late arrival.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
+  });
+
+  it("fails closed without applying a stale plan or tombstone when the pending-changes lock times out", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let finishWrite = () => {};
+    let holdWrite = true;
+    const h = await setupHarness(null, {
+      loadEntityContent: () =>
+        holdWrite
+          ? new Promise<void>((resolve) => {
+              finishWrite = () => {
+                holdWrite = false;
+                resolve();
+              };
+            })
+          : Promise.resolve(),
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+    });
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let outcome;
+    try {
+      const pullPromise = h.pulls.pullForPush();
+      await vi.waitFor(() =>
+        expect(h.notes.loadEntityContent).toHaveBeenCalled(),
+      );
+      // Expire settle() (2s) so the pull reaches withPendingChangesLock.
+      vi.advanceTimersByTime(2_000);
+      await vi.waitFor(() => expect(h.order).toContain("readLocal:Old."));
+      // Expire the pending-changes lock wait timeout (5s) while the write is still stuck.
+      vi.advanceTimersByTime(5_000);
+      outcome = await pullPromise;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(outcome).toEqual({
+      kind: "failed",
+      error: `Timed out acquiring write lock for vault "${VAULT_ID}" after 5000ms.`,
+    });
+    expect(h.order).not.toContain("apply");
+    expect(h.entities.king).toBeDefined();
+    expect(h.entities.king.content).toBe("Old.");
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(1);
+
+    // Releasing the stuck write lets the lock clear cleanly for future operations.
+    finishWrite();
+    await h.changes.save();
+    expect(h.entities.king.content).toBe("From chat.");
+    warn.mockRestore();
+  });
+
+  it("fails closed without applying changes when reading pending IDs inside the lock fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setupHarness(null, {
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+      readPendingEntityIds: async () => {
+        throw new Error("secret queue read failure");
+      },
+    });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({
+      kind: "failed",
+      error: "Could not verify pending chat-app changes before syncing.",
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "[CloudBackup] Pending chat-bridge changes failed to verify before apply; aborting pull",
+    );
+    expect(h.order).not.toContain("apply");
+    expect(h.entities.king).toBeDefined();
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(1);
+    warn.mockRestore();
+  });
+
+  it("re-reads local state and re-plans before apply even when withPendingChangesLock is not injected", async () => {
+    const h = await setupHarness(
+      {
+        id: "king",
+        title: "High King",
+        type: "character",
+        content: "Old.",
+        lore: "Secret.",
+      },
+      { omitPendingLock: true },
+    );
+    const pending = await makePendingContentEdit(
+      h.entities.king,
+      "New chat edit.",
+    );
+    await entityDb.appSettings.put({ key: CHANGES_KEY, value: [pending] });
+    h.setFlush(async () => ({
+      drained: false,
+      known: true,
+      pendingEntityIds: new Set(["king"]),
+    }));
+    h.setEnsureAssets(async () => {
+      await h.changes.save();
+      return {};
+    });
+
+    const outcome = await h.pulls.pullForPush();
+    expect(outcome).toEqual({ kind: "done" });
+    expect(h.order).toEqual([
+      "readLocal:Old.",
+      "readLocal:New chat edit.",
+      "apply",
+    ]);
+    expect(h.entities.king.title).toBe("High King");
+    expect(h.entities.king.content).toBe("New chat edit.");
+    expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
   });
 });
