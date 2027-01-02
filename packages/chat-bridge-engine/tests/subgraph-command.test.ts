@@ -5,6 +5,8 @@ import {
   MAX_GRAPH_ANALYSIS_ENTITIES,
   type RequestEnvelope,
 } from "schema";
+import { answerCommand } from "../src/answer";
+import { storedVault } from "../src/background";
 import type { DiagnosticCommandOps } from "../src/diagnostics-shared";
 import { parseGetSubgraphArgs } from "../src/subgraph-parser";
 import { executeGetSubgraph } from "../src/subgraph-command";
@@ -583,5 +585,170 @@ describe("executeGetSubgraph", () => {
     const elapsedMs = performance.now() - start;
     expect(reply.nodes).toHaveLength(25);
     expect(elapsedMs).toBeLessThan(250);
+  });
+
+  it("enforces per-note (128 KiB) and aggregate (4 MiB) hydration budgets on background storedVault", async () => {
+    const oversizedEntries = [
+      {
+        id: "ok",
+        title: "Normal Note",
+        type: "location",
+        connections: [{ target: "huge", type: "ally" }],
+      },
+      { id: "huge", title: "Oversized Note", type: "location" },
+    ];
+    const oversizedTexts = new Map([
+      ["ok", { content: "Short content", lore: "" }],
+      ["huge", { content: "a".repeat(128 * 1024 + 1), lore: "" }],
+    ]);
+    const bgSource = storedVault(
+      "vault-a",
+      oversizedEntries,
+      oversizedTexts,
+      () => false,
+    );
+    const rawOversized = await answerCommand(
+      {
+        name: "get_subgraph",
+        value: JSON.stringify({
+          roots: ["ok"],
+          maxDepth: 1,
+          includeText: true,
+          includeRevision: true,
+        }),
+        envelope: makeEnvelope("vault-a"),
+      },
+      makeGrant("vault-a"),
+      bgSource,
+      () => 2_000,
+    );
+    const oversizedReply = JSON.parse(rawOversized!);
+    expect(oversizedReply.revisionsTruncated).toBe(true);
+    expect(oversizedReply.unhydratedRevisionCount).toBe(1);
+    const okNode = oversizedReply.nodes.find(
+      (n: { id: string }) => n.id === "ok",
+    );
+    const hugeNode = oversizedReply.nodes.find(
+      (n: { id: string }) => n.id === "huge",
+    );
+    expect(okNode.text).toBe("Short content");
+    expect(okNode.revision).toBeDefined();
+    expect(hugeNode.text).toBeUndefined();
+    expect(hugeNode.revision).toBeUndefined();
+
+    // 34 x 128 KiB = 4,352 KiB > 4 MiB (32 notes fit exactly, 2 must remain unhydrated)
+    const noteCount = 34;
+    const bulkEntries = Array.from({ length: noteCount }, (_, i) => ({
+      id: `n${String(i).padStart(2, "0")}`,
+      title: `Node ${String(i).padStart(2, "0")}`,
+      type: "location",
+      connections:
+        i === 0
+          ? Array.from({ length: noteCount - 1 }, (_, j) => ({
+              target: `n${String(j + 1).padStart(2, "0")}`,
+              type: "ally",
+            }))
+          : [],
+    }));
+    const fullChunkText = "b".repeat(128 * 1024);
+    const bulkTexts = new Map(
+      bulkEntries.map((e) => [e.id, { content: fullChunkText, lore: "" }]),
+    );
+    const bulkSource = storedVault(
+      "vault-a",
+      bulkEntries,
+      bulkTexts,
+      () => false,
+    );
+    let readNoteCalls = 0;
+    const countedSource: NoteSource = {
+      ...bulkSource,
+      readNote: async (id, opts) => {
+        readNoteCalls++;
+        return bulkSource.readNote(id, opts);
+      },
+    };
+    const rawBulk = await answerCommand(
+      {
+        name: "get_subgraph",
+        value: JSON.stringify({
+          roots: ["n00"],
+          maxDepth: 1,
+          maxNodes: 40,
+          includeRevision: true,
+        }),
+        envelope: makeEnvelope("vault-a"),
+      },
+      makeGrant("vault-a"),
+      countedSource,
+      () => 2_000,
+    );
+    const bulkReply = JSON.parse(rawBulk!);
+    expect(bulkReply.nodes).toHaveLength(34);
+    expect(bulkReply.revisionsTruncated).toBe(true);
+    expect(bulkReply.unhydratedRevisionCount).toBe(2);
+    expect(readNoteCalls).toBe(32);
+    const hydratedWithRev = bulkReply.nodes.filter(
+      (n: { revision?: string }) => typeof n.revision === "string",
+    );
+    expect(hydratedWithRev).toHaveLength(32);
+  });
+
+  it("defensively rejects >128 KiB notes when a custom NoteSource ignores ReadNoteOptions.maxBytes", async () => {
+    const summaries = [
+      makeSummary({
+        id: "small",
+        connections: [{ target: "big", type: "ally" }],
+      }),
+      makeSummary({ id: "big" }),
+    ];
+    const notes = new Map([
+      ["small", makeNote({ id: "small", content: "ok" })],
+      ["big", makeNote({ id: "big", content: "x".repeat(128 * 1024 + 10) })],
+    ]);
+    const ops = makeOps(summaries, notes);
+    const reply = JSON.parse(
+      (await executeGetSubgraph(
+        JSON.stringify({
+          roots: ["small"],
+          maxDepth: 1,
+          includeText: true,
+          includeRevision: true,
+        }),
+        ops,
+      ))!,
+    );
+    expect(reply.revisionsTruncated).toBe(true);
+    expect(reply.unhydratedRevisionCount).toBe(1);
+    const bigNode = reply.nodes.find((n: { id: string }) => n.id === "big");
+    expect(bigNode.text).toBeUndefined();
+    expect(bigNode.revision).toBeUndefined();
+  });
+
+  it("trims echoed roots and unresolvedRoots to strictly respect tight maxBytes budgets", async () => {
+    const longRoots = Array.from(
+      { length: 20 },
+      (_, i) => `missing-root-${String(i).padStart(2, "0")}-${"r".repeat(280)}`,
+    );
+    const ops = makeOps([], new Map());
+    const raw = (await executeGetSubgraph(
+      JSON.stringify({
+        roots: longRoots,
+        maxBytes: 1024,
+      }),
+      ops,
+    ))!;
+    expect(JSON.stringify(raw).length).toBeLessThanOrEqual(1024);
+    expect(Buffer.byteLength(raw, "utf8")).toBeLessThanOrEqual(1024);
+
+    const reply = JSON.parse(raw);
+    expect(reply.truncated).toBe(true);
+    expect(reply.truncationReasons).toContain("maxBytes");
+    expect(reply.unresolvedRootsTruncated).toBe(true);
+    expect(
+      reply.omittedUnresolvedRootsCount + reply.unresolvedRoots.length,
+    ).toBe(20);
+    expect(reply.rootsTruncated).toBe(true);
+    expect(reply.omittedRootsCount + reply.roots.length).toBe(20);
   });
 });
