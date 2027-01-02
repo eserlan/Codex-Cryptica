@@ -130,6 +130,10 @@ describe("Vault portrait cross-layer contract", () => {
         saveEntityImageFile(id, file, {
           saveImageToVault: vaultMock.saveImageToVault,
           updateEntity: vaultMock.updateEntity,
+          readDimensions: async () => ({
+            width: expectedAsset.variants.display.width,
+            height: expectedAsset.variants.display.height,
+          }),
           notify: vi.fn(),
           ...overrides,
         }),
@@ -261,6 +265,10 @@ describe("Vault portrait cross-layer contract", () => {
         saveEntityImageFile(id, file, {
           saveImageToVault: vaultMock.saveImageToVault,
           updateEntity: vaultMock.updateEntity,
+          readDimensions: async () => ({
+            width: expectedAsset.variants.display.width,
+            height: expectedAsset.variants.display.height,
+          }),
           notify: vi.fn(),
           ...overrides,
         }),

@@ -50,6 +50,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "audit_vault",
         "analyze_graph",
         "get_subgraph",
+        "get_vault_context",
         "update_entity",
         "patch_entity_field",
         "update_entity_labels",
@@ -80,6 +81,7 @@ describe("publishing vault MCP wire-layer acceptance (#6567)", () => {
         "audit_vault",
         "analyze_graph",
         "get_subgraph",
+        "get_vault_context",
       ]);
 
       expect((await h.callTool("list_labels", {}, roCtx)).body.labels).toEqual(

@@ -56,7 +56,7 @@ With an entity open in the side panel or Zen mode, you can set its image in any 
 - **Drag from the web**: drag a picture from another browser tab onto the panel.
 - **Paste**: copy an image, or an image's address, and press **Ctrl + V** (Cmd + V on macOS) with nothing selected in a text field.
 
-A dropped or pasted image replaces the current one. Image files and copied images are saved in your vault. An image from a website, dragged in or pasted as an address, is linked, and a copy is saved in your vault when that site allows it; otherwise the image keeps loading from the site.
+A dropped or pasted image replaces the current one. Image files and copied images are saved in your vault, and can be up to 25 MB and 52 megapixels. An image from a website, dragged in or pasted as an address, is linked, and a copy is saved in your vault when that site allows it; otherwise the image keeps loading from the site.
 
 Pasting into a text field pastes as usual. Guests viewing a shared vault cannot change images.
 

@@ -30,7 +30,12 @@ async function rpc(method, params, answer = null, status = 200, headers = {}) {
 
 describe("an app that is older than the relay", () => {
   // These are answered by the relay itself.
-  const RELAY_ONLY = ["list_vaults", "get_active_vault", "switch_vault"];
+  const RELAY_ONLY = [
+    "get_vault_context",
+    "list_vaults",
+    "get_active_vault",
+    "switch_vault",
+  ];
 
   it("is never suspected for a tool that this version offers", async () => {
     const { tools } = await rpc("tools/list");

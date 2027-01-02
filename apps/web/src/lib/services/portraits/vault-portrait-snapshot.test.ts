@@ -112,6 +112,7 @@ function createHarness(
       return realSave(entityId, file, {
         saveImageToVault,
         updateEntity,
+        readDimensions: async () => ({ width: 1280, height: 1024 }),
         notify: vi.fn(),
         ...overrides,
       });

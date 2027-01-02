@@ -2,6 +2,11 @@ import { vault } from "#lib/stores/vault.svelte.js";
 import { notificationStore } from "#lib/stores/ui/notification.svelte.js";
 import { mapSession } from "#lib/stores/map-session.svelte.js";
 import { debugStore } from "#lib/stores/debug.svelte.js";
+import { getImageDimensions } from "#lib/utils/image-processing.js";
+import {
+  checkEntityImageLimits,
+  type ReadImageDimensions,
+} from "./entity-image-limits.js";
 
 export interface EntityImageFileDeps {
   saveImageToVault: (
@@ -12,6 +17,8 @@ export interface EntityImageFileDeps {
     id: string,
     patch: { image: string; thumbnail?: string },
   ) => Promise<unknown>;
+  readDimensions: ReadImageDimensions;
+  getActiveVaultId: () => string | null;
   canUpdate?: () => boolean;
   notify: (message: string, type: "error") => void;
 }
@@ -19,6 +26,8 @@ export interface EntityImageFileDeps {
 const defaultDeps: EntityImageFileDeps = {
   saveImageToVault: (file, id) => vault.saveImageToVault(file, id),
   updateEntity: (id, patch) => vault.updateEntity(id, patch),
+  readDimensions: getImageDimensions,
+  getActiveVaultId: () => vault.activeVaultId ?? null,
   notify: (message, type) => notificationStore.notify(message, type),
 };
 
@@ -26,7 +35,7 @@ export type EntityImageFileResult =
   | { ok: true; image: string }
   | { ok: false; error: string };
 
-/** Checks a picked or dropped file is an image, saves it and sets it on the entity. */
+/** Checks a picked or dropped file (type and size), saves it and sets it on the entity. */
 export async function saveEntityImageFile(
   entityId: string,
   file: File,
@@ -38,11 +47,24 @@ export async function saveEntityImageFile(
     deps.notify(error, "error");
     return { ok: false, error };
   }
-  try {
-    const { image, thumbnail } = await deps.saveImageToVault(file, entityId);
-    if (deps.canUpdate && !deps.canUpdate()) {
+  const startingVaultId = deps.getActiveVaultId();
+  const assertSameVault = () => {
+    if (
+      deps.getActiveVaultId() !== startingVaultId ||
+      (deps.canUpdate && !deps.canUpdate())
+    ) {
       throw new Error("The active Vault changed while saving the image.");
     }
+  };
+  const tooLarge = await checkEntityImageLimits(file, deps.readDimensions);
+  if (tooLarge) {
+    deps.notify(tooLarge, "error");
+    return { ok: false, error: tooLarge };
+  }
+  try {
+    assertSameVault();
+    const { image, thumbnail } = await deps.saveImageToVault(file, entityId);
+    assertSameVault();
     const updated = await deps.updateEntity(entityId, { image, thumbnail });
     if (updated === false) throw new Error("The entity no longer exists.");
     return { ok: true, image };

@@ -77,7 +77,9 @@ describe("staging deploy configuration (#6622)", () => {
       ORIGIN: "https://cc-mcp-staging.espen-erlandsen.workers.dev",
       CALLBACK: "https://chatgpt.com/connector_platform_oauth_redirect",
       APP_ORIGIN: "https://staging.codexcryptica.com",
+      MULTI_VAULT_ENABLED: "true",
     });
+    expect(production.vars.MULTI_VAULT_ENABLED).toBe("false");
   });
 
   it("allows *.oaiusercontent.com and the verified Azure host, and none that only look like them (#6623)", () => {
