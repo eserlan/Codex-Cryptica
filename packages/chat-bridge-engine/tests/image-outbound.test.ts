@@ -191,6 +191,13 @@ describe("image-outbound orchestrator & connection wiring", () => {
       ),
     );
     expect(abortedOffline.errorCode).toBe("tab_offline");
+    expect(abortedOffline.message).toContain(
+      "browser tab with the paired vault",
+    );
+    expect(abortedOffline.message).toContain("behind another tab");
+    expect(abortedOffline.message).not.toMatch(
+      /in the foreground|open in front/i,
+    );
 
     const svgRes = JSON.parse(
       await handleGetEntityImagePreview(

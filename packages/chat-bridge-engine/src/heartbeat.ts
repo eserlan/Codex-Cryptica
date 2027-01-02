@@ -4,8 +4,12 @@ export const PING = "ping";
 // request sent just after the line died still gets its answer.
 const IDLE_MS = 15_000;
 const ANSWER_MS = 4000;
-/** For a user who has just come back to the page, and may be waiting. */
-const WAKE_ANSWER_MS = 2500;
+/**
+ * For a user who has just come back to the page, and may be waiting.
+ * Kept strictly below the relay's PROBE_MS (2000 ms) so dead sockets tear down
+ * before an outbound readiness probe times out.
+ */
+export const WAKE_ANSWER_MS = 1500;
 /** From opening a connection until the relay's first message. */
 const GREETING_MS = 10_000;
 
@@ -18,24 +22,30 @@ type Timer = ReturnType<typeof setTimeout>;
 export class Heartbeat {
   private timer: Timer | null = null;
   private pings = false;
+  private greeted = false;
   private waiting = false;
 
   constructor(
     private readonly deps: {
       ping: () => void;
       onDead: () => void;
+      onStaleGreeting?: () => void;
       now: () => number;
     },
   ) {}
 
   /** The connection was opened. The relay should greet it soon. */
   start(): void {
+    this.stop();
+    this.pings = false;
+    this.greeted = false;
     this.expect(GREETING_MS, () => this.deps.onDead());
   }
 
   /** Something arrived. Older relays do not answer pings, so none are sent. */
   heard(answersPings = this.pings): void {
     this.stop();
+    this.greeted = true;
     this.pings = answersPings;
     if (answersPings) this.timer = setTimeout(() => this.check(), IDLE_MS);
   }
@@ -47,12 +57,21 @@ export class Heartbeat {
     this.expect(patience, () => this.deps.onDead());
   }
 
-  /** The page is in front again. */
+  /** The page is open/active again. */
   wake(): void {
-    if (!this.pings) return;
-    // An older question may have been asked on the way to sleep.
-    this.waiting = false;
-    this.check(WAKE_ANSWER_MS);
+    if (this.pings) {
+      // An older question may have been asked on the way to sleep.
+      this.waiting = false;
+      this.check(WAKE_ANSWER_MS);
+      return;
+    }
+    // Before the initial greeting arrives, shorten the greeting deadline rather
+    // than waiting the full GREETING_MS or ignoring wake() on a hung socket.
+    if (!this.greeted && this.waiting) {
+      this.expect(WAKE_ANSWER_MS, () =>
+        (this.deps.onStaleGreeting ?? this.deps.onDead)(),
+      );
+    }
   }
 
   stop(): void {

@@ -92,6 +92,17 @@ export {
   type OutboundImageDependencies,
   type StageOutboundExportDependencies,
 } from "./image-outbound";
+export {
+  buildImageReadinessAck,
+  OUTBOUND_TAB_OFFLINE_MESSAGE,
+  resolveScopedImageProbeReply,
+  type DirectImageReadinessAck,
+  type ImageReadinessAck,
+  type ImageReadinessInput,
+  type OutboundImageReadinessAck,
+  type OutboundProbeKind,
+  type ScopedImageProbeOptions,
+} from "./outbound-readiness";
 export { toSharedMap, type SharedMap } from "./map-reads";
 export {
   addVaultGrant,
@@ -121,6 +132,7 @@ export {
 export { aggregateLabels } from "./labels";
 export type {
   BridgeDependencies,
+  BridgeEndDetail,
   BridgeEndReason,
   BridgeSocket,
   BridgeState,

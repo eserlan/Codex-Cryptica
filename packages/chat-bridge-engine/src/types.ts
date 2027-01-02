@@ -197,6 +197,8 @@ export interface SavedShare {
   client?: string;
 }
 
+export type BridgeEndDetail = "newer_client_active";
+
 export interface BridgeState {
   status: BridgeStatus;
   /** The vault being shared, or null when nothing is. */
@@ -212,6 +214,7 @@ export interface BridgeState {
   /** Currently selected vault in multi-vault mode (`null` when none selected). */
   selectedVaultId?: string | null;
   endReason: BridgeEndReason | null;
+  endDetail?: BridgeEndDetail;
 }
 
 export interface BridgeSocket {

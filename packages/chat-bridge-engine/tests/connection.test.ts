@@ -1367,6 +1367,7 @@ describe("ChatBridgeConnection", () => {
     expect(connectUrl.searchParams.get("pv")).toBe("2");
     expect(connectUrl.searchParams.get("cv")).toBe("0.40.1+cafebabe");
     expect(connectUrl.searchParams.get("caps")).toContain("analyze_graph");
+    expect(connectUrl.searchParams.get("caps")).toContain("tab_live_media");
 
     await receive({ type: "state", client: "ChatGPT", canWrite: false });
     await receive({
@@ -1389,6 +1390,184 @@ describe("ChatBridgeConnection", () => {
         reason: "TypeError",
         stage: "dispatch",
       },
+    });
+  });
+
+  it("surfaces allowlisted endDetail newer_client_active on Replaced and sanitizes unknown details", async () => {
+    const first = setup();
+    await first.pair();
+    await first.receive({
+      type: "ended",
+      reason: "Replaced",
+      detail: "newer_client_active",
+    });
+    expect(first.bridge.state).toMatchObject({
+      status: "ended",
+      endReason: "opened-elsewhere",
+      endDetail: "newer_client_active",
+    });
+    expect(first.revoked()).toBe(0);
+
+    // Unknown or non-Replaced details are ignored/sanitized.
+    const unknown = setup();
+    await unknown.pair();
+    await unknown.receive({
+      type: "ended",
+      reason: "Replaced",
+      detail: "secret-internal-detail",
+    });
+    expect(unknown.bridge.state.endReason).toBe("opened-elsewhere");
+    expect(unknown.bridge.state.endDetail).toBeUndefined();
+
+    const wrongReason = setup();
+    await wrongReason.pair();
+    await wrongReason.receive({
+      type: "ended",
+      reason: "Revoked",
+      detail: "newer_client_active",
+    });
+    expect(wrongReason.bridge.state.endReason).toBe("ended-elsewhere");
+    expect(wrongReason.bridge.state.endDetail).toBeUndefined();
+  });
+
+  it("handles multi-vault awake outbound_image probes with consent-first ordering, wrong_vault_active, and active scoped previews", async () => {
+    let consented = false;
+    const pngHeader = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+      0x44, 0x52, 0, 0, 0, 10, 0, 0, 0, 10, 8, 6, 0, 0, 0,
+    ]);
+    const previewBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const { bridge, openVault, receive, sockets } = setup(undefined, {
+      getAuthorisedVaultIds: () => ["vault-a", "vault-b"],
+      allowOutboundImageExport: () => consented,
+      isForeground: () => false,
+      readEntityImageForExport: async (entityId, imageId, _sig, vaultId) => ({
+        ok: true,
+        asset: {
+          entityId,
+          imageId,
+          role: "exterior",
+          bytes: pngHeader,
+          mimeType: "image/png",
+          fileName: `${vaultId}.png`,
+        },
+      }),
+      encodePreviewImage: async () => ({
+        ok: true,
+        preview: {
+          bytes: previewBytes,
+          mimeType: "image/jpeg",
+          width: 10,
+          height: 10,
+        },
+      }),
+      vaultAccess: {
+        getAvailability: async (vaultId) => ({
+          vaultId,
+          displayName: vaultId,
+          availability: "ready",
+        }),
+        openScopedSource: async () => null,
+      },
+    });
+
+    await bridge.start(prove);
+    await receive({ type: "state", client: "ChatGPT", canWrite: false });
+
+    const makeEnvelope = (vaultId: string) => ({
+      contractVersion: 2 as const,
+      requestId: `req-${vaultId}`,
+      connectionId: "conn-1",
+      clientId: "client-1",
+      grantId: `g-${vaultId}`,
+      vaultId,
+      scope: "read" as const,
+      grantVersion: 1,
+      admittedAt: 0,
+      expiresAt: 1000,
+    });
+
+    // 1. Wrong vault active (vault-a open, probe targets vault-b) + consent off => consent-first!
+    await receive({
+      type: "read",
+      id: "probe-no-consent",
+      name: "awake",
+      value: "outbound_image",
+      envelope: makeEnvelope("vault-b"),
+    });
+    const noConsentReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(JSON.parse(noConsentReply.text)).toEqual({
+      visible: false,
+      tabLive: false,
+      tabVisible: false,
+      outboundImageConsented: false,
+    });
+
+    // 2. Consent enabled while vault-a is open and probe targets vault-b => wrong_vault_active
+    consented = true;
+    await receive({
+      type: "read",
+      id: "probe-wrong-vault",
+      name: "awake",
+      value: "outbound_image",
+      envelope: makeEnvelope("vault-b"),
+    });
+    const wrongVaultReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(JSON.parse(wrongVaultReply.text)).toEqual({
+      visible: false,
+      tabLive: false,
+      tabVisible: false,
+      outboundImageConsented: true,
+      wrongVaultActive: true,
+      reason: "wrong_vault_active",
+    });
+
+    // 3. Unauthorised vault-c always refuses even if active (never enumerates unauthorised vaults)
+    openVault("vault-c");
+    await receive({
+      type: "read",
+      id: "probe-unauth",
+      name: "awake",
+      value: "outbound_image",
+      envelope: makeEnvelope("vault-c"),
+    });
+    expect(JSON.parse(sockets[0].sent.pop()!)).toEqual({
+      id: "probe-unauth",
+      refused: true,
+    });
+
+    // 4. Switch to authorised vault-b (even behind another tab, and even if base vault-a was paused)
+    openVault("vault-b");
+    bridge.checkVault("vault-b");
+    await receive({
+      type: "read",
+      id: "probe-b-ready",
+      name: "awake",
+      value: "outbound_image",
+      envelope: makeEnvelope("vault-b"),
+    });
+    const readyReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(JSON.parse(readyReply.text)).toEqual({
+      visible: true,
+      tabLive: true,
+      tabVisible: false,
+      outboundImageConsented: true,
+    });
+
+    // Subsequent get_entity_image_preview for active scoped vault-b succeeds!
+    await receive({
+      type: "read",
+      id: "preview-b",
+      name: "get_entity_image_preview",
+      value: JSON.stringify({ entityId: "tavern", imageId: "img-1" }),
+      envelope: makeEnvelope("vault-b"),
+    });
+    const previewReply = JSON.parse(sockets[0].sent.pop()!);
+    expect(JSON.parse(previewReply.text)).toMatchObject({
+      status: "ok",
+      vaultId: "vault-b",
+      entityId: "tavern",
+      imageId: "img-1",
     });
   });
 });

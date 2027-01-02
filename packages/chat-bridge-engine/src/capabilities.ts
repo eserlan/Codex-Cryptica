@@ -14,6 +14,7 @@ export const CLIENT_CAPABILITIES = [
   "analyze_graph",
   "get_entity_field",
   "patch_entity_field",
+  "tab_live_media",
 ] as const;
 
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
@@ -70,9 +71,14 @@ export function buildClientConnectQuery(clientVersion?: string | null): string {
   return params.toString();
 }
 
+const WORKER_EXCLUDED_CAPABILITIES: ReadonlySet<ClientCapability> = new Set([
+  "patch_entity_field",
+  "tab_live_media",
+]);
+
 /** Capabilities supported by the background service worker responder. */
 const WORKER_CAPABILITIES = CLIENT_CAPABILITIES.filter(
-  (cap) => cap !== "patch_entity_field",
+  (cap) => !WORKER_EXCLUDED_CAPABILITIES.has(cap),
 );
 
 /** Builds optional form fields (`protocolVersion`, `clientVersion`, `capabilities`) for `/take` and `/answer`. */

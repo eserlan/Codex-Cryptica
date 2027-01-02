@@ -39,9 +39,11 @@ describe("capabilities & safe structured errors", () => {
     expect(invalid.get("caps")).toBe(CLIENT_CAPABILITIES.join(","));
   });
 
-  it("builds safe worker metadata fields for /take and /answer", () => {
+  it("advertises tab_live_media for browser clients and excludes it from worker metadata", () => {
+    expect(CLIENT_CAPABILITIES).toContain("tab_live_media");
+
     const workerCaps = CLIENT_CAPABILITIES.filter(
-      (cap) => cap !== "patch_entity_field",
+      (cap) => cap !== "patch_entity_field" && cap !== "tab_live_media",
     ).join(",");
     expect(buildWorkerMetaFields("1.2.3-rc.1")).toEqual({
       protocolVersion: String(CHAT_BRIDGE_PROTOCOL_VERSION),
@@ -52,6 +54,9 @@ describe("capabilities & safe structured errors", () => {
       protocolVersion: String(CHAT_BRIDGE_PROTOCOL_VERSION),
       capabilities: workerCaps,
     });
+    expect(buildWorkerMetaFields().capabilities).not.toContain(
+      "tab_live_media",
+    );
   });
 
   it("maps errors strictly to allowlisted class names and never leaks messages", () => {

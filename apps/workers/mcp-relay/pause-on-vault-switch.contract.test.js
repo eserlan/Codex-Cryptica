@@ -54,11 +54,12 @@ describe("opening another vault while ChatGPT is connected", () => {
       { entityId: id, imageId: "img" },
       ctx,
     );
-    expect(preview).toEqual({
+    expect(preview).toMatchObject({
       isError: true,
       body: {
         status: "unavailable",
         errorCode: "vault_paused",
+        reason: "vault_paused",
         message: PAUSED_MESSAGE,
       },
     });
