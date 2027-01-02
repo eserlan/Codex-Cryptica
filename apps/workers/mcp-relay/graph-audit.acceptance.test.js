@@ -285,8 +285,8 @@ describe("MCP relay graph-audit acceptance suite (WS04 #6763)", () => {
           },
         )
       ).result.tools;
-      expect(rw).toHaveLength(24);
-      expect(ro).toHaveLength(12);
+      expect(rw).toHaveLength(25);
+      expect(ro).toHaveLength(13);
       const map = new Map(rw.map((t) => [t.name, t]));
       expect(map.get("search_entities").annotations).toEqual({
         readOnlyHint: true,

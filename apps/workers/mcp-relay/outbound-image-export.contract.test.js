@@ -310,14 +310,15 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
     await expect.poll(() => bridge.state.status).toBe("paired");
 
     try {
-      // 1. tools/list includes both readOnly outbound tools (22 total)
+      // 1. tools/list includes all readOnly outbound tools (25 total)
       const list = await callMcp(bearer, "tools/list", {});
-      expect(list.result.tools).toHaveLength(24);
+      expect(list.result.tools).toHaveLength(25);
       for (const name of [
         "get_entity_image_preview",
         "export_entity_image",
         "list_entity_maps",
         "get_map_preview",
+        "export_map_image",
       ]) {
         const tool = list.result.tools.find((t) => t.name === name);
         expect(tool).toBeDefined();
@@ -439,6 +440,9 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         const refused = await mapCall("get_map_preview", args);
         expect(refused.isError).toBe(true);
         expect(refused.body.errorCode).toBe(errorCode);
+        const refusedExport = await mapCall("export_map_image", args);
+        expect(refusedExport.isError).toBe(true);
+        expect(refusedExport.body.errorCode).toBe(errorCode);
       }
       expect(
         (
@@ -448,6 +452,92 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
           })
         ).error.code,
       ).toBe(-32602);
+      expect(
+        (
+          await callMcp(bearer, "tools/call", {
+            name: "export_map_image",
+            arguments: { mapId: "map-1", mode: "inline" },
+          })
+        ).error.code,
+      ).toBe(-32602);
+
+      // 5b-export. Full-resolution original map background export (url + resource modes, calibrated & uncalibrated coordinateSpace)
+      const uncalibratedExport = await mapCall("export_map_image", {
+        mapId: "map-1",
+        expectedRevision: revision,
+      });
+      expect(uncalibratedExport.isError).toBe(false);
+      expect(uncalibratedExport.content).toHaveLength(2);
+      expect(uncalibratedExport.body).toMatchObject({
+        mapId: "map-1",
+        name: "Cellar",
+        revision,
+        hiddenFromPlayers: true,
+        sha256: VALID_PNG_SHA256,
+        mimeType: "image/png",
+        width: 1600,
+        height: 1200,
+        byteLength: VALID_PNG.byteLength,
+        coordinateSpace: {
+          calibrated: false,
+          physicalScaleCalibrated: false,
+        },
+      });
+      expect(uncalibratedExport.content[0].text).not.toContain("maps/");
+      expect(uncalibratedExport.content[1]).toMatchObject({
+        type: "resource_link",
+        uri: uncalibratedExport.body.downloadUrl,
+        name: "Cellar.png",
+        mimeType: "image/png",
+        size: VALID_PNG.byteLength,
+      });
+      const mapDlFirst = await fetch(uncalibratedExport.body.downloadUrl);
+      expect(mapDlFirst.status).toBe(200);
+      expect(mapDlFirst.headers.get("Content-Type")).toBe("image/png");
+      expect(mapDlFirst.headers.get("Cache-Control")).toBe("no-store");
+      expect(new Uint8Array(await mapDlFirst.arrayBuffer())).toEqual(VALID_PNG);
+      // Single-use: second GET returns 404
+      expect((await fetch(uncalibratedExport.body.downloadUrl)).status).toBe(
+        404,
+      );
+
+      // Once MapView records dimensions, coordinateSpace reports centered native coordinates
+      vaultMap.dimensions = { width: 1600, height: 1200 };
+      const calibratedResource = await mapCall("export_map_image", {
+        mapId: "map-1",
+        expectedRevision: revision,
+        mode: "resource",
+      });
+      expect(calibratedResource.isError).toBe(false);
+      expect(calibratedResource.body).toMatchObject({
+        mapId: "map-1",
+        name: "Cellar",
+        revision,
+        hiddenFromPlayers: true,
+        mode: "resource",
+        sha256: VALID_PNG_SHA256,
+        width: 1600,
+        height: 1200,
+        byteLength: VALID_PNG.byteLength,
+        coordinateSpace: {
+          calibrated: true,
+          origin: { x: 0, y: 0 },
+          topLeft: { x: -800, y: -600 },
+          bottomRight: { x: 800, y: 600 },
+          extent: { width: 1600, height: 1200 },
+          pixelToMapScale: { x: 1, y: 1 },
+          physicalScaleCalibrated: false,
+        },
+      });
+      expect(calibratedResource.content[1]).toEqual({
+        type: "resource",
+        resource: {
+          uri: "codex-cryptica://map/map-1/image",
+          mimeType: "image/png",
+          blob: Buffer.from(VALID_PNG).toString("base64"),
+        },
+      });
+      vaultMap.dimensions = null;
 
       // 5c. Its picture is replaced once, and the old revision stops working
       const replace = {
@@ -697,11 +787,12 @@ describe("Outbound image preview & ephemeral export cross-layer contract (#6626)
         },
       );
       const roTools = (await roListRes.json()).result.tools;
-      expect(roTools).toHaveLength(12);
+      expect(roTools).toHaveLength(13);
       expect(roTools.map((t) => t.name)).toEqual(
         expect.arrayContaining([
           "get_entity_image_preview",
           "export_entity_image",
+          "export_map_image",
         ]),
       );
 

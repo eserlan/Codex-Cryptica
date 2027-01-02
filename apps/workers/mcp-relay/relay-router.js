@@ -24,14 +24,14 @@ export function fetchHttpBinaryRoute(relay, request, path) {
       {
         liveSession: () => relay.live(),
         hasSocket: () => !!relay.socket(),
-        revalidateScope: async (envelope) => {
+        revalidateScope: async (envelope, toolName = "export_entity_image") => {
           const session = await relay.live();
           const grants = await relay.ensureGrantsLoaded();
           return revalidateEnvelope({
             envelope,
             session,
             grantsState: grants?.cached,
-            toolName: "export_entity_image",
+            toolName,
           });
         },
       },
@@ -42,14 +42,14 @@ export function fetchHttpBinaryRoute(relay, request, path) {
       path.slice("/export/".length),
       request.headers.get("X-Relay-Export-Download-Token") ?? "",
       () => relay.live(),
-      async (envelope) => {
+      async (envelope, toolName = "export_entity_image") => {
         const session = await relay.live();
         const grants = await relay.ensureGrantsLoaded();
         return revalidateEnvelope({
           envelope,
           session,
           grantsState: grants?.cached,
-          toolName: "export_entity_image",
+          toolName,
         });
       },
     );

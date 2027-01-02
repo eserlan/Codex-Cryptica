@@ -20,9 +20,74 @@ import { empty } from "./relay-protocol.js";
 
 // Operations receive the owning Relay explicitly; transient state remains on the durable object.
 
+function buildStageBrowserCommand(
+  toolName,
+  parsedCmd,
+  exportId,
+  uploadToken,
+  mode,
+  envelope,
+) {
+  const scopeFields = {
+    ...(envelope?.vaultId ? { vaultId: envelope.vaultId } : {}),
+    ...(envelope?.grantId ? { grantId: envelope.grantId } : {}),
+  };
+  if (toolName === "export_map_image") {
+    return {
+      name: "stage_map_image_export",
+      value: JSON.stringify({
+        mapId: parsedCmd.mapId,
+        ...(parsedCmd.expectedRevision !== undefined
+          ? { expectedRevision: parsedCmd.expectedRevision }
+          : {}),
+        exportId,
+        uploadToken,
+        mode,
+        ...scopeFields,
+      }),
+    };
+  }
+  return {
+    name: "stage_entity_image_export",
+    value: JSON.stringify({
+      entityId: parsedCmd.entityId,
+      imageId: parsedCmd.imageId,
+      exportId,
+      uploadToken,
+      mode,
+      ...scopeFields,
+    }),
+  };
+}
+
+function buildExportTargetFields(parsedCmd, reply) {
+  if (typeof parsedCmd.mapId === "string") {
+    return {
+      mapId: parsedCmd.mapId,
+      name: reply.name,
+      revision: reply.revision,
+      hiddenFromPlayers: Boolean(reply.hiddenFromPlayers),
+      coordinateSpace: reply.coordinateSpace,
+    };
+  }
+  return {
+    entityId: parsedCmd.entityId,
+    imageId: parsedCmd.imageId,
+    ...(reply.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+  };
+}
+
 export async function reserveAndDispatchExport(
   relay,
-  { liveWs, client, sessionUuid, parsedCmd, mode, envelope = null },
+  {
+    liveWs,
+    client,
+    sessionUuid,
+    parsedCmd,
+    mode,
+    toolName = "export_entity_image",
+    envelope = null,
+  },
 ) {
   const exportId = newExportId(sessionUuid);
   const uploadToken = newSecret();
@@ -38,6 +103,7 @@ export async function reserveAndDispatchExport(
     uploadTokenHash,
     downloadTokenHash,
     mode,
+    toolName,
     ws: liveWs,
     vaultId: envelope?.vaultId,
     grantId: envelope?.grantId,
@@ -46,18 +112,14 @@ export async function reserveAndDispatchExport(
   const outcome = await relay.sendOutboundOp(
     liveWs,
     client,
-    {
-      name: "stage_entity_image_export",
-      value: JSON.stringify({
-        entityId: parsedCmd.entityId,
-        imageId: parsedCmd.imageId,
-        exportId,
-        uploadToken,
-        mode,
-        ...(envelope?.vaultId ? { vaultId: envelope.vaultId } : {}),
-        ...(envelope?.grantId ? { grantId: envelope.grantId } : {}),
-      }),
-    },
+    buildStageBrowserCommand(
+      toolName,
+      parsedCmd,
+      exportId,
+      uploadToken,
+      mode,
+      envelope,
+    ),
     { exportId, envelope },
   );
   return { exportId, downloadToken, startEpoch, startedAt, outcome };
@@ -106,10 +168,14 @@ export function finalizeResourceExport(
   }
   if (taken.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES) {
     taken.bytes.fill(0);
+    const retryTool =
+      typeof parsedCmd.mapId === "string"
+        ? "export_map_image"
+        : "export_entity_image";
     return failJson(
       422,
       "too_large_for_resource",
-      'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+      `Image exceeds the 48 KiB limit for embedded resource mode. Retry ${retryTool} with mode: "url".`,
       true,
       "resource",
     );
@@ -122,14 +188,12 @@ export function finalizeResourceExport(
     ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
     mode: "resource",
     exportId,
-    entityId: parsedCmd.entityId,
-    imageId: parsedCmd.imageId,
+    ...buildExportTargetFields(parsedCmd, reply),
     sha256: taken.sha256,
     mimeType: taken.mimeType,
     width: reply.width,
     height: reply.height,
     byteLength: taken.byteLength,
-    ...(reply.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
     blob,
   });
 }
@@ -155,8 +219,7 @@ export function finalizeUrlExport(
     status: "ok",
     ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
     exportId,
-    entityId: parsedCmd.entityId,
-    imageId: parsedCmd.imageId,
+    ...buildExportTargetFields(parsedCmd, reply),
     sha256: staged.sha256,
     mimeType: staged.mimeType,
     width: reply.width,
@@ -165,7 +228,6 @@ export function finalizeUrlExport(
     fileName: staged.fileName,
     expiresAt: staged.expiresAt,
     downloadUrl: `${relay.env.ORIGIN}/export/${exportId}?token=${downloadToken}`,
-    ...(reply.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
   });
 }
 
@@ -373,6 +435,7 @@ export async function outboundExport(
       sessionUuid,
       parsedCmd,
       mode,
+      toolName: cmdPayload.name,
       envelope,
     });
   const verified = await relay.verifyStagedExportOutcome({

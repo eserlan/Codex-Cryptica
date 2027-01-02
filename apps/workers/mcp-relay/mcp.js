@@ -49,6 +49,7 @@ import {
   encodeMapRead,
   encodeSetMapImage,
   isMapRead,
+  MAP_EXPORT,
   MAP_PREVIEW,
   mapReadTools,
   mapWriteTools,
@@ -1080,9 +1081,51 @@ async function callImagePreview(env, props, name, value, envelope = null) {
   };
 }
 
-async function callOutboundImageExport(env, props, value, envelope = null) {
+function buildOutboundExportMetadata(toolName, payload, envelope) {
+  const vaultField =
+    envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {};
+  const targetFields =
+    toolName === MAP_EXPORT
+      ? {
+          mapId: payload.mapId,
+          name: payload.name,
+          revision: payload.revision,
+          hiddenFromPlayers: Boolean(payload.hiddenFromPlayers),
+          coordinateSpace: payload.coordinateSpace,
+        }
+      : {
+          entityId: payload.entityId,
+          imageId: payload.imageId,
+          ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
+        };
+  return {
+    ...vaultField,
+    exportId: payload.exportId,
+    ...targetFields,
+    sha256: payload.sha256,
+    mimeType: payload.mimeType,
+    width: payload.width,
+    height: payload.height,
+    byteLength: payload.byteLength,
+  };
+}
+
+function buildOutboundResourceUri(toolName, payload) {
+  if (toolName === MAP_EXPORT) {
+    return `codex-cryptica://map/${encodeURIComponent(payload.mapId)}/image`;
+  }
+  return `codex-cryptica://entity/${encodeURIComponent(payload.entityId)}/image/${encodeURIComponent(payload.imageId)}`;
+}
+
+async function callOutboundImageExport(
+  env,
+  props,
+  toolName,
+  value,
+  envelope = null,
+) {
   const response = await outboundExportThrough(env, props, {
-    name: "export_entity_image",
+    name: toolName,
     value,
     envelope,
   });
@@ -1093,6 +1136,7 @@ async function callOutboundImageExport(env, props, value, envelope = null) {
   );
   if (!parsed.ok) return { result: parsed.result };
   const { payload } = parsed;
+  const baseMetadata = buildOutboundExportMetadata(toolName, payload, envelope);
   if (payload.mode === "resource") {
     if (
       typeof payload.blob !== "string" ||
@@ -1102,20 +1146,7 @@ async function callOutboundImageExport(env, props, value, envelope = null) {
     ) {
       return { result: unreadable(envelope) };
     }
-    const metadata = {
-      ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
-      exportId: payload.exportId,
-      entityId: payload.entityId,
-      imageId: payload.imageId,
-      sha256: payload.sha256,
-      mimeType: payload.mimeType,
-      width: payload.width,
-      height: payload.height,
-      byteLength: payload.byteLength,
-      mode: "resource",
-      ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
-    };
-    const uri = `codex-cryptica://entity/${encodeURIComponent(payload.entityId)}/image/${encodeURIComponent(payload.imageId)}`;
+    const metadata = { ...baseMetadata, mode: "resource" };
     return {
       result: {
         isError: false,
@@ -1124,7 +1155,7 @@ async function callOutboundImageExport(env, props, value, envelope = null) {
           {
             type: "resource",
             resource: {
-              uri,
+              uri: buildOutboundResourceUri(toolName, payload),
               mimeType: payload.mimeType,
               blob: payload.blob,
             },
@@ -1135,19 +1166,11 @@ async function callOutboundImageExport(env, props, value, envelope = null) {
   }
 
   const metadata = {
-    ...(envelope?.contractVersion === 2 ? { vaultId: envelope.vaultId } : {}),
-    exportId: payload.exportId,
-    entityId: payload.entityId,
-    imageId: payload.imageId,
-    sha256: payload.sha256,
-    mimeType: payload.mimeType,
-    width: payload.width,
-    height: payload.height,
-    byteLength: payload.byteLength,
+    ...baseMetadata,
     expiresAt: payload.expiresAt,
     downloadUrl: payload.downloadUrl,
-    ...(payload.hiddenFromPlayers ? { hiddenFromPlayers: true } : {}),
   };
+  const fallbackName = toolName === MAP_EXPORT ? "map-image" : "entity-image";
   return {
     result: {
       isError: false,
@@ -1156,7 +1179,7 @@ async function callOutboundImageExport(env, props, value, envelope = null) {
         {
           type: "resource_link",
           uri: payload.downloadUrl,
-          name: payload.fileName || "entity-image",
+          name: payload.fileName || fallbackName,
           mimeType: payload.mimeType,
           size: payload.byteLength,
           description: "Single-use temporary export (expires in 120 s).",
@@ -1243,8 +1266,8 @@ async function executeReadTool(env, props, readTool, args, envelope) {
   if (Object.hasOwn(PREVIEW_FIELDS, readTool.name)) {
     return callImagePreview(env, props, readTool.name, value, envelope);
   }
-  if (readTool.name === "export_entity_image") {
-    return callOutboundImageExport(env, props, value, envelope);
+  if (readTool.name === "export_entity_image" || readTool.name === MAP_EXPORT) {
+    return callOutboundImageExport(env, props, readTool.name, value, envelope);
   }
   return { result: await read(env, props, readTool.name, value, envelope) };
 }

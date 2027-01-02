@@ -112,6 +112,7 @@ try {
       "export_entity_image",
       "list_entity_maps",
       "get_map_preview",
+      "export_map_image",
       "audit_vault",
       "analyze_graph",
       "update_entity",

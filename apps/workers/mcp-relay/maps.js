@@ -1,8 +1,10 @@
 import {
+  parseExportMapImage,
   parseGetMapPreview,
   parseListEntityMaps,
   parseSetEntityMapImage,
 } from "schema/src/chat-bridge-maps";
+import { EXPORT_ENTITY_IMAGE_MODES } from "schema/src/chat-bridge-outbound-images";
 
 const READ_ONLY = {
   readOnlyHint: true,
@@ -12,13 +14,14 @@ const READ_ONLY = {
 
 const LIST_MAPS = "list_entity_maps";
 export const MAP_PREVIEW = "get_map_preview";
+export const MAP_EXPORT = "export_map_image";
 
 export const mapReadTools = [
   {
     name: LIST_MAPS,
     title: "List entry maps",
     description:
-      "List the maps linked to one entry, by the entry's ID. A linked map is separate from the entry's image attachments, so an entry can have a map and no images. Returns mapId, name, size, whether players can see it, a revision, and opensWithViewMap for the one the app opens. To see a map, call get_map_preview. Needs Codex Cryptica open. An empty list means there is no linked map; an error does not. Maps marked hiddenFromPlayers are secrets the players must not learn.",
+      "List the maps linked to one entry, by the entry's ID. A linked map is separate from the entry's image attachments, so an entry can have a map and no images. Returns mapId, name, size, whether players can see it, a revision, and opensWithViewMap for the one the app opens. To see a small preview, call get_map_preview; to export the original full-resolution background image, call export_map_image. Needs Codex Cryptica open. An empty list means there is no linked map; an error does not. Maps marked hiddenFromPlayers are secrets the players must not learn.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
@@ -57,6 +60,39 @@ export const mapReadTools = [
           maxLength: 200,
           description:
             "Optional revision from list_entity_maps. Refused as stale_revision if the map has changed since.",
+        },
+      },
+    },
+  },
+  {
+    name: MAP_EXPORT,
+    title: "Export map image",
+    description:
+      "Export the original full-resolution background image (PNG, JPEG, or WebP, up to 10 MiB) of a native map by its mapId from list_entity_maps, without downsampling or recompression, and without markers, tokens, grid, or fog flattened into it. Also returns revision, actual pixel dimensions, SHA-256, hiddenFromPlayers, and coordinateSpace mapping exported image pixels onto native map coordinates (or calibrated: false when display dimensions are not yet recorded). Requires Codex Cryptica open in a browser tab with the paired vault (it may be behind another tab; waits up to 25 seconds). Default mode 'url' returns a single-use HTTPS downloadUrl and resource_link expiring in 120 seconds; mode 'resource' returns an embedded MCP resource blob for small images <= 48 KiB. Maps marked hiddenFromPlayers are secrets the players must not learn.",
+    annotations: READ_ONLY,
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["mapId"],
+      properties: {
+        mapId: {
+          type: "string",
+          minLength: 1,
+          maxLength: 100,
+          description: "Map ID from list_entity_maps.",
+        },
+        expectedRevision: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description:
+            "Optional revision from list_entity_maps. Refused as stale_revision if the map has changed since.",
+        },
+        mode: {
+          type: "string",
+          enum: [...EXPORT_ENTITY_IMAGE_MODES],
+          description:
+            "Export delivery mode: 'url' (default, single-use temporary download link up to 10 MiB) or 'resource' (embedded blob up to 48 KiB).",
         },
       },
     },
@@ -119,6 +155,7 @@ export function encodeSetMapImage(args) {
 const PARSERS = {
   [LIST_MAPS]: parseListEntityMaps,
   [MAP_PREVIEW]: parseGetMapPreview,
+  [MAP_EXPORT]: parseExportMapImage,
 };
 
 export const isMapRead = (name) => Object.hasOwn(PARSERS, name);
