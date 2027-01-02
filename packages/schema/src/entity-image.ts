@@ -196,16 +196,62 @@ export function provenanceFromArtDirection(
   return provenance;
 }
 
+const MAX_IMAGE_ID_LENGTH = 64;
+
+/** The first free `<id>-2`, `<id>-3`, … so the same entry always gets the same answer. */
+function nextFreeImageId(id: string, taken: ReadonlySet<string>): string {
+  for (let n = 2; ; n += 1) {
+    const suffix = `-${n}`;
+    const candidate = `${id.slice(0, MAX_IMAGE_ID_LENGTH - suffix.length)}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * Gives every attachment its own ID, so an edit by ID cannot reach the wrong
+ * image. Repaired here rather than rejected by `EntitySchema`: a rejected entry
+ * would block publishing and stop guests opening worlds already published (#6602).
+ * The first holder keeps the ID.
+ */
+function withUniqueImageIds(
+  images: readonly EntityImageAttachment[],
+): EntityImageAttachment[] {
+  const taken = new Set(images.map((item) => item.id));
+  if (taken.size === images.length) return [...images];
+  const seen = new Set<string>();
+  return images.map((item) => {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      return item;
+    }
+    const id = nextFreeImageId(item.id, taken);
+    taken.add(id);
+    return { ...item, id };
+  });
+}
+
+/**
+ * `legacy-primary`, unless an earlier cover already stored under that ID is
+ * still in the gallery.
+ */
+function legacyPrimaryIdFor(images: readonly EntityImageAttachment[]): string {
+  const taken = new Set(images.map((item) => item.id));
+  return taken.has(LEGACY_PRIMARY_IMAGE_ID)
+    ? nextFreeImageId(LEGACY_PRIMARY_IMAGE_ID, taken)
+    : LEGACY_PRIMARY_IMAGE_ID;
+}
+
 function buildLegacyVirtualAttachment(
   entity: EntityImageSource,
   legacyImage: string,
+  existing: readonly EntityImageAttachment[],
   now?: number,
 ): EntityImageAttachment {
   const provenance = provenanceFromArtDirection(entity.imageArtDirection);
   const createdAt = entity.createdAt ?? now ?? 0;
   const updatedAt = entity.updatedAt ?? entity.createdAt ?? now ?? 0;
   return {
-    id: LEGACY_PRIMARY_IMAGE_ID,
+    id: legacyPrimaryIdFor(existing),
     image: legacyImage,
     ...(entity.thumbnail ? { thumbnail: entity.thumbnail } : {}),
     role: defaultRoleForEntityType(entity.type),
@@ -225,7 +271,7 @@ function buildLegacyVirtualAttachment(
 export function resolveEntityImages(
   entity: EntityImageSource,
 ): ResolvedEntityImage[] {
-  const existing = entity.images ?? [];
+  const existing = withUniqueImageIds(entity.images ?? []);
   const legacyImage =
     typeof entity.image === "string" && entity.image.length > 0
       ? entity.image
@@ -238,7 +284,7 @@ export function resolveEntityImages(
   const resolved: ResolvedEntityImage[] = [];
   if (legacyImage && !hasLegacyMaterialised) {
     resolved.push({
-      ...buildLegacyVirtualAttachment(entity, legacyImage),
+      ...buildLegacyVirtualAttachment(entity, legacyImage, existing),
       isPrimary: true,
       isLegacyVirtual: true,
     });
@@ -275,9 +321,9 @@ export function normalizeEntityImagesForWrite(
   entity: EntityImageSource,
   now: number,
 ): EntityImageAttachment[] {
-  const existing = entity.images
-    ? entity.images.map((item) => ({ ...item }))
-    : [];
+  const existing = withUniqueImageIds(entity.images ?? []).map((item) => ({
+    ...item,
+  }));
   const legacyImage =
     typeof entity.image === "string" && entity.image.length > 0
       ? entity.image
@@ -288,7 +334,9 @@ export function normalizeEntityImagesForWrite(
         `Cannot materialise legacy primary image: entity already has ${existing.length} image attachments (maximum ${MAX_ENTITY_IMAGES})`,
       );
     }
-    existing.unshift(buildLegacyVirtualAttachment(entity, legacyImage, now));
+    existing.unshift(
+      buildLegacyVirtualAttachment(entity, legacyImage, existing, now),
+    );
   } else if (existing.length > MAX_ENTITY_IMAGES) {
     throw new Error(
       `Entity image attachments (${existing.length}) exceed maximum of ${MAX_ENTITY_IMAGES}`,

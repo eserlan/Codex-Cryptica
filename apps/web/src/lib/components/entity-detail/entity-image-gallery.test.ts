@@ -66,6 +66,46 @@ function makeDeps(
   };
 }
 
+describe("a new cover while an earlier one is stored as legacy-primary (#6602)", () => {
+  const entity = makeEntity({
+    image: "images/new.webp",
+    images: [
+      makeAttachment({ id: "legacy-primary", image: "images/old.webp" }),
+    ],
+  });
+  const idOf = (image: string) =>
+    getVisibleGalleryImages(entity, {
+      isGuest: false,
+      defaultVisibility: "visible",
+    }).find((img) => img.image === image)!.id;
+  const savedImages = (deps: EntityGalleryDeps) =>
+    vi
+      .mocked(deps.updateEntity)
+      .mock.calls[0]![1].images?.map((img) => [img.image, img.visibility]);
+
+  it.each([
+    ["images/old.webp", "hidden", "visible"],
+    ["images/new.webp", "visible", "hidden"],
+  ])("hides only %s", async (image, oldVisibility, newVisibility) => {
+    const deps = makeDeps();
+    await toggleEntityImageVisibility(entity, idOf(image), deps);
+    expect(savedImages(deps)).toEqual([
+      ["images/new.webp", newVisibility],
+      ["images/old.webp", oldVisibility],
+    ]);
+  });
+
+  it.each([
+    ["images/old.webp", "images/new.webp", false],
+    ["images/new.webp", "images/old.webp", true],
+  ])("removes only %s", async (image, kept, clearedPrimary) => {
+    const deps = makeDeps();
+    const result = await detachEntityImage(entity, idOf(image), deps);
+    expect(savedImages(deps)).toEqual([[kept, "visible"]]);
+    expect(result).toMatchObject({ ok: true, clearedPrimary });
+  });
+});
+
 describe("entity-image-gallery helpers", () => {
   describe("getVisibleGalleryImages & shouldAutoExpandGallery", () => {
     it("handles empty, legacy single, and multi-image entities", () => {

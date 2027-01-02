@@ -210,6 +210,75 @@ describe("resolveEntityImages & legacy compatibility", () => {
     expect((legacy as { images?: unknown }).images).toBeUndefined();
   });
 
+  it("gives a new cover its own ID when an earlier cover is stored as legacy-primary", () => {
+    const entity = {
+      id: "tavern",
+      image: "images/new.webp",
+      images: [
+        makeAttachment({
+          id: LEGACY_PRIMARY_IMAGE_ID,
+          image: "images/old.webp",
+        }),
+      ],
+    };
+    const ids = (images: EntityImageAttachment[]) =>
+      images.map((img) => [img.id, img.image]);
+    const expected = [
+      ["legacy-primary-2", "images/new.webp"],
+      [LEGACY_PRIMARY_IMAGE_ID, "images/old.webp"],
+    ];
+
+    expect(ids(resolveEntityImages(entity))).toEqual(expected);
+    const written = normalizeEntityImagesForWrite(entity, 500);
+    expect(ids(written)).toEqual(expected);
+
+    // Saved once, then given a third cover.
+    expect(
+      ids(
+        resolveEntityImages({
+          ...entity,
+          image: "images/third.webp",
+          images: written,
+        }),
+      ),
+    ).toEqual([["legacy-primary-3", "images/third.webp"], ...expected]);
+  });
+
+  it("separates stored attachments that share an ID, without changing the source", () => {
+    const long = "x".repeat(64);
+    const images = ["a", "a", "a-2", "a", long, long].map((id, i) =>
+      makeAttachment({ id, image: `images/${i}.webp` }),
+    );
+    const before = structuredClone(images);
+    const ids = resolveEntityImages({ id: "e1", images }).map((img) => img.id);
+
+    expect(ids).toEqual([
+      "a",
+      "a-3",
+      "a-2",
+      "a-4",
+      long,
+      `${"x".repeat(62)}-2`,
+    ]);
+    expect(images).toEqual(before);
+    const written = normalizeEntityImagesForWrite({ id: "e1", images }, 500);
+    expect(written.map((img) => img.id)).toEqual(ids);
+    for (const img of written) {
+      expect(EntityImageAttachmentSchema.safeParse(img).success).toBe(true);
+    }
+  });
+
+  it("still accepts an entry with a repeated ID, so it can be opened and repaired", () => {
+    const images = [
+      makeAttachment({ id: "a", image: "images/1.webp" }),
+      makeAttachment({ id: "a", image: "images/2.webp" }),
+    ];
+    expect(
+      EntitySchema.safeParse({ id: "e1", type: "note", title: "E", images })
+        .success,
+    ).toBe(true);
+  });
+
   it("rejects overflow when materialising legacy entity.image would exceed MAX_ENTITY_IMAGES", () => {
     const fullImages = Array.from({ length: MAX_ENTITY_IMAGES }, (_, i) =>
       makeAttachment({
