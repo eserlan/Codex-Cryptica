@@ -28,6 +28,7 @@ import {
   type VaultEntry,
 } from "./entries";
 import { formatTransferStatusReply } from "./image-transfers";
+import { measureUtf8Bytes } from "./utf8";
 import { aggregateLabels } from "./labels";
 import { isEnvelopeCurrent } from "./scope";
 import type {
@@ -137,12 +138,6 @@ function toVaultNoteSummary(
       ? { connections: entry.connections }
       : {}),
   };
-}
-
-const utf8Encoder = new TextEncoder();
-
-function measureUtf8Bytes(text: string | undefined): number {
-  return text ? utf8Encoder.encode(text).byteLength : 0;
 }
 
 /** A vault as stored on this device: entries, and their text by entry ID. */
