@@ -162,10 +162,15 @@ function parseDirectProbeAck(message) {
   try {
     const parsed = JSON.parse(message.text);
     const consented = parsed?.directTransferConsented === true;
+    const tabLive = parsed?.tabLive === true || parsed?.visible === true;
+    const tabVisible =
+      typeof parsed?.tabVisible === "boolean"
+        ? parsed.tabVisible
+        : parsed?.visible === true;
     return {
       ok: true,
-      tabLive: parsed?.tabLive === true,
-      tabVisible: parsed?.tabVisible === true,
+      tabLive,
+      tabVisible,
       directTransferConsented: consented,
       ...(consented
         ? { wrongVaultActive: parsed?.wrongVaultActive === true }
@@ -211,24 +216,21 @@ function sendSingleRuntimeProbe(relay, ws, client, kind, envelope) {
         if (kind === "direct_image") {
           return finish(parseDirectProbeAck(message));
         }
-        const ack = parseOutboundProbeAckWithReason(message);
-        if (ack.ack) {
-          const consented = ack.ack.outboundImageConsented === true;
-          return finish({
-            ok: true,
-            tabLive: ack.ack.tabLive === true,
-            tabVisible: ack.ack.tabVisible === true,
-            outboundImageConsented: consented,
-            ...(consented
-              ? { wrongVaultActive: ack.ack.wrongVaultActive === true }
-              : {}),
-          });
-        }
         if (isPausedReply(message)) {
           return finish({
             ok: true,
             paused: true,
             reason: "open_vault_required",
+          });
+        }
+        const ack = parseOutboundProbeAckWithReason(message);
+        if (ack.ok) {
+          return finish({
+            ok: true,
+            tabLive: true,
+            tabVisible: ack.tabVisible === true,
+            outboundImageConsented: true,
+            wrongVaultActive: false,
           });
         }
         return finish({
@@ -359,6 +361,9 @@ export async function runtimeProbeRoute(relay, { client, vaultId }) {
     sendSingleRuntimeProbe(relay, ws, client, "direct_image", envelope),
     sendSingleRuntimeProbe(relay, ws, client, "outbound_image", envelope),
   ]);
+  const sessionAfterProbe = await relay.live();
+  const statusAfterProbe = clientRefusal(sessionAfterProbe, client);
+  if (statusAfterProbe) return empty(statusAfterProbe);
   return Response.json({ online: true, direct, outbound });
 }
 

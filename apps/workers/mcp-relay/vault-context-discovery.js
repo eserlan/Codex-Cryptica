@@ -717,17 +717,25 @@ export async function handleGetVaultContextTool(env, props, rawArgs) {
   if (parseGetVaultContextArgs(rawArgs) === null) return rpcInvalidArgs();
   const loaded = await loadRuntimeContext(env, props);
   if (loaded.error) return loaded.error;
+  const initialCtx = loaded.context;
   const [availabilityEntry, runtimeProbe] = await probeContext(
     env,
     props,
-    loaded.context,
+    initialCtx,
   );
+  const refreshed = await loadRuntimeContext(env, props);
+  if (refreshed.error) return refreshed.error;
+  const finalCtx = refreshed.context;
+  const snapshotChanged =
+    (finalCtx.selection?.selectionVersion ?? 0) !==
+      (initialCtx.selection?.selectionVersion ?? 0) ||
+    (finalCtx.grantVersion ?? 0) !== (initialCtx.grantVersion ?? 0);
   return textResult(
     buildVaultContextPayload(
-      loaded.context,
+      finalCtx,
       props,
-      availabilityEntry,
-      runtimeProbe,
+      snapshotChanged ? null : availabilityEntry,
+      snapshotChanged ? null : runtimeProbe,
     ),
   );
 }
