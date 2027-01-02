@@ -262,26 +262,64 @@ export class CloudBackupPulls {
 
   private async flushBeforePull(
     flushPendingChanges: CloudBackupDeps["flushPendingChanges"],
-  ): Promise<ReadonlySet<string>> {
+    vaultId: string,
+  ): Promise<ReadonlySet<string> | null> {
     if (!flushPendingChanges) return new Set();
     try {
-      const result = await flushPendingChanges();
-      const drained =
-        typeof result === "boolean" ? result : Boolean(result?.drained);
-      if (!drained) {
+      const result = await flushPendingChanges(vaultId);
+      if (
+        !result ||
+        result.known !== true ||
+        !(result.pendingEntityIds instanceof Set)
+      ) {
+        console.warn(
+          "[CloudBackup] Pending chat-bridge changes could not be verified before pull; aborting pull",
+        );
+        return null;
+      }
+      if (!result.drained) {
         console.warn(
           "[CloudBackup] Pending chat-bridge changes did not drain before pull; continuing with 3-way merge",
         );
       }
-      return typeof result === "object" && result?.pendingEntityIds
-        ? result.pendingEntityIds
-        : new Set();
+      return result.pendingEntityIds;
     } catch {
       console.warn(
-        "[CloudBackup] Pending chat-bridge changes failed to flush before pull; continuing with 3-way merge",
+        "[CloudBackup] Pending chat-bridge changes failed to verify before pull; aborting pull",
       );
-      return new Set();
+      return null;
     }
+  }
+
+  private async prepareAndReadFeed(
+    record: LocalCloudBackupRecord,
+    vaultId: string,
+  ): Promise<
+    | {
+        pendingEntityIds: ReadonlySet<string>;
+        feed: Extract<ChangeFeedOutcome, { kind: "changes" | "resync" }>;
+        statusAt: string | null;
+      }
+    | { outcome: PullOutcome }
+  > {
+    const pendingEntityIds = await this.flushBeforePull(
+      this.deps!.flushPendingChanges,
+      record.vaultId,
+    );
+    if (pendingEntityIds === null) {
+      return {
+        outcome: {
+          kind: "failed",
+          error: "Could not verify pending chat-app changes before syncing.",
+        },
+      };
+    }
+    if (this.deps?.activeVaultId() !== vaultId) {
+      return { outcome: { kind: "failed", error: "The vault changed." } };
+    }
+    const read = await this.readFeed(record, vaultId);
+    if ("outcome" in read) return read;
+    return { pendingEntityIds, ...read };
   }
 
   private async execute(vaultId: string): Promise<PullOutcome> {
@@ -290,10 +328,7 @@ export class CloudBackupPulls {
     if (!record?.enabled || record.linkGone || !deps.base) {
       return { kind: "off" };
     }
-    const pendingEntityIds = await this.flushBeforePull(
-      deps.flushPendingChanges,
-    );
-    const read = await this.readFeed(record, vaultId);
+    const read = await this.prepareAndReadFeed(record, vaultId);
     if ("outcome" in read) return read.outcome;
     const loaded = await this.loadFed(record, read.feed, read.statusAt);
     if (!loaded.ok) return failureOutcome(loaded);
@@ -303,7 +338,7 @@ export class CloudBackupPulls {
       fed,
       read.feed.kind === "resync",
       this.authorName(record),
-      pendingEntityIds,
+      read.pendingEntityIds,
     );
     if (held) return { kind: "held" };
     await storePulledCloudBackupRecord(deps.runtime, vaultId, {

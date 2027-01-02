@@ -758,9 +758,9 @@ export function configureCloudBackup(): void {
     readLocalFile,
     isLocalFileMissing,
     notify: (message) => notificationStore.notify(message, "info"),
-    flushPendingChanges: () =>
+    flushPendingChanges: (vaultId) =>
       import("#lib/stores/chat-bridge-changes.svelte.js").then(
-        ({ chatBridgeChanges }) => chatBridgeChanges.settle(),
+        ({ chatBridgeChanges }) => chatBridgeChanges.settle(vaultId),
       ),
     displayName: () => sharedVaultIdentity.displayName(),
     notifyDeletes: (vaultId, tombstones) =>

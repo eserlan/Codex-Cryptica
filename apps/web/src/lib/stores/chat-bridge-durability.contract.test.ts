@@ -314,16 +314,28 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await storeLabel(IDS[0]);
       const { page, entities } = openPage();
       void page.save();
-      expect(await page.settle()).toEqual({ drained: true });
+      expect(await page.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set(),
+      });
       expect(smiths(entities)).toEqual([IDS[0]]);
       await storeLabel(IDS[1]);
-      expect(await page.settle()).toEqual({ drained: true });
+      expect(await page.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set(),
+      });
       expect(smiths(entities)).toEqual([IDS[0], IDS[1]]);
     });
 
     it("does not take the lock when nothing waits", async () => {
       const alone = vi.fn(async (run: () => Promise<void>) => run());
-      expect(await openPage(alone).page.settle()).toEqual({ drained: true });
+      expect(await openPage(alone).page.settle()).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set(),
+      });
       expect(alone).not.toHaveBeenCalled();
     });
 
@@ -349,6 +361,7 @@ describe("changes answered with stored are never lost (#6746)", () => {
       }
       expect(settledResult).toEqual({
         drained: false,
+        known: true,
         pendingEntityIds: new Set([IDS[0]]),
       });
       expect([smiths(entities), await waiting()]).toMatchObject([
@@ -366,6 +379,7 @@ describe("changes answered with stored are never lost (#6746)", () => {
       const { page: busyPage } = openPage(async () => {});
       expect(await busyPage.settle()).toEqual({
         drained: false,
+        known: true,
         pendingEntityIds: new Set([IDS[0]]),
       });
 
@@ -375,8 +389,100 @@ describe("changes answered with stored are never lost (#6746)", () => {
       expect(heldPage.problems).toHaveLength(1);
       expect(await heldPage.settle()).toEqual({
         drained: true,
+        known: true,
         pendingEntityIds: new Set([IDS[0]]),
       });
+    });
+
+    it("returns known: false when targetVaultId mismatches, initial queue read rejects/times out, or active vault switches during settlement", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { page: mismatchPage } = openPage();
+      expect(await mismatchPage.settle("other")).toEqual({
+        drained: false,
+        known: false,
+      });
+
+      const originalGet = entityDb.appSettings.get.bind(entityDb.appSettings);
+      const getSpy = vi.spyOn(entityDb.appSettings, "get");
+      try {
+        // Initial queue read rejects.
+        getSpy.mockRejectedValueOnce(new Error("idb read failed"));
+        const { page: rejectPage } = openPage();
+        expect(await rejectPage.settle("a")).toEqual({
+          drained: false,
+          known: false,
+        });
+
+        // Initial queue read times out before resolving.
+        let releaseInitial!: (value: unknown) => void;
+        let initialReadStarted = false;
+        getSpy.mockImplementationOnce(() => {
+          initialReadStarted = true;
+          return new Promise((resolve) => {
+            releaseInitial = resolve;
+          }) as never;
+        });
+        const { page: timeoutPage } = openPage();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        let timedOutResult;
+        try {
+          const settled = timeoutPage.settle("a");
+          await vi.waitFor(() => expect(initialReadStarted).toBe(true));
+          vi.advanceTimersByTime(2_000);
+          timedOutResult = await settled;
+        } finally {
+          vi.useRealTimers();
+        }
+        releaseInitial(undefined);
+        expect(timedOutResult).toEqual({
+          drained: false,
+          known: false,
+        });
+
+        // Active vault switches during initial queue read.
+        let releaseSwitchRead!: (value: unknown) => void;
+        let switchReadStarted = false;
+        getSpy.mockImplementationOnce(() => {
+          switchReadStarted = true;
+          return new Promise((resolve) => {
+            releaseSwitchRead = resolve;
+          }) as never;
+        });
+        const { page: switchOnReadPage, notes: switchOnReadNotes } = openPage();
+        const switchOnReadPromise = switchOnReadPage.settle("a");
+        await vi.waitFor(() => expect(switchReadStarted).toBe(true));
+        switchOnReadNotes.activeVaultId = "b";
+        releaseSwitchRead(undefined);
+        expect(await switchOnReadPromise).toEqual({
+          drained: false,
+          known: false,
+        });
+
+        // Active vault switches during save after authoritative initial read.
+        getSpy.mockImplementation(originalGet);
+        await pair(openGrants(), KEY);
+        await storeLabel(IDS[0]);
+        const { page: switchOnSavePage, notes: switchOnSaveNotes } = openPage();
+        let releaseLoad!: () => void;
+        switchOnSaveNotes.loadEntityContent.mockReturnValueOnce(
+          new Promise<void>((resolve) => {
+            releaseLoad = resolve;
+          }),
+        );
+        const switchOnSavePromise = switchOnSavePage.settle("a");
+        await vi.waitFor(() =>
+          expect(switchOnSaveNotes.loadEntityContent).toHaveBeenCalled(),
+        );
+        switchOnSaveNotes.activeVaultId = "b";
+        releaseLoad();
+        expect(await switchOnSavePromise).toEqual({
+          drained: false,
+          known: false,
+        });
+      } finally {
+        getSpy.mockRestore();
+        warn.mockRestore();
+      }
     });
 
     it("collects pendingEntityIds for move, entry, link, and image-transfer while skipping other-vault items", async () => {
@@ -477,9 +583,10 @@ describe("changes answered with stored are never lost (#6746)", () => {
       await put(CHAT_BRIDGE_CHANGES_PREFIX + "a", queue);
       const { page } = openPage();
       const result = await page.settle();
-      expect(result.drained).toBe(true);
-      expect(result.pendingEntityIds).toEqual(
-        new Set([
+      expect(result).toEqual({
+        drained: true,
+        known: true,
+        pendingEntityIds: new Set([
           "ent-move",
           "ent-parent",
           "ent-new",
@@ -488,7 +595,7 @@ describe("changes answered with stored are never lost (#6746)", () => {
           "ent-dst",
           "ent-img",
         ]),
-      );
+      });
     });
 
     it("scopes pendingVaultId and clears synchronously on clearForVault without exposing stale GM-only loads", async () => {

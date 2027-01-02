@@ -215,6 +215,17 @@ function pendingEntityIdsForVault(
   return ids;
 }
 
+export type ChatBridgeSettleResult =
+  | {
+      drained: boolean;
+      known: true;
+      pendingEntityIds: ReadonlySet<string>;
+    }
+  | {
+      drained: false;
+      known: false;
+    };
+
 export class ChatBridgeChanges {
   /** All waiting and held changes of the open vault. */
   pending = $state.raw<StoredChange[]>([]);
@@ -296,22 +307,19 @@ export class ChatBridgeChanges {
 
   /**
    * Saves what waits before the chat app gets an answer or a cloud pull reads
-   * local state. Gives up after a moment and reports whether all un-held
-   * waiting changes drained cleanly, plus any entity IDs still referenced by
-   * remaining queued or held changes for this vault.
+   * local state. Gives up after a moment and returns an authoritative snapshot
+   * (`known: true`, `pendingEntityIds`) only after reading the target vault's
+   * queue while that vault remains open; otherwise returns
+   * `{ drained: false, known: false }`.
    */
-  async settle(): Promise<{
-    drained: boolean;
-    pendingEntityIds?: ReadonlySet<string>;
-  }> {
-    const vaultId = this.openVault();
-    if (!vaultId) {
-      const { activeVaultId, isGuest } = this.deps.notes;
-      if (!activeVaultId || isGuest) return { drained: true };
-      const pendingEntityIds = await this.safePendingEntityIds(activeVaultId);
-      return this.settleResult(false, pendingEntityIds);
+  async settle(targetVaultId?: string): Promise<ChatBridgeSettleResult> {
+    const openVaultId = this.openVault();
+    if (targetVaultId !== undefined && openVaultId !== targetVaultId) {
+      return { drained: false, known: false };
     }
-    let latestIds = new Set<string>();
+    const vaultId = targetVaultId ?? openVaultId;
+    if (!vaultId) return this.settleClosedVault();
+    let latestIds: Set<string> | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => resolve(false), SETTLE_MS);
@@ -323,29 +331,45 @@ export class ChatBridgeChanges {
         }),
         timeout,
       ]);
-      return this.settleResult(drained, latestIds);
+      if (this.openVault() !== vaultId || latestIds === null) {
+        return { drained: false, known: false };
+      }
+      return {
+        drained: Boolean(drained),
+        known: true,
+        pendingEntityIds: latestIds,
+      };
     } catch (error) {
       console.warn("[ChatBridge] Could not look for stored changes", error);
-      return this.settleResult(false, latestIds);
+      return { drained: false, known: false };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private settleResult(
-    drained: boolean,
-    pendingEntityIds: ReadonlySet<string>,
-  ): { drained: boolean; pendingEntityIds?: ReadonlySet<string> } {
-    return pendingEntityIds.size > 0
-      ? { drained, pendingEntityIds }
-      : { drained };
+  private async settleClosedVault(): Promise<ChatBridgeSettleResult> {
+    const { activeVaultId, isGuest } = this.deps.notes;
+    if (!activeVaultId || isGuest) {
+      return { drained: true, known: true, pendingEntityIds: new Set() };
+    }
+    const pendingEntityIds = await this.safePendingEntityIds(activeVaultId);
+    if (
+      !pendingEntityIds ||
+      this.deps.notes.activeVaultId !== activeVaultId ||
+      this.deps.notes.isGuest
+    ) {
+      return { drained: false, known: false };
+    }
+    return { drained: false, known: true, pendingEntityIds };
   }
 
-  private async safePendingEntityIds(vaultId: string): Promise<Set<string>> {
+  private async safePendingEntityIds(
+    vaultId: string,
+  ): Promise<Set<string> | null> {
     try {
       return pendingEntityIdsForVault(await this.load(vaultId), vaultId);
     } catch {
-      return new Set();
+      return null;
     }
   }
 
@@ -359,6 +383,7 @@ export class ChatBridgeChanges {
       return changes;
     };
     const initial = await readQueue();
+    if (this.openVault() !== vaultId) return false;
     const hasWaiting = (changes: StoredChange[]) =>
       changes.some((c) => !c.problem);
     if (!this.running && !hasWaiting(initial)) return true;

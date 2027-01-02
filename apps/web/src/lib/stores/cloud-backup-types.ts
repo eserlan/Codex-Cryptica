@@ -186,6 +186,17 @@ export interface CloudBackupRemoteDeps {
   newWholeId: () => string;
 }
 
+export type FlushPendingChangesResult =
+  | {
+      drained: boolean;
+      known: true;
+      pendingEntityIds: ReadonlySet<string>;
+    }
+  | {
+      drained: false;
+      known: false;
+    };
+
 export interface CloudBackupDeps {
   runtime: CloudBackupRuntime;
   /**
@@ -204,14 +215,13 @@ export interface CloudBackupDeps {
   artworkConsent?: CloudBackupArtworkConsent;
   activeVaultId: () => string | null;
   /**
-   * Optional hook to save waiting chat-bridge changes before a cloud pull.
-   * If it throws or reports `false` / `{ drained: false }`, the pull logs a
-   * warning and continues through the normal 3-way merge path while protecting
-   * any returned `pendingEntityIds` from remote tombstone or resync deletion.
+   * Optional hook to save waiting chat-bridge changes for `vaultId` before a
+   * cloud pull. Returns `known: true` with an authoritative `pendingEntityIds`
+   * snapshot when safe to continue merging (protecting those IDs from remote
+   * tombstone or resync deletion), or `known: false` (or rejects) when pending
+   * IDs could not be verified, which aborts the pull.
    */
-  flushPendingChanges?: () => Promise<
-    boolean | { drained: boolean; pendingEntityIds?: ReadonlySet<string> }
-  >;
+  flushPendingChanges?: (vaultId: string) => Promise<FlushPendingChangesResult>;
   /**
    * Vault-writing side of restore. Injected rather than imported so this store
    * has no direct dependency on the vault store, and so tests can assert the

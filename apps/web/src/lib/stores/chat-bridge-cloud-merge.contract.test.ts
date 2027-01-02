@@ -162,11 +162,12 @@ async function setupHarness(
     syncStopped: false,
   };
 
-  let flushImpl: NonNullable<
-    CloudBackupDeps["flushPendingChanges"]
-  > = async () => {
+  const fetchCalls: string[] = [];
+  let flushImpl: NonNullable<CloudBackupDeps["flushPendingChanges"]> = async (
+    vaultId,
+  ) => {
     order.push("flush:start");
-    const result = await changes.settle();
+    const result = await changes.settle(vaultId);
     order.push(
       `flush:done:${entities.king?.content ?? "missing"}:drained=${result.drained}`,
     );
@@ -184,7 +185,8 @@ async function setupHarness(
       baseUrl: "https://worker.test",
       storage,
       fetch: (async (url: string) => {
-        const tail = url.split("?")[0].split("/").pop();
+        const tail = url.split("?")[0].split("/").pop()!;
+        fetchCalls.push(tail);
         const body =
           tail === "status"
             ? { lastPushedAt: "t2" }
@@ -215,10 +217,10 @@ async function setupHarness(
       vaultTitle: "Saltmere",
       bundle: { entities: [] },
     }),
-    activeVaultId: () => VAULT_ID,
+    activeVaultId: () => notes.activeVaultId,
     base,
     notifyDeletes,
-    flushPendingChanges: () => flushImpl(),
+    flushPendingChanges: (vaultId) => flushImpl(vaultId),
     remote: {
       readLocal: async (_vaultId, ids) => {
         order.push(`readLocal:${entities.king?.content ?? "missing"}`);
@@ -262,6 +264,7 @@ async function setupHarness(
 
   return {
     order,
+    fetchCalls,
     entities,
     state,
     pulls,
@@ -328,28 +331,167 @@ describe("chat-bridge + CloudBackupPulls 3-way merge contract", () => {
     expect(await entityDb.appSettings.get(CHANGES_KEY)).toBeUndefined();
   });
 
-  it("logs a warning without secrets and continues through 3-way merge when flushPendingChanges throws", async () => {
+  it("logs a warning without secrets and aborts pull without applying tombstones when flushPendingChanges throws", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const h = await setupHarness({
-      id: "king",
-      title: "High King",
-      type: "character",
-      content: "Old.",
-      lore: "Secret.",
+    const h = await setupHarness(null, {
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
     });
     h.setFlush(async () => {
       h.order.push("flush:throw");
-      throw new Error("queue unavailable");
+      throw new Error("secret queue unavailable");
     });
 
     const outcome = await h.pulls.pullForPush();
-    expect(outcome).toEqual({ kind: "done" });
+    expect(outcome).toEqual({
+      kind: "failed",
+      error: "Could not verify pending chat-app changes before syncing.",
+    });
     expect(warn).toHaveBeenCalledWith(
-      "[CloudBackup] Pending chat-bridge changes failed to flush before pull; continuing with 3-way merge",
+      "[CloudBackup] Pending chat-bridge changes failed to verify before pull; aborting pull",
     );
-    expect(h.order).toEqual(["flush:throw", "readLocal:Old.", "apply"]);
-    expect(h.entities.king.title).toBe("High King");
+    expect(h.order).toEqual(["flush:throw"]);
+    expect(h.fetchCalls).toEqual([]);
+    expect(h.entities.king).toBeDefined();
     expect(h.entities.king.content).toBe("Old.");
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(1);
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("aborts pull without applying remote tombstone when initial queue read rejects", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setupHarness(null, {
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+    });
+    const getSpy = vi
+      .spyOn(entityDb.appSettings, "get")
+      .mockRejectedValueOnce(new Error("idb unavailable"));
+    try {
+      const outcome = await h.pulls.pullForPush();
+      expect(outcome).toEqual({
+        kind: "failed",
+        error: "Could not verify pending chat-app changes before syncing.",
+      });
+    } finally {
+      getSpy.mockRestore();
+    }
+    expect(h.fetchCalls).toEqual([]);
+    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
+    expect(h.entities.king).toBeDefined();
+    expect(h.entities.king.content).toBe("Old.");
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(1);
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("aborts pull without applying remote tombstone when initial queue read times out", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = await setupHarness(null, {
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+    });
+    let releaseRead!: (value: unknown) => void;
+    let readStarted = false;
+    const getSpy = vi
+      .spyOn(entityDb.appSettings, "get")
+      .mockImplementationOnce(() => {
+        readStarted = true;
+        return new Promise((resolve) => {
+          releaseRead = resolve;
+        }) as never;
+      });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let outcome;
+    try {
+      const pullPromise = h.pulls.pullForPush();
+      await vi.waitFor(() => expect(readStarted).toBe(true));
+      vi.advanceTimersByTime(2_000);
+      outcome = await pullPromise;
+    } finally {
+      vi.useRealTimers();
+      releaseRead?.(undefined);
+      getSpy.mockRestore();
+    }
+    expect(outcome).toEqual({
+      kind: "failed",
+      error: "Could not verify pending chat-app changes before syncing.",
+    });
+    expect(h.fetchCalls).toEqual([]);
+    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
+    expect(h.entities.king).toBeDefined();
+    expect(h.entities.king.content).toBe("Old.");
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(1);
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("aborts pull without applying remote tombstone when active vault switches during settlement", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let releaseRead!: (value: unknown) => void;
+    let readStarted = false;
+    const h = await setupHarness(null, {
+      tombstones: [
+        {
+          id: "king",
+          rev: 2,
+          deletedBy: "Mara",
+          deletedAt: "2026-11-01T00:00:00.000Z",
+          title: "King",
+        },
+      ],
+    });
+    const pending = await makePendingContentEdit(h.entities.king, "From chat.");
+    const getSpy = vi
+      .spyOn(entityDb.appSettings, "get")
+      .mockImplementationOnce(() => {
+        readStarted = true;
+        return new Promise((resolve) => {
+          releaseRead = resolve;
+        }) as never;
+      });
+    try {
+      const pullPromise = h.pulls.pullForPush();
+      await vi.waitFor(() => expect(readStarted).toBe(true));
+      h.notes.activeVaultId = "v-2";
+      releaseRead({ key: CHANGES_KEY, value: [pending] });
+      const outcome = await pullPromise;
+      expect(outcome).toEqual({
+        kind: "failed",
+        error: "Could not verify pending chat-app changes before syncing.",
+      });
+    } finally {
+      releaseRead?.(undefined);
+      getSpy.mockRestore();
+    }
+    expect(h.fetchCalls).toEqual([]);
+    expect(h.order).toEqual(["flush:start", "flush:done:Old.:drained=false"]);
+    expect(h.entities.king).toBeDefined();
+    expect(h.entities.king.content).toBe("Old.");
+    expect((await h.storage.read(VAULT_ID))?.revision).toBe(1);
+    expect(h.notifyDeletes).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
