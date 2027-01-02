@@ -107,6 +107,57 @@ describe("saving an uploaded picture with the real storage", () => {
     expect(files.has(`first/${kept!.image}`)).toBe(true);
   });
 
+  it("tries again with the next upload when a file could not be removed", async () => {
+    const made = setup();
+    const locked = vi
+      .spyOn(io, "deleteFile")
+      .mockRejectedValueOnce(new Error("locked"));
+    const dropped = await saveUploadedImage(
+      picture("dropped"),
+      "a",
+      () => false,
+      made.vault,
+    );
+    await dropped!.discard();
+    // The thumbnail was locked. The picture itself is gone.
+    expect(files.size).toBe(1);
+
+    // Also when another vault is open by then.
+    made.open("second");
+    const kept = await saveUploadedImage(
+      picture("kept"),
+      "b",
+      () => false,
+      made.vault,
+    );
+    await vi.waitFor(() =>
+      expect([...files.keys()].every((key) => key.startsWith("second/"))).toBe(
+        true,
+      ),
+    );
+    expect(files.size).toBe(2);
+    expect(files.has(`second/${kept!.image}`)).toBe(true);
+    locked.mockRestore();
+  });
+
+  it("gives up on a file after three attempts", async () => {
+    const { vault } = setup();
+    const locked = vi
+      .spyOn(io, "deleteFile")
+      .mockRejectedValue(new Error("locked"));
+    const upload = () =>
+      saveUploadedImage(picture("x"), "a", () => false, vault);
+    const settled = () => new Promise((resolve) => setTimeout(resolve));
+    await (await upload())!.discard();
+    for (let i = 0; i < 4; i++) {
+      await upload();
+      await settled();
+    }
+    // Three for the picture and three for its thumbnail.
+    expect(locked).toHaveBeenCalledTimes(6);
+    locked.mockRestore();
+  });
+
   it("writes nothing when it is already unwanted", async () => {
     const { vault } = setup();
     expect(
