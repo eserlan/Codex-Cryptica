@@ -74,11 +74,13 @@
       <div class="space-y-3">
         <div>
           <label
+            for="passage-type"
             class="block text-xs font-mono font-bold uppercase tracking-wider text-theme-muted mb-1"
           >
             Passage Type
           </label>
           <select
+            id="passage-type"
             bind:value={selectedType}
             class="w-full bg-theme-surface/40 border border-theme-border/70 rounded-xl px-3 py-2 text-sm text-theme-text focus:border-theme-primary outline-none"
           >
@@ -91,11 +93,13 @@
 
         <div>
           <label
+            for="passage-condition"
             class="block text-xs font-mono font-bold uppercase tracking-wider text-theme-muted mb-1"
           >
             Lock / Key / Trap Condition
           </label>
           <input
+            id="passage-condition"
             type="text"
             bind:value={condition}
             placeholder="e.g. Requires Bronze Key, Poison Dart Trap"
@@ -105,11 +109,13 @@
 
         <div>
           <label
+            for="passage-description"
             class="block text-xs font-mono font-bold uppercase tracking-wider text-theme-muted mb-1"
           >
             Passage Description
           </label>
           <input
+            id="passage-description"
             type="text"
             bind:value={description}
             placeholder="e.g. Heavy iron grate, Narrow stone fissure"

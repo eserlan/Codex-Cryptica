@@ -6,7 +6,7 @@
   import { basePath } from "#lib/utils/base-path.js";
 
   let { data } = $props();
-  const { article } = data;
+  const article = $derived(data.article);
 
   const parseContent = (content: string) => {
     return (async () => {

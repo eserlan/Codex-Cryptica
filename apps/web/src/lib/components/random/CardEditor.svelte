@@ -365,7 +365,3 @@
   <!-- Drawing sits beside authoring, exactly as rolling does for tables. -->
   <DeckView deck={source} {onChange} />
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

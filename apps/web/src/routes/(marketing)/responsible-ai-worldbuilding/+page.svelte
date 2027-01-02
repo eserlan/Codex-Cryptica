@@ -531,7 +531,3 @@
     </div>
   </section>
 </div>
-
-<style>
-  @reference "../../../app.css";
-</style>

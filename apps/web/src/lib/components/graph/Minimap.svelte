@@ -374,6 +374,7 @@
      the user asked for. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
   class="minimap-container {!isExpanded ? 'collapsed' : ''} {absolute
     ? 'absolute-pos'
