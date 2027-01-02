@@ -179,6 +179,29 @@ function seedRoots(
   }
 }
 
+function appendNodeEdges(
+  outgoing: readonly VaultGraphEdge[],
+  edgeByKey: Map<string, SubgraphEdge>,
+  entityById: ReadonlyMap<string, VaultNoteSummary>,
+  depths: ReadonlyMap<string, number>,
+  req: Pick<GetSubgraphRequest, "includeContainment" | "includeRelationships">,
+  allowedTypes: ReadonlySet<string> | null,
+  reasons: Set<SubgraphTruncationReason>,
+): void {
+  for (const edge of outgoing) {
+    if (!depths.has(edge.targetId)) continue;
+    if (!edgeMatchesRequest(edge, req, allowedTypes)) continue;
+    const mapped = toSubgraphEdge(edge, entityById);
+    const key = edgeKey(mapped);
+    if (edgeByKey.has(key)) continue;
+    if (edgeByKey.size >= MAX_SUBGRAPH_TRAVERSAL_EDGES) {
+      reasons.add("traversalEdgeCap");
+      return;
+    }
+    edgeByKey.set(key, mapped);
+  }
+}
+
 function collectSubgraphEdges(
   nodes: readonly SubgraphTraversedNode[],
   index: VaultConnectionIndex,
@@ -190,19 +213,15 @@ function collectSubgraphEdges(
 ): SubgraphEdge[] {
   const edgeByKey = new Map<string, SubgraphEdge>();
   for (const node of nodes) {
-    const outgoing = index.outboundByEntity[node.summary.id] ?? [];
-    for (const edge of outgoing) {
-      if (!depths.has(edge.targetId)) continue;
-      if (!edgeMatchesRequest(edge, req, allowedTypes)) continue;
-      const mapped = toSubgraphEdge(edge, entityById);
-      const key = edgeKey(mapped);
-      if (edgeByKey.has(key)) continue;
-      if (edgeByKey.size >= MAX_SUBGRAPH_TRAVERSAL_EDGES) {
-        reasons.add("traversalEdgeCap");
-        break;
-      }
-      edgeByKey.set(key, mapped);
-    }
+    appendNodeEdges(
+      index.outboundByEntity[node.summary.id] ?? [],
+      edgeByKey,
+      entityById,
+      depths,
+      req,
+      allowedTypes,
+      reasons,
+    );
   }
   return [...edgeByKey.values()].sort(compareSubgraphEdges);
 }

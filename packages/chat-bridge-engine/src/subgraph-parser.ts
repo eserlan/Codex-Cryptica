@@ -153,22 +153,8 @@ function parseCursorField(
   return { offset: Number(raw), rawCursor: raw };
 }
 
-/**
- * Strictly parses a `get_subgraph` JSON command payload. Returns `null` on any
- * unknown key, missing/invalid field, range violation, or pairing conflict
- * (`includeContainment: false` and `includeRelationships: false`).
- */
-export function parseGetSubgraphArgs(
-  rawValue: string,
-): GetSubgraphRequest | null {
-  if (!rawValue.trim()) return null;
-  const obj = parseDiagnosticsJsonObject(rawValue);
-  if (!obj) return null;
-  if (Object.keys(obj).some((key) => !ALLOWED_SUBGRAPH_KEYS.has(key))) {
-    return null;
-  }
-
-  const parsed = {
+function parseSubgraphFields(obj: Record<string, unknown>) {
+  return {
     roots: parseRootsField(obj),
     direction: parseEnumValue(obj, "direction", DIRECTION_VALUES),
     connectionTypes: parseConnectionTypesField(obj),
@@ -189,26 +175,25 @@ export function parseGetSubgraphArgs(
     includeRevision: parseBooleanValue(obj, "includeRevision"),
     cursor: parseCursorField(obj),
   };
+}
 
-  if (Object.values(parsed).some((v) => v === null)) {
-    return null;
-  }
-
-  const resolvedContainment = parsed.includeContainment ?? true;
-  const resolvedRelationships = parsed.includeRelationships ?? true;
-  if (!resolvedContainment && !resolvedRelationships) {
-    return null;
-  }
+function buildSubgraphRequest(
+  parsed: ReturnType<typeof parseSubgraphFields>,
+): GetSubgraphRequest | null {
+  if (Object.values(parsed).some((v) => v === null)) return null;
+  const includeContainment = parsed.includeContainment ?? true;
+  const includeRelationships = parsed.includeRelationships ?? true;
+  if (!includeContainment && !includeRelationships) return null;
 
   const cursor = parsed.cursor!;
   return {
     roots: parsed.roots!,
     direction: parsed.direction ?? DEFAULT_SUBGRAPH_DIRECTION,
-    ...(parsed.connectionTypes !== undefined && parsed.connectionTypes !== null
+    ...(parsed.connectionTypes
       ? { connectionTypes: parsed.connectionTypes }
       : {}),
-    includeContainment: resolvedContainment,
-    includeRelationships: resolvedRelationships,
+    includeContainment,
+    includeRelationships,
     maxDepth: parsed.maxDepth ?? DEFAULT_SUBGRAPH_MAX_DEPTH,
     draftPolicy: parsed.draftPolicy ?? DEFAULT_SUBGRAPH_DRAFT_POLICY,
     maxNodes: parsed.maxNodes ?? DEFAULT_SUBGRAPH_MAX_NODES,
@@ -220,6 +205,23 @@ export function parseGetSubgraphArgs(
     offset: cursor.offset,
     ...(cursor.rawCursor !== undefined ? { rawCursor: cursor.rawCursor } : {}),
   };
+}
+
+/**
+ * Strictly parses a `get_subgraph` JSON command payload. Returns `null` on any
+ * unknown key, missing/invalid field, range violation, or pairing conflict
+ * (`includeContainment: false` and `includeRelationships: false`).
+ */
+export function parseGetSubgraphArgs(
+  rawValue: string,
+): GetSubgraphRequest | null {
+  if (!rawValue.trim()) return null;
+  const obj = parseDiagnosticsJsonObject(rawValue);
+  if (!obj) return null;
+  if (Object.keys(obj).some((key) => !ALLOWED_SUBGRAPH_KEYS.has(key))) {
+    return null;
+  }
+  return buildSubgraphRequest(parseSubgraphFields(obj));
 }
 
 /** Canonical, order-independent payload for `v2:` cursor fingerprinting. */
