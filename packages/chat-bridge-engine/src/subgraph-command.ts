@@ -62,6 +62,35 @@ function shouldHydrateNode(
   return req.includeText || req.includeLore || req.includeRevision;
 }
 
+const utf8Encoder = new TextEncoder();
+
+function measureNoteBytes(note: SharedNote): number {
+  return (
+    utf8Encoder.encode(note.content).byteLength +
+    utf8Encoder.encode(note.lore).byteLength
+  );
+}
+
+async function readSubgraphBatch(
+  chunk: readonly SubgraphTraversedNode[],
+  ops: DiagnosticCommandOps,
+  maxBytes: number,
+): Promise<Array<{ limitExceeded: boolean; note: SharedNote | null }>> {
+  return Promise.all(
+    chunk.map(async (item) => {
+      try {
+        const note = await ops.readNote(item.summary.id, { maxBytes });
+        return { limitExceeded: false, note };
+      } catch (err) {
+        if (err instanceof VaultGraphAnalysisLimitError) {
+          return { limitExceeded: true, note: null };
+        }
+        throw err;
+      }
+    }),
+  );
+}
+
 async function hydratePageNodes(
   pageNodes: readonly SubgraphTraversedNode[],
   req: GetSubgraphRequest,
@@ -82,34 +111,34 @@ async function hydratePageNodes(
     if (!(await ops.isCurrent())) return null;
     const chunk = toHydrate.slice(i, i + READ_BATCH_SIZE);
     const remainingBudget = MAX_SUBGRAPH_HYDRATION_TOTAL_BYTES - totalBytes;
-    if (remainingBudget <= 0 || hydratedCount >= MAX_SUBGRAPH_HYDRATIONS) {
+    const perNoteMax = Math.min(
+      MAX_SUBGRAPH_HYDRATION_NOTE_BYTES,
+      Math.floor(remainingBudget / chunk.length),
+    );
+    if (perNoteMax <= 0 || hydratedCount >= MAX_SUBGRAPH_HYDRATIONS) {
       revisionsTruncated = true;
       unhydratedRevisionCount += toHydrate.length - i;
       break;
     }
 
-    const perNoteMax = Math.min(
-      MAX_SUBGRAPH_HYDRATION_NOTE_BYTES,
-      remainingBudget,
-    );
-    const loaded = await Promise.all(
-      chunk.map((item) =>
-        ops.readNote(item.summary.id, { maxBytes: perNoteMax }),
-      ),
-    );
+    const loaded = await readSubgraphBatch(chunk, ops, perNoteMax);
     if (!(await ops.isCurrent())) return null;
 
     for (let j = 0; j < chunk.length; j++) {
       const expectedId = chunk[j].summary.id;
-      const note = loaded[j];
-      if (!note || note.id !== expectedId) {
+      const result = loaded[j];
+      if (
+        result.limitExceeded ||
+        !result.note ||
+        result.note.id !== expectedId
+      ) {
         revisionsTruncated = true;
         unhydratedRevisionCount++;
         continue;
       }
       hydratedCount++;
-      totalBytes += note.content.length + note.lore.length;
-      notesById.set(expectedId, note);
+      totalBytes += measureNoteBytes(result.note);
+      notesById.set(expectedId, result.note);
     }
   }
 
@@ -366,7 +395,13 @@ export async function executeGetSubgraph(
     Math.max(0, (ops.maxReplyChars ?? MAX_REPLY_CHARS) - REPLY_OVERHEAD_CHARS),
   );
 
-  const buildForNodes = (nodes: Record<string, unknown>[]) => {
+  const boundary = [...traversal.boundary];
+  let omittedBoundaryCount = 0;
+
+  const buildPayload = (
+    nodes: Record<string, unknown>[],
+    boundarySlice: unknown[],
+  ) => {
     const idSet = new Set(nodes.map((n) => String(n.id)));
     const { edges, truncated: edgesTruncated } = filterEdgesForNodes(
       traversal.edges,
@@ -375,7 +410,7 @@ export async function executeGetSubgraph(
     );
     const localReasons = new Set(reasons);
     if (edgesTruncated) localReasons.add("maxEdges");
-    return buildReplyPayload(
+    const built = buildReplyPayload(
       req,
       snapshotFingerprint,
       totalMatchedNodes,
@@ -383,19 +418,31 @@ export async function executeGetSubgraph(
       traversal.unresolvedRoots,
       nodes,
       edges,
-      traversal.boundary,
+      boundarySlice,
       localReasons,
       hydration,
       resolved.offset,
       resolved.scope,
     );
+    if (omittedBoundaryCount > 0) {
+      built.boundaryTruncated = true;
+      built.omittedBoundaryCount = omittedBoundaryCount;
+    }
+    return built;
   };
 
-  let payload = buildForNodes(formattedNodes);
+  let payload = buildPayload(formattedNodes, boundary);
+  while (doubleJsonLength(payload) > budget && boundary.length > 0) {
+    reasons.add("maxBytes");
+    const drop = Math.max(1, Math.ceil(boundary.length / 4));
+    boundary.splice(Math.max(0, boundary.length - drop), drop);
+    omittedBoundaryCount = traversal.boundary.length - boundary.length;
+    payload = buildPayload(formattedNodes, boundary);
+  }
   while (doubleJsonLength(payload) > budget && formattedNodes.length > 0) {
     reasons.add("maxBytes");
     formattedNodes.pop();
-    payload = buildForNodes(formattedNodes);
+    payload = buildPayload(formattedNodes, boundary);
   }
 
   // Guard against emitting an unchanged nextCursor when a single node alone exceeds maxBytes.
