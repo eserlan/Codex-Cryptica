@@ -389,14 +389,14 @@ describe("entity-image-gallery helpers", () => {
       );
       expect(res).toEqual({
         ok: false,
-        error: "This image is too large. Choose one under 25 MB.",
+        error: "This image is too large. The limit is 25 MB.",
       });
       expect(deps.readDimensions).not.toHaveBeenCalled();
       expect(deps.saveImageToVault).not.toHaveBeenCalled();
     });
 
     it.each([
-      ["too many pixels", async () => ({ width: 8192, height: 6401 })],
+      ["too many pixels", async () => ({ width: 8000, height: 6501 })],
       ["could not be read", async () => undefined],
       ["could not be read", () => Promise.reject(new Error("decode"))],
     ])("rejects before saving: %s", async (message, readDimensions) => {
@@ -412,8 +412,8 @@ describe("entity-image-gallery helpers", () => {
     it("accepts a file exactly at both limits and keeps its files", async () => {
       const deps = makeDeps({
         readDimensions: async () => ({
-          width: 8192,
-          height: MAX_GALLERY_IMAGE_PIXELS / 8192,
+          width: 8000,
+          height: MAX_GALLERY_IMAGE_PIXELS / 8000,
         }),
       });
       const res = await addEntityGalleryImage(

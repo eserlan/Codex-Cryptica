@@ -22,10 +22,10 @@ import { systemClock } from "#lib/utils/runtime-deps.js";
 import { getImageDimensions } from "#lib/utils/image-processing.js";
 import { assetIOAdapter } from "#lib/stores/vault/adapters.svelte.js";
 
-/** Largest gallery upload; the same size the vault importer accepts per image. */
-export const MAX_GALLERY_IMAGE_BYTES = 25 * 1024 * 1024;
+// Decimal, so that they match the MB and megapixels in the messages and Help.
+export const MAX_GALLERY_IMAGE_BYTES = 25_000_000;
 /** Room for a full-size "50 megapixel" phone photo (up to 8192 x 6144). */
-export const MAX_GALLERY_IMAGE_PIXELS = 50 * 1024 * 1024;
+export const MAX_GALLERY_IMAGE_PIXELS = 52_000_000;
 
 export const ENTITY_IMAGE_ROLE_LABELS: Record<EntityImageRole, string> = {
   portrait: "Portrait",
@@ -216,7 +216,7 @@ function validateGalleryFile(file: File): string | null {
     return "Choose a PNG, JPEG, or WebP image file.";
   }
   if (file.size > MAX_GALLERY_IMAGE_BYTES) {
-    return "This image is too large. Choose one under 25 MB.";
+    return "This image is too large. The limit is 25 MB.";
   }
   return null;
 }
@@ -228,7 +228,7 @@ async function checkPixelBudget(
   const size = await readDimensions(file).catch(() => undefined);
   if (!size) return "This image could not be read. Try a different file.";
   return size.width * size.height > MAX_GALLERY_IMAGE_PIXELS
-    ? "This image has too many pixels. Choose one under 50 megapixels."
+    ? "This image has too many pixels. The limit is 52 megapixels."
     : null;
 }
 
