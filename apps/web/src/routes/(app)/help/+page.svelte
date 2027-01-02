@@ -28,7 +28,7 @@
 </svelte:head>
 
 <div
-  class="min-h-full shrink-0 w-full bg-theme-background p-6 lg:p-12 max-w-5xl mx-auto"
+  class="min-h-full shrink-0 w-full theme-on-chrome p-6 lg:p-12 max-w-5xl mx-auto"
 >
   <div class="mb-12">
     <h1

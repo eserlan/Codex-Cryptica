@@ -600,6 +600,37 @@
     --color-amber-950: #451a03;
   }
 
+  /*
+   * For shared content built with `theme-*` tokens but shown on the neutral
+   * chrome background, such as Help. World theme colours are chosen for the
+   * theme's own background and can be unreadable here (#6662).
+   * Both levels are needed: `theme-*` tokens are resolved at the root, and
+   * `.prose` reads the `--color-text-*` tokens below them.
+   */
+  .theme-on-chrome {
+    --color-text-primary: var(--chrome-text);
+    /* Plain chrome-muted drops below 4.5:1 on a tinted card in light mode. */
+    --color-text-muted: color-mix(
+      in srgb,
+      var(--chrome-muted) 80%,
+      var(--chrome-text)
+    );
+    --color-text-dim: var(--color-text-muted);
+    --color-accent-primary: var(--chrome-accent);
+    --color-accent-dim: var(--chrome-accent);
+    --color-bg-surface: var(--chrome-surface);
+    --color-border-primary: var(--chrome-border);
+    --link: var(--chrome-accent);
+
+    --color-theme-text: var(--chrome-text);
+    --color-theme-muted: var(--color-text-muted);
+    --color-theme-primary: var(--chrome-accent);
+    --color-theme-on-primary: var(--chrome-bg);
+    --color-theme-surface: var(--chrome-surface);
+    --color-theme-border: var(--chrome-border);
+    --color-theme-link: var(--chrome-accent);
+  }
+
   /* Force all descendants in chrome to inherit the font, except mono elements */
   header *:not(code):not(pre):not(kbd):not(.font-mono),
   footer *:not(code):not(pre):not(kbd):not(.font-mono),
