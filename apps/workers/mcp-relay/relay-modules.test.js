@@ -514,6 +514,45 @@ describe("extracted relay operations", () => {
       expect((await response.json()).blob).toBe("AQID");
       expect([...bytes]).toEqual([0, 0, 0]);
     });
+    it("wipes bytes and rejects staging when an in-flight upload's owning socket was purged", async () => {
+      const { relay } = setup();
+      const oldWs = { readyState: 1 };
+      const newWs = { readyState: 1 };
+      const entry = { ownerWs: oldWs, invalidated: false };
+      relay.outbound.inFlightUploads.set("ex_stale", entry);
+      relay.outbound.inFlightUploads.set("ex_active", {
+        ownerWs: newWs,
+        invalidated: false,
+      });
+
+      // Purging oldWs invalidates & deletes only oldWs's in-flight upload, freeing its capacity slot.
+      relay.outbound.purgeForSocket(oldWs, true);
+      expect(entry.invalidated).toBe(true);
+      expect(relay.outbound.inFlightUploads.has("ex_stale")).toBe(false);
+      expect(relay.outbound.inFlightUploads.has("ex_active")).toBe(true);
+      expect(relay.outbound.hasCapacity()).toBe(true);
+
+      const bytes = new Uint8Array([9, 8, 7, 6]);
+      const res = await relay.outbound.stageValidatedUpload(
+        "ex_stale",
+        {
+          mode: "url",
+          downloadTokenHash: new Uint8Array([1]),
+          ownerWs: oldWs,
+        },
+        { bytes, mimeType: "image/png", sha256: "hash" },
+        relay.outbound.revocationEpoch,
+        {
+          liveSession: async () => ({ id: "s1" }),
+          hasSocket: () => true,
+          inFlightEntry: entry,
+        },
+      );
+      expect(res.status).toBe(503);
+      expect([...bytes]).toEqual([0, 0, 0, 0]);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      expect(relay.outbound.stagedExportBytes).toBe(0);
+    });
     it("refuses a missing staged export with no_socket when offline and export_purged when a socket is live", () => {
       const { relay, connections } = setup();
       const failJson = vi.fn(() => new Response(null, { status: 503 }));

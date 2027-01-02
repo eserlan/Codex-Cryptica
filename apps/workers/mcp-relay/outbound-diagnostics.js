@@ -221,6 +221,12 @@ export function purgeOutboundForSocket(store, ws, hasOtherSocket) {
       store.purgePendingUpload(exportId);
     }
   }
+  for (const [exportId, entry] of [...store.inFlightUploads.entries()]) {
+    if (entry.ownerWs === ws) {
+      entry.invalidated = true;
+      store.inFlightUploads.delete(exportId);
+    }
+  }
   for (const [exportId, entry] of [...store.stagedExports.entries()]) {
     if (entry.ownerWs === ws) {
       store.purgeStagedExport(exportId);

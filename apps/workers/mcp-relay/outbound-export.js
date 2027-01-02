@@ -261,15 +261,15 @@ function failJson(status, errorCode, message) {
 export class OutboundExportStore {
   pendingExportUploads = new Map();
   stagedExports = new Map();
+  inFlightUploads = new Map();
   stagedExportBytes = 0;
-  inFlightUploads = 0;
   revocationEpoch = 0;
 
   hasCapacity(extraBytes = 0) {
     const activeCount =
       this.pendingExportUploads.size +
       this.stagedExports.size +
-      this.inFlightUploads;
+      this.inFlightUploads.size;
     return (
       activeCount < MAX_STAGED_EXPORTS_PER_SESSION &&
       this.stagedExportBytes + extraBytes <= MAX_STAGED_EXPORT_BYTES_PER_SESSION
@@ -325,6 +325,10 @@ export class OutboundExportStore {
     for (const exportId of [...this.pendingExportUploads.keys()]) {
       this.purgePendingUpload(exportId);
     }
+    for (const entry of this.inFlightUploads.values()) {
+      entry.invalidated = true;
+    }
+    this.inFlightUploads.clear();
     for (const exportId of [...this.stagedExports.keys()]) {
       this.purgeStagedExport(exportId);
     }
@@ -403,9 +407,68 @@ export class OutboundExportStore {
     ) {
       return reject(new Response(null, { status: 404 }));
     }
-    // Consume upload reservation synchronously so uploadToken is strictly single-use.
+    // Consume upload reservation synchronously so uploadToken is strictly single-use,
+    // and track owner-scoped in-flight state before reading the request body.
+    const inFlightEntry = {
+      ownerWs: pending.ownerWs ?? null,
+      invalidated: false,
+    };
+    this.inFlightUploads.set(exportId, inFlightEntry);
     this.purgePendingUpload(exportId);
-    return { ok: true, pending };
+    return { ok: true, pending, inFlightEntry };
+  }
+
+  isInFlightStale(exportId, inFlightEntry) {
+    if (!inFlightEntry) return false;
+    return (
+      inFlightEntry.invalidated ||
+      this.inFlightUploads.get(exportId) !== inFlightEntry
+    );
+  }
+
+  rejectStageAttempt(
+    exportId,
+    pending,
+    read,
+    startEpoch,
+    { isLive, hasSocket, inFlightEntry },
+  ) {
+    if (!isLive) {
+      this.purgeAll();
+      return new Response(null, { status: 410 });
+    }
+    if (this.revocationEpoch !== startEpoch) {
+      return failJson(
+        403,
+        "consent_required",
+        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+      );
+    }
+    if (!hasSocket() || this.isInFlightStale(exportId, inFlightEntry)) {
+      return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
+    }
+    if (
+      pending.mode === "resource" &&
+      read.bytes.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
+    ) {
+      return failJson(
+        422,
+        "too_large_for_resource",
+        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
+      );
+    }
+    const overSlots = this.stagedExports.size >= MAX_STAGED_EXPORTS_PER_SESSION;
+    const overBytes =
+      this.stagedExportBytes + read.bytes.byteLength >
+      MAX_STAGED_EXPORT_BYTES_PER_SESSION;
+    if (overSlots || overBytes) {
+      return failJson(
+        429,
+        "transfer_busy",
+        "Too many outbound image exports are currently staged. Wait a moment and try again.",
+      );
+    }
+    return null;
   }
 
   async stageValidatedUpload(
@@ -413,47 +476,19 @@ export class OutboundExportStore {
     pending,
     read,
     startEpoch,
-    { liveSession, hasSocket },
+    { liveSession, hasSocket, inFlightEntry = null },
   ) {
-    if (!(await liveSession())) {
+    const isLive = Boolean(await liveSession());
+    const rejected = this.rejectStageAttempt(
+      exportId,
+      pending,
+      read,
+      startEpoch,
+      { isLive, hasSocket, inFlightEntry },
+    );
+    if (rejected) {
       read.bytes.fill(0);
-      this.purgeAll();
-      return new Response(null, { status: 410 });
-    }
-    if (this.revocationEpoch !== startEpoch) {
-      read.bytes.fill(0);
-      return failJson(
-        403,
-        "consent_required",
-        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
-      );
-    }
-    if (!hasSocket()) {
-      read.bytes.fill(0);
-      return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
-    }
-    if (
-      pending.mode === "resource" &&
-      read.bytes.byteLength > MAX_RESOURCE_EXPORT_RAW_BYTES
-    ) {
-      read.bytes.fill(0);
-      return failJson(
-        422,
-        "too_large_for_resource",
-        'Image exceeds the 48 KiB limit for embedded resource mode. Retry export_entity_image with mode: "url".',
-      );
-    }
-    if (
-      this.stagedExports.size >= MAX_STAGED_EXPORTS_PER_SESSION ||
-      this.stagedExportBytes + read.bytes.byteLength >
-        MAX_STAGED_EXPORT_BYTES_PER_SESSION
-    ) {
-      read.bytes.fill(0);
-      return failJson(
-        429,
-        "transfer_busy",
-        "Too many outbound image exports are currently staged. Wait a moment and try again.",
-      );
+      return rejected;
     }
     const expiresAt = Date.now() + STAGED_EXPORT_TTL_MS;
     const timer = setTimeout(
@@ -487,21 +522,20 @@ export class OutboundExportStore {
     const auth = await this.authorizeUpload(request, exportId, liveSession);
     if (!auth.ok) return auth.response;
 
-    if (auth.pending.envelope && revalidateScope) {
-      const check = await revalidateScope(auth.pending.envelope);
-      if (!check.ok) {
-        await request.body?.cancel?.().catch(() => {});
-        return failJson(
-          check.status ?? 403,
-          check.errorCode ?? "grant_revoked",
-          "Export upload rejected because the vault grant is no longer active.",
-        );
-      }
-    }
-
     const startEpoch = this.revocationEpoch;
-    this.inFlightUploads++;
     try {
+      if (auth.pending.envelope && revalidateScope) {
+        const check = await revalidateScope(auth.pending.envelope);
+        if (!check.ok) {
+          await request.body?.cancel?.().catch(() => {});
+          return failJson(
+            check.status ?? 403,
+            check.errorCode ?? "grant_revoked",
+            "Export upload rejected because the vault grant is no longer active.",
+          );
+        }
+      }
+
       const read = await readBoundedExportUpload(
         request,
         request.headers.get("X-Export-Sha256"),
@@ -525,10 +559,12 @@ export class OutboundExportStore {
         auth.pending,
         read,
         startEpoch,
-        { liveSession, hasSocket },
+        { liveSession, hasSocket, inFlightEntry: auth.inFlightEntry },
       );
     } finally {
-      this.inFlightUploads = Math.max(0, this.inFlightUploads - 1);
+      if (this.inFlightUploads.get(exportId) === auth.inFlightEntry) {
+        this.inFlightUploads.delete(exportId);
+      }
     }
   }
 
