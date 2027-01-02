@@ -21,11 +21,10 @@ import { debugStore } from "#lib/stores/debug.svelte.js";
 import { systemClock } from "#lib/utils/runtime-deps.js";
 import { getImageDimensions } from "#lib/utils/image-processing.js";
 import { assetIOAdapter } from "#lib/stores/vault/adapters.svelte.js";
-
-// Decimal, so that they match the MB and megapixels in the messages and Help.
-export const MAX_GALLERY_IMAGE_BYTES = 25_000_000;
-/** Room for a full-size "50 megapixel" phone photo (up to 8192 x 6144). */
-export const MAX_GALLERY_IMAGE_PIXELS = 52_000_000;
+import {
+  checkEntityImageLimits,
+  type ReadImageDimensions,
+} from "./entity-image-limits.js";
 
 export const ENTITY_IMAGE_ROLE_LABELS: Record<EntityImageRole, string> = {
   portrait: "Portrait",
@@ -96,10 +95,7 @@ export interface EntityGalleryDeps {
       vaultHandle?: FileSystemDirectoryHandle;
     },
   ) => Promise<SavedGalleryVaultImage>;
-  /** Reads the size in pixels from the file, before it is drawn or converted. */
-  readDimensions: (
-    file: Blob,
-  ) => Promise<{ width: number; height: number } | undefined>;
+  readDimensions: ReadImageDimensions;
   getActiveVaultHandle: () => Promise<FileSystemDirectoryHandle | undefined>;
   deleteVaultFile: (
     path: string,
@@ -215,21 +211,7 @@ function validateGalleryFile(file: File): string | null {
   if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
     return "Choose a PNG, JPEG, or WebP image file.";
   }
-  if (file.size > MAX_GALLERY_IMAGE_BYTES) {
-    return "This image is too large. The limit is 25 MB.";
-  }
   return null;
-}
-
-async function checkPixelBudget(
-  file: File,
-  readDimensions: EntityGalleryDeps["readDimensions"],
-): Promise<string | null> {
-  const size = await readDimensions(file).catch(() => undefined);
-  if (!size) return "This image could not be read. Try a different file.";
-  return size.width * size.height > MAX_GALLERY_IMAGE_PIXELS
-    ? "This image has too many pixels. The limit is 52 megapixels."
-    : null;
 }
 
 /** Removes a new upload that no entry links to. Failing to is not an error. */
@@ -329,7 +311,7 @@ export async function addEntityGalleryImage(
   const rejection =
     validateGalleryFile(file) ??
     checkImageCapacity(entity, now) ??
-    (await checkPixelBudget(file, deps.readDimensions));
+    (await checkEntityImageLimits(file, deps.readDimensions));
   if (rejection) {
     deps.notify(rejection, "error");
     return { ok: false, error: rejection };

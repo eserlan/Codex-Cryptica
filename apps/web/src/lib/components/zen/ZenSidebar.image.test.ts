@@ -19,6 +19,12 @@ const { mockVault } = vi.hoisted(() => ({
   },
 }));
 
+// jsdom does not decode images.
+vi.mock("#lib/utils/image-processing.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getImageDimensions: vi.fn(async () => ({ width: 1024, height: 768 })),
+}));
+
 vi.mock("#lib/stores/vault.svelte.js", () => ({ vault: mockVault }));
 vi.mock("#lib/stores/oracle.svelte.js", () => ({
   oracle: {
