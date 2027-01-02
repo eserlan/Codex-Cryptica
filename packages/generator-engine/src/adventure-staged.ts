@@ -76,10 +76,13 @@ import {
   finaleDecidersLine,
   unseenDeciderHint,
   unseenDeciderProblems,
+  withBargainerOnTheWay,
+  withDeciderDirections,
   withEarlyBargainer,
 } from "./adventure/adventure-key-people";
 import { misplacedPeopleProblems } from "./adventure/adventure-cast-whereabouts";
 import {
+  actPeopleLine,
   actPlaceHint,
   actPlaceNames,
   actPlaceProblems,
@@ -682,7 +685,7 @@ async function runStaged(
 
   const assetPlaces = placesNeeded(stated);
   // Structure before prose: places, links, clues and climax are fixed here.
-  const { skeleton, plan } = await runStructure(deps, run, {
+  const structured = await runStructure(deps, run, {
     prompt,
     prefix,
     situation: stated,
@@ -690,6 +693,11 @@ async function runStaged(
     assetPlaces,
     rng,
   });
+  const { skeleton } = structured;
+  const plan = withBargainerOnTheWay(
+    structured.plan,
+    scaleProfile.escalationBeats.target,
+  );
 
   const castData = await runCast(deps, run, {
     prompt,
@@ -774,6 +782,7 @@ async function runStaged(
         skippablePlacesLine(skeleton, names) +
         skippedNeedLine(skeleton, names) +
         actPlacesLine(actPlaces) +
+        actPeopleLine(castData, actPlaces) +
         finaleDecidersLine(contract, plan, finalePlace) +
         finaleCompanyLine(plan, finalePlace) +
         farHelpLine(castData, actPlaces) +
@@ -822,8 +831,10 @@ async function runStaged(
     },
   );
   if (!consequences) return stop("consequences");
-  const { midpointTurn: retold, ...consequenceData } = withStructure(
-    consequences.data,
+  const withDirections = (d: Json) =>
+    withDeciderDirections(contract, d, castData, finalePlace, plan);
+  const { midpointTurn: retold, ...consequenceData } = withDirections(
+    withStructure(consequences.data),
   );
 
   return finishStagedAdventure(
@@ -846,12 +857,15 @@ async function runStaged(
         cast: withoutTrailingMetaTurnClauses(
           withoutStatusLabels(draft.cast, contract),
         ),
-        // Again here, because the final check may reword a scene's place away.
+        // Again here, because the final check may reword a scene's place, or
+        // the way to the ending, away.
         consequences: withoutTrailingMetaTurnClauses(
-          withActPlaces(
-            withoutStatusLabels(draft.consequences, contract),
-            actPlaces,
-            names,
+          withDirections(
+            withActPlaces(
+              withoutStatusLabels(draft.consequences, contract),
+              actPlaces,
+              names,
+            ),
           ),
         ),
       };

@@ -100,7 +100,8 @@ export interface KeyPerson {
   atStart?: true;
 }
 
-const MAX_KEY_PEOPLE = 2;
+/** One for each side of an agreement between up to three groups (#6350). */
+const MAX_KEY_PEOPLE = 3;
 const MAX_NAME_CHARS = 60;
 
 /**
@@ -127,10 +128,14 @@ function keyPersonSlot(
   home: string,
   maxNpcs: number,
 ): string | undefined {
+  // The ally is on the party's side too, so a third person can be them.
+  const ally = npcs.find((npc) => npc.role === "ally" && !npc.name);
   const resident = informants.find((npc) => npc.home === home);
   return (
     resident?.id ??
-    (npcs.length < maxNpcs ? `p${npcs.length + 1}` : informants.at(-1)?.id)
+    (npcs.length < maxNpcs
+      ? `p${npcs.length + 1}`
+      : (informants.at(-1) ?? ally)?.id)
   );
 }
 
@@ -216,7 +221,8 @@ export function keyPeopleOf(situation: Json): KeyPerson[] {
  * The plan with a slot for each person the objective hangs on, so they always
  * get an npcs entry. Someone to protect or find is met where the target is
  * found, else at the start; anyone else to persuade is at the climax, or at
- * the start when they belong there. They join the plan while the scale has room, else take over an informant's slot.
+ * the start when they belong there. They join the plan while the scale has room,
+ * else take over an informant's slot, or the ally's when no informant is left.
  */
 export function withKeyPeople(
   plan: AdventurePlan,
@@ -231,7 +237,7 @@ export function withKeyPeople(
     const free = npcs.filter((n) => n.role === "informant" && !n.name);
     const id = keyPersonSlot(npcs, free, home, maxNpcs);
     if (!id) continue;
-    const reused = free.find((n) => n.id === id);
+    const reused = npcs.find((n) => n.id === id);
     npcs = replaceOrAppendNpc(
       npcs,
       keyPersonNpc(reused, id, patron.id, home, person, plan),
@@ -297,9 +303,9 @@ const PART_TEXT: Record<NonNullable<PlanNpc["part"]>, string> = {
 function meetingNote(s: Skeleton, p: PlanNpc): string {
   if (p.part && p.home === findBeatNode(s)?.id)
     return " (the party finds them here, before the climax, and can bring them along)";
-  return p.part === "persuade" && p.home === entryNode(s)?.id
-    ? " (the party meets them here at the start and can bring them along; what would settle their decision is still ahead)"
-    : "";
+  if (p.part !== "persuade" || p.home === s.climax.at) return "";
+  const when = p.home === entryNode(s)?.id ? "at the start" : "on the way";
+  return ` (the party meets them here ${when} and can bring them along; what would settle their decision is still ahead)`;
 }
 
 function personLine(

@@ -384,7 +384,7 @@ describe("key people the objective hangs on", () => {
   const ILYRA = { name: "Ilyra Fen", part: "protect" as const };
   const YSELD = { name: "Commander Yseld", part: "persuade" as const };
 
-  it("reads at most two named people and drops what it can't use", () => {
+  it("reads at most three named people and drops what it can't use", () => {
     expect(
       keyPeopleOf({
         keyPeople: [
@@ -395,9 +395,10 @@ describe("key people the objective hangs on", () => {
           { name: "ilyra fen", part: "persuade" },
           YSELD,
           { name: "Third Person", part: "protect" },
+          { name: "Fourth Person", part: "protect" },
         ],
       }),
-    ).toEqual([ILYRA, YSELD]);
+    ).toEqual([ILYRA, YSELD, { name: "Third Person", part: "protect" }]);
     expect(keyPeopleOf({})).toEqual([]);
     expect(keyPeopleOf({ keyPeople: "Ilyra" })).toEqual([]);
   });

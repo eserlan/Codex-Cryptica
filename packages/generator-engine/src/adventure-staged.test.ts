@@ -3110,8 +3110,8 @@ describe("structure before prose (#6099)", () => {
     expect(retry!.message).toMatch(unlearnable);
   });
 
-  it("tells the final check when the retry still hides who they need (#6348)", async () => {
-    const { sent } = await run(
+  it("says itself who they need and where when the retry still hides it (#6348, #6350)", async () => {
+    const { result, sent } = await run(
       fakeModel({
         0: [FILL_REPLY],
         1: [
@@ -3129,7 +3129,14 @@ describe("structure before prose (#6099)", () => {
     );
     const unlearnable = 'hangs on "Sera Rook" at "Weir Mill"';
     expect(lastOf(sent, 3).message).toContain(unlearnable);
-    expect(lastOf(sent, 4).message).toContain(unlearnable);
+    const told = "the party needs Sera Rook, who is at Weir Mill.";
+    expect(lastOf(sent, 4).message).toContain(told);
+    expect(lastOf(sent, 4).message).not.toContain(unlearnable);
+    expect(result!.output.content + result!.output.lore).toContain(told);
+    // The writer is told who is at each act's place.
+    expect(lastOf(sent, 3).message).toContain(
+      'at "Ferry Causeway": "Sera Rook"; at "Weir Mill": "Oren Pell".',
+    );
   });
 
   it("says why the goal needs the finale, to the writer, the review and the GM (#6317)", async () => {

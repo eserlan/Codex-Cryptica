@@ -8,6 +8,7 @@
 import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
 import { normalizeToken, parsePersonName } from "./adventure-cast-names";
+import { planActPlaces } from "./adventure-journey";
 import type { AdventurePlan } from "./adventure-plan";
 import { keyPeopleOf } from "./adventure-plan-cast";
 import { entryNode } from "./adventure-skeleton-graph";
@@ -66,6 +67,37 @@ export function withEarlyBargainer(situation: Json): Json {
       return sameName(text(person.name), name)
         ? { ...person, meet: "start" }
         : raw;
+    }),
+  };
+}
+
+/**
+ * The plan with at most one person to persuade waiting at the finale: when
+ * three sides must agree, one is met at the start and another on the way
+ * (#6350). If nobody is at the start because one must be found, whoever would
+ * wait is moved there instead. Done once the map is settled, so that an act goes where they are.
+ */
+export function withBargainerOnTheWay(
+  plan: AdventurePlan | undefined,
+  acts: number,
+): AdventurePlan | undefined {
+  if (!plan) return undefined;
+  const { climax } = plan.skeleton;
+  const sides = plan.npcs.filter((p) => p.part === "persuade");
+  const waiting = sides.filter((p) => p.home === climax.at);
+  const places = planActPlaces(plan.skeleton, acts)?.slice(0, -1) ?? [];
+  const startsWithNobody = !sides.some((p) => p.home === places[0]);
+  const home = startsWithNobody
+    ? places[0]
+    : places.findLast((id) => id !== climax.at);
+  if (waiting.length < 2 || !home) return plan;
+  const moved = new Set(waiting.slice(1));
+  return {
+    ...plan,
+    npcs: plan.npcs.map((p) => {
+      if (!moved.has(p)) return p;
+      const { holds: _holds, ...rest } = p;
+      return { ...rest, home };
     }),
   };
 }
@@ -130,12 +162,8 @@ function learnedOnTheWay(
   ];
 }
 
-/**
- * Soft problems: nothing on the way tells the party who the objective hangs on
- * and where they are. A name in passing is not enough: "Brindle's order is
- * still missing" says neither (#6348).
- */
-export function unseenDeciderProblems(
+/** Everyone at the finale the objective hangs on whom nothing on the way points to. */
+function unseenDeciders(
   situation: Json,
   consequences: Json,
   cast: Json,
@@ -146,12 +174,75 @@ export function unseenDeciderProblems(
   const directions = learnedOnTheWay(consequences, cast, place).filter((t) =>
     t.toLowerCase().includes(where),
   );
-  return finaleDeciders(situation, plan)
-    .filter((name) => !directions.some((t) => namesPerson(t, name)))
-    .map(
-      (name) =>
-        `the objective hangs on "${name}" at "${place}", but the party cannot learn that; have one discovery's "text" name both "${name}" and "${place}" and say why they are needed`,
-    );
+  return finaleDeciders(situation, plan).filter(
+    (name) => !directions.some((t) => namesPerson(t, name)),
+  );
+}
+
+/**
+ * Soft problems: nothing on the way tells the party who the objective hangs on
+ * and where they are. A name in passing is not enough: "Brindle's order is
+ * still missing" says neither (#6348).
+ */
+export function unseenDeciderProblems(
+  ...args: Parameters<typeof unseenDeciders>
+): string[] {
+  const place = args[3];
+  return unseenDeciders(...args).map(
+    (name) =>
+      `the objective hangs on "${name}" at "${place}", but the party cannot learn that; have one discovery's "text" name both "${name}" and "${place}" and say why they are needed`,
+  );
+}
+
+/** The discovery best placed to say where `name` is: found before the finale, and about them if any is. */
+function discoveryToExtend(
+  discoveries: readonly Json[],
+  cast: Json,
+  place: string,
+  name: string,
+): Json | undefined {
+  const atFinale = [
+    place,
+    ...asArray(cast.npcs)
+      .map(asRecord)
+      .filter((n) => sameName(text(n.operatesAt), place))
+      .map((n) => text(n.name)),
+  ];
+  const early = discoveries.filter((d) =>
+    asArray(d.foundAt).some(
+      (at) => text(at) && !atFinale.some((late) => sameName(late, text(at))),
+    ),
+  );
+  return (
+    early.find((d) => namesPerson(`${text(d.title)}. ${text(d.text)}`, name)) ??
+    early[0]
+  );
+}
+
+/**
+ * The consequences with a sentence added to a discovery for each person the
+ * party still cannot learn about, for when the model leaves it so (#6350).
+ */
+export function withDeciderDirections(
+  situation: Json,
+  consequences: Json,
+  cast: Json,
+  place: string,
+  plan: AdventurePlan | undefined,
+): Json {
+  const names = unseenDeciders(situation, consequences, cast, place, plan);
+  if (names.length === 0) return consequences;
+  const discoveries = asArray(consequences.discoveries).map(asRecord);
+  for (const name of names) {
+    const chosen = discoveryToExtend(discoveries, cast, place, name);
+    if (!chosen) continue;
+    const said = text(chosen.text).replace(/([^.!?…"'”’)])$/, "$1.");
+    discoveries[discoveries.indexOf(chosen)] = {
+      ...chosen,
+      text: `${said} It also shows that the party needs ${name}, who is at ${place}.`.trim(),
+    };
+  }
+  return { ...consequences, discoveries };
 }
 
 /** Final-check hint when that is still so after the retry, or empty. */

@@ -5,9 +5,10 @@
  */
 
 import { escapeRegExp } from "../alien-race-prose-checks";
-import { trimmedText as text } from "../adventure-name";
+import { sameName, trimmedText as text } from "../adventure-name";
 import { asArray, asRecord } from "../llm-response-utils";
 import { midpointAct, planActPlaces } from "./adventure-journey";
+import { withoutRepeatedActLabel } from "./adventure-scale";
 import type { Skeleton } from "./adventure-skeleton";
 import { beatPlace } from "./adventure-skippable-places";
 import type { SlotNames } from "./adventure-structure-slots";
@@ -77,6 +78,19 @@ export function actPlacesLine(places: readonly string[]): string {
   return `- The place of each act is fixed, so that the acts can be played in order before time runs out: ${list}. Name that place in the beat's "trigger", let the scene happen there, and move no act elsewhere. If the midpoint turn is one of these scenes, it happens at that act's place. ${NEEDS_AT_HAND}.\n`;
 }
 
+/** Stage 3 line: who of the cast is at each act's place, so no act needs somebody who is not (#6350). */
+export function actPeopleLine(cast: Json, places: readonly string[]): string {
+  if (places.length === 0) return "";
+  const npcs = asArray(cast.npcs).map(asRecord);
+  const list = [...new Set(places)].map((place) => {
+    const here = npcs
+      .filter((n) => text(n.name) && sameName(text(n.operatesAt), place))
+      .map((n) => `"${text(n.name)}"`);
+    return `at "${place}": ${here.join(", ") || "nobody from the cast"}`;
+  });
+  return `- Who is at each act's place: ${list.join("; ")}. Whoever an act needs to speak, agree, decide or hand something over is named and is there, or the act says in one sentence that they came with the party or what brought them. Never let an act depend on unnamed delegates, elders or envoys.\n`;
+}
+
 /**
  * Whether the scene happens at `place`. "At the palace, after leaving the
  * vault" is set at the palace, but "From the mill, they reach the inn" is at the inn.
@@ -132,6 +146,14 @@ function withoutOpeningSkip(consequence: string, opening: string): string {
   return consequence.replace(skip, "").trim();
 }
 
+/** The act labelled once; a trigger that was only its title says where the act is instead. */
+function labelledOnce(written: Json, place: string | undefined): Json {
+  const beat = withoutRepeatedActLabel(written);
+  return place && text(written.trigger) && !text(beat.trigger)
+    ? { ...beat, trigger: `At ${place}.` }
+    : beat;
+}
+
 /**
  * The acts with their place added to each trigger that names none, and no
  * word on skipping the place where the party already is (#6345).
@@ -144,7 +166,7 @@ export function withActPlaces(
   if (places.length === 0) return consequences;
   const escalationBeats = asArray(consequences.escalationBeats).map(
     (raw, i) => {
-      const beat = asRecord(raw);
+      const beat = labelledOnce(asRecord(raw), places[i]);
       const trigger = text(beat.trigger);
       const consequence = text(beat.consequence);
       const place = places[i];
