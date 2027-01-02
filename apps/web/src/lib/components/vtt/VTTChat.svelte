@@ -121,7 +121,7 @@
         rows="1"></textarea>
       <button
         type="button"
-        class="w-10 h-10 flex items-center justify-center border border-theme-border bg-theme-bg/50 text-theme-muted rounded hover:border-theme-primary hover:text-theme-primary transition-all active:scale-95 shadow-inner shrink-0 self-end"
+        class="w-10 h-10 flex items-center justify-center border border-theme-text bg-theme-bg/50 text-theme-text rounded hover:border-theme-primary hover:bg-theme-primary/10 transition-all active:scale-95 shadow-inner shrink-0 self-end focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
         onclick={() => (modalUIStore.showDiceModal = true)}
         aria-label="Open Dice Roller"
         title="Open Dice Roller"
@@ -133,7 +133,7 @@
         type="button"
         onclick={handleSubmit}
         disabled={!input.trim()}
-        class="w-10 h-10 flex items-center justify-center border border-theme-border bg-theme-bg/50 text-theme-muted rounded hover:border-theme-primary hover:text-theme-primary transition-all active:scale-95 shadow-inner disabled:opacity-50 disabled:grayscale shrink-0 self-end"
+        class="w-10 h-10 flex items-center justify-center border border-theme-text bg-theme-bg/50 text-theme-text rounded hover:border-theme-primary hover:bg-theme-primary/10 transition-all active:scale-95 shadow-inner disabled:grayscale shrink-0 self-end focus-visible:ring-2 focus-visible:ring-theme-primary focus-visible:outline-none"
         aria-label="Send Message"
       >
         <span aria-hidden="true" class="icon-[lucide--send] w-4 h-4"></span>
