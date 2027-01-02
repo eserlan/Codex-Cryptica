@@ -10,12 +10,18 @@ const SUPPORTED_MCP_PROTOCOLS = ["2025-03-26", "2025-06-18", "2025-11-25"];
 const EXPECTED_BRIDGE_PROTOCOL_VERSION = 2;
 const ALLOWLISTED_OAUTH_SCOPES = ["vault:read", "vault:write"];
 
-const DIAGNOSTIC_COMMANDS = ["audit_vault", "analyze_graph", "search_entities"];
+export const DIAGNOSTIC_COMMANDS = [
+  "audit_vault",
+  "analyze_graph",
+  "search_entities",
+  "get_subgraph",
+];
 const OUTBOUND_CAPABILITY_COMMANDS = ["outbound_image"];
-const REQUIRED_CAPABILITY_TOKENS = [
+export const REQUIRED_CAPABILITY_TOKENS = [
   "audit_vault",
   "analyze_graph",
   "search_graph",
+  "get_subgraph",
   "tab_live_media",
 ];
 
@@ -169,7 +175,7 @@ function buildCapabilityMap({
 
   const diagnosticsReqs = [
     "vault:read",
-    "client_capabilities:audit_vault,analyze_graph,search_graph",
+    "client_capabilities:audit_vault,analyze_graph,search_graph,get_subgraph",
   ];
   const diagnostics = (() => {
     if (!hasRead) {

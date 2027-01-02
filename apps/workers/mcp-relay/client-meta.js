@@ -22,7 +22,7 @@ const HEADER_CC_CLIENT_VERSION = "X-CC-Client-Version";
 const HEADER_CC_PROTOCOL_VERSION = "X-CC-Protocol-Version";
 const HEADER_CC_REASON = "X-CC-Reason";
 
-const COMMAND_CAPABILITIES = Object.freeze({
+export const COMMAND_CAPABILITIES = Object.freeze({
   search_entities: Object.freeze(["search_entities", "search_graph"]),
   audit_vault: Object.freeze(["audit_vault"]),
   analyze_graph: Object.freeze(["analyze_graph"]),
