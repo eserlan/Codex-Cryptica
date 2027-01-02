@@ -145,6 +145,21 @@ function zeroChunks(chunks) {
   chunks.length = 0;
 }
 
+function clearInFlightHandle(inFlightEntry) {
+  if (!inFlightEntry) return;
+  inFlightEntry.cancel = null;
+  inFlightEntry.bytes = null;
+}
+
+function attachInFlightBytes(inFlightEntry, bytes) {
+  if (!inFlightEntry) return;
+  inFlightEntry.bytes = bytes;
+  inFlightEntry.cancel = () => {
+    inFlightEntry.bytes?.fill(0);
+    inFlightEntry.bytes = null;
+  };
+}
+
 function isDeclaredOversize(request) {
   const declaredLength = request.headers.get("Content-Length");
   if (!declaredLength) return false;
@@ -178,13 +193,20 @@ async function readChunksLoop(reader, chunks, inFlightEntry, cancelNow) {
 
 async function collectReaderChunks(reader, inFlightEntry = null) {
   const chunks = [];
+  let assembled = null;
+  let handedOff = false;
   let cancelPromise = null;
   const cancelNow = () => {
     zeroChunks(chunks);
+    assembled?.fill(0);
     if (!cancelPromise) {
-      cancelPromise = Promise.resolve(
-        reader.cancel("owner_socket_closed"),
-      ).catch(() => {});
+      try {
+        cancelPromise = Promise.resolve(
+          reader.cancel("owner_socket_closed"),
+        ).catch(() => {});
+      } catch {
+        cancelPromise = Promise.resolve();
+      }
     }
     return cancelPromise;
   };
@@ -218,16 +240,31 @@ async function collectReaderChunks(reader, inFlightEntry = null) {
       return ABORTED_UPLOAD_RESULT;
     }
     const bytes = new Uint8Array(loopRes.total);
+    assembled = bytes;
     let offset = 0;
     for (const chunk of chunks) {
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
+    zeroChunks(chunks);
+    if (inFlightEntry?.invalidated) {
+      bytes.fill(0);
+      await cancelNow();
+      return ABORTED_UPLOAD_RESULT;
+    }
+    // Keep a synchronous wipe handle registered for the assembled buffer across
+    // subsequent awaits (sha256Hex, revalidateScope, liveSession) until cleanup or staging.
+    attachInFlightBytes(inFlightEntry, bytes);
+    handedOff = true;
     return { ok: true, bytes };
   } finally {
     zeroChunks(chunks);
-    if (inFlightEntry) inFlightEntry.cancel = null;
+    if (!handedOff) {
+      assembled?.fill(0);
+      assembled = null;
+    }
     if (cancelPromise) await cancelPromise;
+    if (!handedOff) clearInFlightHandle(inFlightEntry);
   }
 }
 
@@ -246,9 +283,12 @@ async function readUploadStream(request, inFlightEntry = null) {
       bytes.fill(0);
       return ABORTED_UPLOAD_RESULT;
     }
-    return bytes.byteLength > MAX_OUTBOUND_EXPORT_RAW_BYTES
-      ? TOO_LARGE_RESULT
-      : { ok: true, bytes };
+    if (bytes.byteLength > MAX_OUTBOUND_EXPORT_RAW_BYTES) {
+      bytes.fill(0);
+      return TOO_LARGE_RESULT;
+    }
+    attachInFlightBytes(inFlightEntry, bytes);
+    return { ok: true, bytes };
   }
   return collectReaderChunks(request.body.getReader(), inFlightEntry);
 }
@@ -259,6 +299,10 @@ async function readBoundedExportUpload(
   expectedSha256,
   inFlightEntry = null,
 ) {
+  if (inFlightEntry?.invalidated) {
+    await request.body?.cancel?.("owner_socket_closed").catch(() => {});
+    return ABORTED_UPLOAD_RESULT;
+  }
   if (
     typeof expectedSha256 !== "string" ||
     !SHA256_HEX_RE.test(expectedSha256)
@@ -274,51 +318,56 @@ async function readBoundedExportUpload(
   const streamRes = await readUploadStream(request, inFlightEntry);
   if (!streamRes.ok) return streamRes;
   const { bytes } = streamRes;
-  if (inFlightEntry?.invalidated) {
-    bytes.fill(0);
-    return ABORTED_UPLOAD_RESULT;
+  let ok = false;
+  try {
+    if (inFlightEntry?.invalidated) {
+      return ABORTED_UPLOAD_RESULT;
+    }
+    if (bytes.byteLength === 0) {
+      return {
+        ok: false,
+        status: 422,
+        errorCode: "invalid_magic_bytes",
+        message: "Uploaded image is empty.",
+      };
+    }
+    const mimeType = sniffImageMagicBytes(bytes);
+    if (!mimeType) {
+      return isKnownUnsupportedFormat(bytes)
+        ? {
+            ok: false,
+            status: 422,
+            errorCode: "unsupported_mime",
+            message: "Only PNG, JPEG, and WebP images are supported.",
+          }
+        : {
+            ok: false,
+            status: 422,
+            errorCode: "invalid_magic_bytes",
+            message:
+              "Uploaded bytes do not match a valid PNG, JPEG, or WebP image.",
+          };
+    }
+    const actualSha256 = await sha256Hex(bytes);
+    if (inFlightEntry?.invalidated) {
+      return ABORTED_UPLOAD_RESULT;
+    }
+    if (actualSha256 !== expectedSha256.toLowerCase()) {
+      return {
+        ok: false,
+        status: 422,
+        errorCode: "invalid_magic_bytes",
+        message: "Uploaded image SHA-256 did not match X-Export-Sha256.",
+      };
+    }
+    ok = true;
+    return { ok: true, bytes, mimeType, sha256: actualSha256 };
+  } finally {
+    if (!ok) {
+      bytes.fill(0);
+      clearInFlightHandle(inFlightEntry);
+    }
   }
-  if (bytes.byteLength === 0) {
-    return {
-      ok: false,
-      status: 422,
-      errorCode: "invalid_magic_bytes",
-      message: "Uploaded image is empty.",
-    };
-  }
-  const mimeType = sniffImageMagicBytes(bytes);
-  if (!mimeType) {
-    bytes.fill(0);
-    return isKnownUnsupportedFormat(bytes)
-      ? {
-          ok: false,
-          status: 422,
-          errorCode: "unsupported_mime",
-          message: "Only PNG, JPEG, and WebP images are supported.",
-        }
-      : {
-          ok: false,
-          status: 422,
-          errorCode: "invalid_magic_bytes",
-          message:
-            "Uploaded bytes do not match a valid PNG, JPEG, or WebP image.",
-        };
-  }
-  const actualSha256 = await sha256Hex(bytes);
-  if (inFlightEntry?.invalidated) {
-    bytes.fill(0);
-    return ABORTED_UPLOAD_RESULT;
-  }
-  if (actualSha256 !== expectedSha256.toLowerCase()) {
-    bytes.fill(0);
-    return {
-      ok: false,
-      status: 422,
-      errorCode: "invalid_magic_bytes",
-      message: "Uploaded image SHA-256 did not match X-Export-Sha256.",
-    };
-  }
-  return { ok: true, bytes, mimeType, sha256: actualSha256 };
 }
 
 function failJson(status, errorCode, message) {
@@ -403,6 +452,8 @@ export class OutboundExportStore {
     for (const entry of this.inFlightUploads.values()) {
       entry.invalidated = true;
       entry.cancel?.();
+      entry.bytes?.fill(0);
+      entry.bytes = null;
     }
     for (const exportId of [...this.stagedExports.keys()]) {
       this.purgeStagedExport(exportId);
@@ -488,6 +539,7 @@ export class OutboundExportStore {
       ownerWs: pending.ownerWs ?? null,
       invalidated: false,
       cancel: null,
+      bytes: null,
     };
     this.inFlightUploads.set(exportId, inFlightEntry);
     this.purgePendingUpload(exportId);
@@ -502,6 +554,20 @@ export class OutboundExportStore {
     );
   }
 
+  staleUploadResponse(exportId, startEpoch, inFlightEntry) {
+    if (this.revocationEpoch !== startEpoch) {
+      return failJson(
+        403,
+        "consent_required",
+        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
+      );
+    }
+    if (this.isInFlightStale(exportId, inFlightEntry)) {
+      return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
+    }
+    return null;
+  }
+
   rejectStageAttempt(
     exportId,
     pending,
@@ -513,14 +579,9 @@ export class OutboundExportStore {
       this.purgeAll();
       return new Response(null, { status: 410 });
     }
-    if (this.revocationEpoch !== startEpoch) {
-      return failJson(
-        403,
-        "consent_required",
-        OUTBOUND_CONSENT_REQUIRED_MESSAGE,
-      );
-    }
-    if (!hasSocket() || this.isInFlightStale(exportId, inFlightEntry)) {
+    const stale = this.staleUploadResponse(exportId, startEpoch, inFlightEntry);
+    if (stale) return stale;
+    if (!hasSocket()) {
       return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
     }
     if (
@@ -547,6 +608,25 @@ export class OutboundExportStore {
     return null;
   }
 
+  async checkUploadScope(
+    revalidateScope,
+    envelope,
+    exportId,
+    startEpoch,
+    inFlightEntry,
+  ) {
+    if (!envelope || !revalidateScope) return null;
+    const check = await revalidateScope(envelope);
+    if (!check.ok) {
+      return failJson(
+        check.status ?? 403,
+        check.errorCode ?? "grant_revoked",
+        "Export upload rejected because the vault grant is no longer active.",
+      );
+    }
+    return this.staleUploadResponse(exportId, startEpoch, inFlightEntry);
+  }
+
   async stageValidatedUpload(
     exportId,
     pending,
@@ -554,40 +634,51 @@ export class OutboundExportStore {
     startEpoch,
     { liveSession, hasSocket, inFlightEntry = null },
   ) {
-    const isLive = Boolean(await liveSession());
-    const rejected = this.rejectStageAttempt(
-      exportId,
-      pending,
-      read,
-      startEpoch,
-      { isLive, hasSocket, inFlightEntry },
-    );
-    if (rejected) {
-      read.bytes.fill(0);
-      return rejected;
+    let staged = false;
+    try {
+      if (inFlightEntry) inFlightEntry.bytes ??= read.bytes;
+      if (
+        this.revocationEpoch === startEpoch &&
+        this.isInFlightStale(exportId, inFlightEntry)
+      ) {
+        return failJson(503, "tab_offline", OUTBOUND_TAB_OFFLINE_MESSAGE);
+      }
+      const isLive = Boolean(await liveSession());
+      const rejected = this.rejectStageAttempt(
+        exportId,
+        pending,
+        read,
+        startEpoch,
+        { isLive, hasSocket, inFlightEntry },
+      );
+      if (rejected) return rejected;
+      const expiresAt = Date.now() + STAGED_EXPORT_TTL_MS;
+      const timer = setTimeout(
+        () => this.purgeStagedExport(exportId),
+        STAGED_EXPORT_TTL_MS,
+      );
+      this.stagedExports.set(exportId, {
+        bytes: read.bytes,
+        byteLength: read.bytes.byteLength,
+        mimeType: read.mimeType,
+        sha256: read.sha256,
+        downloadTokenHash: pending.downloadTokenHash,
+        ownerWs: pending.ownerWs ?? null,
+        ...(pending.vaultId ? { vaultId: pending.vaultId } : {}),
+        ...(pending.grantId ? { grantId: pending.grantId } : {}),
+        ...(pending.envelope ? { envelope: pending.envelope } : {}),
+        fileName: undefined,
+        expiresAt,
+        failedAttempts: 0,
+        timer,
+      });
+      this.stagedExportBytes += read.bytes.byteLength;
+      staged = true;
+      return new Response(null, { status: 204 });
+    } finally {
+      if (!staged) read.bytes.fill(0);
+      clearInFlightHandle(inFlightEntry);
     }
-    const expiresAt = Date.now() + STAGED_EXPORT_TTL_MS;
-    const timer = setTimeout(
-      () => this.purgeStagedExport(exportId),
-      STAGED_EXPORT_TTL_MS,
-    );
-    this.stagedExports.set(exportId, {
-      bytes: read.bytes,
-      byteLength: read.bytes.byteLength,
-      mimeType: read.mimeType,
-      sha256: read.sha256,
-      downloadTokenHash: pending.downloadTokenHash,
-      ownerWs: pending.ownerWs ?? null,
-      ...(pending.vaultId ? { vaultId: pending.vaultId } : {}),
-      ...(pending.grantId ? { grantId: pending.grantId } : {}),
-      ...(pending.envelope ? { envelope: pending.envelope } : {}),
-      fileName: undefined,
-      expiresAt,
-      failedAttempts: 0,
-      timer,
-    });
-    this.stagedExportBytes += read.bytes.byteLength;
-    return new Response(null, { status: 204 });
   }
 
   async handleUpload(
@@ -599,17 +690,19 @@ export class OutboundExportStore {
     if (!auth.ok) return auth.response;
 
     const startEpoch = this.revocationEpoch;
+    let activeBytes = null;
+    let staged = false;
     try {
-      if (auth.pending.envelope && revalidateScope) {
-        const check = await revalidateScope(auth.pending.envelope);
-        if (!check.ok) {
-          await request.body?.cancel?.().catch(() => {});
-          return failJson(
-            check.status ?? 403,
-            check.errorCode ?? "grant_revoked",
-            "Export upload rejected because the vault grant is no longer active.",
-          );
-        }
+      const preReadErr = await this.checkUploadScope(
+        revalidateScope,
+        auth.pending.envelope,
+        exportId,
+        startEpoch,
+        auth.inFlightEntry,
+      );
+      if (preReadErr) {
+        await request.body?.cancel?.().catch(() => {});
+        return preReadErr;
       }
 
       const read = await readBoundedExportUpload(
@@ -620,25 +713,28 @@ export class OutboundExportStore {
       if (!read.ok) {
         return failJson(read.status, read.errorCode, read.message);
       }
-      if (auth.pending.envelope && revalidateScope) {
-        const checkAfterRead = await revalidateScope(auth.pending.envelope);
-        if (!checkAfterRead.ok) {
-          read.bytes.fill(0);
-          return failJson(
-            checkAfterRead.status ?? 403,
-            checkAfterRead.errorCode ?? "grant_revoked",
-            "Export upload rejected because the vault grant is no longer active.",
-          );
-        }
-      }
-      return await this.stageValidatedUpload(
+      activeBytes = read.bytes;
+      const postReadErr = await this.checkUploadScope(
+        revalidateScope,
+        auth.pending.envelope,
+        exportId,
+        startEpoch,
+        auth.inFlightEntry,
+      );
+      if (postReadErr) return postReadErr;
+
+      const response = await this.stageValidatedUpload(
         exportId,
         auth.pending,
         read,
         startEpoch,
         { liveSession, hasSocket, inFlightEntry: auth.inFlightEntry },
       );
+      staged = response.status === 204;
+      return response;
     } finally {
+      if (!staged) activeBytes?.fill(0);
+      clearInFlightHandle(auth.inFlightEntry);
       if (this.inFlightUploads.get(exportId) === auth.inFlightEntry) {
         this.inFlightUploads.delete(exportId);
       }

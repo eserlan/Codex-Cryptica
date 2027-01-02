@@ -225,6 +225,8 @@ export function purgeOutboundForSocket(store, ws, hasOtherSocket) {
     if (entry.ownerWs === ws) {
       entry.invalidated = true;
       entry.cancel?.();
+      entry.bytes?.fill(0);
+      entry.bytes = null;
     }
   }
   for (const [exportId, entry] of [...store.stagedExports.entries()]) {

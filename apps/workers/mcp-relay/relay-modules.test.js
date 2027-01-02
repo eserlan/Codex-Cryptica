@@ -11,6 +11,7 @@ import * as router from "./relay-router.js";
 import * as session from "./relay-session.js";
 import * as sockets from "./relay-sockets.js";
 import * as vaults from "./relay-vault-selection.js";
+import { newExportId, newSecret, sha256Bytes } from "./outbound-export.js";
 import { PAUSED } from "./paused.js";
 
 function setup() {
@@ -560,6 +561,204 @@ describe("extracted relay operations", () => {
       // Once cleanup settles and deletes the entry, capacity is freed.
       relay.outbound.inFlightUploads.delete("ex_stale");
       expect(relay.outbound.hasCapacity()).toBe(true);
+    });
+    it("wipes assembled bytes synchronously on purge during gated liveSession and post-read revalidateScope", async () => {
+      const { relay } = setup();
+      const ws = { readyState: 1 };
+      const browserSecret = "b-secret";
+      const browserHash = (await sha256Bytes(browserSecret)).join(",");
+      const png = new Uint8Array(24);
+      png.set([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+        0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1,
+      ]);
+      const pngHex = [...(await sha256Bytes(png))]
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+
+      const reserve = async (mode, envelope) => {
+        const exportId = newExportId("11111111-2222-3333-4444-555555555555");
+        const uploadToken = newSecret();
+        relay.outbound.reservePendingUpload({
+          exportId,
+          uploadTokenHash: await sha256Bytes(uploadToken),
+          downloadTokenHash: await sha256Bytes(newSecret()),
+          mode,
+          ws,
+          envelope,
+        });
+        return { exportId, uploadToken };
+      };
+
+      // Case 1: purgeForSocket during gated liveSession in stageValidatedUpload
+      const c1 = await reserve("url");
+      let releaseLive;
+      const liveGate = new Promise((resolve) => {
+        releaseLive = resolve;
+      });
+      let signalLiveEntered;
+      const liveEntered = new Promise((resolve) => {
+        signalLiveEntered = resolve;
+      });
+      let liveCalls = 0;
+      const up1 = relay.outbound.handleUpload(
+        new Request(`https://relay/outbound/${c1.exportId}`, {
+          method: "POST",
+          headers: {
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c1.uploadToken,
+            "X-Export-Sha256": pngHex,
+          },
+          body: png.slice(),
+        }),
+        c1.exportId,
+        {
+          liveSession: async () => {
+            liveCalls++;
+            if (liveCalls === 2) {
+              signalLiveEntered();
+              await liveGate;
+            }
+            return { browser: browserHash };
+          },
+          hasSocket: () => true,
+        },
+      );
+      await liveEntered;
+      const bytes1 = relay.outbound.inFlightUploads.get(c1.exportId).bytes;
+      expect(bytes1).toEqual(png);
+      relay.outbound.purgeForSocket(ws, true);
+      expect([...bytes1].every((b) => b === 0)).toBe(true);
+      expect(relay.outbound.inFlightUploads.get(c1.exportId).bytes).toBeNull();
+      releaseLive();
+      expect((await up1).status).toBe(503);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+      // Case 2: purgeAll during gated post-read revalidateScope returns 403 without calling liveSession again
+      const c2 = await reserve("url", { grantId: "g1", vaultId: "v1" });
+      let releaseScope;
+      const scopeGate = new Promise((resolve) => {
+        releaseScope = resolve;
+      });
+      let signalScopeEntered;
+      const scopeEntered = new Promise((resolve) => {
+        signalScopeEntered = resolve;
+      });
+      let scopeCalls = 0;
+      const liveSession2 = vi.fn(async () => ({ browser: browserHash }));
+      const up2 = relay.outbound.handleUpload(
+        {
+          headers: new Headers({
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c2.uploadToken,
+            "X-Export-Sha256": pngHex,
+          }),
+          body: null,
+          arrayBuffer: async () => png.slice().buffer,
+        },
+        c2.exportId,
+        {
+          liveSession: liveSession2,
+          hasSocket: () => true,
+          revalidateScope: async () => {
+            scopeCalls++;
+            if (scopeCalls === 2) {
+              signalScopeEntered();
+              await scopeGate;
+            }
+            return { ok: true };
+          },
+        },
+      );
+      await scopeEntered;
+      const bytes2 = relay.outbound.inFlightUploads.get(c2.exportId).bytes;
+      expect(bytes2).toEqual(png);
+      relay.outbound.purgeAll();
+      expect([...bytes2].every((b) => b === 0)).toBe(true);
+      releaseScope();
+      const res2 = await up2;
+      expect(res2.status).toBe(403);
+      expect((await res2.json()).errorCode).toBe("consent_required");
+      expect(liveSession2).toHaveBeenCalledTimes(1);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+      // Case 3: oversize !request.body buffer is wiped before returning 422
+      const c3 = await reserve("url");
+      const oversize = new Uint8Array(10 * 1024 * 1024 + 1);
+      oversize[0] = 0x89;
+      oversize[oversize.length - 1] = 0x42;
+      const res3 = await relay.outbound.handleUpload(
+        {
+          headers: new Headers({
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c3.uploadToken,
+            "X-Export-Sha256": pngHex,
+          }),
+          body: null,
+          arrayBuffer: async () => oversize.buffer,
+        },
+        c3.exportId,
+        {
+          liveSession: async () => ({ browser: browserHash }),
+          hasSocket: () => true,
+        },
+      );
+      expect(res3.status).toBe(422);
+      expect(oversize[0]).toBe(0);
+      expect(oversize[oversize.length - 1]).toBe(0);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
+
+      // Case 4: synchronous reader.cancel throw does not block purgeAll from wiping staged exports
+      const c4 = await reserve("url");
+      let readerStarted;
+      const started = new Promise((resolve) => {
+        readerStarted = resolve;
+      });
+      let finishRead;
+      const readGate = new Promise((resolve) => {
+        finishRead = resolve;
+      });
+      const stagedBytes = new Uint8Array([1, 2, 3, 4]);
+      relay.outbound.stagedExports.set("ex_sibling", {
+        bytes: stagedBytes,
+        byteLength: 4,
+        ownerWs: ws,
+        timer: setTimeout(() => {}, 60_000),
+      });
+      relay.outbound.stagedExportBytes = 4;
+      const up4 = relay.outbound.handleUpload(
+        {
+          headers: new Headers({
+            "X-Browser-Secret": browserSecret,
+            "X-Relay-Export-Upload-Token": c4.uploadToken,
+            "X-Export-Sha256": pngHex,
+          }),
+          body: {
+            getReader: () => ({
+              read: () => {
+                readerStarted();
+                return readGate;
+              },
+              cancel: () => {
+                throw new Error("sync cancel boom");
+              },
+            }),
+          },
+        },
+        c4.exportId,
+        {
+          liveSession: async () => ({ browser: browserHash }),
+          hasSocket: () => true,
+        },
+      );
+      await started;
+      expect(() => relay.outbound.purgeAll()).not.toThrow();
+      expect([...stagedBytes]).toEqual([0, 0, 0, 0]);
+      expect(relay.outbound.stagedExports.size).toBe(0);
+      finishRead({ done: true, value: undefined });
+      expect((await up4).status).toBe(503);
+      expect(relay.outbound.inFlightUploads.size).toBe(0);
     });
     it("refuses a missing staged export with no_socket when offline and export_purged when a socket is live", () => {
       const { relay, connections } = setup();
